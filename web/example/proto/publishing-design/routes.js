@@ -2,12 +2,16 @@ export const operationsBase = '/example/operations';
 export const navigationGroups = [
   {label:'内容生产',pages:[['materials','素材库','image'],['mine','我的素材','folder'],['strategies','合成策略','settings'],['production-tasks','合成任务','video'],['outputs','成片管理','video']].map(([id,label,icon])=>({id,label,icon}))},
   {label:'发布管理',pages:[['tasks','发布任务','send'],['batches','发布批次','list'],['plans','发布计划','calendar']].map(([id,label,icon])=>({id,label,icon}))},
+  {label:'作品管理',pages:[{id:'works',label:'作品列表',icon:'video'},{id:'replications',label:'复刻任务',icon:'list'}]},
+  {label:'互动管理',pages:[{id:'interaction-tasks',label:'互动任务',icon:'send'},{id:'comments',label:'评论管理',icon:'list'}]},
   {label:'运营工具',pages:[['images','图片库','image'],['templates','封面模板','template']].map(([id,label,icon])=>({id,label,icon}))},
 ];
-const paths={materials:'production/materials',mine:'production/mine',strategies:'production/strategies','production-tasks':'production/tasks',outputs:'production/outputs',tasks:'publishing/tasks',batches:'publishing/batches',plans:'publishing/plans',images:'tools/images',templates:'tools/templates',personal:'account/profile',settings:'desktop/settings'};
+const paths={materials:'production/materials',mine:'production/mine',strategies:'production/strategies','production-tasks':'production/tasks',outputs:'production/outputs',tasks:'publishing/tasks',batches:'publishing/batches',plans:'publishing/plans',images:'tools/images',templates:'tools/templates',personal:'account/profile',settings:'desktop/settings',works:'works/list',replications:'works/replications','interaction-tasks':'interaction/tasks',comments:'interaction/comments'};
 export const productionPages=['materials','mine','strategies','production-tasks','outputs'];
-function operationPath(page='materials',{taskId,batchId,templateId,pending=false,planId,editor=false}={}) {
+function operationPath(page='materials',{taskId,batchId,templateId,pending=false,planId,editor=false,replicationId,interactionTaskId}={}) {
   const path=operationsBase+'/'+(paths[page]||paths.materials);
+  if(page==='replications' && replicationId) return path+'/'+encodeURIComponent(replicationId);
+  if(page==='interaction-tasks' && interactionTaskId) return path+'/'+encodeURIComponent(interactionTaskId);
   if(page==='batches'&&batchId)return path+'/'+encodeURIComponent(batchId)+(pending?'?pending=1':'');
   if(page==='templates'&&templateId)return path+'/'+encodeURIComponent(templateId)+'/edit';
   return taskId&&page==='tasks'?path+'/'+encodeURIComponent(taskId):page==='plans'?(editor?(planId?path+'/'+encodeURIComponent(planId)+'/edit':path+'/new'):planId?path+'/'+encodeURIComponent(planId):path):path;
@@ -15,14 +19,23 @@ function operationPath(page='materials',{taskId,batchId,templateId,pending=false
 export function operationURL(page='materials', options={}) {
  const path=operationPath(page,options),params=new URLSearchParams(path.split('?')[1]||'');
  if(options.fromPlan)params.set('fromPlan',options.fromPlan);
- if(options.fromBatch)params.set('fromBatch',options.fromBatch);
+ for(const key of ['fromBatch','fromReplicationId','workId','accountId','replyStatus']) {
+   if(options[key])params.set(key,options[key]);
+ }
  return path.split('?')[0]+(params.size?'?'+params:'');
+}
+function positiveId(value) {
+  const number = /^\d+$/.test(value) ? Number(value) : 0;
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
 export function readOperationRoute(url) {
   const path=url.pathname.replace(/\/$/,'');
-  const page=Object.keys(paths).find(key=>path===operationURL(key)||(['tasks','plans','batches','templates'].includes(key)&&path.startsWith(operationURL(key)+'/')))||'materials';
+  const page=Object.keys(paths).find(key=>path===operationURL(key)||(['tasks','plans','batches','templates','replications','interaction-tasks'].includes(key)&&path.startsWith(operationURL(key)+'/')))||'materials';
   const tail=path.slice(operationURL(page).length+1);
-  return {page,batchId:page==='batches'&&tail?(Number(tail)||decodeURIComponent(tail)):null,templateId:page==='templates'?Number(tail.split('/')[0])||null:null,taskId:page==='tasks'&&/^\d+$/.test(tail)?Number(tail):null,planId:page==='plans'&&tail&&tail!=='new'?decodeURIComponent(tail.split('/')[0]):null,editor:page==='plans'&&(tail==='new'||tail.endsWith('/edit'))};
+  const detailId=positiveId(tail);
+  return {page,replicationId:page==='replications'?detailId:null,interactionTaskId:page==='interaction-tasks'?detailId:null,
+    invalidDetail:['replications','interaction-tasks'].includes(page)&&!!tail&&!detailId,
+    workId:url.searchParams.get('workId'),accountId:url.searchParams.get('accountId'),replyStatus:url.searchParams.get('replyStatus'),fromReplicationId:positiveId(url.searchParams.get('fromReplicationId')),batchId:page==='batches'&&tail?(Number(tail)||decodeURIComponent(tail)):null,templateId:page==='templates'?Number(tail.split('/')[0])||null:null,taskId:page==='tasks'&&/^\d+$/.test(tail)?Number(tail):null,planId:page==='plans'&&tail&&tail!=='new'?decodeURIComponent(tail.split('/')[0]):null,editor:page==='plans'&&(tail==='new'||tail.endsWith('/edit'))};
 }
 export function legacyOperationURL(url) {
   const [hash,query]=url.hash.slice(1).split('?'),params=new URLSearchParams(query);
@@ -34,10 +47,6 @@ export function legacyOperationURL(url) {
     const page=params.get('page')==='personal'?'personal':'settings';params.delete('page');params.delete('review');
     if(url.pathname.endsWith('/review.html'))params.set('review','account');
     return operationURL(page)+(params.size?'?'+params:'');
-  }
-  if(url.pathname.includes('/content-operations/')) {
-    const pages={materials:'materials',mine:'mine',strategies:'strategies',tasks:'production-tasks',outputs:'outputs','publish/tasks':'tasks','publish/plans':'plans','tools/images':'images','tools/templates':'templates'};
-    return operationURL(pages[hash]||'materials');
   }
   return null;
 }

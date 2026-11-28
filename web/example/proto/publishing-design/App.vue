@@ -5,6 +5,12 @@ import ImageLibraryDetail from "./ImageLibraryDetail.vue";
 import "../../../src/shared/styles/resource-list.css";
 import ResourceNameLink from '../../../src/shared/ui/resource/ResourceNameLink.vue';
 import OperationsNavigation from './OperationsNavigation.vue';
+import WorksPage from './works/WorksPage.vue';
+import ReplicationPage from './works/ReplicationPage.vue';
+import InteractionTasksPage from './interaction/InteractionTasksPage.vue';
+import CommentsPage from './interaction/CommentsPage.vue';
+import { useAutoRefresh } from '../../../src/shared/utils/useAutoRefresh.js';
+import { ensureOperationsAccounts, initOperations, refreshOperationsSamples, syncCommentInbox, syncReplicationInteractions } from './works/operationsModel.js';
 import OperationsAccountMenu from './OperationsAccountMenu.vue';
 import PersonalSettingsPage from '../personal-settings/PersonalSettingsPage.vue';
 import AccountPreview from './AccountPreview.vue';
@@ -135,6 +141,7 @@ let saveTimer;
 let saveQueue = Promise.resolve();
 async function persistNow() {
   if (!hydrated.value) return false;
+  syncReplicationInteractions(db);
   clearTimeout(saveTimer);
   const snapshot = clone(db);
   savingSnapshot.value = true;
@@ -194,6 +201,8 @@ onMounted(async () => {
     if (saved) Object.assign(db, saved);
     migrateRelationships(db);
     migrateBatchLifecycle(db);
+    initOperations(db);
+    if (operationsPages[page.value]) ensureOperationsAccounts(db);
     if (planReview && new URLSearchParams(location.search).get("samples") !== "0") addPlanReviewScenarios(db);
     if (executionReview && new URLSearchParams(location.search).get("samples") !== "0") addExecutionReviewScenarios(db);
     await nextTick();
@@ -256,6 +265,10 @@ onMounted(async () => {
   });
   productionContext.value.sync();
   hydrated.value = true;
+  if (operationsPage.value) {
+    refreshOperationsSamples(db, operationsActor.value);
+    syncCommentInbox(db, operationsActor.value);
+  }
   for(const p of db.plans)try{syncPlan(db,p);}catch(error){if(p.control!=="等待配置"){p.control="已暂停";warning(error.message);}}
   await nextTick();
   hash();
@@ -265,6 +278,7 @@ watch(
   db,
   () => {
     if (hydrated.value) {
+      syncReplicationInteractions(db);
       clearTimeout(saveTimer);
       saveTimer = setTimeout(persistNow, 200);
     }
@@ -288,7 +302,8 @@ const taskMetricItems = computed(() => {
 function selectTaskMetric(status) { filterStatus.value = status; appliedFilters.status = status; pageNo.value = 1; }
 provide('publishing-editor-pages', editorPages);
 const productionContext=shallowRef(null);
-const page=ref(readOperationRoute(new URL(location.href)).page), pageNo=ref(1), size=ref(10);
+const operationsRoute = ref(readOperationRoute(new URL(location.href)));
+const page=ref(operationsRoute.value.page), pageNo=ref(1), size=ref(10);
 const isProduction=computed(()=>productionPages.includes(page.value));
 const accountRef=ref(null),accountSceneKey=ref(location.search),accountAcceptedURL=ref(location.pathname+location.search+location.hash);
 const previewMode = new URLSearchParams(location.search).get("review");
@@ -299,6 +314,12 @@ if (preparationPreview) {
   const role = new URLSearchParams(location.search).get("role");
   prototypeSession.actor = role === "admin" ? "周予宁" : role === "operator" ? "林予安" : "陈小雨";
 }
+const operationsPages = { works: WorksPage, replications: ReplicationPage, 'interaction-tasks': InteractionTasksPage, comments: CommentsPage };
+const operationsDetail = computed(() => !!(operationsRoute.value.replicationId || operationsRoute.value.interactionTaskId || operationsRoute.value.invalidDetail));
+const operationsPage = computed(() => operationsPages[page.value]);
+const replicationBatch = computed(() => page.value === 'batches' && db.batches.find(item => item.id === operationsRoute.value.batchId)?.replicationId);
+const operationsActor = computed(() => currentPrototypeUser());
+useAutoRefresh(() => syncCommentInbox(db, operationsActor.value), { intervalMs: 60000, shouldSkip: () => !hydrated.value || !operationsPage.value || savingSnapshot.value });
 const isAccountPage=computed(()=>['personal','settings'].includes(page.value));
 const localEnabled=computed(()=>currentPrototypeUser().role!=='管理员'&&new URLSearchParams(accountSceneKey.value).get('client')!=='web');
 function applyAccountSceneIdentity(){const params=new URLSearchParams(location.search);if(isAccountPage.value&&(params.get('review')==='account'||params.get('role')==='admin'))prototypeSession.actor=params.get('role')==='admin'?'周予宁':'陈小雨'}
@@ -338,8 +359,14 @@ async function navigate(p, updateURL = true, destinationURL = null, replaceDesti
   if(isProduction.value)productionContext.value?.sync();
   if(destinationURL)history[replaceDestination?'replaceState':'pushState'](null,'',destinationURL);
   page.value = p;
+  if (operationsPages[p]) {
+    ensureOperationsAccounts(db);
+    refreshOperationsSamples(db, operationsActor.value);
+    syncCommentInbox(db, operationsActor.value);
+  }
   detailOpen.value = false;
   if (updateURL) updateOperationURL(p);
+  operationsRoute.value = readOperationRoute(new URL(location.href));
   accountSceneKey.value=location.search;accountAcceptedURL.value=location.pathname+location.search+location.hash;applyAccountSceneIdentity();
   window.scrollTo(0,0);
   if(p==='plans')await nextTick().then(()=>planRef.value?.readRoute());
@@ -359,6 +386,7 @@ async function navigate(p, updateURL = true, destinationURL = null, replaceDesti
 const hash = async () => {
   const route=readOperationRoute(new URL(location.href));
   if(route.page!==page.value||(isAccountPage.value&&location.search!==accountSceneKey.value)){const previous=page.value;const destinationURL=location.pathname+location.search+location.hash;const moved=await navigate(route.page,false,destinationURL);if(moved===false){if(['personal','settings'].includes(previous))history.replaceState(null,'',accountAcceptedURL.value);else if(previous==='plans')history.replaceState(null,'',planRef.value?.currentURL()||operationURL(previous));else updateOperationURL(previous,{},true);return;}}
+  operationsRoute.value = route;
   if(isAccountPage.value){accountSceneKey.value=location.search;applyAccountSceneIdentity();}
   if(route.page==='plans')await planRef.value?.readRoute();
   if(route.page==='batches'){await nextTick();batchManagerRef.value?.directURL();}
@@ -698,11 +726,14 @@ async function batchAction(b) {
     b.phase !== "内容预检通过" ? "configure" : "execute",
   );
 }
-function configureBatch(b) {
+async function configureBatch(b) {
   if (b.planFrozenAt) return;
+  if (b.replicationId && operationsRoute.value.batchId !== b.id) {
+    return navigateContext(operationURL('batches', { batchId: b.id, fromReplicationId: b.replicationId }), 'configure');
+  }
   detailOpen.value = false;
   page.value='batches';
-  if (b.planReview || b.phase !== "内容预检通过") composerRef.value?.openBatch(b);
+  if (b.planReview || b.replicationId || b.phase !== "内容预检通过") composerRef.value?.openBatch(b);
   else view(b);
 }
 watch(
@@ -817,11 +848,12 @@ function newPublish(mode = "快速发布", planId = null) {
   if (mode === "快速发布") quickRef.value?.open();
   else composerRef.value?.open(mode, planId);
 }
-async function returnAfterConfiguration(){await nextTick();if(closingForNavigation)return;const p=new URL(location.href).searchParams.get('fromPlan');if(p&&db.plans.some(x=>String(x.id)===p))navigateContext(operationURL('plans',{planId:p}));else updateOperationURL('batches');}
+async function returnAfterConfiguration(){await nextTick();if(closingForNavigation || replicationBatch.value)return;const p=new URL(location.href).searchParams.get('fromPlan');if(p&&db.plans.some(x=>String(x.id)===p))navigateContext(operationURL('plans',{planId:p}));else updateOperationURL('batches');}
 async function onCreated({ batch, tasks, start: shouldStart }) {
   const saved = await persistNow();
   const fromPlan=new URL(location.href).searchParams.get('fromPlan');
-  if(batch&&fromPlan&&String(batch.planId)===fromPlan)await navigateContext(batch.planReview?operationURL('plans',{planId:fromPlan}):operationURL('batches',{batchId:batch.id,fromPlan}));
+  if(batch?.replicationId) await navigateContext(operationURL('batches',{ batchId: batch.id, fromReplicationId: batch.replicationId }));
+  else if(batch&&fromPlan&&String(batch.planId)===fromPlan)await navigateContext(batch.planReview?operationURL('plans',{planId:fromPlan}):operationURL('batches',{batchId:batch.id,fromPlan}));
   else{await navigate(batch ? 'batches' : 'tasks');view(batch || tasks[0]);}
   if (saved) toast(batch?.preparationOnly ? "批次配置已保存" : `已保存 ${tasks.length} 条任务`);
   if (saved && shouldStart && batch) await batchManagerRef.value?.action(batch, "execute");
@@ -1527,7 +1559,7 @@ function cloneTask(t) {
     <main
       v-show="!editorPages.length"
       class="publish-main"
-      :class="{ 'resource-list-page': !isAccountPage && !taskDetailPage && !batchDetailOpen && (page!=='plans'||planPageView==='list'), 'publishing-task-list': page === 'tasks' && !taskDetailPage, 'resource-page-host': taskDetailPage || batchDetailOpen }"
+      :class="{ 'resource-list-page': !operationsDetail && !isAccountPage && !taskDetailPage && !batchDetailOpen && (page!=='plans'||planPageView==='list'), 'publishing-task-list': page === 'tasks' && !taskDetailPage, 'resource-page-host': operationsDetail || taskDetailPage || batchDetailOpen }"
     >
       <t-alert v-if="storageError" theme="warning" :message="storageError"
         ><template #operation
@@ -1554,6 +1586,10 @@ function cloneTask(t) {
       <PersonalSettingsPage v-if="isAccountPage" :key="page+prototypeSession.actor+accountSceneKey" :page="page" ref="accountRef" @navigate="navigateContext" />
       <PlanPage v-if="page === 'plans' && hydrated" :db="db" :persist="persistNow" :plan-review="planReview" :key="prototypeSession.actor" ref="planRef" @navigate="navigateContext" @view-change="value=>planPageView=value" />
       <ProductionPage v-if="isProduction && productionContext" :context="productionContext" :page="page" />
+      <component v-if="operationsPage" :is="operationsPage" :db="db" :actor="operationsActor"
+        :route="operationsRoute" :persist="persistNow" v-bind="['works', 'replications'].includes(page) ? { production: productionContext } : {}" @navigate="navigateContext" />
+      <t-button v-if="page === 'batches' && operationsRoute.fromReplicationId && db.operations.replications.some(item => item.id === operationsRoute.fromReplicationId && item.batchId === operationsRoute.batchId)"
+        variant="text" @click="navigateContext(operationURL('replications', { replicationId: operationsRoute.fromReplicationId }))">返回复刻任务</t-button>
       <div v-if="taskDetailPage" class="breadcrumbs" aria-label="当前位置">内容运营 / 发布任务 / 详情</div>
       <PublishingTaskPage v-if="taskDetailPage" title="发布任务详情" @back="returnToTaskList">
         <TaskDetail
@@ -1568,7 +1604,7 @@ function cloneTask(t) {
 
       </PublishingTaskPage>
       <CoverTemplateManager v-if="page === 'templates' && hydrated" :db="db" :persist="commitTemplates" />
-      <template v-if="!isAccountPage && !isProduction && page !== 'plans' && page !== 'templates' && !taskDetailPage && !batchDetailOpen">
+      <template v-if="!operationsPage && !isAccountPage && !isProduction && page !== 'plans' && page !== 'templates' && !taskDetailPage && !batchDetailOpen">
         <div class="breadcrumbs">
           <span>{{ page === "images" ? "运营工具" : "内容运营" }} / {{ names[page] }}</span>
         </div>
@@ -1615,7 +1651,7 @@ function cloneTask(t) {
         @edit-task="taskMenu($event, 'edit')"
         @preview="openPreview"
       />
-      <ResourceCard class="resource-list-panel" v-if="!isAccountPage && !isProduction && page !== 'plans' && page !== 'batches' && page !== 'templates'" v-show="!taskDetailPage && !batchDetailOpen">
+      <ResourceCard class="resource-list-panel" v-if="!operationsPage && !isAccountPage && !isProduction && page !== 'plans' && page !== 'batches' && page !== 'templates'" v-show="!taskDetailPage && !batchDetailOpen">
         <ResourceFilterBar :class="{'operations-tool-filters': page === 'images'}">
           <label class="wt-filter-field wt-filter-field--wide"
             ><span class="wt-filter-field__label">{{ page === 'tasks' ? '综合搜索' : '名称' }}</span
@@ -2019,8 +2055,8 @@ function cloneTask(t) {
     <PublishComposer
       ref="composerRef"
       :db="db"
-      :preparation-only="preparationPreview"
-      :execution-review="executionReview || planReview"
+      :preparation-only="preparationPreview || !!replicationBatch"
+      :execution-review="executionReview || planReview || !!replicationBatch"
       :persist="persistNow"
       @edit="editRow"
       @preview="openPreview"

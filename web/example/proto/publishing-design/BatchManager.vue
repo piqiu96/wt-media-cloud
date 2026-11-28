@@ -528,7 +528,7 @@ defineExpose({ open, action, edit, directURL, operateTask });
         <t-checkbox v-if="batch.planReview" v-model="takeover">确认人工接管计划当前批次</t-checkbox>
         <t-checkbox-group :value="included" :options="preview.filter(item => !item.errors.length).map(({ task }) => ({
           label: db.assets.find(asset => asset.id === task.assetId)?.title || '原成片', value: task.key,
-        }))" :disabled="batch.planReview" @change="setIncluded" />
+        }))" :disabled="batch.planReview || !!batch.replicationId" @change="setIncluded" />
         <ul v-if="blocked.length" class="batch-blocked">
           <li v-for="item in blocked" :key="item.task.key">{{ db.assets.find(asset => asset.id === item.task.assetId)?.title }}：{{ item.errors.join("；") }}</li>
         </ul>
@@ -637,7 +637,7 @@ defineExpose({ open, action, edit, directURL, operateTask });
         :loading="busy"
         :disabled="
           op === 'execute' && (batch.executionReview
-            ? (!startReview?.ready.length || (needsScopeConfirmation && !partial) || (batch.planReview && !takeover))
+            ? (!startReview?.ready.length || (needsScopeConfirmation && !partial) || (batch.planReview && !takeover) || (!!batch.replicationId && !!blocked.length))
             : (!usable.length ||
             (blocked.length && !partial) ||
             (plan(batch) && !batch.sourcePlanId && !takeover)))
