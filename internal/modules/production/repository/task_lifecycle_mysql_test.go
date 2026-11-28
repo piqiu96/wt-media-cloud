@@ -183,7 +183,7 @@ func TestCommitComposeOutputWritesAssetAndSuccessInOneTransaction(t *testing.T) 
 	step := closingCommitStep(now)
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO `composite_outputs`").
-		WithArgs(out.Name, "", int64(7), 1, nil, int64(42), int64(9), int64(77), int64(3), "basic_cut", uint32(1), "outputs/final", int64(1024), "abc", out.Media, "pending_publish", int64(11), now, now).
+		WithArgs(out.Name, "", "ready", now, int64(7), 1, nil, int64(42), int64(9), int64(77), int64(3), "basic_cut", uint32(1), "outputs/final", int64(1024), "abc", out.Media, "pending_publish", int64(11), now, now).
 		WillReturnResult(sqlmock.NewResult(55, 1))
 	mock.ExpectExec("UPDATE composite_outputs SET file_name").WithArgs(model.ComposeOutputFileName(out.Name, 55, ".mp4"), int64(55)).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("UPDATE compose_tasks SET status = 'success', error_code = '', error_message = ''").

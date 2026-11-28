@@ -244,6 +244,7 @@ func commitComposeOutput(db *gorm.DB, out model.CompositeOutput, outputKey strin
 			}
 		}
 		out.CreatedAt, out.UpdatedAt = now, now
+		out.Video = model.ComposeOutputVideo{Status: "ready", CheckedAt: &now}
 		if err := tx.Create(&out).Error; err != nil {
 			return err
 		}

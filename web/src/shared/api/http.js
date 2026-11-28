@@ -191,7 +191,7 @@ export function createApiClient({ base = '/api/v1', fetchImpl = globalThis.fetch
 
   return {
     get(path, params) { return request(path, { params }) },
-    getBinary(path) { return request(path, { binary: true }) },
+    getBinary(path, { signal } = {}) { return request(path, { binary: true, signal }) },
     stream(path, body, { signal, onEvent } = {}) { return request(path, { method: 'POST', body, stream: true, signal, onEvent }) },
     post(path, body) { return request(path, { method: 'POST', body }) },
     put(path, body) { return request(path, { method: 'PUT', body }) },

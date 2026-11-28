@@ -75,6 +75,7 @@ const state = reactive({
   targets: [],
   desiredQuantity: null,
   sourceAssetIds: [],
+  replicationId: null,
   creationKey: null,
   active: false,
   categoryAccountIds: {},
@@ -110,7 +111,7 @@ const plan = computed(() => props.db.plans.find((p) => p.id === state.planId));
 const allowedPlatforms = computed(() =>
   plan.value
     ? [...new Set(plan.value.targets.map((t) => t.platform))]
-    : props.preparationOnly ? ["百家号"] : platforms,
+    : state.replicationId ? [platform.value] : props.preparationOnly ? ["百家号"] : platforms,
 );
 const allowedCategories = computed(() =>
   plan.value
@@ -394,7 +395,7 @@ async function openCreation(source = null) {
     }
   }
   Object.assign(state, batchCreationDraft(source?.copyBatch), {
-    creationKey: crypto.randomUUID(), executionSettings: previewExecutionSettings(),
+    creationKey: crypto.randomUUID(), replicationId: null, executionSettings: previewExecutionSettings(),
   });
   if (props.preparationOnly) state.platforms = ["百家号"];
 
@@ -449,7 +450,7 @@ async function openBatch(batch) {
   sourceReturn.value=false;
   if (
     batch.planFrozenAt ||
-    (!batch.planReview && batch.phase === "内容预检通过") ||
+    (!batch.planReview && !batch.replicationId && batch.phase === "内容预检通过") ||
     batch.firstStartedAt ||
     batch.control === "已取消"
   )
@@ -457,7 +458,7 @@ async function openBatch(batch) {
   const saved = batch.draft;
   Object.assign(state, {
     mode: "批量发布",
-    step: props.preparationOnly || saved?.step < 2 ? 0 : saved?.step || 0,
+    step: batch.replicationId ? 2 : props.preparationOnly || saved?.step < 2 ? 0 : saved?.step || 0,
     platforms: [batch.platform],
     categories: batch.targets.filter((t) => t.count > 0).map((t) => t.category),
     assets: saved?.assets || batch.candidates?.map((r) => r.assetId) || [],
@@ -470,7 +471,8 @@ async function openBatch(batch) {
     sourcePlanId: batch.sourcePlanId || null,
     targets: copy(batch.targets),
     desiredQuantity: saved?.desiredQuantity ?? (batch.planId ? batch.targets.reduce((n,t)=>n+Number(t.count),0) : null),
-    sourceAssetIds: [],
+    sourceAssetIds: batch.replicationId ? [...(saved?.sourceAssetIds || [])] : [],
+    replicationId: batch.replicationId || null,
     returnURL: null,
     creationKey: saved?.creationKey || crypto.randomUUID(),
     active: true,
@@ -482,7 +484,7 @@ async function openBatch(batch) {
     taskIntervalSeconds: saved?.taskIntervalSeconds ?? batch.rules?.taskIntervalSeconds ?? 0,
   });
   state.rows.forEach(initCandidate);
-  if (batch.needsPreflight) {
+  if (batch.needsPreflight && !batch.replicationId) {
     state.step = 0;
     state.resourcesLocked = false;
   }
@@ -772,7 +774,7 @@ defineExpose({
   <ResourceOverlay
     :visible="visible"
     @update:visible="value => { if (!value) close(); }"
-    :title="state.batchId ? '编辑发布批次' : '新建发布批次'"
+    :title="state.replicationId ? '核对复刻发布内容' : state.batchId ? '编辑发布批次' : '新建发布批次'"
     page
     :back-label="sourceReturn ? '返回成片管理' : editingPlanBatch ? '返回发布计划' : '返回发布批次列表'"
     kind="drawer"
@@ -781,7 +783,10 @@ defineExpose({
     :busy="busy || contentBusy || (!!createdResult && !resultSaved)"
   >
     <div ref="root" class="batch-create">
-      <ResourceWizardSteps v-if="state.step < 4" class="batch-stagebar" :current="stage" :steps="stages.map(([title])=>({title}))" />
+      <ResourceWizardSteps v-if="state.step < 4 && !state.replicationId" class="batch-stagebar" :current="stage" :steps="stages.map(([title])=>({title}))" />
+      <ResourceNotice v-if="state.replicationId && state.step === 2">
+        逐条核对标题、封面、创作声明和平台字段。合适的内容可以直接保存并确认。发布平台、类目、账号和成片在此只读。
+      </ResourceNotice>
       <t-alert
         v-if="errors.length"
         theme="warning"
@@ -803,7 +808,7 @@ defineExpose({
           <div class="batch-section-body">
             <div class="batch-form-grid batch-scope-grid">
               <label data-field="batch-name"><span><em>*</em> 批次名称</span><t-input v-model="state.name" :status="nameError ? 'error' : undefined" placeholder="请输入批次名称" :maxlength="60" /><small v-if="nameError" class="batch-field-error" role="alert">请输入批次名称</small></label>
-              <label><span><em>*</em> 发布平台</span><t-select :popup-props="{ attach: 'body', zIndex: 5500 }" :value="platform" :options="allowedPlatforms.map(p => ({label:p,value:p}))" placeholder="选择一个平台" :disabled="!!state.planId" @change="changePlatform" aria-label="批次发布平台" /></label>
+              <label><span><em>*</em> 发布平台</span><t-select :popup-props="{ attach: 'body', zIndex: 5500 }" :value="platform" :options="allowedPlatforms.map(p => ({label:p,value:p}))" placeholder="选择一个平台" :disabled="!!state.planId || !!state.replicationId" @change="changePlatform" aria-label="批次发布平台" /></label>
             </div>
             <div class="batch-category-field"><label><span><em>*</em> 发布类目</span></label><t-checkbox-group v-model="state.categories" :disabled="!!state.planId"><t-checkbox v-for="c in allowedCategories" :key="c" :value="c" class="batch-category-chip">{{ c }}</t-checkbox></t-checkbox-group></div>
           </div>
@@ -1023,6 +1028,7 @@ defineExpose({
         ref="contentRef"
         :rows="state.rows"
         :db="db"
+        :replication="Boolean(state.replicationId)"
         @preview="emit('preview', $event)"
         @working="contentBusy = $event"
       />
@@ -1068,7 +1074,7 @@ defineExpose({
           >{{ state.batchId ? "保存" : "保存草稿" }}</t-button
         ><t-button
           v-if="
-            state.step === 3 || (preparationOnly && state.step === 2)
+            state.step === 3 || (preparationOnly && state.step === 2 && !state.replicationId)
           "
           variant="outline"
           @click="back"
@@ -1094,7 +1100,7 @@ defineExpose({
           @click="create"
           >{{ preparationOnly ? (state.batchId ? "保存修改" : "保存批次") : "创建批次" }}</t-button
         ><t-button v-if="canStartPreparation && state.step === 3" theme="primary" :loading="busy"
-          :disabled="contentBusy" @click="savePreparation(true)">{{ state.batchId ? "开始发布" : "创建并发布" }}</t-button
+          :disabled="contentBusy || (!!state.replicationId && !!issues.length)" @click="savePreparation(true)">{{ state.batchId ? "开始发布" : "创建并发布" }}</t-button
         ></template
       ></template
     >

@@ -430,6 +430,24 @@ func (s *Service) Resource(ctx context.Context, token string, download bool) (st
 	return s.Objects.PresignGet(ctx, f.ObjectKey, s.GrantTTL)
 }
 
+// OpenImage reads a validated raster resource using its existing access token.
+func (s *Service) OpenImage(ctx context.Context, token string) (model.File, io.ReadCloser, error) {
+	f, err := s.ResolveToken(ctx, token)
+	if err != nil {
+		return f, nil, err
+	}
+	switch f.ContentType {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+	default:
+		return f, nil, ErrInvalid
+	}
+	if f.Type != "image" || f.SizeBytes <= 0 || f.SizeBytes > s.MaxBytes {
+		return f, nil, ErrInvalid
+	}
+	body, err := s.Objects.Open(ctx, f.ObjectKey)
+	return f, body, err
+}
+
 // SavedReference reads an authorized saved reference without signing or object I/O.
 func (s *Service) SavedReference(id int64) (model.File, error) {
 	f, err := s.Repo.Find(id)

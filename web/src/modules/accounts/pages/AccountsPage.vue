@@ -380,10 +380,10 @@ async function checkFromRow(account) {
   currentCheckingId.value = account.id
   try {
     const service = await desktopLocalAgentService()
-    const updated = await runSingleAccountCheck(account, service)
+    const { updated, message } = await runSingleAccountCheck(account, service)
     const idx = accounts.value.findIndex(a => a.id === account.id)
     if (idx >= 0) accounts.value[idx] = { ...accounts.value[idx], ...updated }
-    feedback.toast.success(`检查完成：${loginStatusText(updated.platform_login_status)}`)
+    feedback.toast.success(message)
     await loadAccounts()
   } catch (e) {
     // 单账号检查失败：行状态置「检查失败」+ 打开详情展示失败原因（不使用页面级横幅）
@@ -626,6 +626,7 @@ async function runSingleAccountCheck(account, service) {
     localResult = await service.accountCheck({
       operationId: start.operation_id,
       bitProfileId: start.bit_profile_id,
+      mediaAccountId: start.account_id || account.id,
       platform: start.platform,
       expectedPlatformAccountId: start.expected_platform_account_id || "",
     })
@@ -640,7 +641,7 @@ async function runSingleAccountCheck(account, service) {
     }
     throw error
   }
-  return accountClient.submitCheckResult(account.id, {
+  const updated = await accountClient.submitCheckResult(account.id, {
     operation_id: start.operation_id,
     execution_status: "completed",
     platform_account_id: localResult.platform_account_id,
@@ -649,7 +650,11 @@ async function runSingleAccountCheck(account, service) {
     platform_login_status: localResult.login_status,
     message: localResult.message,
     check_items: localResult.check_items || [],
+    ...(localResult.verified_cookies?.length ? { verified_cookies: localResult.verified_cookies } : {}),
   })
+  const message = `检查完成：${loginStatusText(updated.platform_login_status)}`
+  const sync = localResult.login_status === 'normal' && updated.platform_login_status === 'normal'
+  return { updated, message: sync ? `${message} · 云端${localResult.verified_cookies?.length ? '已同步' : '未同步'} · 本机${localResult.session_cache_saved ? '已同步' : '未同步'}` : message }
 }
 
 async function openCookieDialog(account) {
@@ -762,9 +767,9 @@ async function runBatchCheck({ retryFailedOnly = false } = {}) {
       item.status = "processing"
       item.message = "正在检查账号"
       try {
-        const updated = await runSingleAccountCheck(item.account, service)
+        const { updated, message } = await runSingleAccountCheck(item.account, service)
         item.status = "success"
-        item.message = `检查完成：${loginStatusText(updated.platform_login_status)}`
+        item.message = message
         item.account = { ...item.account, ...updated }
       } catch (e) {
         item.status = "failed"

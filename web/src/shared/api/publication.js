@@ -5,6 +5,7 @@ export function createPublicationClient({
 } = {}) {
   const api = createApiClient({ base, fetchImpl: fetch });
   return {
+    platformRules: () => api.get("/publication/platform-rules"),
     generate: (input, options) => api.stream("/publication/generate", input, options),
     list: (params) => api.get("/publication", params),
     outputs: (params) => api.get("/publication/output", params),
@@ -13,6 +14,7 @@ export function createPublicationClient({
     findByRequest: (requestKey) => api.get("/publication/request", { request_key: requestKey }),
     create: (input) => api.post("/publication", input),
     start: (id, input) => api.post(`/publication/${id}/start`, input),
+    recheck: (id, input) => api.post(`/publication/${id}/check`, input),
     resolve: (id, input) => api.post(`/publication/${id}/resolve`, input),
     retry: (id, input) => api.post(`/publication/${id}/retry`, input),
     cancel: (id, input) => api.post(`/publication/${id}/cancel`, input),

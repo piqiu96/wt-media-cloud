@@ -10,7 +10,7 @@ export const previewExecutionSettings = () => ({
 
 export function preparationRecord(state, { id, actor, existing, executionReview = false, now = new Date().toISOString() }) {
   const settings = state.executionSettings;
-  if (!state.name.trim() || state.platforms[0] !== "百家号" || !state.categories.length)
+  if (!state.name.trim() || (!state.replicationId && state.platforms[0] !== "百家号") || (state.replicationId && state.platforms.length !== 1) || !state.categories.length)
     throw Error("请填写批次名称并添加目标类目。");
   if (!Number.isSafeInteger(settings.concurrency) || settings.concurrency < 1 ||
       !Number.isSafeInteger(settings.groupInterval) || settings.groupInterval < 0 ||

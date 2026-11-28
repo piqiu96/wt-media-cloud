@@ -107,7 +107,7 @@
 
   const reports = [
     {
-      id:'page-materials', code:'01', name:'素材库', route:'materials', status:'已优化基线 · 本轮复核',
+      id:'page-materials', code:'01', name:'素材库', route:'/example/operations/production/materials', status:'已优化基线 · 本轮复核',
       purpose:'判断内容是否值得选入个人工作集；团队使用作为参考，不代表素材被独占。',
       scenes:[['列表与筛选',libraryList,'宽表保留完整字段。加入状态、我的使用与团队使用是三个独立事实；加入动作在列表完成。'],['只读详情',libraryDetail,'小封面＋基本信息＋内容表现＋使用情况＋视频文件；不放固定 Footer，不在详情触发下载。'],['批量加入结果',libraryResult,'新增、恢复、跳过、失败分别计数；重试只处理失败，不重做成功项。']],
       current:'13 个业务字段、平台及类目多选、角色默认范围、只读详情与批量加入已接入当前原型。加入仅维护个人关系。',
@@ -126,7 +126,7 @@
       focus:'如需补充，请优先指出“加入／我的使用／团队使用”的业务含义是否仍有歧义；本页暂不扩大功能范围。'
     },
     {
-      id:'page-mine',code:'02',name:'我的素材',route:'mine',status:'已优化基线 · 本轮复核',
+      id:'page-mine',code:'02',name:'我的素材',route:'/example/operations/production/mine',status:'已优化基线 · 本轮复核',
       purpose:'整理当前个人工作集，了解视频准备及本机文件情况；素材制作资格不以手工下载为前提。',
       scenes:[['列表与视频状态',mineList,'可用不等于当前设备已有文件；本机下载失败但云端可用时，仍可用于合成。'],['详情与本机文件',mineDetail,'视频状态与云端链接并排，本机位置独立；详情无下载按钮，演示只预览文件夹位置。'],['混合下载结果',mineDownload,'已有本机文件或进行中下载跳过；部分失败只重试失败项，成功项不回滚。']],
       current:'14 个业务字段、五种视频状态、个人列表默认未使用、列表下载、移出、当前用户与演示设备隔离已接入。',
@@ -146,7 +146,7 @@
       focus:'本页继续作为已优化基线；请补充真实下载场景和移出规则中的遗漏，不重新拆出第三套素材状态。'
     },
     {
-      id:'page-strategies',code:'03',name:'合成策略 · 列表与详情',route:'strategies',status:'现有能力保留 · 信息层级待优化',
+      id:'page-strategies',code:'03',name:'合成策略 · 列表与详情',route:'/example/operations/production/strategies',status:'现有能力保留 · 信息层级待优化',
       purpose:'管理可复用的制作配置与规则执行计划，看懂策略产生了哪些任务、为什么跳过素材。',
       scenes:[['策略列表',strategyList,'列表只保留执行时间、上限及产出摘要；完整规则进入详情。立即执行继续直接使用已保存配置。'],['策略信息',strategyDetail,'默认成片设置、执行设置与选材条件分区阅读。D1 已确认，但规则解释器仍需修改。'],['一次运行的结果',strategyRun,'候选／选入按素材计，创建按任务计；示例中 3 条素材预计 9 条任务，8 条创建成功、1 条失败。']],
       current:'已有列表、详情、策略信息／运行记录、启停、编辑、复制和立即执行。立即执行已按此前人工反馈取消参数窗及确认窗。',
@@ -167,7 +167,7 @@
       focus:'本页重点评审：列表摘要是否够用、运行结果是否能解释运营问题；D1／D2 不重复决策。'
     },
     {
-      id:'page-strategy-editor',code:'04',name:'合成策略 · 新建与编辑',route:'strategies',status:'配置结构沿用 · 规则与预览为建议',
+      id:'page-strategy-editor',code:'04',name:'合成策略 · 新建与编辑',route:'/example/operations/production/strategies',status:'配置结构沿用 · 规则与预览为建议',
       purpose:'一次维护可复用的默认成片设置、自动选材条件与执行计划；改策略只影响未来任务。',
       scenes:[['四区配置表单',strategyEditor,'基本信息 → 默认成片设置 → 执行设置 → 选材条件。模板决定参数，份数、平台与设置名称分开。'],['只读候选预览',strategyPreview,'新增建议：解释当前表单草稿的规则结果，明确未保存；不成为立即执行的必经步骤，也不产生业务副作用。']],
       current:'已有基本信息、成片设置、执行设置和条件组；设置支持增删排序。编辑现有类目、模板与团队只读。',
@@ -188,7 +188,7 @@
       focus:'请集中补充模板参数的实际约束、规则逻辑与复制默认停用是否合适。任务中的可调整字段以模板声明为准，固定参数禁用。'
     },
     {
-      id:'page-compose-create',code:'05',name:'新增合成任务与素材选择器',route:'tasks',status:'工作台已接入 · D2／D3 待完整核对',
+      id:'page-compose-create',code:'05',name:'新增合成任务与素材选择器',route:'/example/operations/production/tasks',status:'工作台已接入 · D2／D3 待完整核对',
       purpose:'在一个连续流程选定本次素材与参数，提交前知道会生成多少任务、哪些需要等待。',
       scenes:[['四段创建流程',createTask,'沿用已接入工作台的四段流程。示意中的“创建任务”为建议用词；当前原型按钮仍为“保存”。'],['素材选择器',createPicker,'同类目内支持我的素材／素材库，跨页保留与去重；确认选用才加入任务负责人个人素材并准备。'],['人工再次制作',createAgain,'D2 已确认：人工明确确认后创建新任务。此确认与技术重试、防重复点击分别处理。']],
       current:'类目→策略→素材→本次设置已接入；任务名称当前必填，参数可调且不回写策略。选用库素材会加入负责人工作集并开始演示准备。',
@@ -210,7 +210,7 @@
       focus:'本页已有基础体验，请补充实际必填项、单次参数覆盖范围与提交后希望看到的结果位置；D2／D3 沿用已确认方案。'
     },
     {
-      id:'page-tasks',code:'06',name:'合成任务 · 列表、详情与恢复',route:'tasks',status:'已有分组基础 · 状态与恢复待细评',
+      id:'page-tasks',code:'06',name:'合成任务 · 列表、详情与恢复',route:'/example/operations/production/tasks',status:'已有分组基础 · 状态与恢复待细评',
       purpose:'先看一次制作的整体进度，再定位单条问题；处理失败时不重做已经成功的内容。',
       scenes:[['本次制作视图',taskList,'当前视图为任务批次，行内仅详情，进入后查看全局进度。成功数、结束数与待处理分别表达，全部结束不等于全部成功。'],['单条任务详情',taskDetail,'先状态与下一步，再任务信息和配置快照，成片只在生成结果出现。重试动作以原型评审后的权限为准。'],['逐次执行记录',taskLogs,'按尝试次数保留记录；没有历史步骤就说明缺失，不补造固定的准备成功日志。']],
       current:'默认按创建批次分组，另有全部任务；已有 pending／running／success／failed／cancelled、详情、失败重试及模拟完成／取消。',
@@ -232,7 +232,7 @@
       focus:'本页需要集中补充：普通运营是否可以重试、取消后如何继续、何种情况下需要人工核对。当前能力与本轮建议已分开，未擅自改权限。'
     },
     {
-      id:'page-outputs',code:'07',name:'成片管理',route:'outputs',status:'素材聚合已修正 · 待人工体验',
+      id:'page-outputs',code:'07',name:'成片管理',route:'/example/operations/production/outputs',status:'素材聚合已修正 · 待人工体验',
       purpose:'找到真实生成的文件，预览、下载或带入发布；能追溯制作来源，避免把下载和发布当成同一状态。',
       scenes:[['成片批次',outputList,'默认成片批次按素材 ID 汇总跨策略、跨任务批次的产出。详情看来源、平台及视频状态，不单列本机下载情况。'],['成片详情',outputDetail,'基本信息、视频信息、制作来源和发布情况四区；不显示视频占位，元数据未知显示 —。'],['批量发布衔接',outputPublish,'多个共同平台时明确选择，不静默取第一个；无共同平台保留选择，让运营按平台拆分。']],
       current:'已实施素材 ID 聚合的成片批次与逐个文件的成片列表，详情保留真实任务来源，下载按人和设备隔离。',
@@ -258,13 +258,13 @@
   const ids = reports.map(p => p.id);
   window.OPSProductionReview = {ids, title:'内容生产逐页产品与交互评审', revision:'2026-11-04-production-book'};
   document.body.classList.add('production-book');
-  document.querySelector('.review-header').innerHTML = '<div><strong>内容生产 · 产品与交互评审</strong><small>2026-11-04 · 页面示意＋详细报告 · 待人工评审</small></div><nav class="review-actions"><a href="#page-review">评审总览</a><a href="#global-review">集中补充意见</a><a href="index.html#tasks" target="_blank" rel="noopener">打开当前原型 ↗</a></nav>';
+  document.querySelector('.review-header').innerHTML = '<div><strong>内容生产 · 产品与交互评审</strong><small>2026-11-04 · 页面示意＋详细报告 · 待人工评审</small></div><nav class="review-actions"><a href="#page-review">评审总览</a><a href="#global-review">集中补充意见</a><a href="/example/operations/production/tasks" target="_blank" rel="noopener">打开当前原型 ↗</a></nav>';
   document.querySelector('[data-page-toc]').innerHTML = '<div class="pb-brand"><b>内容生产评审书</b><span>先阅读完整方案，再集中补充。<br>原型通过后才回写产品文档。</span></div><a href="#page-review">00　整体逻辑与评审说明</a>' + reports.map(p => '<a href="#' + p.id + '">' + p.code + '　' + E(p.name) + '</a>').join('') + '<a href="#global-review">08　集中评审与补充</a><div class="pb-nav-foot">大图是页面方案示意，操作体验请打开当前原型。<br><br><a href="review.html#page-review">完整模块与历史评审 ↗</a><a href="design/content-production.md" target="_blank" rel="noopener">内容生产工作稿 ↗</a></div>';
 
   function pageHeading(p, index) {
     const previous = index ? reports[index - 1] : null;
     const next = reports[index + 1];
-    return '<div class="pb-heading"><div><div class="pb-kicker">CONTENT PRODUCTION / ' + p.code + ' OF 07</div><h2>' + p.code + ' · ' + E(p.name) + '</h2><p>' + E(p.purpose) + '</p></div><nav class="pb-pager"><a href="#' + (previous?.id || 'page-review') + '">‹ 上一页</a><a href="#' + (next?.id || 'global-review') + '">下一页 ›</a></nav></div><div class="pb-status"><span class="pb-pill">' + E(p.status) + '</span><span class="pb-pill proposal">方案示意 · 不代表已实施</span><a href="index.html#' + p.route + '" target="_blank" rel="noopener">打开当前可交互原型 ↗</a></div>';
+    return '<div class="pb-heading"><div><div class="pb-kicker">CONTENT PRODUCTION / ' + p.code + ' OF 07</div><h2>' + p.code + ' · ' + E(p.name) + '</h2><p>' + E(p.purpose) + '</p></div><nav class="pb-pager"><a href="#' + (previous?.id || 'page-review') + '">‹ 上一页</a><a href="#' + (next?.id || 'global-review') + '">下一页 ›</a></nav></div><div class="pb-status"><span class="pb-pill">' + E(p.status) + '</span><span class="pb-pill proposal">方案示意 · 不代表已实施</span><a href="' + E(p.route) + '" target="_blank" rel="noopener">打开当前可交互原型 ↗</a></div>';
   }
   function frame(p) {
     return '<div class="pb-frame"><div class="pb-frame-head"><div class="pb-scenes" role="group" aria-label="页面场景">' + p.scenes.map((s,i) => '<button type="button" data-pb-scene="' + i + '" aria-pressed="' + (i===0) + '">' + E(s[0]) + '</button>').join('') + '</div><div class="pb-frame-tools"><a href="#report-' + p.id + '">阅读详细报告 ↓</a><button type="button" class="pb-size" data-pb-size>实际尺寸</button></div></div><div class="pb-art-wrap"><div class="pb-art" role="img" aria-label="' + E(p.name + ' · ' + p.scenes[0][0] + '页面方案示意') + '">' + p.scenes[0][1]() + '</div></div><div class="pb-caption" aria-live="polite"><b>' + E(p.scenes[0][0]) + '：</b>' + E(p.scenes[0][2]) + '</div></div>';

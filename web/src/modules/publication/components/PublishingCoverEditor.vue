@@ -13,6 +13,7 @@ const props = defineProps({
   category: String,
   disabled: Boolean,
   batchSettings: Boolean,
+  cropExisting: Boolean,
   groupName: { type: String, default: "publication" },
 });
 const emit = defineEmits([
@@ -22,6 +23,8 @@ const emit = defineEmits([
   "use-output",
 ]);
 const client = createImageClient();
+const outputMatches = computed(() => coverMatchesRatio(props.output?.thumbnail, ...props.aspect));
+const canCropOutput = computed(() => props.cropExisting && !!props.output?.thumbnail?.resource_path && !outputMatches.value);
 const templates = ref([]),
   templateSearch = ref(""),
   templatePage = ref(0),
@@ -296,9 +299,9 @@ onBeforeUnmount(() => {
       <div v-if="!batchSettings" class="publication-cover-image-actions">
         <t-button
           variant="outline"
-          :disabled="disabled || !output?.thumbnail?.file_id || !coverMatchesRatio(output.thumbnail,...aspect)"
+          :disabled="disabled || !output?.thumbnail?.file_id || (!outputMatches && !canCropOutput)"
           @click="emit('use-output')"
-          >使用成片封面</t-button
+          >{{ canCropOutput ? "裁剪成片封面" : "使用成片封面" }}</t-button
         ><t-button
           variant="outline"
           :disabled="disabled"

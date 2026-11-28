@@ -12,6 +12,7 @@ import (
 	hertzapp "github.com/cloudwego/hertz/pkg/app"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identityservice "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	accountservice "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
 	api "github.com/wt-media/wt-media-cloud/internal/shared/api"
 )
@@ -43,6 +44,7 @@ type accountCheckResultRequest struct {
 	PlatformLoginStatus accountservice.PlatformLoginStatus `json:"platform_login_status"`
 	Message             string                             `json:"message"`
 	LastCheckItems      []accountservice.AccountCheckItem  `json:"check_items"`
+	VerifiedCookies     json.RawMessage                    `json:"verified_cookies,omitempty"`
 }
 
 func CreateMediaAccount(ctx context.Context, c *hertzapp.RequestContext) {
@@ -188,6 +190,24 @@ func StartMediaAccountCheck(ctx context.Context, c *hertzapp.RequestContext) {
 		return
 	}
 	api.Created(c, start)
+}
+func AuthorizeAgentAccountCheck(_ context.Context, c *hertzapp.RequestContext) {
+	auth, ok := localagent.AgentAuthFrom(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		OperationID string `json:"operation_id"`
+	}
+	if !api.DecodeJSON(c, &request) {
+		return
+	}
+	scope, err := accountservice.AuthorizeLocalAccountCheck(auth.User, c.Param("account_id"), request.OperationID)
+	if err != nil {
+		writeMediaAccountError(c, err)
+		return
+	}
+	api.Success(c, scope)
 }
 func ApplyMediaAccountCheckResult(ctx context.Context, c *hertzapp.RequestContext) {
 	actor, ok := middleware.AuthenticateRequest(c)

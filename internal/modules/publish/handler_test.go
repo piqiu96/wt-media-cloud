@@ -44,7 +44,7 @@ func TestPublicationRoutesAndContractRequireSession(t *testing.T) {
 			}
 		}
 	}
-	if count != 14 {
+	if count != 16 {
 		t.Fatalf("route/contract count=%d", count)
 	}
 	for _, action := range []string{"execute", "authorize"} {
@@ -111,7 +111,7 @@ func TestPublicationAgentRoutesRequireBearer(t *testing.T) {
 	if e = yaml.Unmarshal(raw, &doc); e != nil {
 		t.Fatal(e)
 	}
-	if len(doc.Paths) != 8 {
+	if len(doc.Paths) != 9 {
 		t.Fatalf("agent route count=%d", len(doc.Paths))
 	}
 	for path, methods := range doc.Paths {

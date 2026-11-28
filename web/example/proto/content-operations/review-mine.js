@@ -3,7 +3,7 @@
   const section=document.getElementById('page-mine');if(!section)return;
   const note=document.createElement('div');note.className='review-note';note.innerHTML=`
   <strong>2026-11-04 · 我的素材公共规范对齐已接入，待人工评审。</strong>
-  <p><a href="index.html#mine" target="_blank" rel="noopener">打开我的素材原型 ↗</a> · 以本区为当前方案，下方旧版描述仅作历史对照。</p>
+  <p><a href="/example/operations/production/mine" target="_blank" rel="noopener">打开我的素材原型 ↗</a> · 以本区为当前方案，下方旧版描述仅作历史对照。</p>
   <h3>页面定位与字段</h3><p>个人关注的素材集合，支持下载、移出与恢复，在合成任务中选用。保留我的使用、团队使用情况及平台字段；不展示完整合成历史，不增加通用创建合成任务入口。</p>
   <p>14 个业务字段：素材 ID → 平台 → 平台作品 ID → 素材信息 → 类目 → 发布时间 → 内容表现 → 视频状态 → 我的使用 → 团队使用情况 → 加入时间 → 入库时间 → 操作人 → 操作。</p>
   <h3>视频状态与下载</h3><table><thead><tr><th>状态</th><th>含义与操作</th></tr></thead><tbody>

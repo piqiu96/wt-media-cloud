@@ -221,7 +221,7 @@ type CompositeOutput struct {
 	SettingKey    string                  `json:"setting_key" gorm:"-"`
 	SettingName   string                  `json:"setting_name" gorm:"-"`
 	Platforms     []string                `json:"platforms" gorm:"-"`
-	Video         ComposeOutputVideo      `json:"video" gorm:"-"`
+	Video         ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
 	Actions       ComposeOutputActions    `json:"actions" gorm:"-"`
 
 	ID              int64                     `json:"id"`

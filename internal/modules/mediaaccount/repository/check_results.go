@@ -20,7 +20,7 @@ func startCheck(db *gorm.DB, record model.AccountRecord) error {
 	return nil
 }
 
-// CompleteCheck never rewrites credentials, categories, enabled or remarks.
+// CompleteCheck may update the verified current credential under the same check guard.
 func CompleteCheck(record model.AccountRecord) error { return completeCheck(database.DB(), record) }
 func completeCheck(db *gorm.DB, record model.AccountRecord) error {
 	var identity any
@@ -31,7 +31,16 @@ func completeCheck(db *gorm.DB, record model.AccountRecord) error {
 		}
 		identity = string(b)
 	}
-	n, err := execSQL(db, `UPDATE media_accounts SET platform_account_id=?, platform_name=?, platform_avatar_url=?, identification_status=?, platform_login_status=?, last_check_at=?, last_check_items=?, last_check_status=?, last_check_message=?, last_check_identity=?, updated_at=? WHERE id=? AND user_id=? AND check_operation_id=? AND check_profile_id=browser_profile_id AND last_check_status='running'`, nullIfEmpty(record.PlatformAccountID), nullIfEmpty(record.PlatformName), nullIfEmpty(record.PlatformAvatarURL), record.IdentificationStatus, record.PlatformLoginStatus, record.LastCheckAt, marshalLastCheckItems(record.LastCheckItems), record.LastCheckStatus, nullIfEmpty(record.LastCheckMessage), identity, record.UpdatedAt, record.ID, record.UserID, record.CheckOperationID)
+
+	query := `UPDATE media_accounts SET platform_account_id=?, platform_name=?, platform_avatar_url=?, identification_status=?, platform_login_status=?, last_check_at=?, last_check_items=?, last_check_status=?, last_check_message=?, last_check_identity=?, updated_at=?`
+	args := []any{nullIfEmpty(record.PlatformAccountID), nullIfEmpty(record.PlatformName), nullIfEmpty(record.PlatformAvatarURL), record.IdentificationStatus, record.PlatformLoginStatus, record.LastCheckAt, marshalLastCheckItems(record.LastCheckItems), record.LastCheckStatus, nullIfEmpty(record.LastCheckMessage), identity, record.UpdatedAt}
+	if record.CheckVerifiedCookie != "" {
+		query += `, active_cookie=?, cookie_status='active', cookie_updated_at=?`
+		args = append(args, record.CheckVerifiedCookie, record.LastCheckAt)
+	}
+	query += ` WHERE id=? AND user_id=? AND check_operation_id=? AND check_profile_id=browser_profile_id AND last_check_status='running'`
+	args = append(args, record.ID, record.UserID, record.CheckOperationID)
+	n, err := execSQL(db, query, args...)
 	if duplicateKey(err) {
 		return model.ErrProfilePlatformTaken
 	}

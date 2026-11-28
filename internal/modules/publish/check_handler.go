@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
@@ -113,4 +114,51 @@ func ObservePublication(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	api.Success(c, v)
+}
+
+func RecheckPublication(_ context.Context, c *app.RequestContext) {
+	actor, ok := middleware.AuthenticateRequest(c)
+	if !ok {
+		return
+	}
+	id, err := taskID(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var in struct {
+		Revision uint64 `json:"expected_revision,string"`
+	}
+	if err = decode(c, &in); err != nil {
+		fail(c, err)
+		return
+	}
+	v, err := service.RequestPublicCheck(actor, id, in.Revision)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	api.Success(c, v)
+}
+
+func ReportCheckProgress(_ context.Context, c *app.RequestContext) {
+	id, err := taskID(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var in model.PublicCheckProgress
+	if err = decode(c, &in); err != nil {
+		fail(c, err)
+		return
+	}
+	actor, ok := checkActor(c, true)
+	if !ok {
+		return
+	}
+	if err = service.ExecutionStore().ReportPublicCheckProgress(actor, id, in); err != nil {
+		fail(c, err)
+		return
+	}
+	api.Success(c, nil)
 }

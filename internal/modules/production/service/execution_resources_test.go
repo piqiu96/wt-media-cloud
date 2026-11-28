@@ -11,6 +11,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/compose"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/executor"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
+	"github.com/wt-media/wt-media-cloud/internal/modules/production/repository"
 	slices "github.com/wt-media/wt-media-cloud/internal/modules/slicelibrary/model"
 	"io"
 	"os"
@@ -148,30 +149,32 @@ type manifestMemory struct {
 	owned bool
 }
 
-func (m *manifestMemory) FreezeComposeManifest(_ int64, _ int64, _ int, raw json.RawMessage) (json.RawMessage, error) {
+func (m *manifestMemory) FreezeComposeManifest(_ int64, _ int64, _ int, raw json.RawMessage) error {
 	if !m.owned {
-		return nil, errManifestLeaseLost
+		return errManifestLeaseLost
 	}
 	if m.raw == nil {
 		m.raw = append(json.RawMessage(nil), raw...)
 	}
-	return m.raw, nil
+	if !sameJSON(m.raw, raw) {
+		return repository.ErrComposeManifestChanged
+	}
+	return nil
 }
 func TestManifestRequiresCurrentLeaseAndReusesFirstFacts(t *testing.T) {
 	m := &manifestMemory{owned: true}
 	task := model.ComposeTask{ID: 1, AttemptCount: 1}
 	first := executionManifest{Version: 1, Timeline: json.RawMessage(`{"duration":20}`)}
-	got, err := freezeManifest(context.Background(), m, task, 9, first)
-	if err != nil || string(got.Timeline) != string(first.Timeline) {
-		t.Fatalf("got=%+v err=%v", got, err)
+	if err := freezeManifest(context.Background(), m, task, 9, first); err != nil {
+		t.Fatal(err)
 	}
 	first.Timeline = json.RawMessage(`{"duration":21}`)
-	if _, err = freezeManifest(context.Background(), m, task, 9, first); err == nil {
-		t.Fatal("replaced first timeline")
+	if err := freezeManifest(context.Background(), m, task, 9, first); !errors.Is(err, repository.ErrComposeManifestChanged) {
+		t.Fatalf("changed timeline not rejected: %v", err)
 	}
 	m.owned = false
-	if _, err = freezeManifest(context.Background(), m, task, 9, first); err == nil {
-		t.Fatal("lost lease accepted")
+	if err := freezeManifest(context.Background(), m, task, 9, first); !errors.Is(err, errManifestLeaseLost) {
+		t.Fatalf("lost lease not rejected: %v", err)
 	}
 }
 

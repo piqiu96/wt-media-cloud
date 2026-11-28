@@ -41,6 +41,7 @@ func TestLiveComposeManifestCreationAndLeaseFreeze(t *testing.T) {
 		t.Fatal(err)
 	}
 	donor.ID = 0
+	donor.BatchID = nil
 	donor.RequestKey = fmt.Sprintf("manifest124-%d", time.Now().UnixNano())
 	donor.RandomSeed = 0
 	donor.ExecutionManifest = nil
@@ -61,20 +62,25 @@ func TestLiveComposeManifestCreationAndLeaseFreeze(t *testing.T) {
 	if err = tx.Exec(`UPDATE compose_tasks SET status='running',claimed_node_id=99124,attempt_count=1,cancel_requested=0,lease_expires_at=DATE_ADD(NOW(),INTERVAL 5 MINUTE) WHERE id=?`, task.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	first := json.RawMessage(`{"version":1,"timeline":{"duration":49.2}}`)
-	got, err := freezeComposeManifest(tx, task.ID, 99124, 1, first)
-	if err != nil || !json.Valid(got) {
+	first := json.RawMessage(`{"version":1,"timeline":{"duration":119.99999999999999,"segments":[{"start":41.046112721713804}]}}`)
+	if err = freezeComposeManifest(tx, task.ID, 99124, 1, first); err != nil {
 		t.Fatal(err)
 	}
-	got, err = freezeComposeManifest(tx, task.ID, 99124, 1, json.RawMessage(`{"different":1}`))
-	if err != nil || string(got) == `{"different":1}` {
-		t.Fatalf("first facts replaced: %s %v", got, err)
+	if err = freezeComposeManifest(tx, task.ID, 99124, 1, first); err != nil {
+		t.Fatalf("MySQL JSON round-trip rejected the same timeline: %v", err)
 	}
-	if _, err = freezeComposeManifest(tx, task.ID, 99125, 1, first); !errors.Is(err, ErrComposeCommitLost) {
+	changed := json.RawMessage(`{"version":1,"timeline":{"duration":119.99999999999999,"segments":[{"start":41.046113}]}}`)
+	if err = freezeComposeManifest(tx, task.ID, 99124, 1, changed); !errors.Is(err, ErrComposeManifestChanged) {
+		t.Fatalf("changed timeline accepted: %v", err)
+	}
+	if err = freezeComposeManifest(tx, task.ID, 99124, 1, first); err != nil {
+		t.Fatalf("first facts were replaced: %v", err)
+	}
+	if err = freezeComposeManifest(tx, task.ID, 99125, 1, first); !errors.Is(err, ErrComposeCommitLost) {
 		t.Fatal("stale node accepted", err)
 	}
 	tx.Exec(`UPDATE compose_tasks SET cancel_requested=1 WHERE id=?`, task.ID)
-	if _, err = freezeComposeManifest(tx, task.ID, 99124, 1, first); !errors.Is(err, ErrComposeCommitLost) {
+	if err = freezeComposeManifest(tx, task.ID, 99124, 1, first); !errors.Is(err, ErrComposeCommitLost) {
 		t.Fatal("cancelled task accepted", err)
 	}
 }

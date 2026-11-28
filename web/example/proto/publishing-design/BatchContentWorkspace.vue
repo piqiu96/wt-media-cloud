@@ -27,6 +27,7 @@ import { feedback } from "../../../src/shared/ui/feedback/index.js";
 const props = defineProps({
   rows: { type: Array, required: true },
   db: { type: Object, required: true },
+  replication: Boolean,
 });
 const emit = defineEmits(["preview", "working"]);
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -265,23 +266,23 @@ async function renderEdit() {
     saving.value = false;
   }
 }
-async function saveEdit() {
+async function saveEdit(approve = true) {
   saving.value = true;
   editError.value = "";
   try {
     const row = editing.value, requested=JSON.stringify(row);
-    if (!isTemplateCover(row)) await inspectCoverImage(row.cover);
+    if (approve && !isTemplateCover(row)) await inspectCoverImage(row.cover);
     if(JSON.stringify(row)!==requested) {editError.value='内容已发生变化，请检查后重新保存';return;}
     const source=props.rows.find(item=>item.candidateId===row.candidateId);
     if(!source || JSON.stringify(source)!==editOriginal.value) {editError.value='原内容已变化，请关闭后重新编辑';return;}
-    if(!isTemplateCover(row))row.coverError='';
-    const { errors } = confirmContent(row, props.db);
-    if (errors.length) {
-      editError.value = errors.join("；");
-      return;
+    if (approve) {
+      if(!isTemplateCover(row))row.coverError='';
+      const { errors } = confirmContent(row, props.db);
+      if (errors.length) {
+        editError.value = errors.join("；");
+        return;
+      }
     }
-    row.contentApproved = true;
-    row.coverApproved = true;
     const current = props.rows.find((r) => r.candidateId === row.candidateId);
     if (!current) {
       editError.value = "该候选任务已移出，请关闭后重新选择。";
@@ -447,7 +448,11 @@ defineExpose({ edit });
         </section>
       </div>
     </div>
-    <template #footer><t-button variant="outline" theme="default" :disabled="saving" @click="closeEdit">取消</t-button><t-button :loading="saving" @click="saveEdit">保存</t-button></template>
+    <template #footer>
+      <t-button variant="outline" theme="default" :disabled="saving" @click="closeEdit">取消</t-button>
+      <t-button v-if="replication" variant="outline" :disabled="saving" @click="saveEdit(false)">仅保存</t-button>
+      <t-button :loading="saving" @click="saveEdit()">{{ replication ? '保存并确认' : '保存' }}</t-button>
+    </template>
   </ResourceOverlay>
 
 </template>

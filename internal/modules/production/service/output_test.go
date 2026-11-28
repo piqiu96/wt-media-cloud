@@ -40,6 +40,16 @@ func (s *outputMemoryStore) Find(id int64) (model.CompositeOutput, bool, error) 
 	return model.CompositeOutput{}, false, nil
 }
 
+func (s *outputMemoryStore) SaveVideoObservation(_ context.Context, id int64, key, status string, checkedAt time.Time) error {
+	for i := range s.outputs {
+		item := &s.outputs[i]
+		if item.ID == id && item.ObjectKey == key {
+			item.Video = model.ComposeOutputVideo{Status: status, CheckedAt: &checkedAt}
+		}
+	}
+	return nil
+}
+
 func (s *outputMemoryStore) Archive(id, _ int64, _ time.Time) (bool, error) {
 	s.archive = append(s.archive, repository.ComposeOutputFilter{})
 	if s.archiveBlocked {
@@ -466,6 +476,7 @@ func TestCreateOutputDownloadRefusesAdministratorBeforeAssetRead(t *testing.T) {
 func TestReadyOutputAdministratorDownloadActionIsUnavailable(t *testing.T) {
 	svc := NewComposeOutputService(&outputMemoryStore{}, &outputTraceFakes{}, &outputTraceFakes{}, &outputTraceFakes{}, &outputTaskFake{}, &outputLinkerFake{}, &stubTransfers{})
 	output := outputFixture(5)
+	output.Video.Status = "ready"
 	err := svc.decorateOutput(context.Background(), identity.PublicUser{ID: 1, Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}, &output)
 	if err != nil || output.Video.Status != "ready" || output.Actions.Download || output.Actions.DownloadReason == "" {
 		t.Fatalf("output=%+v err=%v", output, err)

@@ -2,7 +2,7 @@
 import { batchCreationDraft, migrateBatchCreationDrafts } from "./creationDrafts.js";
 import { validate, canRetry } from "./model.js";
 import { createPublication, takeBatchControl, awaitingPlanCheck } from "./relationships.js";
-import { executionExceptions, executionPause, profileOf, reconcileExecutionGroup } from "./batchExecutionSettings.js";
+import { executionExceptions, executionPause, profileOf, reconcileExecutionGroup, uidOf } from "./batchExecutionSettings.js";
 const copy = (x) => JSON.parse(JSON.stringify(x));
 export const rowsFor = (db, b) => db.tasks.filter((t) => t.batchId === b.id);
 export const formalBatch = (db, b) => !!b.preparationOnly || rowsFor(db, b).length > 0;
@@ -132,6 +132,7 @@ const actionLabels = {
 export function batchActionLabel(action, batch) {
   if (batch?.executionReview && action === "execute") return "开始发布";
   if (batch?.executionReview && action === "stop") return "终止发布";
+  if (batch?.replicationId && action === "configure") return "核对发布内容";
   if (batch?.planReview && action === "configure" && batch.phase !== "内容预检通过") return "去配置";
   return batch?.preparationOnly && action === "configure" ? "编辑配置" : actionLabels[action];
 }
@@ -210,13 +211,29 @@ export function batchTaskActions(db, b, t) {
   return [];
 }
 export function executionPreview(db, b, check = executionChecks) {
-  if (b.executionReview && !started(b)) return b.candidates.map(task => {
-    const errors = [...check(task, db)];
-    const account = db.accounts.find(item => item.id === task.accountId);
-    if (account?.ownerId !== b.ownerId) errors.push("只能使用批次所属运营本人的发布账号");
-    if (!profileOf(account)) errors.push("账号没有可用的浏览器环境");
-    return { task, errors };
-  });
+  if (b.executionReview && !started(b)) {
+    const replication = b.replicationId && db.operations?.replications?.find(item => item.id === b.replicationId);
+    const accounts = new Map(db.accounts.map(account => [account.id, account]));
+    const reference = accounts.get(replication?.referenceAccountId);
+    const counts = new Map();
+    if (b.replicationId) for (const row of b.candidates) {
+      const identity = uidOf(accounts.get(row.accountId));
+      counts.set(identity, (counts.get(identity) || 0) + 1);
+    }
+    return b.candidates.map((task, index) => {
+      const errors = [...check(b.replicationId && !task.candidateId ? { ...task, candidateId: task.key } : task, db)];
+      const account = accounts.get(task.accountId);
+      if (account?.ownerId !== b.ownerId) errors.push("只能使用批次所属运营本人的发布账号");
+      if (!profileOf(account)) errors.push("账号没有可用的浏览器环境");
+      if (b.replicationId) {
+        if (!replication?.publishAccountIds) errors.push("请回到复刻任务确认独立发布账号");
+        else if (replication.publishAccountIds[index] !== task.accountId) errors.push("发布账号已与复刻配置不一致，请回到复刻任务核对");
+        if (counts.get(uidOf(account)) > 1) errors.push("同一个平台账号在一次复刻中只能发布一条成片");
+        if (reference && uidOf(account) === uidOf(reference)) errors.push("参考作品的原发布账号不能用于本次复刻发布");
+      }
+      return { task, errors };
+    });
+  }
   return rowsFor(db, b)
     .filter((t) => t.status === "待执行" && !t.claimed)
     .map((t) => ({ task: t, errors: check(t, db) }));
@@ -294,6 +311,7 @@ export function runBatchCommand(
     if (state !== "未开始") throw Error("当前批次已启动或终止");
     const scope = startReviewScope(db, b, input.included, check);
     if (scope.signature !== input.scope) throw Error("候选或缺口已变化，批次仍保留为已保存未开始，请重新检查");
+    if (b.replicationId && scope.ready.length !== scope.preview.length) throw Error("请补齐并确认本次复刻的所有候选内容，再开始发布");
     if (!scope.ready.length) throw Error("没有可开始发布的候选，批次已保存未开始");
     if ((scope.shortfalls.some(item => item.shortfall) || scope.ready.length !== scope.preview.length) && !input.partial)
       throw Error("请确认本次发布范围与目标缺口");

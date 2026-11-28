@@ -88,11 +88,10 @@ async function removeDirectory(directory) {
 async function openDirectory(directory) {
   await run('open', () => service.openSaveDirectory(directory))
 }
-async function clean(target) {
-  const label = target === 'cache' ? '缓存' : logSource.find(item => item.source === target).label
-  if (!await feedback.confirmWarning({ title:`清理${label}？`, message: target === 'cache' ? '仅清理可再生缓存，保留素材和成片。' : '仅清理已轮转日志，保留正在写入的日志。', confirmText:'清理' })) return
-  await run(`clean-${target}`, async () => {
-    const report = target === 'cache' ? await service.cacheCleanup() : await service.logCleanup(target)
+async function cleanCache() {
+  if (!await feedback.confirmWarning({ title:'清理缓存？', message:'仅清理可再生缓存，保留素材和成片。', confirmText:'清理' })) return
+  await run('clean-cache', async () => {
+    const report = await service.cacheCleanup()
     const result = describeCleanup(report)
     cleanupResult.value = report.failures.length ? result : null
     if (!report.failures.length) feedback.toast.success(result.text)
@@ -176,8 +175,8 @@ onMounted(reload)
               <template #title-extra><div class="section-action actions"><span class="secondary">磁盘可用 {{ formatBytes(usage?.availableBytes) }}</span><t-button variant="text" :loading="usageLoading" :disabled="!!busy" @click="readUsage">刷新</t-button></div></template>
               <FeedbackAlert v-if="usageError" theme="error" :message="usageError" />
               <div class="storage-head"><span>内容</span><span>占用空间</span><span>操作</span></div>
-              <div class="storage-row"><span>缓存</span><span>{{ formatBytes(usage?.cacheBytes) }}</span><div class="actions"><t-button variant="text" :disabled="!!busy || !usage" @click="clean('cache')">清理</t-button></div></div>
-              <div v-for="tree in logSource" :key="tree.source" class="storage-row"><span>{{ tree.label }}</span><span>{{ formatBytes(usage?.logs.find(item => item.source === tree.source)?.bytes) }}</span><div class="actions"><t-button variant="text" @click="viewLogs(tree.source)">查看日志</t-button><t-button variant="text" :disabled="!!busy || !usage" @click="clean(tree.source)">清理</t-button></div></div>
+              <div class="storage-row"><span>缓存</span><span>{{ formatBytes(usage?.cacheBytes) }}</span><div class="actions"><t-button variant="text" :disabled="!!busy || !usage" @click="cleanCache">清理</t-button></div></div>
+              <div v-for="tree in logSource" :key="tree.source" class="storage-row"><span>{{ tree.label }}</span><span>{{ formatBytes(usage?.logs.find(item => item.source === tree.source)?.bytes) }}</span><div class="actions"><t-button variant="text" @click="viewLogs(tree.source)">查看日志</t-button></div></div>
               <FeedbackAlert v-if="cleanupResult" :theme="cleanupResult.theme" :message="cleanupResult.text"><template #description><pre class="result-detail">{{ cleanupResult.detail }}</pre></template></FeedbackAlert>
             </ResourceSection>
           </ResourceCard>

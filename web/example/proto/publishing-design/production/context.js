@@ -24,6 +24,8 @@ export function createProductionContext(C, services) {
  O.outputTitle=o=>[C.get('materials',o.materialId)?.title||'素材',C.get('tasks',o.taskId)?.version?.name||o.name].filter(Boolean).join(' · ');
  O.outputName=O.outputTitle;O.outputFilename=o=>[O.outputTitle(o),String(o.id)].join(' · ').replace(/[\\/:*?"<>|]/g,'_')+'.mp4';
  O.sync=()=>O.services.sync(C.db,O.actor);
+ O.replicationMaterials=()=>C.db.materials.filter(material=>material.cloudState==='ready').map(({ id, title, category })=>({ id, title, category }));
+ O.replicationStrategies=()=>C.db.strategies.filter(strategy=>strategy.enabled!==false).map(({ id, name, category })=>({ id, name, category }));
  O.publication=(id,platform)=>O.services.publication(id,platform);
  O.availability=(id,platform)=>{
    const o=C.get('outputs',id),p=O.publication(id,platform);

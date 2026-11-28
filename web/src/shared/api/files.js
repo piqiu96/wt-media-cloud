@@ -1,5 +1,11 @@
 import { cloudResourceURL, createApiClient } from './http.js'
 
+function resourcePath(file) {
+  const path = file?.resource_path
+  if (!/^\/api\/v1\/file-resources\/[a-f0-9]{64}$/.test(path)) throw new Error('文件链接无效')
+  return path
+}
+
 export function createFilesClient({ base = '/api/v1', fetch = globalThis.fetch } = {}) {
   const api = createApiClient({ base, fetchImpl: fetch })
   return {
@@ -18,9 +24,11 @@ export function createFilesClient({ base = '/api/v1', fetch = globalThis.fetch }
       if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.search || url.hash) throw new Error('文件链接无效')
       return url.href
     },
+    readImage(file, options) {
+      return api.getBinary(`${resourcePath(file).slice('/api/v1'.length)}/image`, options)
+    },
     resourceURL(file) {
-      if (!/^\/api\/v1\/file-resources\/[a-f0-9]{64}$/.test(file.resource_path)) throw new Error('文件链接无效')
-      return cloudResourceURL(file.resource_path, base)
+      return cloudResourceURL(resourcePath(file), base)
     },
   }
 }

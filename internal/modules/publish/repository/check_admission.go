@@ -59,6 +59,10 @@ func releaseCheckUse(tx *gorm.DB, use *model.ProfileUse, disposition string, has
 }
 
 func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.CheckClaimInput, now time.Time) (any, error) {
+	supported, valid := model.SupportedPublicationPlatforms(in.SupportedPlatforms)
+	if !valid {
+		return nil, ErrConflict
+	}
 	if actor.UserID <= 0 || actor.SessionID == "" {
 		return nil, ErrNotFound
 	}
@@ -98,6 +102,9 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				if e = releaseCheckUse(tx, &use, "not_opened", nil, now); e != nil {
 					return e
 				}
+				if e = stopReleasedManualCheck(tx, use); e != nil {
+					return e
+				}
 			}
 			if use.ReleasedAt != nil {
 				result = checkReleaseAck(use, true)
@@ -113,7 +120,7 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				return e
 			}
 			if v.Status != model.StatusReviewing || v.Revision != *use.CheckRevision ||
-				v.CurrentAttemptID == nil || *v.CurrentAttemptID != *use.AttemptID || v.CheckGeneration != *use.CheckGeneration || v.CheckStoppedAt != nil {
+				v.CurrentAttemptID == nil || *v.CurrentAttemptID != *use.AttemptID || v.CheckGeneration != *use.CheckGeneration || (v.CheckStoppedAt != nil && v.ManualCheckRequestedAt == nil) {
 				return ErrProfileUse
 			}
 			var a model.Attempt
@@ -157,8 +164,8 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				return errNoCheck
 			}
 			rows := []model.Task{}
-			query := tx.Where("operator_id=? AND status=? AND platform='baidu' AND next_check_at<=? AND check_stopped_at IS NULL AND accepted_at>?",
-				actor.UserID, model.StatusReviewing, now, now.Add(-publicCheckLifetime)).Where(`
+			query := tx.Where("operator_id=? AND status=? AND platform IN ? AND next_check_at<=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL) AND accepted_at>?",
+				actor.UserID, model.StatusReviewing, supported, now, now.Add(-publicCheckLifetime)).Where(`
 				NOT EXISTS (
 					SELECT 1 FROM publication_attempt a
 					JOIN publication_profile_use p
@@ -243,8 +250,8 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 }
 
 func eligibleCheck(v model.Task, user int64, now time.Time) bool {
-	return v.OperatorID == user && v.Status == model.StatusReviewing && v.Platform == "baidu" && v.CurrentAttemptID != nil &&
-		v.PlatformSubmissionID != nil && v.NextCheckAt != nil && !v.NextCheckAt.After(now) && v.CheckStoppedAt == nil &&
+	return v.OperatorID == user && v.Status == model.StatusReviewing && (v.Platform == "baidu" || v.Platform == "bilibili") && v.CurrentAttemptID != nil &&
+		v.PlatformSubmissionID != nil && v.NextCheckAt != nil && !v.NextCheckAt.After(now) && (v.CheckStoppedAt == nil || v.ManualCheckRequestedAt != nil) &&
 		v.AcceptedAt != nil && now.Before(v.AcceptedAt.Add(publicCheckLifetime))
 }
 func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, now time.Time) (model.Task, model.Attempt, error) {
@@ -268,7 +275,7 @@ func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, no
 	return v, a, nil
 }
 func checkClaim(v model.Task, a model.Attempt, use model.ProfileUse, replay bool) model.PublicCheckClaim {
-	return model.PublicCheckClaim{Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,
+	return model.PublicCheckClaim{IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,
 		BrowserFallbackAllowed: use.CheckBrowserFallbackAllowed, ReservationID: use.ID, ReservationState: "active", Replayed: replay}
 }
 func (s ExecutionStore) ReleasePublicCheck(actor model.CheckActor, task uint64, in model.PublicCheckRelease, now time.Time) (model.PublicCheckReleaseAck, error) {
@@ -294,8 +301,13 @@ func (s ExecutionStore) ReleasePublicCheck(actor model.CheckActor, task uint64, 
 			if use.Disposition == nil || *use.Disposition != in.ProfileDisposition {
 				return ErrProfileUse
 			}
-		} else if e = releaseCheckUse(tx, &use, in.ProfileDisposition, nil, now); e != nil {
-			return e
+		} else {
+			if e = releaseCheckUse(tx, &use, in.ProfileDisposition, nil, now); e != nil {
+				return e
+			}
+			if e = stopReleasedManualCheck(tx, use); e != nil {
+				return e
+			}
 		}
 		out = checkReleaseAck(use, false)
 		out.ObservationHash = ""

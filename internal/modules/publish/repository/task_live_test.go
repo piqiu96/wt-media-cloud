@@ -32,7 +32,7 @@ func isolated(t *testing.T) *gorm.DB {
 
 func isolatedBeforeBatchExecution(t *testing.T) *gorm.DB {
 	db := isolatedDB(t, true)
-	for _, name := range []string{"20261118_103_operations_file_delete_state.sql", "20261119_106_operations_file_deleted_at.sql", "20261119_107_publication_attempt_revision.sql", "20261120_108_publication_task_profile_reference.sql", "20261120_109_publication_attempt_admission.sql", "20261121_112_public_work.sql", "20261121_113_publication_human.sql", "20261121_114_publication_observation.sql", "20261122_115_publication_check_policy.sql", "20261125_116_publication_batch.sql"} {
+	for _, name := range []string{"20261118_103_operations_file_delete_state.sql", "20261119_106_operations_file_deleted_at.sql", "20261119_107_publication_attempt_revision.sql", "20261120_108_publication_task_profile_reference.sql", "20261120_109_publication_attempt_admission.sql", "20261121_112_public_work.sql", "20261121_113_publication_human.sql", "20261121_114_publication_observation.sql", "20261122_115_publication_check_policy.sql", "20261125_116_publication_batch.sql", "20261128_121_publication_check_recovery.sql"} {
 		applyFileMigration(t, db, name)
 	}
 	return db
@@ -101,7 +101,7 @@ func isolatedDB(t *testing.T, fixtures bool) *gorm.DB {
 	}
 	// Reference ID types match current provider migrations. No foreign key checks are disabled.
 	exec("CREATE TABLE media_accounts(id BIGINT UNSIGNED PRIMARY KEY)")
-	exec("CREATE TABLE composite_outputs(id BIGINT UNSIGNED PRIMARY KEY)")
+	exec("CREATE TABLE composite_outputs(id BIGINT UNSIGNED PRIMARY KEY, video_status VARCHAR(16) NOT NULL DEFAULT 'ready', video_checked_at DATETIME(6) NULL)")
 	exec("CREATE TABLE browser_profiles(id BIGINT UNSIGNED PRIMARY KEY)")
 	exec("CREATE TABLE audit_logs LIKE " + c.Database + ".audit_logs")
 	body, err := os.ReadFile(config.GetRuntimePaths().Migrations + "/20261106_098_operations_files.sql")

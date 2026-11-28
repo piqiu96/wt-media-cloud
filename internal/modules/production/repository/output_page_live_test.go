@@ -38,6 +38,10 @@ func TestLiveOutputPaginationAndMaterialAggregationScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	configuredTemplate, found, err := (StrategyStore{}).FindTemplate(strategy.TemplateID, strategy.TemplateVersion)
+	if err != nil || !found {
+		t.Fatalf("configured template found=%v err=%v", found, err)
+	}
 	var materials []int64
 	if err = tx.Raw("SELECT id FROM materials WHERE team_id=? ORDER BY id LIMIT 2", strategy.TeamID).Scan(&materials).Error; err != nil || len(materials) != 2 {
 		t.Fatalf("materials=%v err=%v", materials, err)
@@ -62,7 +66,7 @@ func TestLiveOutputPaginationAndMaterialAggregationScope(t *testing.T) {
 		if i == 3 {
 			material = materials[1]
 		}
-		task := model.ComposeTask{TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: &owner, MaterialID: material, StrategyID: strategy.ID, TemplateCode: "basic_cut", TemplateVersion: strategy.TemplateVersion, ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":1}`), PlatformsJSON: json.RawMessage(`["bilibili"]`), SettingKey: "one", SettingName: "短版", Status: model.ComposeTaskSuccess, TriggerType: "manual", CreatedBy: owner, RequestKey: fmt.Sprintf("%s-%d", key, i)}
+		task := model.ComposeTask{TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: &owner, MaterialID: material, StrategyID: strategy.ID, TemplateCode: configuredTemplate.Code, TemplateVersion: strategy.TemplateVersion, ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":1}`), PlatformsJSON: json.RawMessage(`["bilibili"]`), SettingKey: "one", SettingName: "短版", Status: model.ComposeTaskSuccess, TriggerType: "manual", CreatedBy: owner, RequestKey: fmt.Sprintf("%s-%d", key, i)}
 		if i == 2 {
 			task.CategoryID = historicCategory
 		}
@@ -76,16 +80,27 @@ func TestLiveOutputPaginationAndMaterialAggregationScope(t *testing.T) {
 		ids = append(ids, output.ID)
 	}
 	filter := ComposeOutputFilter{TeamID: strategy.TeamID, OperatorID: *strategy.OperatorID, OutputIDs: ids, RestrictIDs: true}
-	refs, err := outputObjectRefs(tx, filter)
-	if err != nil || len(refs) != 4 {
-		t.Fatalf("refs=%+v err=%v", refs, err)
+	checkedAt := now.Add(time.Second)
+	if err := saveOutputVideoObservation(tx, ids[0], key+"-0", "failed", checkedAt); err != nil {
+		t.Fatal(err)
 	}
-	for _, ref := range refs {
-		if !strings.HasPrefix(ref.ObjectKey, key) {
-			t.Fatalf("object ref leaked scope: %+v", ref)
-		}
+	if err := saveOutputVideoObservation(tx, ids[0], key+"-0", "ready", now); err != nil {
+		t.Fatal(err)
 	}
-	template, found, err := (ComposeOutputStore{}).OriginalTemplate("basic_cut", 1)
+	if err := saveOutputVideoObservation(tx, ids[0], "different-object", "ready", checkedAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	availabilityFilter := filter
+	availabilityFilter.VideoStatus = "failed"
+	unavailable, err := pageComposeOutputs(tx, availabilityFilter, 1, 2)
+	if err != nil || unavailable.Total != 1 || len(unavailable.Items) != 1 || unavailable.Items[0].ID != ids[0] || unavailable.Items[0].Video.CheckedAt == nil {
+		t.Fatalf("unavailable=%+v err=%v", unavailable, err)
+	}
+	unavailableMaterials, err := pageComposeOutputMaterials(tx, availabilityFilter, 1, 2)
+	if err != nil || unavailableMaterials.Total != 1 || len(unavailableMaterials.Items) != 1 || unavailableMaterials.Items[0].OutputCount != 1 {
+		t.Fatalf("unavailable materials=%+v err=%v", unavailableMaterials, err)
+	}
+	template, found, err := (ComposeOutputStore{}).OriginalTemplate(configuredTemplate.Code, strategy.TemplateVersion)
 	if err != nil || !found || len(template.Schema) == 0 || template.ExecutorID == "" {
 		t.Fatalf("template=%+v found=%v err=%v", template, found, err)
 	}

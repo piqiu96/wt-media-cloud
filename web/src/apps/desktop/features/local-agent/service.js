@@ -123,10 +123,11 @@ export function createLocalAgentService({ invoke }) {
     async bitAccountBind({ rebind = false } = {}) {
       return invoke(LOCAL_AGENT_COMMANDS.bitAccountBind, { rebind });
     },
-    async accountCheck({ operationId, bitProfileId, platform, expectedPlatformAccountId = "" }) {
+    async accountCheck({ operationId, bitProfileId, mediaAccountId, platform, expectedPlatformAccountId = "" }) {
       return invoke(LOCAL_AGENT_COMMANDS.accountCheck, {
         args: {
           operation_id: operationId,
+          ...(mediaAccountId ? { media_account_id: String(mediaAccountId) } : {}),
           bit_profile_id: bitProfileId,
           platform,
           expected_platform_account_id: expectedPlatformAccountId,

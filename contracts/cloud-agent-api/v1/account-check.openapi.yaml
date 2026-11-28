@@ -1,0 +1,36 @@
+openapi: 3.1.0
+info:
+  title: WT Media Cloud-Agent Account Check Authorization
+  version: 2026.11.28.2
+paths:
+  /api/v1/cloud-agent/media-accounts/{account_id}/check/authorize:
+    post:
+      operationId: authorizeAgentAccountCheck
+      security: [{agentBearer: []}]
+      parameters:
+        - {in: path, name: account_id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id]
+              properties:
+                operation_id: {type: string}
+      responses:
+        '200':
+          description: Current scope of the running check for the authenticated owner.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '../../cloud-api/v1/media-accounts.openapi.yaml#/components/schemas/MediaAccountCheckStart'}
+        '401': {description: Invalid or expired Agent credential.}
+        '403': {description: Account or session is outside the active owner scope.}
+        '409': {description: Account check or Profile binding has changed.}
+components:
+  securitySchemes:
+    agentBearer: {type: http, scheme: bearer}

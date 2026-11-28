@@ -15,7 +15,7 @@
     <span class="review-number">第一轮 · 已接入完整工作台 · 2026-11-03 · 体验核对</span>
     <h2>06 · 新增合成任务及素材选择器</h2>
     <p class="review-lead">先确定本次制作类目，再选择适用策略和素材，保存前看清任务数量及等待项。</p>
-    <div class="review-note"><strong>已回到完整工作台：</strong><a href="index.html#tasks" target="_blank" rel="noopener">打开合成任务 ↗</a>，点击“新增合成任务”体验已接入的创建流程及素材选择器。<a href="compose-design.html" target="_blank" rel="noopener">独立设计预览 ↗</a>保留作参考。<br>用户已表示合成任务基本满足要求；本轮核对任务与策略的联动。本页体验确认后进入下一页，人工结论仍由用户保存。</div>
+    <div class="review-note"><strong>已回到完整工作台：</strong><a href="/example/operations/production/tasks" target="_blank" rel="noopener">打开合成任务 ↗</a>，点击“新增合成任务”体验已接入的创建流程及素材选择器。<a href="compose-design.html" target="_blank" rel="noopener">独立设计预览 ↗</a>保留作参考。<br>用户已表示合成任务基本满足要求；本轮核对任务与策略的联动。本页体验确认后进入下一页，人工结论仍由用户保存。</div>
 
     <h3>已经确认的业务前提</h3>
     <ul><li>人工新增的主入口保留在“合成任务”，不在“我的素材”增加通用新建入口。</li><li>必须先选一个类目，再选择策略和素材；两者都限定为该类目。因此删除“混合类目无共同策略”的问题与恢复方案。</li><li>素材选择器提供“我的素材”和“素材库”。从素材库选用时自动加入我的素材，无需跨页手动加入。</li><li>本轮仅优化本页及关联选择器；其他页面按已确认的顺序逐页推进。</li></ul>
@@ -77,7 +77,7 @@
   section.prepend(top);
   section.append(decision, pager);
   const currentLink = top.querySelector('a[target]');
-  currentLink.href = 'index.html#tasks'; currentLink.textContent = '打开完整工作台 · 合成任务 ↗';
+  currentLink.href = '/example/operations/production/tasks'; currentLink.textContent = '打开完整工作台 · 合成任务 ↗';
   const home = document.getElementById('page-review');
   home.querySelector('h1').textContent = '逐页优化 · 第一轮：新增合成任务及素材选择器';
   home.querySelector('.review-number').textContent = '已确认推进范围与节奏 · 第 06 页已接入完整工作台';

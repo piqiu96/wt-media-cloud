@@ -2,7 +2,7 @@
 
 入口：`/example/operations/production/materials`。统一到本发布管理原型目录，不创建 CHG。
 
-已确认范围：内容生产五页迁入现有发布管理（任务、批次、计划）与运营工具（图片库、封面模板）。运营概览及旧发布管理退役；作品、互动及复刻暂缓迁移。
+已确认范围：内容生产五页迁入现有发布管理（任务、批次、计划）与运营工具（图片库、封面模板）。作品管理包含作品列表和复刻任务，互动管理包含互动任务和评论管理。
 
 个人信息与桌面设置也挂入同一工作台：`/example/operations/account/profile` 从统一顶栏头像进入；`/example/operations/desktop/settings` 固定在侧栏左下常驻设置区，仅供桌面端运营；业务菜单单独滚动。账号页复用 `PersonalSettingsPage.vue`，无独立菜单或 iframe；统一用户与昵称/头像来自 `prototypeSession.js`，编辑后同步顶栏，切换业务菜单或身份前保护未保存修改。评审状态使用账号地址的 `?review=account` 选择器，不混入业务导航。旧个人信息与设置地址只跳转到上述路径。
 
@@ -64,3 +64,11 @@
 | `PL-109-OPERATOR` | 加 `&role=operator` 查看本人计划；加 `&role=admin` 查看管理员只读视角 |
 
 详情路径在 `/plans` 后追加计划详情 ID。批次“详情”打开只读 Drawer；“去配置”和“去处理”进入原批次，完成或返回时回到原计划。
+
+## 作品与互动走查
+
+- 作品列表 `/example/operations/works/list`，复刻任务 `/example/operations/works/replications`。
+- 互动任务 `/example/operations/interaction/tasks`，评论管理 `/example/operations/interaction/comments`。
+- 从作品列表添加外部作品，选「爆款复刻」。配置单平台、目标 5 条、发布后互动，在详情依次用演示控制模拟抓取失败、补素材、四条合成及人工降量。复刻使用同一发布批次。首条核实公开后可进入对应的互动详情，批次与复刻双向回链。
+- 从「三角洲单人撤离实战」详情进入未回复评论，回复后核对数量。刷新评论深链仍打开同一作品和筛选。
+- 抓取、合成、指标、互动文案以及评论同步和发送均为原型演示。

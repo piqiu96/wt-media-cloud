@@ -7,7 +7,7 @@ const services = vi.hoisted(() => ({
   draft: { get: vi.fn(), save: vi.fn(), clear: vi.fn(), remember: vi.fn(), persistent: false },
   chooseDraft: vi.fn(),
   images: { getImageAsset: vi.fn() },
-  publication: { copy: vi.fn(), findByRequest: vi.fn(), get: vi.fn(), attempt: vi.fn(), list: vi.fn(), edit: vi.fn(), create: vi.fn(), start: vi.fn(), retry: vi.fn(), cancel: vi.fn(), abandon: vi.fn() },
+  publication: { copy: vi.fn(), findByRequest: vi.fn(), get: vi.fn(), attempt: vi.fn(), list: vi.fn(), edit: vi.fn(), create: vi.fn(), start: vi.fn(), recheck: vi.fn(), retry: vi.fn(), cancel: vi.fn(), abandon: vi.fn() },
   compose: { getComposeOutput: vi.fn() },
   accounts: { get: vi.fn() },
   human: vi.fn(),
@@ -34,6 +34,47 @@ const task = id => ({
 });
 const history = [{ id: 'attempt-A', attempt_no: 1, input_snapshot: { content: { description: '仅属于任务A的历史快照' } } }];
 let state;
+
+const bilibiliContent = () => ({ title:'B站独立标题', description:'独立简介', cover_file_id:'11', space_cover_file_id:'13', confirmed:true,
+  bilibili:{ partition_id:1008, partition_name:'游戏', tags:['游戏'], statement:'内容含营销信息', visibility:'public', rights_reserved:false } });
+
+it('saves a Bilibili task with separate title/options and space cover without Baidu fields', async () => {
+  const original = { ...task('B'), platform:'bilibili', content:{ ...bilibiliContent(), portrait_cover_file_id:'0', topics:'', declaration:'' } };
+  services.publication.get.mockResolvedValue(original);
+  await state.edit(original);
+  expect(state.primaryProfile.value.aspect).toEqual([4,3]);
+  expect(state.secondaryProfile.value.file).toBe('space_cover_file_id');
+  await state.submit();
+  const sent = services.publication.edit.mock.calls[0][1].content;
+  expect(sent).toEqual(bilibiliContent());
+  expect(state.formError.value).toBe('');
+});
+
+it('keeps the Bilibili platform when changing category and clears old content', async () => {
+  await state.openCreate();
+  state.form.value.platform='bilibili';
+  state.form.value.content=bilibiliContent();
+  await state.changeCategory('2');
+  expect(state.form.value.platform).toBe('bilibili');
+  expect(state.form.value.category_id).toBe('2');
+  expect(state.form.value.content.title).toBe('');
+  expect(state.form.value.content.bilibili.statement).toBe('内容无需标注');
+  expect(state.form.value.content.confirmed).toBe(false);
+});
+
+it('captures Bilibili draft references separately from old portrait cover metadata', async () => {
+  await state.openCreate();
+  state.form.value.platform='bilibili';
+  state.form.value.content={...bilibiliContent(),portrait_cover_file_id:'0'};
+  state.portraitCover.value={image_asset_id:'15',origin:'image',resource_path:'/private-read-url'};
+  const saved=state.draftPayload();
+  expect(saved.form.platform).toBe('bilibili');
+  expect(saved.form.content.space_cover_file_id).toBe('13');
+  expect(saved.form.content).not.toHaveProperty('portrait_cover_file_id');
+  expect(saved.space_image_asset_id).toBe('15');
+  expect(saved).not.toHaveProperty('portrait_image_asset_id');
+  expect(JSON.stringify(saved)).not.toContain('/private-read-url');
+});
 beforeEach(async () => {
   vi.clearAllMocks();
   services.session.me.mockResolvedValue({ id: '9', role: 'operator' });
@@ -95,6 +136,33 @@ it('refreshes the executing task and its history without leaving its detail', as
   expect(state.attempts.value[0].id).toBe('accepted-attempt');
   expect(state.needsExecutionRefresh.value).toBe(true);
   expect(state.executionRefreshInterval.value).toBe(30000);
+});
+
+it('opens task detail even when the execution records are unavailable', async () => {
+  services.publication.attempt.mockRejectedValueOnce(new Error('记录服务暂不可用'));
+  await state.openDetail(task('A'));
+  expect(state.view.value).toBe('detail');
+  expect(state.detail.value.id).toBe('A');
+  expect(state.executionHistoryError.value).toBe('记录服务暂不可用');
+  expect(state.attempts.value).toEqual([]);
+});
+
+it('shows a terminal task update while keeping the last successful history until refreshed', async () => {
+  await state.openDetail(task('A'));
+  state.detail.value.status = 'running';
+  services.publication.get.mockResolvedValue({ ...task('A'), status: 'failed' });
+  services.publication.attempt.mockRejectedValueOnce(new Error('连接超时'));
+  await state.refreshExecution();
+  expect(state.detail.value.status).toBe('failed');
+  expect(state.attempts.value).toEqual(history);
+  expect(state.executionHistoryError.value).toBe('连接超时');
+  expect(state.needsExecutionRefresh.value).toBe(false);
+
+  const updated = [{ id: 'attempt-A', status: 'completed', result_status: 'failed' }];
+  services.publication.attempt.mockResolvedValue(updated);
+  await state.refreshExecution({ manual: true });
+  expect(state.attempts.value).toEqual(updated);
+  expect(state.executionHistoryError.value).toBe('');
 });
 
 it('does not overwrite a new task detail with an earlier background response', async () => {
@@ -449,14 +517,53 @@ it('keeps the horizontal artwork when only the portrait configuration changes',a
  expect(state.form.value.content.portrait_cover_file_id).toBe('');
  expect(state.form.value.content.confirmed).toBe(false);
 });
-it('refuses a landscape image for the portrait slot without replacing either cover',async()=>{
- await state.openCreate();state.form.value.content.cover_file_id='11';state.form.value.content.portrait_cover_file_id='12';
- state.chooseCoverImage('portrait');state.picked({id:'13',width:1280,height:720});
- expect(state.form.value.content.cover_file_id).toBe('11');expect(state.form.value.content.portrait_cover_file_id).toBe('12');
- expect(feedback.toast.error).toHaveBeenCalledWith('请选择3:4且不超过5MB的竖版封面');
- expect(state.formError.value).toBe('');
+it('uses a matching Bilibili output thumbnail directly and clears a crop when its source output changes', async () => {
+  await state.openCreate();
+  state.form.value.platform = 'bilibili';
+  const thumbnail = { file_id: '13', width: 1280, height: 720, resource_path: '/source' };
+  state.setOutput({ id: '131', thumbnail });
+  state.choosePortraitOutput();
+  expect(state.cropSource.value).toBeNull();
+  expect(state.form.value.content.space_cover_file_id).toBe('13');
+
+  state.setOutput({ id: '132', thumbnail: { ...thumbnail, file_id: '14', width: 960 } });
+  state.choosePortraitOutput();
+  state.useCroppedPortrait({ id: '101', file_id: '15' });
+  expect(state.form.value.content.space_cover_file_id).toBe('15');
+  expect(state.draftPayload().space_cover_output_id).toBe('132');
+  state.setOutput({ id: '133', thumbnail });
+  expect(state.form.value.content.space_cover_file_id).toBe('');
 });
 
+it.each([
+  ['baidu', 'portrait_cover_file_id', 'portrait_image_asset_id', 1280, 720],
+  ['bilibili', 'space_cover_file_id', 'space_image_asset_id', 1200, 900],
+])('crops an off-ratio %s secondary cover without replacing the primary image', async (platform, field, draftAsset, width, height) => {
+  await state.openCreate();
+  state.form.value.platform = platform;
+  state.form.value.content.cover_file_id = '11';
+  state.form.value.content[field] = '12';
+  state.form.value.content.confirmed = true;
+  const source = { id: '13', file_id: '13', width, height, resource_path: '/source' };
+
+  state.chooseCoverImage('portrait');
+  state.picked(source);
+  expect(state.cropSource.value).toEqual(source);
+  expect(state.form.value.content[field]).toBe('12');
+
+  state.cropSource.value = null;
+  expect(state.form.value.content[field]).toBe('12');
+  expect(state.form.value.content.confirmed).toBe(true);
+
+  state.chooseCoverImage('portrait');
+  state.picked(source);
+  state.useCroppedPortrait({ id: '100', file_id: '14', resource_path: '/cropped' });
+  expect(state.cropSource.value).toBeNull();
+  expect(state.form.value.content.cover_file_id).toBe('11');
+  expect(state.form.value.content[field]).toBe('14');
+  expect(state.form.value.content.confirmed).toBe(false);
+  expect(state.draftPayload()[draftAsset]).toBe('100');
+});
 
 it('rejects administrator creation and copy before accessing drafts or copied content', async () => {
   services.session.me.mockResolvedValue({ id: '1', role: 'admin' });
@@ -558,4 +665,23 @@ it('reports blocked abandonment once as a toast without turning it into a page e
  expect(state.error.value).toBe('');
  expect(state.terminationVisible.value).toBe(false);
  expect(services.publication.abandon).not.toHaveBeenCalled();
+});
+
+
+it('shows manual examination only after a recoverable check failure and renders execution without enabling publish actions', async () => {
+  const reviewing = { ...task('31'), status: 'reviewing', can_cancel: false, current_attempt_id: '83' };
+  state.currentUser.value = { id: '9', role: 'operator' };
+  expect(state.taskActions(reviewing).map(item => item.label)).not.toContain('人工检验');
+  const failed = { ...reviewing, check_retry_available: true };
+  expect(state.taskActions(failed).map(item => item.label)).toContain('人工检验');
+  expect(state.taskActions({ ...failed, operator_id: '8' }).map(item => item.label)).not.toContain('人工检验');
+  const checking = { ...reviewing, manual_check_requested_at: '2026-11-28T01:00:00Z', revision: '2' };
+  services.publication.recheck.mockResolvedValue(checking);
+  services.publication.list.mockResolvedValue({ items: [checking], total: 1, summary: {} });
+  await state.runTaskAction('recheck', failed);
+  expect(services.publication.recheck).toHaveBeenCalledWith('31', { expected_revision: '1' });
+  expect(state.displayStatus(checking)).toBe('running');
+  expect(state.taskActions(checking)).toContainEqual(expect.objectContaining({ label: '检验中', disabled: true }));
+  expect(state.taskActions(checking).map(item => item.key)).not.toContain('start');
+  expect(services.publication.start).not.toHaveBeenCalled();
 });
