@@ -31,6 +31,7 @@ type ComposeOutputFilter struct {
 	// without an operator remain visible to their creator under "mine".
 	IncludeUnownedCreatedBy int64
 	CategoryIDs             []identity.CategoryID
+	VideoStatus             string
 	PublishStatus           string
 	Source                  string
 	Search                  string
@@ -39,11 +40,10 @@ type ComposeOutputFilter struct {
 	CreatedBefore           time.Time
 }
 
-const composeOutputColumns = `id, team_id, category_id, operator_id, material_id, material_usage_id, compose_task_id, compose_strategy_id, template_code, template_version, object_key, file_size_bytes, sha256, media_json, publish_status, created_by, created_at, updated_at, name, file_name`
+const composeOutputColumns = `id, team_id, category_id, operator_id, material_id, material_usage_id, compose_task_id, compose_strategy_id, template_code, template_version, object_key, file_size_bytes, sha256, media_json, publish_status, created_by, created_at, updated_at, name, file_name, video_status, video_checked_at`
 
-// ComposeOutputStore reads the verified-output asset table and archives rows.
-// Writes to this table belong to the worker's success transaction; the only
-// actor-facing write is the archive flip.
+// ComposeOutputStore reads verified output assets and records later video
+// observations. The worker inserts each asset in the task success transaction.
 type ComposeOutputStore struct{}
 
 func (ComposeOutputStore) List(filter ComposeOutputFilter) ([]model.CompositeOutput, error) {
@@ -174,7 +174,7 @@ func scanComposeOutput(row composeOutputScanner) (model.CompositeOutput, error) 
 	var media []byte
 	var operatorID, usageID sql.NullInt64
 	var name, fileName sql.NullString
-	err := row.Scan(&item.ID, &item.TeamID, &item.CategoryID, &operatorID, &item.MaterialID, &usageID, &item.TaskID, &item.StrategyID, &item.TemplateCode, &item.TemplateVersion, &item.ObjectKey, &item.FileSizeBytes, &item.SHA256, &media, &item.PublishStatus, &item.CreatedBy, &item.CreatedAt, &item.UpdatedAt, &name, &fileName)
+	err := row.Scan(&item.ID, &item.TeamID, &item.CategoryID, &operatorID, &item.MaterialID, &usageID, &item.TaskID, &item.StrategyID, &item.TemplateCode, &item.TemplateVersion, &item.ObjectKey, &item.FileSizeBytes, &item.SHA256, &media, &item.PublishStatus, &item.CreatedBy, &item.CreatedAt, &item.UpdatedAt, &name, &fileName, &item.Video.Status, &item.Video.CheckedAt)
 	if err != nil {
 		return model.CompositeOutput{}, err
 	}

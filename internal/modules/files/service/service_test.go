@@ -166,6 +166,30 @@ func TestVerifiedFileHasIDNameStableURLAndRenameKeepsObject(t *testing.T) {
 		t.Fatalf("rename=%+v err=%v", changed, err)
 	}
 }
+func TestOpenImageUsesTheStoredResourceAndRejectsOtherMedia(t *testing.T) {
+	s, repo, _ := testService()
+	ctx := context.Background()
+	f, err := s.Upload(ctx, operator(1, 10, identity.RoleOperator), "封面", "cover.png", strings.NewReader("png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.TrimPrefix(f.ResourcePath, "/api/v1/file-resources/")
+	file, body, err := s.OpenImage(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	data, err := io.ReadAll(body)
+	if err != nil || string(data) != "png" || file.ContentType != "image/png" {
+		t.Fatalf("image content type=%q bytes=%q err=%v", file.ContentType, data, err)
+	}
+	file.Type, file.ContentType = "video", "video/mp4"
+	repo.records[file.ID] = file
+	if _, _, err := s.OpenImage(ctx, token); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("video resource error=%v, want invalid", err)
+	}
+}
+
 func TestFileScopeAndDeleteRevokeResource(t *testing.T) {
 	s, _, o := testService()
 	a := operator(1, 10, identity.RoleOperator)

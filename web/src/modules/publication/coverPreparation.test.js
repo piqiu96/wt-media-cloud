@@ -1,3 +1,4 @@
+import { coverCropRect } from './coverCrop.js';
 import { expect, it } from "vitest";
 import {
   coverMatchesRatio,
@@ -101,4 +102,12 @@ it('selects the exact ratio and accepted format across image-library pages',asyn
  expect(selected.file_id).toBe('3');
  expect(calls.map(c=>c.page)).toEqual([1,2]);
  expect(calls.every(c=>c.aspect==='landscape')).toBe(true);
+});
+
+
+it('centers a pixel-exact crop and supports either edge within the source', () => {
+  expect(coverCropRect(1280, 720, [3, 4])).toEqual({ x: 370, y: 0, width: 540, height: 720 });
+  expect(coverCropRect(1280, 720, [3, 4], { x: 1, y: 0 })).toEqual({ x: 740, y: 0, width: 540, height: 720 });
+  expect(coverCropRect(1201, 901, [16, 9], { x: 1, y: 1 })).toEqual({ x: 1, y: 226, width: 1200, height: 675 });
+  expect(() => coverCropRect(1, 1, [3, 4])).toThrow('原图尺寸太小');
 });

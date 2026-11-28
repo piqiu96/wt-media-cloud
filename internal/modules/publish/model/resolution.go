@@ -66,10 +66,11 @@ func ExactBilibiliWorkURL(id, raw string) bool {
 }
 
 type OriginalAttemptState struct {
-	AttemptID      uint64  `json:"attempt_id,string"`
-	ResultHash     *string `json:"result_hash"`
-	SceneResolved  bool    `json:"scene_resolved"`
-	ResolvedStatus Status  `json:"resolved_status"`
+	AttemptID             uint64  `json:"attempt_id,string"`
+	ResultHash            *string `json:"result_hash"`
+	SceneResolved         bool    `json:"scene_resolved"`
+	ResolvedStatus        Status  `json:"resolved_status"`
+	TaskLogCleanupAllowed bool    `json:"task_log_cleanup_allowed,omitempty"`
 }
 
 func decimalIdentity(id string) bool {

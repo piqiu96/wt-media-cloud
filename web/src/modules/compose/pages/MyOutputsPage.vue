@@ -124,10 +124,35 @@ async function openStrategy(id){strategyDrawer.value={visible:true,row:null,load
 function openTask(id){related.value={visible:true,kind:'task',id:Number(id)}}
 function openBatch(id){related.value={visible:true,kind:'batch',id:Number(id)}}
 async function openDetail(row){const sequence=++detailSequence;detailVisible.value=true;detailLoading.value=true;detail.value=null;previewUrl.value='';try{const data=await client.getComposeOutput(row.id);if(sequence!==detailSequence)return;detail.value=data;await refreshDownloadFacts();await retryPreview()}catch(e){feedback.toast.error(e?.message||'打开成片失败');detailVisible.value=false}finally{if(sequence===detailSequence)detailLoading.value=false}}
-async function retryPreview(){if(!detail.value?.output?.id||previewLoading.value)return;const id=detail.value.output.id;previewLoading.value=true;try{const link=await client.getComposeOutputVideoUrl(id);if(detail.value?.output?.id===id)previewUrl.value=publicObjectReadUrl(link?.url)}catch{if(detail.value?.output?.id===id)previewUrl.value=''}finally{previewLoading.value=false}}
+async function retryPreview(){
+ if(!detail.value?.output?.id||previewLoading.value)return
+ const id=detail.value.output.id
+ const sequence=detailSequence
+ const previousStatus=detail.value.output.video?.status
+ previewLoading.value=true
+ try{
+  try{
+   const link=await client.getComposeOutputVideoUrl(id)
+   if(sequence!==detailSequence)return
+   previewUrl.value=publicObjectReadUrl(link?.url)
+  }catch{
+   if(sequence!==detailSequence)return
+   previewUrl.value=''
+  }
+  if(Boolean(previewUrl.value)===(previousStatus==='ready'))return
+  const updated=await client.getComposeOutput(id)
+  if(sequence!==detailSequence)return
+  detail.value=updated
+  if(updated.output?.video?.status!==previousStatus)await load({quiet:true})
+ }catch{
+  // Keep the file access result if the updated metadata cannot be loaded.
+ }finally{
+  previewLoading.value=false
+ }
+}
 async function openLocalFile(){const state=downloadFor(detail.value.output);if(state.key!=='downloaded'||!state.fileName)return;try{await openSavedFile(state.fileName)}catch(e){feedback.toast.error(e?.message||'打开本机文件失败');await refreshDownloadFacts()}}
-async function download(row){if(downloadingID.value!==null||!canDownload(row))return;downloadingID.value=row.id;try{await client.createOutputDownload(row.id);feedback.toast.info('下载任务已提交，可在下载中心查看进度');downloadCentre.open();await refreshDownloadFacts()}catch(e){feedback.toast.error(createDownloadFailureMessage(e))}finally{downloadingID.value=null}}
-async function batchDownload(targets){if(batchDownloading.value)return;batchDownloading.value=true;let submitted=0,skipped=0;const failures=[];try{for(const row of targets){if(!canDownload(row)){skipped++;continue}try{await client.createOutputDownload(row.id);submitted++}catch(e){failures.push(`成片 ${row.id}：${createDownloadFailureMessage(e)}`)}}batchResult.value=`共 ${targets.length} 项：已提交 ${submitted} 个下载任务，跳过 ${skipped} 项，失败 ${failures.length} 项。${failures.join('；')}`;if(submitted)downloadCentre.open();await refreshDownloadFacts()}finally{batchDownloading.value=false}}
+async function download(row){if(downloadingID.value!==null||!canDownload(row))return;downloadingID.value=row.id;try{await client.createOutputDownload(row.id);feedback.toast.info('下载任务已提交，可在下载中心查看进度');downloadCentre.open();await refreshDownloadFacts()}catch(e){feedback.toast.error(createDownloadFailureMessage(e));await load({quiet:true})}finally{downloadingID.value=null}}
+async function batchDownload(targets){if(batchDownloading.value)return;batchDownloading.value=true;let submitted=0,skipped=0;const failures=[];try{for(const row of targets){if(!canDownload(row)){skipped++;continue}try{await client.createOutputDownload(row.id);submitted++}catch(e){failures.push(`成片 ${row.id}：${createDownloadFailureMessage(e)}`)}}batchResult.value=`共 ${targets.length} 项：已提交 ${submitted} 个下载任务，跳过 ${skipped} 项，失败 ${failures.length} 项。${failures.join('；')}`;if(failures.length)await load({quiet:true});if(submitted)downloadCentre.open();await refreshDownloadFacts()}finally{batchDownloading.value=false}}
 async function remake(row){try{const data=await client.getComposeOutput(row.id);if(!data.output?.actions?.remake){feedback.toast.error(data.output?.actions?.remake_reason||'暂不能再次制作');return}createSource.value=data;createVisible.value=true}catch(e){feedback.toast.error(e?.message||'读取原制作配置失败')}}
 function onCreated(result){if(result.created?.length){feedback.toast.success(`已创建 ${result.created.length} 个新任务，原成片保留`);if(result.batch?.id)openBatch(result.batch.id)}}
 onMounted(async()=>{try{const [me,teamRows,categoryRows,enabledRows]=await Promise.all([sessionClient.me(),client.listTeams(),client.listCategories({scope:'all'}),client.listCategories({scope:'all',enabled:true})]);currentUser.value=me;teams.value=teamRows||[];categories.value=categoryRows||[];enabledCategories.value=enabledRows||[];loadOperators().catch(()=>{})}catch(e){error.value=e?.message||'读取筛选项失败'}await Promise.all([load(),refreshDownloadFacts()]);downloadPoller=setInterval(()=>{if(downloadTasks.value.some(row=>['pending','running'].includes(row.status)))refreshDownloadFacts()},5000);const id=String(route.query.output_id||'');if(/^\d+$/.test(id))openDetail({ id: Number(id) })})

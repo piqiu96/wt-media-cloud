@@ -2,6 +2,8 @@
 package dto
 
 import (
+	"encoding/json"
+
 	"github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/model"
 	sharedidentity "github.com/wt-media/wt-media-cloud/internal/shared/identity"
 )
@@ -38,6 +40,7 @@ type AccountCheckResultInput struct {
 	PlatformLoginStatus model.PlatformLoginStatus
 	Message             string
 	LastCheckItems      []model.AccountCheckItem
+	VerifiedCookies     json.RawMessage
 }
 
 type UpdateAccountInput struct {

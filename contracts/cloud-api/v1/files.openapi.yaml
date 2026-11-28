@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Operations Files API
-  version: 2026.11.21.1
+  version: 2026.11.29.1
   description: Independent image/video uploads. JSON responses use errcode/message/data/logid. Ordinary operators manage their own uploads, senior operators their team, administrators all files. Only verified uploads are visible. Stored objects are immutable; renaming changes display/download names only.
 paths:
   /api/v1/files:
@@ -68,8 +68,28 @@ paths:
         '307': {description: Fresh object grant; Cache-Control no-store and Referrer-Policy no-referrer.}
         '404': {description: Unknown/deleted resource or missing object.}
         '503': {description: Storage verification unavailable.}
+  /api/v1/file-resources/{token}/image:
+    get:
+      operationId: readOperationsRasterImage
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      description: Reads an existing raster resource capability through the Cloud origin for image editing. Uses the same capability as the preview route and also requires a session.
+      parameters:
+        - {in: path, name: token, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+      responses:
+        '200':
+          description: Raster image bytes with Cache-Control no-store.
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            image/gif: {schema: {type: string, format: binary}}
+            image/webp: {schema: {type: string, format: binary}}
+        '400': {description: Resource is not a supported raster image.}
+        '401': {description: Session required.}
+        '404': {description: Unknown/deleted resource or missing object.}
+        '503': {description: Storage unavailable.}
 components:
   securitySchemes:
+    desktopSessionToken: {type: apiKey, in: header, name: X-Session-Token}
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
   schemas:
     OperationsFile:

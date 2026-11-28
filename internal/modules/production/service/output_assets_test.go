@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
@@ -19,9 +17,11 @@ type verifyingOutputLink struct {
 	exists bool
 	err    error
 	signs  int
+	checks int
 }
 
 func (l *verifyingOutputLink) ObjectExists(context.Context, string) (bool, error) {
+	l.checks++
 	return l.exists, l.err
 }
 func (l *verifyingOutputLink) PresignObjectURL(context.Context, string) (string, error) {
@@ -59,7 +59,6 @@ type outputPagingFake struct {
 	outputMemoryStore
 	calls    int
 	filter   repository.ComposeOutputFilter
-	refs     []repository.ComposeOutputObjectRef
 	template model.ComposeTemplate
 }
 
@@ -72,10 +71,6 @@ func (f *outputPagingFake) MaterialPage(_ context.Context, filter repository.Com
 	f.calls++
 	f.filter = filter
 	return repository.ComposeOutputMaterialPage{Items: []repository.ComposeOutputMaterial{}, Page: p, PageSize: n}, nil
-}
-func (f *outputPagingFake) ObjectRefs(_ context.Context, filter repository.ComposeOutputFilter) ([]repository.ComposeOutputObjectRef, error) {
-	f.filter = filter
-	return f.refs, nil
 }
 func (f *outputPagingFake) OriginalTemplate(string, uint32) (model.ComposeTemplate, bool, error) {
 	return f.template, f.template.Code != "", nil
@@ -113,53 +108,42 @@ func TestOutputTraceUsesOriginalSnapshotAndSafeOriginalSchema(t *testing.T) {
 	}
 }
 
-type concurrentOutputLink struct {
-	active atomic.Int32
-	peak   atomic.Int32
-	fail   bool
+func TestOutputVideoFilterReadsSavedStatusWithoutCheckingObjects(t *testing.T) {
+	output := outputFixture(1)
+	output.Video.Status = "ready"
+	repo := &outputPagingFake{outputMemoryStore: outputMemoryStore{outputs: []model.CompositeOutput{output}}}
+	link := &verifyingOutputLink{err: errors.New("storage unavailable")}
+	s := NewComposeOutputService(repo, &outputTraceFakes{}, &outputTraceFakes{}, &outputTraceFakes{}, &outputTaskFake{}, link, &stubTransfers{})
+	actor := identity.PublicUser{Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}
+	input := ListComposeOutputsInput{VideoStatus: "ready"}
+	page, err := s.Page(context.Background(), actor, input)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Video.Status != "ready" || repo.filter.VideoStatus != "ready" {
+		t.Fatalf("page=%+v filter=%+v err=%v", page, repo.filter, err)
+	}
+	input.VideoStatus = "failed"
+	if _, err = s.MaterialPage(context.Background(), actor, input); err != nil || repo.filter.VideoStatus != "failed" || link.checks != 0 {
+		t.Fatalf("filter=%+v checks=%d err=%v", repo.filter, link.checks, err)
+	}
 }
 
-func (l *concurrentOutputLink) ObjectExists(ctx context.Context, _ string) (bool, error) {
-	n := l.active.Add(1)
-	defer l.active.Add(-1)
-	for {
-		p := l.peak.Load()
-		if n <= p || l.peak.CompareAndSwap(p, n) {
-			break
-		}
+func TestOutputPreviewWritesMissingAndRecoveryButPreservesStateOnStorageError(t *testing.T) {
+	output := outputFixture(1)
+	output.Video.Status = "ready"
+	repo := &outputMemoryStore{outputs: []model.CompositeOutput{output}}
+	link := &verifyingOutputLink{}
+	s := NewComposeOutputService(repo, &outputTraceFakes{}, &outputTraceFakes{}, &outputTraceFakes{}, &outputTaskFake{}, link, &stubTransfers{})
+	actor := identity.PublicUser{ID: 1, Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}
+	if _, err := s.VideoURL(context.Background(), actor, 1); !errors.Is(err, ErrComposeOutputUnavailable) || repo.outputs[0].Video.Status != "failed" {
+		t.Fatalf("missing: video=%+v err=%v", repo.outputs[0].Video, err)
 	}
-	select {
-	case <-ctx.Done():
-		return false, ctx.Err()
-	case <-time.After(time.Millisecond):
+	failedAt := repo.outputs[0].Video.CheckedAt
+	link.err = errors.New("storage unavailable")
+	if _, err := s.VideoURL(context.Background(), actor, 1); !errors.Is(err, ErrComposeOutputVerificationFailed) || repo.outputs[0].Video.CheckedAt != failedAt {
+		t.Fatalf("transient: video=%+v err=%v", repo.outputs[0].Video, err)
 	}
-	if l.fail {
-		return false, errors.New("private endpoint failure")
-	}
-	return true, nil
-}
-func (l *concurrentOutputLink) PresignObjectURL(context.Context, string) (string, error) {
-	return "", nil
-}
-func TestOutputVideoFilterBoundedAndFailureNeverReturnsFalseTotal(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		repo := &outputPagingFake{}
-		for i := int64(1); i <= 40; i++ {
-			repo.refs = append(repo.refs, repository.ComposeOutputObjectRef{ID: i, ObjectKey: "key"})
-		}
-		link := &concurrentOutputLink{fail: fail}
-		s := NewComposeOutputService(repo, &outputTraceFakes{}, &outputTraceFakes{}, &outputTraceFakes{}, &outputTaskFake{}, link, &stubTransfers{})
-		_, err := s.Page(context.Background(), identity.PublicUser{Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}, ListComposeOutputsInput{VideoStatus: "ready"})
-		if link.peak.Load() > 8 {
-			t.Fatalf("unbounded parallel checks: %d", link.peak.Load())
-		}
-		if fail {
-			if !errors.Is(err, ErrComposeOutputVerificationFailed) || repo.calls != 0 {
-				t.Fatalf("failed verification reached page: err=%v calls=%d", err, repo.calls)
-			}
-		} else if err != nil || !repo.filter.RestrictIDs || len(repo.filter.OutputIDs) != 40 {
-			t.Fatalf("err=%v filter=%+v", err, repo.filter)
-		}
+	link.err, link.exists = nil, true
+	if url, err := s.VideoURL(context.Background(), actor, 1); err != nil || url != "signed" || repo.outputs[0].Video.Status != "ready" || link.signs != 1 {
+		t.Fatalf("recovered: video=%+v url=%q err=%v", repo.outputs[0].Video, url, err)
 	}
 }
 
@@ -175,6 +159,7 @@ func TestRemakeRequiresExecutableOriginalParamsAndIgnoresMissingOutputObject(t *
 		remake bool
 	}{{`{"start_seconds":0,"end_seconds":2}`, true}, {`{}`, false}} {
 		o := outputFixture(1)
+		o.Video.Status = "failed"
 		task := model.ComposeTask{ID: o.TaskID, TeamID: o.TeamID, CategoryID: o.CategoryID, OperatorID: o.OperatorID, MaterialID: o.MaterialID, StrategyID: o.StrategyID, TemplateCode: o.TemplateCode, TemplateVersion: o.TemplateVersion, SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["bilibili"]`), ConfigSnapshot: json.RawMessage(tc.params), Status: model.ComposeTaskSuccess}
 		repo := &outputPagingFake{outputMemoryStore: outputMemoryStore{outputs: []model.CompositeOutput{o}}, template: model.ComposeTemplate{Code: "fixture_cut", Version: 1, Status: "active", ExecutorID: definition.ExecutorID, Schema: definition.Schema}}
 		category := identity.CategoryID(1)

@@ -35,7 +35,7 @@ watch(() => props.task.id, () => { selectedKey.value = null; });
   <div ref="root" class="publication-history">
     <template v-if="!ordered.length">
       <ResourceNotice v-if="task.failure_message" title="任务反馈">{{ task.failure_message }}</ResourceNotice>
-      <p class="history-empty">{{ task.status === 'pending' || task.status === 'queued' ? '任务尚未执行' : '暂无已保存的执行记录' }}</p>
+      <p class="history-empty">{{ task.status === 'queued' ? '等待本地 Agent 领取任务' : task.status === 'pending' ? '任务尚未执行' : '暂无已保存的执行记录' }}</p>
     </template>
     <table v-else class="history-table" aria-label="执行历史">
       <colgroup><col class="history-record-col" /><col /><col class="history-action-col" /></colgroup>

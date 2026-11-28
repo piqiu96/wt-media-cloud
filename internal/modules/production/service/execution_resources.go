@@ -26,7 +26,7 @@ import (
 var errManifestLeaseLost = repository.ErrComposeCommitLost
 
 type manifestStore interface {
-	FreezeComposeManifest(int64, int64, int, json.RawMessage) (json.RawMessage, error)
+	FreezeComposeManifest(int64, int64, int, json.RawMessage) error
 }
 type frozenResource struct {
 	Name     string              `json:"name"`
@@ -60,7 +60,9 @@ func resourceFact(name, location, path string, media executor.MediaInput) (froze
 	return frozenResource{Name: name, Location: location, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n, Media: media}, nil
 }
 func verifyResource(first, next frozenResource) error {
-	if first.Name != next.Name || first.Location != next.Location || first.Size != next.Size || first.SHA256 != next.SHA256 || first.Media != next.Media {
+	// Compare media metadata with the full manifest in MySQL, where the
+	// previous and newly probed durations use the same JSON representation.
+	if first.Name != next.Name || first.Location != next.Location || first.Size != next.Size || first.SHA256 != next.SHA256 {
 		return errors.New("frozen media resource changed")
 	}
 	return nil
@@ -71,27 +73,19 @@ func checkFrozenTimeline(a, b json.RawMessage) error {
 	}
 	return nil
 }
-func freezeManifest(ctx context.Context, store manifestStore, task model.ComposeTask, nodeID int64, manifest executionManifest) (executionManifest, error) {
+func freezeManifest(ctx context.Context, store manifestStore, task model.ComposeTask, nodeID int64, manifest executionManifest) error {
 	if err := ctx.Err(); err != nil {
-		return executionManifest{}, err
+		return err
 	}
 	raw, err := json.Marshal(manifest)
 	if err != nil {
-		return executionManifest{}, err
+		return err
 	}
-	frozen, err := store.FreezeComposeManifest(task.ID, nodeID, task.AttemptCount, raw)
-	if err != nil {
-		if errors.Is(err, errManifestLeaseLost) {
-			return executionManifest{}, err
-		}
-		return executionManifest{}, fmt.Errorf("%w: freeze execution facts", compose.ErrGuideTemporary)
+	err = store.FreezeComposeManifest(task.ID, nodeID, task.AttemptCount, raw)
+	if err == nil || errors.Is(err, errManifestLeaseLost) || errors.Is(err, repository.ErrComposeManifestChanged) {
+		return err
 	}
-	if !sameJSON(raw, frozen) {
-		return executionManifest{}, errors.New("execution manifest differs from the first preparation")
-	}
-	var result executionManifest
-	err = json.Unmarshal(frozen, &result)
-	return result, err
+	return fmt.Errorf("%w: freeze execution facts", compose.ErrGuideTemporary)
 }
 func resolveFileResource(ctx context.Context, token string) (frozenResource, error) {
 	svc, err := files.Wired()
@@ -239,17 +233,16 @@ func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.
 		return nil, nil, err
 	}
 	manifest.Timeline = render.Timeline
-	if previous.Version > 0 {
-		if err = checkFrozenTimeline(previous.Timeline, manifest.Timeline); err != nil {
-			return nil, nil, err
-		}
-	}
 	store, ok := deps.Tasks.(manifestStore)
 	if !ok {
 		return nil, nil, errors.New("task store lacks immutable manifest support")
 	}
-	saved, err := freezeManifest(ctx, store, task, nodeID, manifest)
-	return paths, saved.Timeline, err
+	if err = freezeManifest(ctx, store, task, nodeID, manifest); err != nil {
+		return nil, nil, err
+	}
+	// The manifest was verified against storage. Compare the runner with the
+	// timeline compiled in Go, before MySQL's JSON number conversion.
+	return paths, render.Timeline, nil
 }
 func inspectResource(ctx context.Context, deps ComposeExecutorDeps, path string) (executor.MediaInput, error) {
 	if deps.InspectResource != nil {

@@ -3,6 +3,7 @@ package service
 import (
 	"time"
 
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 )
@@ -64,4 +65,22 @@ func (s *PublicCheckService) Release(actor model.CheckActor, id uint64, in model
 		return model.PublicCheckReleaseAck{}, repository.ErrAgentUpgrade
 	}
 	return repo.ReleasePublicCheck(actor, id, in, time.Now().UTC())
+}
+
+func RequestPublicCheck(actor identity.PublicUser, id, revision uint64) (model.Task, error) {
+	if !canExecutePublication(actor) {
+		return model.Task{}, ErrNotFound
+	}
+	if id == 0 || revision == 0 {
+		return model.Task{}, ErrInvalid
+	}
+	store := ExecutionStore()
+	v, err := store.Get(id)
+	if err != nil {
+		return model.Task{}, err
+	}
+	if !CanRead(actor, v) || !ownsPublication(actor, v) {
+		return model.Task{}, ErrNotFound
+	}
+	return store.RequestPublicCheck(id, int64(actor.ID), revision, time.Now().UTC())
 }

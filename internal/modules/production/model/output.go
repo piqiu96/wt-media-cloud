@@ -13,8 +13,8 @@ import (
 const OutputPublishArchived = "archived"
 
 type ComposeOutputVideo struct {
-	Status    string     `json:"status"`
-	Reason    string     `json:"reason"`
+	Status    string     `json:"status" gorm:"default:unknown"`
+	Reason    string     `json:"reason" gorm:"-"`
 	CheckedAt *time.Time `json:"checked_at"`
 }
 type ComposeOutputActions struct {

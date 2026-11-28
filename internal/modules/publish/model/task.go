@@ -76,6 +76,9 @@ type Task struct {
 	FailureCode          *string             `json:"failure_code"`
 	FailureMessage       *string             `json:"failure_message"`
 
+	CheckRetryAvailable    bool       `json:"check_retry_available"`
+	ManualCheckRequestedAt *time.Time `json:"manual_check_requested_at"`
+
 	AuditActor         int64           `json:"-" gorm:"-"`
 	ID                 uint64          `json:"id,string"`
 	TeamID             int64           `json:"team_id,string"`

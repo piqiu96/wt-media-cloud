@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: WT Media Cloud Media Account API
-  version: 2026.10.31.1
+  version: 2026.11.28.2
 paths:
   /api/v1/media-accounts:
     get:
@@ -515,6 +515,11 @@ components:
         platform_login_status: {$ref: '#/components/schemas/PlatformLoginStatus'}
         message: {type: string}
         check_items: {type: array, items: {type: object}}
+        verified_cookies:
+          type: array
+          items: {type: object}
+          writeOnly: true
+          description: Live target-platform cookies for a successful original-window identity check; scoped to this owner and check operation.
 
     CookieUpdateStart:
       type: object

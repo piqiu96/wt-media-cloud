@@ -78,3 +78,22 @@ func TestPublishedResolutionRequiresExactWorkAndExplicitEvidence(t *testing.T) {
 		t.Fatal("foreign receipt URL accepted")
 	}
 }
+
+func TestBaiduPublishedCheckCanReportWithoutAnOwnedWindow(t *testing.T) {
+	when := time.Now().UTC().Add(-time.Hour)
+	report := PublicCheckReport{ReservationID: 1, Generation: 2, ProfileDisposition: "untouched", LookupResult: "found",
+		Observation: ResultResolution{AttemptID: 3, ExpectedRevision: 4, Conclusion: StatusPublished,
+			PlatformSubmissionID: "123", PlatformWorkID: "456", WorkURL: "https://mbd.baidu.com/newspage/data/videolanding?nid=sv_456", PublishedAt: &when,
+			Evidence: VerificationEvidence{PlatformUID: "9", Reason: "原稿已发布", Basis: "按原账号和投稿 ID 核对百度稿件详情", WorkMatched: true, PubliclyAccessible: true}}}
+	if !report.ValidFor("baidu") {
+		t.Fatal("valid window-free readback was refused")
+	}
+	report.BrowserUsed = true
+	if !report.ValidFor("baidu") {
+		t.Fatal("valid readback using the operator's open window was refused")
+	}
+	report.Observation.Evidence.SceneClosed = true
+	if report.ValidFor("baidu") {
+		t.Fatal("untouched reservation must not claim it closed the window")
+	}
+}

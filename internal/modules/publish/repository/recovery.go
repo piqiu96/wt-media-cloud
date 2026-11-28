@@ -42,7 +42,14 @@ func (s ExecutionStore) OriginalAttempt(task, attempt uint64, user int64) (model
 		return model.OriginalAttemptState{}, missing(e)
 	}
 	status := safeDisposition(a)
-	return model.OriginalAttemptState{AttemptID: a.ID, ResultHash: a.ResultHash, SceneResolved: status != "", ResolvedStatus: status}, nil
+	state := model.OriginalAttemptState{AttemptID: a.ID, ResultHash: a.ResultHash, SceneResolved: status != "", ResolvedStatus: status}
+	if status != "" {
+		var terminal int64
+		err := s.DB.Model(&model.Task{}).Where("id=? AND operator_id=? AND current_attempt_id=? AND status IN ?", task, user, attempt,
+			[]model.Status{model.StatusPublished, model.StatusFailed, model.StatusCancelled, model.StatusAbandoned}).Count(&terminal).Error
+		state.TaskLogCleanupAllowed = err == nil && terminal == 1
+	}
+	return state, nil
 }
 func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in model.ResultResolution, now time.Time) (model.Task, error) {
 	if !in.ValidFor(candidate.Platform) {
@@ -88,7 +95,7 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 		}
 		changes := map[string]any{"resolution_note": mustJSON(in)}
 		latest := model.LatestManualVerification{VerifiedAt: now, Conclusion: in.Conclusion, AttemptID: a.ID, TaskRevision: v.Revision + 1}
-		updates := map[string]any{"updated_at": now, "latest_manual_verification_json": mustJSON(latest), "status": in.Conclusion}
+		updates := map[string]any{"updated_at": now, "latest_manual_verification_json": mustJSON(latest), "status": in.Conclusion, "manual_check_requested_at": nil, "check_retry_available": false}
 		if in.Conclusion == model.StatusUncertain || in.Conclusion == model.StatusFailed {
 			updates["check_stopped_at"] = now
 			updates["next_check_at"] = nil

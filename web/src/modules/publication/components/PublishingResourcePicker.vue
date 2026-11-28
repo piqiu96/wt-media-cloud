@@ -1,5 +1,5 @@
 <script setup>
-import { coverMatchesRatio } from "../coverPreparation.js";
+import { coverMatchesRatio, coverMatchesProfile } from "../coverPreparation.js";
 import { OutputVideoStatus } from "../../compose/outputStatus.js";
 import { computed, onMounted, ref, watch } from "vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
@@ -17,6 +17,7 @@ const props = defineProps({
   kind: String,
   usage: {type:String, default:"cover"},
   aspect: Array,
+  cropExisting: Boolean,
   category: String,
   account: Object,
   userId: String,
@@ -84,6 +85,11 @@ async function load() {
     if (n === sequence) busy.value = false;
   }
 }
+function canCrop(row) {
+  return props.cropExisting && props.kind === 'image' && props.usage === 'cover' &&
+    props.aspect && row.file_id && row.resource_path &&
+    !coverMatchesProfile(row, { aspect: props.aspect }, props.platform);
+}
 function reason(row) {
   if (props.batch && props.kind === "account") {
     if (props.excludedIds.includes(String(row.id))) return "已选择该账号";
@@ -99,6 +105,7 @@ function reason(row) {
       ? outputUnavailable(row, props.category, props.account, props.platform)
       : row.deleted_at
         ? "文件正在删除"
+        : canCrop(row) ? ""
         : props.usage === "cover" && props.aspect && !coverMatchesRatio(row,...props.aspect) ? `需要${props.aspect.join(":")}且不超过5MB的图片`
           : props.usage === 'cover' && props.platform === 'bilibili' && !['png','jpeg'].includes((row.metadata || row).format) ? 'B站封面仅支持PNG或JPEG图片' : '';
 }
@@ -196,7 +203,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
             size="small"
             variant="text"
             @click="select(row)"
-            >选择</t-button
+            >{{ canCrop(row) ? "裁剪" : "选择" }}</t-button
           ></ResourceRowActions></template
         >
       </t-table>

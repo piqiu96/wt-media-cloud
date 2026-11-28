@@ -83,15 +83,20 @@ func TestMySQLCheckAndMetadataSettlement(t *testing.T) {
 	record.PlatformLoginStatus = model.PlatformLoginNormal
 	record.LastCheckStatus = "completed"
 	record.LastCheckAt = &now
+	record.CheckVerifiedCookie = `[{"name":"SESSDATA","value":"fixture","domain":".bilibili.com"}]`
 	if err = completeCheck(db, record); err != nil {
 		t.Fatal(err)
 	}
-	var gotRemark, gotCookie, gotUID string
-	if err = queryRow(db, "SELECT remark,original_cookie,platform_account_id FROM media_accounts WHERE id=?", accountID).Scan(&gotRemark, &gotCookie, &gotUID); err != nil {
+	var gotRemark, gotCookie, gotUID, gotActive string
+	var syncedAt time.Time
+	if err = queryRow(db, "SELECT remark,original_cookie,platform_account_id,active_cookie,cookie_updated_at FROM media_accounts WHERE id=?", accountID).Scan(&gotRemark, &gotCookie, &gotUID, &gotActive, &syncedAt); err != nil {
 		t.Fatal(err)
 	}
 	if gotRemark != remark || gotCookie != "test-original" || gotUID != "real-readback-uid" {
 		t.Fatalf("settlement replaced unrelated facts: remark=%q uid=%q", gotRemark, gotUID)
+	}
+	if gotActive != record.CheckVerifiedCookie || !syncedAt.Equal(now) {
+		t.Fatal("verified current credential and its sync timestamp did not persist")
 	}
 	for _, scenario := range []struct {
 		query AccountFilter

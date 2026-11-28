@@ -468,6 +468,40 @@ func (s *accountService) StartLocalAccountCheck(actor identityservice.PublicUser
 	}, nil
 }
 
+func AuthorizeLocalAccountCheck(actor identityservice.PublicUser, accountID, operationID string) (AccountCheckStart, error) {
+	return defaultAccountService().authorizeLocalAccountCheck(actor, accountID, operationID)
+}
+
+func (s *accountService) authorizeLocalAccountCheck(actor identityservice.PublicUser, accountID, operationID string) (AccountCheckStart, error) {
+	if !canStartLocalOperation(actor.Role) {
+		return AccountCheckStart{}, ErrForbidden
+	}
+	record, err := s.GetOwnedAccountRecord(actor, accountID)
+	if err != nil {
+		return AccountCheckStart{}, err
+	}
+	if !record.Enabled || operationID == "" || operationID != record.CheckOperationID ||
+		record.LastCheckStatus != "running" || record.BrowserProfileID == "" || record.CheckProfileID != record.BrowserProfileID {
+		return AccountCheckStart{}, ErrStaleCheck
+	}
+	if err := validateCategoryScope(actor, record.CategoryIDs); err != nil {
+		return AccountCheckStart{}, err
+	}
+	if s.profileFacts == nil {
+		return AccountCheckStart{}, ErrProfileUnavailable
+	}
+	_, owner, bitProfileID, inScope, active, found, err := s.profileFacts.ResolveProfileForAccountCheck(record.BrowserProfileID)
+	if err != nil {
+		return AccountCheckStart{}, err
+	}
+	if !found || !inScope || !active || owner != actor.ID || bitProfileID == "" {
+		return AccountCheckStart{}, ErrProfileUnavailable
+	}
+	return AccountCheckStart{AccountID: record.ID, OperationID: operationID, BrowserProfileID: record.BrowserProfileID,
+		BitProfileID: bitProfileID, Platform: record.Platform, ExpectedPlatformAccountID: record.PlatformAccountID,
+		PlatformLoginStatus: record.PlatformLoginStatus}, nil
+}
+
 func (s *accountService) ApplyLocalAccountCheckResult(actor identityservice.PublicUser, accountID string, input AccountCheckResultInput) (Account, error) {
 	record, err := s.GetOwnedAccountRecord(actor, accountID)
 	if err != nil {
@@ -521,6 +555,13 @@ func (s *accountService) ApplyLocalAccountCheckResult(actor identityservice.Publ
 		record.PlatformName = strings.TrimSpace(input.PlatformName)
 		record.PlatformAvatarURL = strings.TrimSpace(input.PlatformAvatarURL)
 		record.IdentificationStatus = IdentificationIdentified
+		if len(input.VerifiedCookies) != 0 {
+			verified := strings.TrimSpace(string(input.VerifiedCookies))
+			if !strings.HasPrefix(verified, "[") || validateImportCookie(record.Platform, verified) != nil {
+				return Account{}, ErrInvalidInput
+			}
+			record.CheckVerifiedCookie = verified
+		}
 	} else if platformAccountID != "" && record.PlatformAccountID != "" && platformAccountID != record.PlatformAccountID {
 		record.PlatformLoginStatus = PlatformLoginAccountMismatch
 	} else {

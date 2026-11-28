@@ -20,6 +20,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.PATCH("/api/v1/files/:file_id", Rename)
 	h.DELETE("/api/v1/files/:file_id", Delete)
 	h.GET("/api/v1/file-resources/:token", Resource)
+	h.GET("/api/v1/file-resources/:token/image", ImageBytes)
 }
 func fail(c *hertzapp.RequestContext, err error) {
 	switch {
@@ -185,4 +186,25 @@ func Resource(ctx context.Context, c *hertzapp.RequestContext) {
 		return
 	}
 	c.Redirect(consts.StatusTemporaryRedirect, []byte(grant.URL))
+}
+
+// ImageBytes uses the same resource capability as preview and serves images
+// from Cloud so that canvas editing does not depend on object-storage CORS.
+func ImageBytes(ctx context.Context, c *hertzapp.RequestContext) {
+	if _, ok := middleware.AuthenticateRequest(c); !ok {
+		return
+	}
+	s, ok := wired(c)
+	if !ok {
+		return
+	}
+	file, body, err := s.OpenImage(ctx, c.Param("token"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.SetContentType(file.ContentType)
+	c.SetBodyStream(body, int(file.SizeBytes))
 }

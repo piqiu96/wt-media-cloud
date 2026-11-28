@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Task
-  version: 2026.11.26.2
+  version: 2026.11.28.1
   description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may cancel unclaimed tasks; stopping a claimed scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing results or abandon failed tasks only against the exact original recorded safe disposition, checked by the existing transaction. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. Baidu task preparation is available. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
 paths:
   /api/v1/publication/platform-rules:
@@ -201,6 +201,15 @@ paths:
       parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
       responses:
         '200': {description: 'Scope-checked original attempt history, including assigned execution_group_no for each batch attempt, without credentials, signed grants or mutable old input.'}
+  /api/v1/publication/{id}/check:
+    post:
+      operationId: recheckPublication
+      security: [{sessionCookie: []}]
+      parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [expected_revision], additionalProperties: false, properties: {expected_revision: {$ref: '#/components/schemas/ID'}}}}}}
+      responses:
+        '200': {description: 'The owning operator schedules the same accepted submission for a fresh read-only check. No new publishing attempt is created.'}
+        '409': {description: 'Stale revision or the original submission is no longer eligible for manual recheck.'}
   /api/v1/publication/{id}/resolve:
     post:
       operationId: resolvePublication
@@ -529,5 +538,7 @@ components:
             - {$ref: '#/components/schemas/LatestManualVerification'}
             - {type: 'null'}
         check_stopped_at: {type: [string, 'null'], format: date-time, readOnly: true}
+        check_retry_available: {type: boolean, readOnly: true, description: 'Automatic original-submission verification ended with a recoverable failure.'}
+        manual_check_requested_at: {type: [string, 'null'], format: date-time, readOnly: true, description: 'An operator-triggered original-submission check is queued or executing.'}
         last_checked_at: {type: [string, 'null'], format: date-time, readOnly: true, description: Most recent independent original-submission observation time; never the platform publication time.}
         last_check_message: {type: [string, 'null'], readOnly: true, description: Latest read-only observation reason. Incomplete evidence keeps the task reviewing.}

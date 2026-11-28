@@ -3,6 +3,7 @@ package mediaaccount
 
 import (
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 )
 
 // RegisterRoutes installs the module's root handlers.
@@ -18,6 +19,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/media-accounts", ListMediaAccounts)
 	h.GET("/api/v1/media-accounts/:account_id", GetMediaAccount)
 	h.PATCH("/api/v1/media-accounts/:account_id", UpdateMediaAccount)
+	h.POST("/api/v1/cloud-agent/media-accounts/:account_id/check/authorize", localagent.RequireAgent(localagent.StrictMode), AuthorizeAgentAccountCheck)
 	h.POST("/api/v1/media-accounts/:account_id/check", StartMediaAccountCheck)
 	h.POST("/api/v1/media-accounts/:account_id/check/result", ApplyMediaAccountCheckResult)
 	h.GET("/api/v1/media-accounts/:account_id/credentials", GetMediaAccountCredentials)

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gorm.io/gorm"
 	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	transferdto "github.com/wt-media/wt-media-cloud/internal/modules/filetransfer/dto"
@@ -54,6 +56,7 @@ type ComposeOutputRepository interface {
 	List(repository.ComposeOutputFilter) ([]model.CompositeOutput, error)
 	Find(int64) (model.CompositeOutput, bool, error)
 	Archive(id, actorID int64, now time.Time) (bool, error)
+	SaveVideoObservation(ctx context.Context, id int64, key string, status string, checkedAt time.Time) error
 }
 
 type composeOutputTraceMaterialSource interface {
@@ -176,11 +179,7 @@ func wiredComposeOutputService() *ComposeOutputService {
 	service := NewComposeOutputService(repository.ComposeOutputStore{}, mysqlStore{}, mysqlStore{}, repository.StrategyStore{}, repository.ComposeTaskStore{}, productionObjectLinker{}, productionTransferCreator{})
 	service.operators = identity.ListUsers
 	service.thumbnailFile = func(ctx context.Context, id int64) (filemodel.File, error) {
-		svc, err := files.Wired()
-		if err != nil {
-			return filemodel.File{}, err
-		}
-		return svc.ReadSavedReference(ctx, id)
+		return files.ReadSavedReference(database.DB().WithContext(ctx), id)
 	}
 	return service
 }

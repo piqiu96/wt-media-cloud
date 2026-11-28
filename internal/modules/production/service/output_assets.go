@@ -5,20 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
-	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
-	"github.com/wt-media/wt-media-cloud/internal/modules/production/repository"
 	"math"
 	"slices"
 	"strings"
-	"sync"
-	"time"
+
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
+	"github.com/wt-media/wt-media-cloud/internal/modules/production/repository"
 )
 
 type outputPageRepository interface {
 	Page(context.Context, repository.ComposeOutputFilter, int, int) (repository.ComposeOutputPage, error)
 	MaterialPage(context.Context, repository.ComposeOutputFilter, int, int) (repository.ComposeOutputMaterialPage, error)
-	ObjectRefs(context.Context, repository.ComposeOutputFilter) ([]repository.ComposeOutputObjectRef, error)
 }
 type outputTemplateRepository interface {
 	OriginalTemplate(string, uint32) (model.ComposeTemplate, bool, error)
@@ -31,7 +29,7 @@ func outputDownloadTitle(o model.CompositeOutput) string {
 	return fmt.Sprintf("成片-%d", o.ID)
 }
 func (s *ComposeOutputService) outputFilter(actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputFilter, bool, error) {
-	f := repository.ComposeOutputFilter{Source: strings.TrimSpace(input.Source), Search: strings.TrimSpace(input.Search), CreatedFrom: input.CreatedFrom, CreatedBefore: input.CreatedBefore, MaterialID: input.MaterialID, BatchID: input.BatchID, Platform: input.Platform, TriggerType: input.TriggerType, PublishStatus: input.PublishStatus}
+	f := repository.ComposeOutputFilter{Source: strings.TrimSpace(input.Source), Search: strings.TrimSpace(input.Search), CreatedFrom: input.CreatedFrom, CreatedBefore: input.CreatedBefore, MaterialID: input.MaterialID, BatchID: input.BatchID, Platform: input.Platform, TriggerType: input.TriggerType, PublishStatus: input.PublishStatus, VideoStatus: input.VideoStatus}
 	invalid := func() (repository.ComposeOutputFilter, bool, error) { return f, false, ErrComposeOutputInvalid }
 	if actor.Status != identity.UserStatusEnabled {
 		return f, false, ErrComposeOutputForbidden
@@ -122,12 +120,6 @@ func (s *ComposeOutputService) Page(ctx context.Context, actor identity.PublicUs
 	if !ok {
 		return result, errors.New("output paging unavailable")
 	}
-	if input.VideoStatus != "" {
-		f, err = s.filterVideo(ctx, repo, f, input.VideoStatus)
-		if err != nil {
-			return result, err
-		}
-	}
 	result, err = repo.Page(ctx, f, p, n)
 	if err != nil {
 		return result, err
@@ -154,86 +146,30 @@ func (s *ComposeOutputService) MaterialPage(ctx context.Context, actor identity.
 	if !ok {
 		return result, errors.New("output paging unavailable")
 	}
-	if input.VideoStatus != "" {
-		f, err = s.filterVideo(ctx, repo, f, input.VideoStatus)
-		if err != nil {
-			return result, err
-		}
-	}
 	return repo.MaterialPage(ctx, f, p, n)
 }
 func (s *ComposeOutputService) requireObject(ctx context.Context, o model.CompositeOutput) error {
-	status, err := s.checkObject(ctx, o.ObjectKey)
-	if err != nil {
-		return err
+	if strings.TrimSpace(o.ObjectKey) == "" {
+		return ErrComposeOutputUnavailable
 	}
-	if status != "ready" {
+	// Timestamp the start of the check so a slow older response cannot overwrite
+	// a newer observation. Storage errors leave the last known state intact.
+	checkedAt := s.now()
+	exists, err := s.links.ObjectExists(ctx, o.ObjectKey)
+	if err != nil {
+		return ErrComposeOutputVerificationFailed
+	}
+	status := "failed"
+	if exists {
+		status = "ready"
+	}
+	if err := s.outputs.SaveVideoObservation(ctx, o.ID, o.ObjectKey, status, checkedAt); err != nil {
+		return fmt.Errorf("record compose output availability: %w", err)
+	}
+	if !exists {
 		return ErrComposeOutputUnavailable
 	}
 	return nil
-}
-func (s *ComposeOutputService) checkObject(ctx context.Context, key string) (string, error) {
-	if strings.TrimSpace(key) == "" {
-		return "unknown", nil
-	}
-	exists, err := s.links.ObjectExists(ctx, key)
-	if err != nil {
-		return "unknown", ErrComposeOutputVerificationFailed
-	}
-	if exists {
-		return "ready", nil
-	}
-	return "failed", nil
-}
-func (s *ComposeOutputService) filterVideo(ctx context.Context, repo outputPageRepository, f repository.ComposeOutputFilter, want string) (repository.ComposeOutputFilter, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	refs, err := repo.ObjectRefs(ctx, f)
-	if err != nil {
-		return f, err
-	}
-	jobs := make(chan repository.ComposeOutputObjectRef)
-	ids := []int64{}
-	var mu sync.Mutex
-	var first error
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for r := range jobs {
-				status, err := s.checkObject(ctx, r.ObjectKey)
-				mu.Lock()
-				if err != nil && first == nil {
-					first = err
-					cancel()
-				}
-				if err == nil && status == want {
-					ids = append(ids, r.ID)
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-send:
-	for _, r := range refs {
-		select {
-		case jobs <- r:
-		case <-ctx.Done():
-			break send
-		}
-	}
-	close(jobs)
-	wg.Wait()
-	if first != nil {
-		return f, first
-	}
-	if ctx.Err() != nil {
-		return f, ErrComposeOutputVerificationFailed
-	}
-	f.RestrictIDs = true
-	f.OutputIDs = ids
-	return f, nil
 }
 func (s *ComposeOutputService) originalTemplate(o model.CompositeOutput) (model.ComposeTemplate, bool, error) {
 	repo, ok := s.outputs.(outputTemplateRepository)
@@ -277,17 +213,16 @@ func (s *ComposeOutputService) decorateOutput(ctx context.Context, actor identit
 	if err := s.decorateThumbnail(ctx, o); err != nil {
 		return err
 	}
-	status, err := s.checkObject(ctx, o.ObjectKey)
-	if err != nil {
-		return err
+	status := o.Video.Status
+	if status == "" {
+		status = "unknown"
+		o.Video.Status = status
 	}
-	now := s.now().UTC()
-	o.Video = model.ComposeOutputVideo{Status: status, CheckedAt: &now}
 	o.Actions = model.ComposeOutputActions{Download: status == "ready", RemakeReason: "原始制作信息不完整，请从素材新建"}
 	if status == "failed" {
 		o.Video.Reason = "成片文件不可用"
 	} else if status == "unknown" {
-		o.Video.Reason = "成片文件位置未记录"
+		o.Video.Reason = "成片文件状态未知，请通过预览校验"
 	}
 	o.Actions.DownloadReason = o.Video.Reason
 	if !canDownloadLocally(actor) {
@@ -362,9 +297,6 @@ func (s *ComposeOutputService) decorateOutput(ctx context.Context, actor identit
 	return nil
 }
 func (mysqlStore) OutputInputAvailable(material model.Material) (bool, error) {
-	if strings.TrimSpace(material.SourceURL) == "" && material.VideoStatus != model.VideoReady {
-		return false, nil
-	}
-	available, _, err := newWiredService().materialSelectionAvailable(material)
-	return available, err
+	return material.Status == model.MaterialAvailable && (strings.TrimSpace(material.SourceURL) != "" ||
+		(material.VideoStatus == model.VideoReady && material.SourceObjectKey != "")), nil
 }

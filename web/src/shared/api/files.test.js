@@ -26,6 +26,19 @@ describe('operations files', () => {
       expect(() => client.publicURL({ public_url: invalid, resource_path: '/api/v1/file-resources/' + 'a'.repeat(64) })).toThrow('文件链接无效')
     }
   })
+  it('reads editable image bytes through Cloud with the Desktop session and cancellation signal', async () => {
+    const fetch = vi.fn(async () => new Response('image bytes'))
+    const client = createFilesClient({ base: 'https://cloud.example/api/v1', fetch })
+    const resource_path = '/api/v1/file-resources/' + 'a'.repeat(64)
+    const { signal } = new AbortController()
+    setSessionToken('desktop-test-session')
+    try {
+      expect(new TextDecoder().decode(await client.readImage({ resource_path }, { signal }))).toBe('image bytes')
+      expect(fetch).toHaveBeenCalledWith(`https://cloud.example${resource_path}/image`, {
+        method: 'GET', credentials: 'include', headers: { 'X-Session-Token': 'desktop-test-session' }, signal,
+      })
+    } finally { setSessionToken('') }
+  })
   it('builds persistent Cloud resource URLs and refuses unknown paths', () => {
     const client = createFilesClient({ base: 'https://cloud.example/api/v1' })
     const resource_path = '/api/v1/file-resources/' + 'a'.repeat(64)

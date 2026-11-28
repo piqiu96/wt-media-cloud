@@ -323,3 +323,118 @@ func TestLivePublicCheckUnknownDoesNotConsumeMissingRetriesAndFallbackPersists(t
 		t.Fatal("restart restored browser fallback")
 	}
 }
+
+func TestLiveManualPublicCheckReusesOriginalAttempt(t *testing.T) {
+	s, makeTask := executionStore(t)
+	v := checkingQueueReviewing(t, s, makeTask("manual-check", 42, "uid-1"), 91)
+	original, err := s.Attempt(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	actor := model.CheckActor{UserID: 9, SessionID: "manual-check-session", Current: true}
+	if err = s.SchedulePublicCheck(now); err != nil {
+		t.Fatal(err)
+	}
+	claim := func(key string, want model.Task) model.PublicCheckClaim {
+		t.Helper()
+		data, e := s.ClaimPublicCheckV2(actor, model.CheckClaimInput{RequestKey: key, Capacity: model.ExecutionCapacity{AutomaticSlots: 1, WindowSlots: 1}}, now)
+		c, ok := data.(model.PublicCheckClaim)
+		if e != nil || !ok || c.Task.ID != want.ID || c.Attempt.ID != *want.CurrentAttemptID || !c.IndependentProfileRead {
+			t.Fatalf("original check claim: %+v %v", data, e)
+		}
+		return c
+	}
+	first := claim("auto-check-failure", v)
+	blocked := model.PublicCheckReport{ReservationID: first.ReservationID, ProfileDisposition: "untouched", LookupResult: "blocked", Generation: first.Generation,
+		Observation: model.ResultResolution{AttemptID: first.Attempt.ID, ExpectedRevision: first.ExpectedRevision, Conclusion: model.StatusUncertain,
+			Evidence: model.VerificationEvidence{PlatformUID: v.PlatformAccountUID, Reason: "账号窗口已打开", Basis: "核验没有打开窗口，浏览器回退需要可用窗口"}}}
+	if _, err = s.ObservePublication(v, 9, blocked, now); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := s.Get(v.ID)
+	if err != nil || !failed.CheckRetryAvailable || failed.ManualCheckRequestedAt != nil || failed.CheckStoppedAt == nil {
+		t.Fatalf("automatic failure not actionable: %+v %v", failed, err)
+	}
+	other := makeTask("another-profile", 43, "uid-2")
+	other.ResourceSnapshot = json.RawMessage(`{"profile_id":38}`)
+	if err = s.DB.Model(&other).UpdateColumn("resource_snapshot_json", other.ResourceSnapshot).Error; err != nil {
+		t.Fatal(err)
+	}
+	other = checkingQueueReviewing(t, s, other, 92)
+	now = time.Now().UTC().Truncate(time.Microsecond)
+	if err = s.SchedulePublicCheck(now); err != nil {
+		t.Fatal(err)
+	}
+	otherCheck := claim("another-profile-with-one-window-slot", other)
+	if _, err = s.ReleasePublicCheck(actor, other.ID, model.PublicCheckRelease{ReleaseOnly: true,
+		ReservationID: otherCheck.ReservationID, AttemptID: otherCheck.Attempt.ID, Generation: otherCheck.Generation,
+		ProfileDisposition: "untouched"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.RequestPublicCheck(v.ID, 10, failed.Revision, now); !errors.Is(err, repo.ErrNotFound) {
+		t.Fatal(err)
+	}
+	pending, err := s.RequestPublicCheck(v.ID, 9, failed.Revision, now)
+	if err != nil || pending.Status != model.StatusReviewing || pending.ManualCheckRequestedAt == nil || pending.CheckRetryAvailable {
+		t.Fatalf("manual request: %+v %v", pending, err)
+	}
+	duplicate, err := s.RequestPublicCheck(v.ID, 9, failed.Revision, now)
+	if err != nil || duplicate.Revision != pending.Revision {
+		t.Fatalf("duplicate scheduled new check: %v", err)
+	}
+	manual := claim("manual-check-completion", v)
+	if !manual.BrowserFallbackAllowed || manual.Generation != first.Generation+1 {
+		t.Fatalf("manual scope: %+v", manual)
+	}
+	if err = s.ReportPublicCheckProgress(actor, v.ID, model.PublicCheckProgress{ReservationID: manual.ReservationID, Generation: manual.Generation, Stage: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	next := model.PublicCheckReport{ReservationID: manual.ReservationID, ProfileDisposition: "untouched", LookupResult: "found", Generation: manual.Generation,
+		Observation: model.ResultResolution{AttemptID: manual.Attempt.ID, ExpectedRevision: manual.ExpectedRevision, Conclusion: model.StatusReviewing,
+			PlatformSubmissionID: *v.PlatformSubmissionID, Evidence: model.VerificationEvidence{PlatformUID: v.PlatformAccountUID, Reason: "平台审核中", Basis: "按原账号和投稿回执核对平台审核结果", WorkMatched: true}}}
+	if _, err = s.ObservePublication(pending, 9, next, now); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.Get(v.ID)
+	if err != nil || after.Status != model.StatusReviewing || after.CheckStoppedAt != nil || after.ManualCheckRequestedAt != nil || after.CheckRetryAvailable || after.NextCheckAt == nil {
+		t.Fatalf("automatic polling not restored: %+v %v", after, err)
+	}
+	attempts, err := s.Attempt(v.ID)
+	if err != nil || !reflect.DeepEqual(original, attempts) {
+		t.Fatal("manual check changed original publishing attempt")
+	}
+}
+
+func TestLiveBaiduWindowFreeCheckProjectsPublishedWork(t *testing.T) {
+	s, original, task := reviewingPublication(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if err := s.SchedulePublicCheck(now); err != nil {
+		t.Fatal(err)
+	}
+	actor := model.CheckActor{UserID: 9, SessionID: "window-free-baidu", Current: true}
+	data, err := s.ClaimPublicCheckV2(actor, model.CheckClaimInput{RequestKey: "window-free-baidu", Capacity: model.ExecutionCapacity{AutomaticSlots: 1, WindowSlots: 1}}, now)
+	claim, ok := data.(model.PublicCheckClaim)
+	if err != nil || !ok || !claim.BaiduUntouchedPublication || claim.Attempt.ID != original.Attempt.ID {
+		t.Fatalf("missing targeted readback capability: %v", err)
+	}
+	observation := publicResolution(original, task)
+	observation.ExpectedRevision = claim.ExpectedRevision
+	observation.Evidence.SceneClosed = false
+	report := model.PublicCheckReport{ReservationID: claim.ReservationID, Generation: claim.Generation,
+		ProfileDisposition: "untouched", LookupResult: "found", Observation: observation}
+	ack, err := s.ObservePublication(task, 9, report, now)
+	if err != nil || !ack.Released {
+		t.Fatalf("window-free readback was not acknowledged: %v", err)
+	}
+	actual, err := s.Get(task.ID)
+	if err != nil || actual.Status != model.StatusPublished || actual.WorkID == nil || actual.PlatformWorkID == nil ||
+		*actual.PlatformWorkID != observation.PlatformWorkID || actual.WorkURL == nil || *actual.WorkURL != observation.WorkURL ||
+		actual.PublishedAt == nil || !actual.PublishedAt.Equal(*observation.PublishedAt) {
+		t.Fatalf("published work projection missing: %+v %v", actual, err)
+	}
+	settlement, err := s.OriginalAttempt(task.ID, original.Attempt.ID, 9)
+	if err != nil || !settlement.TaskLogCleanupAllowed {
+		t.Fatalf("settled task log is not eligible for retention cleanup: %+v %v", settlement, err)
+	}
+}

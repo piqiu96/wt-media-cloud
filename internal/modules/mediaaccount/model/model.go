@@ -96,10 +96,11 @@ type Account struct {
 
 type AccountRecord struct {
 	Account
-	OriginalCookie string
-	ActiveCookie   string
-	BeforeCookie   string
-	CookieUpdate   *CookieUpdate
+	OriginalCookie      string
+	ActiveCookie        string
+	CheckVerifiedCookie string `json:"-" gorm:"-"`
+	BeforeCookie        string
+	CookieUpdate        *CookieUpdate
 }
 
 type AccountCounts struct {

@@ -59,6 +59,9 @@ func outputQuery(db *gorm.DB, f ComposeOutputFilter) *gorm.DB {
 	if f.Platform != "" {
 		q = q.Where("JSON_CONTAINS(t.platforms_json, JSON_QUOTE(?))", f.Platform)
 	}
+	if f.VideoStatus != "" {
+		q = q.Where("o.video_status=?", f.VideoStatus)
+	}
 	if f.PublishStatus != "" {
 		q = q.Where("o.publish_status=?", f.PublishStatus)
 	}
@@ -138,18 +141,14 @@ func (s outputProjectionScanner) Scan(args ...any) error {
 	return s.row.Scan(append(args, s.extra...)...)
 }
 
-type ComposeOutputObjectRef struct {
-	ID        int64
-	ObjectKey string
+func (ComposeOutputStore) SaveVideoObservation(ctx context.Context, id int64, key string, status string, checkedAt time.Time) error {
+	return saveOutputVideoObservation(database.DB().WithContext(ctx), id, key, status, checkedAt)
 }
 
-func (ComposeOutputStore) ObjectRefs(ctx context.Context, f ComposeOutputFilter) ([]ComposeOutputObjectRef, error) {
-	return outputObjectRefs(database.DB().WithContext(ctx), f)
-}
-func outputObjectRefs(db *gorm.DB, f ComposeOutputFilter) ([]ComposeOutputObjectRef, error) {
-	var refs []ComposeOutputObjectRef
-	err := outputQuery(db, f).Select("o.id,o.object_key").Scan(&refs).Error
-	return refs, err
+func saveOutputVideoObservation(db *gorm.DB, id int64, key string, status string, checkedAt time.Time) error {
+	return db.Exec(`UPDATE composite_outputs SET video_status=?, video_checked_at=?
+		WHERE id=? AND object_key=? AND (video_checked_at IS NULL OR video_checked_at < ?)`,
+		status, checkedAt, id, key, checkedAt).Error
 }
 func (ComposeOutputStore) MaterialPage(ctx context.Context, f ComposeOutputFilter, page, size int) (ComposeOutputMaterialPage, error) {
 	return pageComposeOutputMaterials(database.DB().WithContext(ctx), f, page, size)

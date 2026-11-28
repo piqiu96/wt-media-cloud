@@ -32,8 +32,11 @@ func missingCheckDelay(count uint32) time.Duration {
 	return low + time.Duration(rand.Int64N(int64((high-low)/time.Second)+1))*time.Second
 }
 func (s ExecutionStore) SchedulePublicCheck(now time.Time) error {
-	base := s.DB.Model(&model.Task{}).Where("status=? AND platform IN ? AND check_stopped_at IS NULL AND accepted_at IS NOT NULL", model.StatusReviewing, []string{"baidu", "bilibili"})
-	if err := base.Session(&gorm.Session{}).Where("accepted_at<=?", now.Add(-publicCheckLifetime)).UpdateColumns(map[string]any{"check_stopped_at": now, "next_check_at": nil, "last_check_message": "已超过24小时自动核验期限，请人工核实或补录结果"}).Error; err != nil {
+	if err := stopUnclaimedManualChecks(s.DB, now); err != nil {
+		return err
+	}
+	base := s.DB.Model(&model.Task{}).Where("status=? AND platform IN ? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL OR check_retry_available=TRUE) AND accepted_at IS NOT NULL", model.StatusReviewing, []string{"baidu", "bilibili"})
+	if err := base.Session(&gorm.Session{}).Where("accepted_at<=?", now.Add(-publicCheckLifetime)).UpdateColumns(map[string]any{"check_stopped_at": now, "next_check_at": nil, "manual_check_requested_at": nil, "check_retry_available": false, "last_check_message": "已超过24小时自动核验期限，请人工核实或补录结果"}).Error; err != nil {
 		return err
 	}
 	return s.DB.Model(&model.Task{}).Where("status=? AND platform IN ? AND current_attempt_id IS NOT NULL AND platform_submission_id IS NOT NULL AND platform_submission_id<>'' AND next_check_at IS NULL AND check_stopped_at IS NULL AND accepted_at>?", model.StatusReviewing, []string{"baidu", "bilibili"}, now.Add(-publicCheckLifetime)).UpdateColumn("next_check_at", now).Error
@@ -163,7 +166,7 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 			return ErrProfileUse
 		}
 		in := r.Observation
-		if v.CheckStoppedAt != nil || v.AcceptedAt == nil || !now.Before(v.AcceptedAt.Add(publicCheckLifetime)) || v.Status != model.StatusReviewing || v.Revision != in.ExpectedRevision || v.CheckGeneration != r.Generation || v.PlatformSubmissionID == nil || v.CurrentAttemptID == nil || *v.CurrentAttemptID != in.AttemptID {
+		if (v.CheckStoppedAt != nil && v.ManualCheckRequestedAt == nil) || v.AcceptedAt == nil || !now.Before(v.AcceptedAt.Add(publicCheckLifetime)) || v.Status != model.StatusReviewing || v.Revision != in.ExpectedRevision || v.CheckGeneration != r.Generation || v.PlatformSubmissionID == nil || v.CurrentAttemptID == nil || *v.CurrentAttemptID != in.AttemptID {
 			return ErrConflict
 		}
 		_, a, err := currentAttempt(tx, v.ID, user, in.AttemptID)
@@ -183,7 +186,8 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 		if in.Conclusion != model.StatusUncertain && in.PlatformSubmissionID != *v.PlatformSubmissionID {
 			return ErrConflict
 		}
-		updates := map[string]any{"last_checked_at": now, "last_check_message": in.Evidence.Reason, "updated_at": now}
+		updates := map[string]any{"last_checked_at": now, "last_check_message": in.Evidence.Reason, "updated_at": now,
+			"manual_check_requested_at": nil, "check_retry_available": false, "check_stopped_at": nil}
 		if r.BrowserUsed {
 			updates["check_browser_used_at"] = now
 		}
@@ -193,6 +197,7 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 			updates["check_not_found_count"] = count
 			if count >= 3 {
 				updates["check_stopped_at"] = now
+				updates["check_retry_available"] = true
 				updates["next_check_at"] = nil
 				updates["last_check_message"] = "连续3次未找到原投稿，已停止自动核验，请人工核实或补录结果"
 			} else {
@@ -205,7 +210,7 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 		case "found":
 			updates["check_not_found_count"] = 0
 		case "blocked":
-			updates["last_check_message"] = in.Evidence.Reason + "；自动核验已停止，请人工核实或补录"
+			updates["check_retry_available"] = r.Retryable == nil || *r.Retryable
 			updates["check_stopped_at"] = now
 			updates["next_check_at"] = nil
 		}
@@ -228,7 +233,7 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 			updates["failure_code"] = nil
 			updates["failure_message"] = nil
 		}
-		if err = updateTask(tx.Where("check_generation=? AND check_stopped_at IS NULL", r.Generation), v, updates); err != nil {
+		if err = updateTask(tx.Where("check_generation=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL)", r.Generation), v, updates); err != nil {
 			return err
 		}
 		if in.Conclusion == model.StatusPublished {

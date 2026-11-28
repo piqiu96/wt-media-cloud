@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Cloud-Agent Publication Execution
-  version: 2026.11.26.2
+  version: 2026.11.28.2
   description: >-
     Owner-scoped publication execution for standalone and batch tasks. New work requires a current
     Desktop session and Agent contract revision 2026.11.25.2 or newer. Original attempt keepalive,
@@ -81,6 +81,7 @@ paths:
                       result_hash: {type: [string, 'null']}
                       scene_resolved: {type: boolean}
                       resolved_status: {type: string, enum: [failed, reviewing, published, ''], description: 'Original attempt disposition, never authorization for the task currently occupying this id.'}
+                      task_log_cleanup_allowed: {type: boolean, description: The owner still owns a terminal task and its current scene/result is settled.}
         '404': {description: 'Original attempt missing, wrong publication or foreign owner.'}
   /api/v1/cloud-agent/publication-task/{id}/attempt/{attempt_id}/scene:
     get:
@@ -211,6 +212,26 @@ paths:
         '400': {description: "Invalid observation, release evidence or unsupported conclusion."}
         '401': {description: "Observation requires a current Desktop session. Release-only accepts a current same-owner Strict token or an original-owner and original-session ReportSafe token."}
         '409': {description: "Original revision, attempt, generation, input or reservation changed, or evidence conflicts. A stale observation can be followed by original release-only closure."}
+  /api/v1/cloud-agent/publication-task/{id}/check/progress:
+    post:
+      operationId: reportPublicationCheckProgress
+      security: [{agentBearer: []}]
+      parameters: [{$ref: '#/components/parameters/TaskID'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reservation_id, generation, stage]
+              properties:
+                reservation_id: {$ref: '#/components/schemas/ID'}
+                generation: {$ref: '#/components/schemas/ID'}
+                stage: {type: string, enum: [api, browser, close, report]}
+      responses:
+        '200': {description: 'Display-only progress for the current original-submission check.'}
+        '409': {description: 'The original reservation is inactive or stale.'}
 components:
   securitySchemes:
     agentBearer: {type: http, scheme: bearer}
@@ -274,6 +295,8 @@ components:
       type: object
       required: [task, attempt, generation, expected_revision, reservation_id, reservation_state, replayed, browser_fallback_allowed]
       properties:
+        baidu_untouched_publication: {type: boolean, description: Provider accepts exact Baidu publication observations without opening or closing a Profile.}
+        independent_profile_read: {type: boolean, description: Opt-in support for read-only API progress and untouched disposition. Absent on older providers.}
         browser_fallback_allowed: {type: boolean, description: "False after the task already used a browser fallback. Explicit public-media verification may still use a browser; ordinary lookup failures must not reopen it."}
         task: {type: object, description: 'Original reviewing task, immutable submission ID and exact platform-supplied target_url if known.'}
         attempt: {type: object, description: 'Original frozen input and Profile, no file grants or execution authority.'}
@@ -294,14 +317,15 @@ components:
           not: {anyOf: [{required: [task]}, {required: [attempt]}, {required: [expected_revision]}]}
     ProfileDisposition:
       type: string
-      enum: [not_opened, closed]
-      description: The original caller verified the exact Profile is closed. not_opened additionally requires durable evidence that this reservation never attempted to open a browser. closed requires verified closure of its owned scene. Elapsed time or a missing local record is insufficient.
+      enum: [not_opened, closed, untouched]
+      description: not_opened verifies the Profile is closed and this reservation never attempted to open it. closed verifies closure of the owned scene. untouched asserts durable evidence that this reservation did not attempt to open or close a browser and makes no assertion about other windows. A Baidu read may use an already-open original Profile without closing it. Elapsed time or a missing local record is insufficient.
     PublicCheckReport:
       type: object
       additionalProperties: false
       required: [reservation_id, generation, observation, profile_disposition]
       properties:
         browser_used: {type: boolean, description: "This read opened an owned Profile scene."}
+        retryable: {type: boolean, description: For a blocked result only. False when the exact platform outcome is known and another read is unlikely to resolve it.}
         lookup_result: {type: string, enum: [found, not_found, blocked], description: "Optional lookup outcome. not_found requires a complete successful original-account search; blocked stops automatic reads pending operator action."}
         reservation_id: {$ref: '#/components/schemas/ID'}
         generation: {$ref: '#/components/schemas/ID'}
@@ -316,11 +340,22 @@ components:
                   type: object
                   required: [scene_closed]
                   properties:
-                    scene_closed: {const: true}
-              description: Both Profile dispositions require explicit scene_closed=true. A conflicting observation leaves the original Profile use held.
+                    scene_closed: {type: boolean}
+              description: untouched requires scene_closed=false. A Baidu observation may conclude published with the exact work and original receipt. Other dispositions require scene_closed=true.
       allOf:
-        - if: {required: [browser_used], properties: {browser_used: {const: true}}}
-          then: {properties: {profile_disposition: {const: closed}}}
+        - if: {required: [retryable]}
+          then: {required: [lookup_result], properties: {lookup_result: {const: blocked}}}
+        - if: {properties: {profile_disposition: {const: untouched}}}
+          then:
+            properties:
+              observation:
+                properties:
+                  evidence: {properties: {scene_closed: {const: false}}}
+          else:
+            properties:
+              observation:
+                properties:
+                  evidence: {properties: {scene_closed: {const: true}}}
     PublicCheckRelease:
       type: object
       additionalProperties: false
