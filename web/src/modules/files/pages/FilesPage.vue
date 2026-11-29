@@ -1,6 +1,8 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch, computed } from 'vue'
-import { CloudUploadIcon, VideoIcon, CopyIcon } from 'tdesign-icons-vue-next'
+import {
+  AppIcon, ChevronDownIcon, CloudUploadIcon, CopyIcon, FolderIcon, FolderOpenIcon, HistoryIcon, ImageIcon, VideoIcon,
+} from 'tdesign-icons-vue-next'
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js'
 import { createFilesClient } from '../../../shared/api/files.js'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
@@ -19,7 +21,16 @@ const client = createFilesClient()
 const pageTitle = computed(() => props.videoLibrary ? '视频库' : '文件管理')
 const createLabel = computed(() => props.videoLibrary ? '上传视频' : '新建文件')
 const directories = ref([]), selectedDirectory = ref('all')
+const collapsedDirectories = ref({})
+const directoryRoots = computed(() => directories.value.filter(entry => !entry.parent).map(entry => ({
+  ...entry,
+  children: directories.value.filter(child => child.parent === entry.id),
+})))
+const directoryIcons = { all: AppIcon, history: HistoryIcon }
 const currentDirectory = computed(() => directories.value.find(entry => entry.id === selectedDirectory.value))
+const searchPlaceholder = computed(() => currentDirectory.value && selectedDirectory.value !== 'all'
+  ? `在${currentDirectory.value.label}中搜索文件名或 ID`
+  : '搜索文件名或 ID')
 const lockedType = computed(() => props.videoLibrary ? 'video' : currentDirectory.value?.type)
 const typeOptions = [{label:'图片',value:'image'},{label:'视频',value:'video'}]
 const originLabels = {
@@ -78,6 +89,9 @@ async function load() {
   finally { if (current === sequence) loading.value = false }
 }
 function query() { appliedFilters.value = { ...filters.value }; page.value = 1; load() }
+function toggleDirectory(id) {
+  collapsedDirectories.value[id] = !collapsedDirectories.value[id]
+}
 function selectDirectory(id) {
   if (id === selectedDirectory.value) return
   selectedDirectory.value = id
@@ -190,46 +204,67 @@ onMounted(load)
         <t-button theme="primary" @click="openUpload">{{ createLabel }}</t-button>
       </template>
     </ResourcePageHeader>
-    <div class="files-layout" :class="{ 'files-layout--tree': !videoLibrary }">
-      <ResourceCard v-if="!videoLibrary" class="files-directory">
-        <nav aria-label="文件目录">
-          <button v-for="entry in directories" :key="entry.id" type="button" class="files-directory__item"
-            :class="{ 'files-directory__item--child': entry.parent }" :aria-current="entry.id === selectedDirectory ? 'true' : undefined"
-            @click="selectDirectory(entry.id)">{{ entry.label }}</button>
-        </nav>
-      </ResourceCard>
-    <ResourceCard class="resource-list-panel files-list">
-      <FeedbackAlert v-if="error" theme="error" :message="error"><template #operation><t-button variant="text" :disabled="loading" @click="load">重试</t-button></template></FeedbackAlert>
-      <ResourceFilterBar>
-        <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">文件搜索</span><t-input v-model="filters.search" clearable placeholder="搜索文件名或 ID" @enter="query" /></label>
-        <label v-if="!videoLibrary" class="wt-filter-field"><span class="wt-filter-field__label">文件类型</span>
-          <t-select v-if="lockedType" :value="lockedType" :options="typeOptions" placeholder="全部" disabled />
-          <t-select v-else v-model="filters.type" :options="typeOptions" clearable placeholder="全部" />
-        </label>
-        <div class="wt-filter-actions"><t-button theme="primary" @click="query">查询</t-button><t-button variant="outline" @click="reset">重置</t-button></div>
-      </ResourceFilterBar>
-      <div class="table-scroll-wrap resource-data-table"><t-table class="wt-resource-table" :data="items" :columns="columns" row-key="id" :loading="loading" :scroll="tableScroll" size="small" hover>
-        <template #empty><t-empty :description="error ? '暂无法加载文件' : hasAppliedFilters ? '未找到符合条件的文件' : '暂无文件'">
-          <template #action><t-button v-if="!error" variant="outline" @click="hasAppliedFilters ? reset() : openUpload()">{{ hasAppliedFilters ? '重置' : createLabel }}</t-button></template>
-        </t-empty></template>
-        <template #filename="{row}"><span class="file-name-cell"><FileThumbnail v-if="row.type === 'image' && !row.deleted_at" :id="row.id" :sha256="row.sha256" /><span class="file-name-cell__text" :title="row.filename">{{ row.filename }}</span><t-button v-if="!row.deleted_at && row.public_url" size="small" variant="text" class="file-copy" title="复制文件链接" :aria-label="`复制文件链接：${row.filename}`" @click="copy(row)"><CopyIcon /></t-button></span></template>
-        <template #type="{row}"><t-tag variant="light">{{ row.type === 'video' ? '视频' : '图片' }}</t-tag></template>
-        <template #origin="{row}"><span :title="sourceLabel(row)">{{ sourceLabel(row) }}</span></template>
-        <template #size_bytes="{row}">{{ sizeLabel(row.size_bytes) }}</template>
-        <template #owner_name="{row}">{{ row.owner_name || `用户 ${row.owner_id}` }}</template>
-        <template #team_name="{row}">{{ row.team_name || '—' }}</template>
-        <template #created_at="{row}">{{ formatDateTime(row.created_at) }}</template>
-        <template #op="{row}"><ResourceRowActions>
-          <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="client.resourceURL(row)" target="_blank" rel="noopener noreferrer">预览</t-button>
-          <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="`${client.resourceURL(row)}?download=1`" target="_blank" rel="noopener noreferrer">下载</t-button>
-          <t-button v-if="!row.deleted_at" size="small" variant="text" @click="openRename(row)">编辑</t-button>
-          <t-button size="small" variant="text" class="is-danger" @click="remove(row)">{{ videoLibrary ? '移出' : row.deleted_at ? '重试删除' : '删除' }}</t-button>
-          <span v-if="referenceReasons[row.id]" class="file-help" :title="referenceReasons[row.id]">正在使用</span>
-        </ResourceRowActions></template>
-      </t-table></div>
-      <div class="pagination-bar"><t-pagination v-model:current="page" v-model:page-size="pageSize" :total="total" :show-jumper="false" :page-size-options="[10,20,50]" @current-change="load" @page-size-change="changePageSize" /></div>
+    <ResourceCard class="resource-list-panel files-panel" :class="{ 'files-panel--tree': !videoLibrary }">
+      <nav v-if="!videoLibrary" class="files-directory" aria-label="文件目录">
+        <ul class="files-directory__roots">
+          <li v-for="entry in directoryRoots" :key="entry.id">
+            <div class="files-directory__row" :class="{ 'files-directory__row--current': entry.id === selectedDirectory }">
+              <button v-if="entry.children.length" type="button" class="files-directory__toggle"
+                :aria-label="`${collapsedDirectories[entry.id] ? '展开' : '收起'}${entry.label}`"
+                :aria-expanded="!collapsedDirectories[entry.id]" :aria-controls="`file-directory-${entry.id}`"
+                @click="toggleDirectory(entry.id)">
+                <ChevronDownIcon aria-hidden="true" />
+              </button>
+              <button type="button" class="files-directory__item"
+                :aria-current="entry.id === selectedDirectory ? 'true' : undefined" @click="selectDirectory(entry.id)">
+                <component :is="directoryIcons[entry.id] || (collapsedDirectories[entry.id] ? FolderIcon : FolderOpenIcon)" aria-hidden="true" />
+                {{ entry.label }}
+              </button>
+            </div>
+            <ul v-if="entry.children.length" v-show="!collapsedDirectories[entry.id]" :id="`file-directory-${entry.id}`" class="files-directory__children">
+              <li v-for="child in entry.children" :key="child.id">
+                <button type="button" class="files-directory__item files-directory__item--child"
+                  :aria-current="child.id === selectedDirectory ? 'true' : undefined" @click="selectDirectory(child.id)">
+                  <component :is="child.type === 'video' ? VideoIcon : ImageIcon" aria-hidden="true" />
+                  {{ child.label }}
+                </button>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </nav>
+      <div class="resource-list-panel files-list">
+        <FeedbackAlert v-if="error" theme="error" :message="error"><template #operation><t-button variant="text" :disabled="loading" @click="load">重试</t-button></template></FeedbackAlert>
+        <ResourceFilterBar>
+          <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">文件搜索</span><t-input v-model="filters.search" clearable :placeholder="searchPlaceholder" @enter="query" /></label>
+          <label v-if="!videoLibrary" class="wt-filter-field"><span class="wt-filter-field__label">文件类型</span>
+            <t-select v-if="lockedType" :value="lockedType" :options="typeOptions" placeholder="全部" disabled />
+            <t-select v-else v-model="filters.type" :options="typeOptions" clearable placeholder="全部" />
+          </label>
+          <div class="wt-filter-actions"><t-button theme="primary" @click="query">查询</t-button><t-button variant="outline" @click="reset">重置</t-button></div>
+        </ResourceFilterBar>
+        <div class="table-scroll-wrap resource-data-table"><t-table class="wt-resource-table" :data="items" :columns="columns" row-key="id" :loading="loading" :scroll="tableScroll" size="small" hover>
+          <template #empty><t-empty :description="error ? '暂无法加载文件' : hasAppliedFilters ? '未找到符合条件的文件' : '暂无文件'">
+            <template #action><t-button v-if="!error" variant="outline" @click="hasAppliedFilters ? reset() : openUpload()">{{ hasAppliedFilters ? '重置' : createLabel }}</t-button></template>
+          </t-empty></template>
+          <template #filename="{row}"><span class="file-name-cell"><FileThumbnail v-if="row.type === 'image' && !row.deleted_at" :id="row.id" :sha256="row.sha256" /><span class="file-name-cell__text" :title="row.filename">{{ row.filename }}</span><t-button v-if="!row.deleted_at && row.public_url" size="small" variant="text" class="file-copy" title="复制文件链接" :aria-label="`复制文件链接：${row.filename}`" @click="copy(row)"><CopyIcon /></t-button></span></template>
+          <template #type="{row}"><t-tag variant="light">{{ row.type === 'video' ? '视频' : '图片' }}</t-tag></template>
+          <template #origin="{row}"><span :title="sourceLabel(row)">{{ sourceLabel(row) }}</span></template>
+          <template #size_bytes="{row}">{{ sizeLabel(row.size_bytes) }}</template>
+          <template #owner_name="{row}">{{ row.owner_name || `用户 ${row.owner_id}` }}</template>
+          <template #team_name="{row}">{{ row.team_name || '—' }}</template>
+          <template #created_at="{row}">{{ formatDateTime(row.created_at) }}</template>
+          <template #op="{row}"><ResourceRowActions>
+            <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="client.resourceURL(row)" target="_blank" rel="noopener noreferrer">预览</t-button>
+            <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="`${client.resourceURL(row)}?download=1`" target="_blank" rel="noopener noreferrer">下载</t-button>
+            <t-button v-if="!row.deleted_at" size="small" variant="text" @click="openRename(row)">编辑</t-button>
+            <t-button size="small" variant="text" class="is-danger" @click="remove(row)">{{ videoLibrary ? '移出' : row.deleted_at ? '重试删除' : '删除' }}</t-button>
+            <span v-if="referenceReasons[row.id]" class="file-help" :title="referenceReasons[row.id]">正在使用</span>
+          </ResourceRowActions></template>
+        </t-table></div>
+        <div class="pagination-bar"><t-pagination v-model:current="page" v-model:page-size="pageSize" :total="total" :show-jumper="false" :page-size-options="[10,20,50]" @current-change="load" @page-size-change="changePageSize" /></div>
+      </div>
     </ResourceCard>
-    </div>
     <ResourceOverlay v-model:visible="uploadVisible" :title="createLabel" :busy="busy">
       <FeedbackAlert v-if="formError" theme="error" :message="formError" />
       <ResourceForm>
@@ -277,16 +312,82 @@ onMounted(load)
 </template>
 
 <style scoped>
-.files-layout{min-width:0}
-.files-layout--tree{display:grid;grid-template-columns:168px minmax(0,1fr);gap:16px;align-items:start}
-.files-directory{padding:10px}
-.files-directory nav{display:grid;gap:3px}
-.files-directory__item{min-height:36px;padding:6px 10px;border:0;border-radius:var(--wt-radius-sm);text-align:left;color:inherit;background:transparent;cursor:pointer;font:inherit}
-.files-directory__item--child{padding-left:26px}
-.files-directory__item:hover{background:var(--wt-bg-page)}
-.files-directory__item[aria-current]{color:var(--wt-primary);background:var(--td-brand-color-light);font-weight:600}
-.files-list{min-width:0}
-@media(max-width:760px){.files-layout--tree{grid-template-columns:1fr}.files-directory nav{display:flex;flex-wrap:wrap}.files-directory__item--child{padding-left:10px}}
+.files-panel--tree {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  min-block-size: 384px;
+}
+.files-directory {
+  min-width: 0;
+  padding: 12px 10px;
+  border-inline-end: 1px solid var(--wt-border);
+  background: color-mix(in srgb, var(--wt-bg-page) 65%, var(--wt-bg-card));
+}
+.files-directory__roots,
+.files-directory__children { list-style: none; }
+.files-directory__roots { display: grid; gap: 4px; margin: 0; padding: 0; }
+.files-directory__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  border-radius: var(--wt-radius-sm);
+}
+.files-directory__toggle,
+.files-directory__item {
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--wt-radius-sm);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.files-directory__toggle {
+  justify-content: center;
+  width: 24px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--wt-text-secondary);
+}
+.files-directory__toggle:hover { background: var(--wt-border); }
+.files-directory__toggle[aria-expanded='false'] .t-icon { transform: rotate(-90deg); }
+.files-directory__item {
+  grid-column: 2;
+  gap: 7px;
+  min-height: 34px;
+  width: 100%;
+  padding: 4px 6px;
+  text-align: start;
+  white-space: nowrap;
+}
+.files-directory__item .t-icon { flex: none; font-size: 16px; }
+.files-directory__row:hover,
+.files-directory__item--child:hover { background: var(--wt-bg-page); }
+.files-directory__row.files-directory__row--current,
+.files-directory__item--child[aria-current] {
+  color: var(--wt-primary);
+  background: var(--td-brand-color-light);
+  box-shadow: inset 2px 0 var(--wt-primary);
+  font-weight: 600;
+}
+.files-directory__toggle:focus-visible,
+.files-directory__item:focus-visible { outline: 2px solid var(--wt-primary); outline-offset: -2px; }
+.files-directory__children {
+  margin: 2px 0 4px;
+  margin-inline-start: 31px;
+  padding: 0 0 0 8px;
+  border-inline-start: 1px solid var(--wt-border);
+}
+.files-directory__item--child { color: var(--wt-text-secondary); }
+.files-list { min-width: 0; }
+.files-panel--tree .files-list { display: flex; flex-direction: column; }
+.files-panel--tree .resource-data-table { flex: 1 0 auto; }
+@media (max-width: 760px) {
+  .files-panel--tree { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .files-directory { border-inline-end: 0; border-block-end: 1px solid var(--wt-border); }
+  .files-directory__roots { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-items: start; }
+}
 .file-name-cell{display:flex;align-items:center;gap:6px;min-width:0}
 .file-name-cell__text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .file-copy{flex:none;min-width:32px;height:32px;padding:0;color:var(--wt-text-tertiary)}
