@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -487,5 +488,149 @@ func TestLivePortraitCoverIsProtectedAndListed(t *testing.T) {
 	refs, err := repo.ListFileReference(db, identity.PublicUser{ID: 9, Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}, 2)
 	if err != nil || len(refs) != 1 || refs[0].ID != fmt.Sprint(v.ID) {
 		t.Fatalf("portrait reference: %+v %v", refs, err)
+	}
+}
+
+func seedEditableCover(t *testing.T, db *gorm.DB, id int64, slot string) {
+	t.Helper()
+	if err := db.Exec(`UPDATE operations_files SET bucket_key='wt-media', object_key=?, publication_cover_slot=?, metadata_json=? WHERE id=?`,
+		fmt.Sprintf("file-ku/files/generated/publication/%d/image.png", id), fmt.Sprintf("%064d", id),
+		fmt.Sprintf(`{"origin_type":"publication_template","origin_note":%q}`, slot), id).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func editableCoverStore(t *testing.T) (*gorm.DB, repo.Store) {
+	t.Helper()
+	db := isolated(t)
+	if err := db.Exec("ALTER TABLE operations_files ADD COLUMN metadata_json JSON NULL").Error; err != nil {
+		t.Fatal(err)
+	}
+	s := store(db)
+	s.ReplaceCover = filesrepo.ReplaceSavedPublicationCover
+	seedEditableCover(t, db, 1, "百度横版 16:9")
+	seedEditableCover(t, db, 2, "百度横版 16:9")
+	return db, s
+}
+
+func createEditableCoverTask(t *testing.T, s repo.Store) model.Task {
+	t.Helper()
+	row := task("edit-cover-in-place", 42, 1)
+	row.Content.PortraitCoverFileID = 3
+	row, err := s.Create(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+func taskWithEditedCover(row model.Task) model.Task {
+	row.AuditActor = 9
+	row.CoverFileID, row.Content.CoverFileID = 2, 2
+	row.ResourceSnapshot = []byte(fmt.Sprintf(`{"cover_sha256":"%064d"}`, 2))
+	return row
+}
+
+func TestLiveEditKeepsDedicatedCoverID(t *testing.T) {
+	db, s := editableCoverStore(t)
+	row := createEditableCoverTask(t, s)
+	edit := taskWithEditedCover(row)
+	updated, err := s.Edit(edit, row.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.CoverFileID != row.CoverFileID || updated.Content.CoverFileID != row.CoverFileID {
+		t.Fatalf("saved cover ID changed from %d to %d", row.CoverFileID, updated.CoverFileID)
+	}
+	file, err := fileStore(db).Find(row.CoverFileID)
+	if err != nil || file.SHA256 != fmt.Sprintf("%064d", 2) {
+		t.Fatalf("original ID does not read replacement bytes: %v %v", file.SHA256, err)
+	}
+}
+
+func TestLiveEditRollsBackCoverPromotion(t *testing.T) {
+	db, s := editableCoverStore(t)
+	row := createEditableCoverTask(t, s)
+	failure := errors.New("save interrupted after cover replacement")
+	s.ReplaceCover = func(tx *gorm.DB, current, next filemodel.File) (filemodel.File, error) {
+		if _, err := filesrepo.ReplaceSavedPublicationCover(tx, current, next); err != nil {
+			return filemodel.File{}, err
+		}
+		return filemodel.File{}, failure
+	}
+	edit := taskWithEditedCover(row)
+	if _, err := s.Edit(edit, row.Revision); !errors.Is(err, failure) {
+		t.Fatalf("expected rollback, got %v", err)
+	}
+	for _, id := range []int64{1, 2} {
+		file, err := fileStore(db).Find(id)
+		if err != nil || file.SHA256 != fmt.Sprintf("%064d", id) {
+			t.Fatalf("file %d after rollback: %s %v", id, file.SHA256, err)
+		}
+	}
+	var queued int64
+	if err := db.Model(&filesrepo.ReplacedObject{}).Count(&queued).Error; err != nil || queued != 0 {
+		t.Fatalf("rolled-back objects queued for removal: %d %v", queued, err)
+	}
+	if err := db.Model(&model.Task{}).Where("id=?", row.ID).Updates(map[string]any{"revision": row.Revision + 1, "authorized_at": time.Now().UTC()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Edit(edit, row.Revision); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("stale edit changed an authorized task: %v", err)
+	}
+}
+
+func TestLiveEditNeverReplacesSharedCover(t *testing.T) {
+	db, s := editableCoverStore(t)
+	row := createEditableCoverTask(t, s)
+	other := task("other-cover-user", 43, 1)
+	if _, err := s.Create(other); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Edit(taskWithEditedCover(row), row.Revision)
+	if err != nil || updated.CoverFileID != 2 {
+		t.Fatalf("shared file should remain separate: %d %v", updated.CoverFileID, err)
+	}
+	original, err := fileStore(db).Find(1)
+	if err != nil || original.SHA256 != fmt.Sprintf("%064d", 1) {
+		t.Fatalf("other task lost the original: %s %v", original.SHA256, err)
+	}
+}
+
+func TestLiveEditBatchKeepsDedicatedCoverID(t *testing.T) {
+	db, s := editableCoverStore(t)
+	content := task("unused", 42, 1).Content
+	content.PortraitCoverFileID = 3
+	batch, err := s.CreateBatch(model.Batch{TeamID: 7, OperatorID: 9, CreatedBy: 9, Name: "batch", Platform: "baidu", Revision: 1,
+		RequestKey: "cover-batch", RequestHash: "cover-batch", ConfigurationStatus: model.BatchReady, ExecutionStatus: model.BatchNotStarted,
+		Targets:          []model.BatchTarget{{CategoryID: 1, TargetCount: 1}},
+		Config:           model.BatchConfig{Candidates: []model.BatchCandidate{{RowKey: "one", BatchPair: model.BatchPair{CategoryID: 1, MediaAccountID: 12, CompositeOutputID: 42}, Content: content}}},
+		ExecutionSetting: model.BatchExecutionSetting{ConcurrencyLimit: 1, ExceptionTaskLimit: 1, BetweenGroupPolicy: "auto_continue"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.Config.Candidates[0].Content.CoverFileID = 2
+	batch.Readiness.CoverResources = []model.BatchCoverResource{{RowKey: "one", CoverDigests: [3]string{fmt.Sprintf("%064d", 3)}}}
+	if _, err := s.EditBatch(batch, batch.Revision); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("batch accepted stale image: %v", err)
+	}
+	batch.Readiness.CoverResources[0].CoverDigests[0] = fmt.Sprintf("%064d", 2)
+	updated, err := s.EditBatch(batch, batch.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := updated.Config.Candidates[0].Content.CoverFileID; id != 1 {
+		t.Fatalf("batch cover ID changed: %d", id)
+	}
+	file, err := fileStore(db).Find(1)
+	if err != nil || file.SHA256 != fmt.Sprintf("%064d", 2) {
+		t.Fatalf("batch cover digest: %s %v", file.SHA256, err)
+	}
+	if _, err := fileStore(db).Find(2); !errors.Is(err, filesrepo.ErrNotFound) {
+		t.Fatalf("temp record retained after save: %v", err)
+	}
+	if path := updated.Readiness.CoverResources[0].CoverResourcePath; !strings.HasPrefix(path, "/api/v1/file-access/1/") {
+		t.Fatalf("batch projected temporary access path: %s", path)
 	}
 }

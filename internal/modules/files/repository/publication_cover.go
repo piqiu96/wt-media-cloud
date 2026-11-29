@@ -42,12 +42,7 @@ func (s Store) SavePublicationCover(ctx context.Context, seed model.File, digest
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(&model.File{}).Where("id=?", current.ID).Updates(map[string]any{
-			"object_key": next.ObjectKey, "bucket_key": next.BucketKey, "size_bytes": next.SizeBytes,
-			"sha256": next.SHA256, "metadata_json": string(next.MetadataJSON), "thumbnail_key": nil,
-			"uploaded_at": next.UploadedAt, "updated_at": next.UpdatedAt,
-			"extension": next.Extension, "content_type": next.ContentType,
-		}).Error; err != nil {
+		if err := updatePublicationCover(tx, next); err != nil {
 			return err
 		}
 		if obsolete.Location != "" {
@@ -59,6 +54,38 @@ func (s Store) SavePublicationCover(ctx context.Context, seed model.File, digest
 		return nil
 	})
 	return current, obsolete, err
+}
+
+func updatePublicationCover(tx *gorm.DB, file model.File) error {
+	return tx.Model(&model.File{}).Where("id=?", file.ID).Updates(map[string]any{
+		"object_key": file.ObjectKey, "bucket_key": file.BucketKey, "size_bytes": file.SizeBytes,
+		"sha256": file.SHA256, "metadata_json": string(file.MetadataJSON), "thumbnail_key": nil,
+		"uploaded_at": file.UploadedAt, "updated_at": file.UpdatedAt,
+		"extension": file.Extension, "content_type": file.ContentType,
+	}).Error
+}
+
+// ReplaceSavedPublicationCover moves a verified object into an existing file
+// record. The caller holds both file locks and saves the business reference in
+// the same transaction. The old object is collected only after commit.
+func ReplaceSavedPublicationCover(tx *gorm.DB, current, replacement model.File) (model.File, error) {
+	now := time.Now().UTC()
+	obsolete := []ReplacedObject{{FileID: current.ID, Location: current.ObjectLocation(), CreatedAt: now}}
+	if replacement.ThumbnailKey != nil {
+		thumb := model.File{BucketKey: replacement.BucketKey, ObjectKey: *replacement.ThumbnailKey}
+		obsolete = append(obsolete, ReplacedObject{FileID: replacement.ID, Location: thumb.ObjectLocation(), CreatedAt: now})
+	}
+	if err := tx.Delete(&model.File{}, replacement.ID).Error; err != nil {
+		return model.File{}, err
+	}
+	current.BucketKey, current.ObjectKey = replacement.BucketKey, replacement.ObjectKey
+	current.SizeBytes, current.SHA256, current.MetadataJSON = replacement.SizeBytes, replacement.SHA256, replacement.MetadataJSON
+	current.Extension, current.ContentType = replacement.Extension, replacement.ContentType
+	current.UploadedAt, current.ThumbnailKey, current.UpdatedAt = replacement.UploadedAt, nil, now
+	if err := updatePublicationCover(tx, current); err != nil {
+		return model.File{}, err
+	}
+	return current, tx.Create(&obsolete).Error
 }
 
 // ReplacedObject names an immutable object superseded by a committed file update.

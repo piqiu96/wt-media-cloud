@@ -142,7 +142,7 @@ func (s Store) CreateBatch(v model.Batch) (model.Batch, error) {
 }
 
 func (s Store) EditBatch(v model.Batch, revision uint64) (model.Batch, error) {
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
 		parent, err := lockBatchPlan(tx, v.ID)
 		if err != nil {
 			return err
@@ -162,6 +162,11 @@ func (s Store) EditBatch(v model.Batch, revision uint64) (model.Batch, error) {
 		}
 		if prior.PlanID != nil && (prior.Platform != v.Platform || !reflect.DeepEqual(prior.Targets, v.Targets)) {
 			return ErrConflict
+		}
+		if s.ReplaceCover != nil {
+			if err := s.keepBatchCoverIDs(tx, prior, &v); err != nil {
+				return err
+			}
 		}
 		if err := s.replaceBatchFiles(tx, v); err != nil {
 			return err
@@ -231,9 +236,13 @@ func (s Store) replaceBatchFiles(tx *gorm.DB, v model.Batch) error {
 	return tx.CreateInBatches(rows, 100).Error
 }
 
-func batchFileReferenced(tx *gorm.DB, id int64) (bool, error) {
+func batchFileReferenced(tx *gorm.DB, id int64, exceptBatch uint64) (bool, error) {
 	var row batchFile
-	err := tx.Where("file_id=?", id).Take(&row).Error
+	q := tx.Where("file_id=?", id)
+	if exceptBatch != 0 {
+		q = q.Where("batch_id<>?", exceptBatch)
+	}
+	err := q.Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}

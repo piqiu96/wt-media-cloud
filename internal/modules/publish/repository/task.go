@@ -39,9 +39,10 @@ type Filter struct {
 	CreatedFrom, CreatedBefore *time.Time
 }
 type Store struct {
-	PlanClock func() time.Time
-	DB        *gorm.DB
-	LockFiles func(*gorm.DB, []int64) error
+	PlanClock    func() time.Time
+	DB           *gorm.DB
+	LockFiles    func(*gorm.DB, []int64) error
+	ReplaceCover func(*gorm.DB, filemodel.File, filemodel.File) (filemodel.File, error)
 }
 
 func missing(err error) error {
@@ -113,7 +114,7 @@ func (s Store) Create(v model.Task) (model.Task, error) {
 	return v, err
 }
 func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
 		if s.LockFiles == nil {
 			return errors.New("file reference locking unavailable")
 		}
@@ -160,11 +161,21 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		if v.Content.SpaceCoverFileID > 0 && v.Content.SpaceCoverFileID != old.Content.SpaceCoverFileID {
 			ids = append(ids, v.Content.SpaceCoverFileID)
 		}
+		if s.ReplaceCover != nil && old.CurrentAttemptID == nil && len(ids) > 0 {
+			if err := lockCoverCandidates(tx, taskCoverIDs(old), ids); err != nil {
+				return err
+			}
+		}
 		if err := s.LockFiles(tx, ids); err != nil {
 			return err
 		}
 		if err := checkCoverSnapshot(tx, v, ids); err != nil {
 			return err
+		}
+		if s.ReplaceCover != nil && old.CurrentAttemptID == nil && len(ids) > 0 {
+			if err := s.keepTaskCoverIDs(tx, old, &v); err != nil {
+				return err
+			}
 		}
 		updates := map[string]any{"content_json": mustJSON(v.Content), "resource_snapshot_json": string(v.ResourceSnapshot), "cover_file_id": v.CoverFileID, "updated_at": time.Now().UTC()}
 		if old.Status == model.StatusPending {
@@ -329,8 +340,17 @@ func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 // FileReferenced is read while the caller holds the operations file row lock.
 func FileReferenced(tx *gorm.DB, fileID int64) (bool, error) {
+	return publicationCoverReferenced(tx, fileID, 0, 0)
+}
+
+func publicationCoverReferenced(tx *gorm.DB, fileID int64, exceptTask, exceptBatch uint64) (bool, error) {
 	var count int64
-	err := tx.Model(&model.Task{}).Where("cover_file_id=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_file_id'))=?", fileID, strconv.FormatInt(fileID, 10), strconv.FormatInt(fileID, 10)).Count(&count).Error
+	key := strconv.FormatInt(fileID, 10)
+	tasks := tx.Model(&model.Task{}).Where("(cover_file_id=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_file_id'))=?)", fileID, key, key)
+	if exceptTask != 0 {
+		tasks = tasks.Where("id<>?", exceptTask)
+	}
+	err := tasks.Count(&count).Error
 	if err != nil || count > 0 {
 		return count > 0, err
 	}
@@ -338,7 +358,7 @@ func FileReferenced(tx *gorm.DB, fileID int64) (bool, error) {
 	if err != nil || count > 0 {
 		return count > 0, err
 	}
-	return batchFileReferenced(tx, fileID)
+	return batchFileReferenced(tx, fileID, exceptBatch)
 }
 
 // FileReference identifies references without exposing task or attempt content.

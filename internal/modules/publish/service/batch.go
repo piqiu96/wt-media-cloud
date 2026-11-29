@@ -322,6 +322,13 @@ func batchResourceMissing(err error) bool {
 		errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, images.ErrNotFound)
 }
 
+func secondaryCoverDigestIndex(platform string) int {
+	if platform == "bilibili" {
+		return 2
+	}
+	return 1
+}
+
 func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUser, platform string, row model.BatchCandidate, retained map[int64]bool, save bool) ([]model.BatchIssue, model.BatchCoverResource, error) {
 	var issues []model.BatchIssue
 	resources := model.BatchCoverResource{RowKey: row.RowKey}
@@ -335,9 +342,10 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		ref           *model.CoverRender
 		width, height int
 		field         string
+		digestIndex   int
 	}{
-		{row.Content.CoverFileID, row.Content.CoverRender, mainWidth, mainHeight, "cover_file_id"},
-		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id"},
+		{row.Content.CoverFileID, row.Content.CoverRender, mainWidth, mainHeight, "cover_file_id", 0},
+		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id", secondaryCoverDigestIndex(platform)},
 	} {
 		if cover.id == 0 {
 			issues = append(issues, batchIssue(row, cover.field, "cover_missing", "请选择所需规格的封面"))
@@ -368,6 +376,7 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 			issues = append(issues, batchIssue(row, cover.field, "cover_invalid", "封面必须选用正式图片，不能采用预览样例"))
 			continue
 		}
+		resources.CoverDigests[cover.digestIndex] = file.SHA256
 		if file.ResourceToken != "" {
 			if cover.field == "cover_file_id" {
 				resources.CoverResourcePath = files.AccessPath(file)

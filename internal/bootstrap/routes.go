@@ -99,16 +99,20 @@ func registerHealthRoutes(h *server.Hertz) {
 
 // ConfigureFileReferences injects the same provider checks into HTTP and Worker processes.
 func ConfigureFileReferences() {
-	fileservice.SetReferenceCheck(func(tx *gorm.DB, id int64) error {
+	check := func(tx *gorm.DB, id int64, includePublications bool) error {
 		for _, source := range []struct {
-			name  string
-			check func(*gorm.DB, int64) error
+			name        string
+			check       func(*gorm.DB, int64) error
+			publication bool
 		}{
-			{"图片库、模板或封面底图", imageservice.CheckFileReferences},
-			{"成片封面", productionservice.CheckOutputFileReferences},
-			{"发布任务、批次或执行记录", publishservice.CheckFileReferences},
-			{"已发布作品", workservice.CheckFileReferences},
+			{"图片库、模板或封面底图", imageservice.CheckFileReferences, false},
+			{"成片封面", productionservice.CheckOutputFileReferences, false},
+			{"发布任务、批次或执行记录", publishservice.CheckFileReferences, true},
+			{"已发布作品", workservice.CheckFileReferences, false},
 		} {
+			if source.publication && !includePublications {
+				continue
+			}
 			if e := source.check(tx, id); e != nil {
 				if errors.Is(e, fileservice.ErrInUse) {
 					return &filerepo.ReferenceError{Reason: source.name}
@@ -117,7 +121,9 @@ func ConfigureFileReferences() {
 			}
 		}
 		return nil
-	})
+	}
+	fileservice.SetReferenceCheck(func(tx *gorm.DB, id int64) error { return check(tx, id, true) })
+	fileservice.SetNonPublicationReferenceCheck(func(tx *gorm.DB, id int64) error { return check(tx, id, false) })
 	imageservice.SetReferenceProvider(func(tx *gorm.DB, id int64) error {
 		if e := imageservice.CheckArtworkFileReferences(tx, id); e != nil {
 			return e

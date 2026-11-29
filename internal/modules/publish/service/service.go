@@ -63,7 +63,9 @@ type Service struct {
 }
 
 func Wired() *Service {
-	store := repository.Store{DB: database.DB(), LockFiles: files.LockAvailable}
+	store := repository.Store{
+		DB: database.DB(), LockFiles: files.LockAvailable, ReplaceCover: files.ReplaceSavedPublicationCover,
+	}
 	return &Service{PlatformSettings: config.Get().App.PublicationPlatforms, PlanExecutionRepo: ExecutionStore(), PlanRepo: store, BatchRepo: store, BatchExecutionRepo: ExecutionStore(), BatchCategory: identity.ResolveCategory, BatchAccounts: accounts.ListAccountPage,
 		BatchLimits: config.Get().App.PublicationBatch, GenerateJSON: func(ctx context.Context, system, user string) (string, error) {
 			return deepseek.Get().CompleteJSON(ctx, system, user)

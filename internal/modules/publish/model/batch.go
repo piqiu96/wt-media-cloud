@@ -63,10 +63,13 @@ type BatchShortfall struct {
 }
 
 type BatchCoverResource struct {
-	SpaceCoverResourcePath    string `json:"space_cover_resource_path,omitempty"`
-	RowKey                    string `json:"row_key"`
-	CoverResourcePath         string `json:"cover_resource_path,omitempty"`
-	PortraitCoverResourcePath string `json:"portrait_cover_resource_path,omitempty"`
+	// Digests fence an edit against an intervening draft replacement. They are
+	// used within the save request and are never sent to the client or persisted.
+	CoverDigests              [3]string `json:"-"`
+	SpaceCoverResourcePath    string    `json:"space_cover_resource_path,omitempty"`
+	RowKey                    string    `json:"row_key"`
+	CoverResourcePath         string    `json:"cover_resource_path,omitempty"`
+	PortraitCoverResourcePath string    `json:"portrait_cover_resource_path,omitempty"`
 }
 type BatchReadiness struct {
 	CoverResources []BatchCoverResource `json:"cover_resources"`
