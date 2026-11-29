@@ -7,7 +7,7 @@ const services = vi.hoisted(() => ({
   draft: { get: vi.fn(), save: vi.fn(), clear: vi.fn(), remember: vi.fn(), persistent: false },
   chooseDraft: vi.fn(),
   images: { getImageAsset: vi.fn() },
-  publication: { copy: vi.fn(), findByRequest: vi.fn(), get: vi.fn(), attempt: vi.fn(), list: vi.fn(), edit: vi.fn(), create: vi.fn(), start: vi.fn(), recheck: vi.fn(), retry: vi.fn(), cancel: vi.fn(), abandon: vi.fn() },
+  publication: { platformRules: vi.fn(), copy: vi.fn(), outputs: vi.fn(), findByRequest: vi.fn(), get: vi.fn(), attempt: vi.fn(), list: vi.fn(), edit: vi.fn(), create: vi.fn(), start: vi.fn(), recheck: vi.fn(), retry: vi.fn(), cancel: vi.fn(), abandon: vi.fn() },
   compose: { getComposeOutput: vi.fn() },
   accounts: { get: vi.fn() },
   human: vi.fn(),
@@ -81,8 +81,10 @@ beforeEach(async () => {
   services.draft.get.mockResolvedValue({ payload: null, revision: '0', saved_at: null, schema_version: 1 });
   services.draft.save.mockResolvedValue({ revision: '1' });
   services.draft.clear.mockResolvedValue({ revision: '2' });
+  services.publication.platformRules.mockResolvedValue({ revision: '1', platforms: [{ platform: 'baidu', enabled: true }, { platform: 'bilibili', enabled: false }] });
   services.publication.get.mockImplementation(async id => task(id));
   services.publication.attempt.mockImplementation(async id => id === 'A' ? history : []);
+  services.publication.outputs.mockResolvedValue({ items: [{ id: 10, composite_output_id: "10", occupied: false }] });
   services.publication.list.mockResolvedValue({ items: [], total: 0, summary: {} });
   services.publication.edit.mockImplementation(async (id, input) => ({ ...task(id), content: input.content, revision: '2' }));
   services.publication.create.mockImplementation(async input => ({ ...input, id: 'C', revision: '1', status: 'pending' }));
@@ -106,6 +108,22 @@ it('does not show task A attempts after editing and saving task B from the list'
   expect(state.view.value).toBe('detail');
   expect(state.detail.value.id).toBe('B');
   expect(state.attempts.value).toEqual([]);
+});
+
+it('shows Edit for a safely failed task and reloads the same history after saving', async () => {
+  const failed = { ...task('A'), status: 'failed', can_edit_failed: true, current_attempt_id: 'attempt-A' };
+  expect(state.taskActions(failed).map(action => action.key)).toContain('edit');
+  expect(state.taskActions(failed).map(action => action.key)).not.toContain('start');
+  expect(state.taskActions({ ...failed, can_edit_failed: false }).map(action => action.key)).not.toContain('edit');
+  services.publication.get.mockResolvedValue(failed);
+  services.publication.edit.mockImplementation(async (id, input) => ({ ...failed, content: input.content, revision: '2' }));
+  await state.edit(failed);
+  state.form.value.content.description = '修改后的内容';
+  await state.submit();
+  expect(state.detail.value.status).toBe('failed');
+  expect(state.detail.value.content.description).toBe('修改后的内容');
+  expect(state.attempts.value).toEqual(history);
+  expect(services.publication.retry).not.toHaveBeenCalled();
 });
 
 it('keeps a newly created task history empty after returning from another task detail', async () => {
@@ -249,7 +267,7 @@ it('restores human text when a selected resource is unavailable without silently
   services.draft.get.mockResolvedValue({ payload: { form: old, schedule: '', image_asset_id: '' }, revision: '2' });
   services.chooseDraft.mockResolvedValue('continue');
   services.accounts.get.mockRejectedValueOnce(new Error('无权限'));
-  services.compose.getComposeOutput.mockRejectedValueOnce(new Error('已删除'));
+  services.publication.outputs.mockRejectedValueOnce(new Error('已删除'));
   await state.openCreate();
   expect(state.form.value.content.description).toBe(old.content.description);
   expect(state.form.value.media_account_id).toBe('9');
@@ -350,10 +368,10 @@ it('uses the real output thumbnail by default and follows an output change witho
 it('restores an output thumbnail only when the current exact output still owns the saved file', async () => {
  services.draft.get.mockResolvedValue({payload:{form:task('D'),cover_origin:'output',cover_output_id:'10'},revision:'1'});
  services.chooseDraft.mockResolvedValue('continue');
- services.compose.getComposeOutput.mockResolvedValue({output:{id:'10',thumbnail:{file_id:'11',resource_path:'/api/v1/file-resources/'+'a'.repeat(64)}}});
+ services.publication.outputs.mockResolvedValue({items:[{id:'10',occupied:false,thumbnail:{file_id:'11',resource_path:'/api/v1/file-resources/'+'a'.repeat(64)}}]});
  await state.openCreate();
  expect(state.cover.value.origin).toBe('output');expect(state.draftResourceIssue.value.cover).toBeFalsy();
- services.compose.getComposeOutput.mockResolvedValue({output:{id:'10',thumbnail:{file_id:'12'}}});
+ services.publication.outputs.mockResolvedValue({items:[{id:'10',occupied:false,thumbnail:{file_id:'12'}}]});
  await state.openCreate();
  expect(state.form.value.content.cover_file_id).toBe('11');expect(state.draftResourceIssue.value.cover).toContain('原封面不可用');
 });
@@ -361,13 +379,13 @@ it('restores an output thumbnail only when the current exact output still owns t
 it('keeps output cover provenance through an offline draft save so it can recover later', async () => {
  const payload={form:task('D'),cover_origin:'output',cover_output_id:'10'};
  services.draft.get.mockResolvedValue({payload,revision:'1'});services.chooseDraft.mockResolvedValue('continue');
- services.compose.getComposeOutput.mockRejectedValue(new Error('offline'));
+ services.publication.outputs.mockRejectedValue(new Error('offline'));
  await state.openCreate();
  await state.saveDraft();
  const saved=services.draft.save.mock.calls.at(-1)[0];
  expect(saved.cover_origin).toBe('output');expect(saved.cover_output_id).toBe('10');expect(saved.form.content.cover_file_id).toBe('11');
  services.draft.get.mockResolvedValue({payload:saved,revision:'2'});
- services.compose.getComposeOutput.mockResolvedValue({output:{id:'10',thumbnail:{file_id:'11',resource_path:'/api/v1/file-resources/'+'a'.repeat(64)}}});
+ services.publication.outputs.mockResolvedValue({items:[{id:'10',occupied:false,thumbnail:{file_id:'11',resource_path:'/api/v1/file-resources/'+'a'.repeat(64)}}]});
  await state.openCreate();
  expect(state.cover.value.origin).toBe('output');expect(state.draftResourceIssue.value.cover).toBeFalsy();
 });
@@ -405,19 +423,35 @@ it('hides running termination after submission permission or a previous stop req
  expect(state.cancellable({...task('A'),status:'running',can_cancel:true,cancel_requested_at:'2026-11-21'})).toBe(false);
 });
 
-it('copies reusable text into a new unconfirmed form with no old resources or execution identity',async()=>{
- services.publication.copy.mockResolvedValue({platform:'baidu',category_id:'1',content:{description:'可复用的人工文案',topics:'#话题',declaration:'无需声明'}});
+it('copies original output and human text into a new unconfirmed form',async()=>{
+ services.publication.outputs.mockResolvedValue({items:[{id:10,composite_output_id:'10',category_id:'1',team_id:'7',platforms:['baidu'],occupied:true}]});
+ services.publication.copy.mockResolvedValue({platform:'baidu',category_id:'1',composite_output_id:'10',content:{description:'可复用的人工文案',topics:'#话题',declaration:'无需声明'}});
  await state.copyTask({...task('A'),status:'published'});
  expect(services.publication.copy).toHaveBeenCalledWith('A','1');
  expect(state.view.value).toBe('form');expect(state.editing.value).toBe(null);
  expect(state.form.value.request_key).not.toBe('request-A');
  expect(state.form.value.content).toEqual({description:'可复用的人工文案',topics:'#话题',declaration:'无需声明',cover_file_id:'',portrait_cover_file_id:'',confirmed:false});
- expect(state.form.value.media_account_id).toBe('');expect(state.form.value.composite_output_id).toBe('');
- expect(state.account.value).toBe(null);expect(state.output.value).toBe(null);expect(state.cover.value).toBe(null);
+ expect(state.form.value.media_account_id).toBe('');expect(state.form.value.composite_output_id).toBe('10');
+ expect(state.account.value).toBe(null);expect(state.output.value.id).toBe('10');expect(state.cover.value).toBe(null);
+ expect(state.draftResourceIssue.value.output).toContain('占用');
+ state.picker.value = 'account';
+ state.picked({id:'9',user_id:'9',platform:'baidu',team_id:'7'});
+ expect(state.form.value.composite_output_id).toBe('10');
+ expect(state.draftResourceIssue.value.output).toContain('占用');
  expect(state.pendingRequest.value).toBe(null);expect(state.attempts.value).toEqual([]);
  expect(services.publication.create).not.toHaveBeenCalled();
- state.setOutput({id:'99',material_title:'新成片默认标题'});
+ state.picker.value = 'output';
+ state.picked({id:'99',category_id:'1',team_id:'7',platforms:['baidu'],video:{status:'ready'},material_title:'新成片默认标题'});
+ expect(state.draftResourceIssue.value.output).toBeFalsy();
  expect(state.form.value.content.description).toBe('可复用的人工文案');
+});
+it('preserves copied text and output identity when the output lookup fails', async () => {
+  services.publication.copy.mockResolvedValue({ platform: 'baidu', category_id: '1', composite_output_id: '10', content: { description: '原文案' } });
+  services.publication.outputs.mockRejectedValueOnce(new Error('offline'));
+  await state.copyTask({ ...task('A'), status: 'published' });
+  expect(state.form.value.composite_output_id).toBe('10');
+  expect(state.form.value.content.description).toBe('原文案');
+  expect(state.draftResourceIssue.value.output).toContain('原成片不可用');
 });
 it('preserves an existing draft instead of replacing it with copied task text',async()=>{
  services.publication.copy.mockResolvedValue({platform:'baidu',category_id:'1',content:{description:'旧任务文案',topics:'',declaration:'无需声明'}});
@@ -528,7 +562,7 @@ it('uses a matching Bilibili output thumbnail directly and clears a crop when it
 
   state.setOutput({ id: '132', thumbnail: { ...thumbnail, file_id: '14', width: 960 } });
   state.choosePortraitOutput();
-  state.useCroppedPortrait({ id: '101', file_id: '15' });
+  state.useCroppedPortrait({ id: '15', metadata: { origin_type: 'publication_crop' } });
   expect(state.form.value.content.space_cover_file_id).toBe('15');
   expect(state.draftPayload().space_cover_output_id).toBe('132');
   state.setOutput({ id: '133', thumbnail });
@@ -536,9 +570,9 @@ it('uses a matching Bilibili output thumbnail directly and clears a crop when it
 });
 
 it.each([
-  ['baidu', 'portrait_cover_file_id', 'portrait_image_asset_id', 1280, 720],
-  ['bilibili', 'space_cover_file_id', 'space_image_asset_id', 1200, 900],
-])('crops an off-ratio %s secondary cover without replacing the primary image', async (platform, field, draftAsset, width, height) => {
+  ['baidu', 'portrait_cover_file_id', 'portrait', 1280, 720],
+  ['bilibili', 'space_cover_file_id', 'space', 1200, 900],
+])('crops an off-ratio %s secondary cover without replacing the primary image', async (platform, field, prefix, width, height) => {
   await state.openCreate();
   state.form.value.platform = platform;
   state.form.value.content.cover_file_id = '11';
@@ -557,12 +591,13 @@ it.each([
 
   state.chooseCoverImage('portrait');
   state.picked(source);
-  state.useCroppedPortrait({ id: '100', file_id: '14', resource_path: '/cropped' });
+  state.useCroppedPortrait({ id: '14', resource_path: '/cropped', metadata: { origin_type: 'publication_crop' } });
   expect(state.cropSource.value).toBeNull();
   expect(state.form.value.content.cover_file_id).toBe('11');
   expect(state.form.value.content[field]).toBe('14');
   expect(state.form.value.content.confirmed).toBe(false);
-  expect(state.draftPayload()[draftAsset]).toBe('100');
+  expect(state.draftPayload()[`${prefix}_image_asset_id`]).toBe('');
+  expect(state.draftPayload()[`${prefix}_cover_origin`]).toBe('publication_crop');
 });
 
 it('rejects administrator creation and copy before accessing drafts or copied content', async () => {
@@ -684,4 +719,28 @@ it('shows manual examination only after a recoverable check failure and renders 
   expect(state.taskActions(checking)).toContainEqual(expect.objectContaining({ label: '检验中', disabled: true }));
   expect(state.taskActions(checking).map(item => item.key)).not.toContain('start');
   expect(services.publication.start).not.toHaveBeenCalled();
+});
+
+
+it('disables retry with a reason when the platform rules close publication', async () => {
+  state.currentUser.value = { id: '9', role: 'operator' };
+  const failed = { ...task('7'), platform: 'bilibili', status: 'failed' };
+  await state.platforms.reload();
+  expect(state.taskActions(failed).find(action => action.key === 'retry')).toMatchObject({
+    disabled: true, reason: '当前平台尚未开放发布',
+  });
+  services.publication.platformRules.mockResolvedValue({ revision: '1', platforms: [{ platform: 'bilibili', enabled: true }] });
+  await state.platforms.reload();
+  expect(state.taskActions(failed).find(action => action.key === 'retry')).toMatchObject({ disabled: false });
+});
+
+it('shows a rejected retry in a toast and reloads without a persistent page error', async () => {
+  const failed = { ...task('7'), status: 'failed' };
+  services.publication.get.mockResolvedValue(failed);
+  services.publication.retry.mockRejectedValueOnce(new Error('当前平台尚未开放该操作'));
+  await state.retryExecution(failed);
+  expect(services.publication.retry).toHaveBeenCalledOnce();
+  expect(services.publication.list).toHaveBeenCalledOnce();
+  expect(feedback.toast.error).toHaveBeenCalledExactlyOnceWith('当前平台尚未开放该操作');
+  expect(state.error.value).toBe('');
 });

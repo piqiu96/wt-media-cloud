@@ -37,7 +37,26 @@ func (s *Service) Get(a identity.PublicUser, id uint64) (model.Work, error) {
 	if err == nil && !CanRead(a, v) {
 		return model.Work{}, ErrNotFound
 	}
+	if err == nil {
+		err = refreshCoverPath(&v)
+	}
 	return v, err
+}
+
+func refreshCoverPath(v *model.Work) error {
+	if !strings.HasPrefix(v.CoverResourcePath, "/api/v1/file-access/") {
+		return nil
+	}
+	f, err := files.ReadSavedReference(database.DB(), v.CoverFileID)
+	if errors.Is(err, files.ErrNotFound) {
+		v.CoverResourcePath = ""
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	v.CoverResourcePath = files.AccessPath(f)
+	return nil
 }
 func validate(a identity.PublicUser, f Filter) error {
 	if a.ID <= 0 || a.Status != identity.UserStatusEnabled || a.Role != identity.RoleAdmin && a.Role != identity.RoleSeniorOperator && a.Role != identity.RoleOperator || a.Role == identity.RoleSeniorOperator && a.TeamID == nil {
@@ -53,7 +72,16 @@ func (s *Service) List(a identity.PublicUser, f Filter) ([]model.Work, int64, er
 		return nil, 0, err
 	}
 	f.Actor = a
-	return s.Repo.List(f)
+	rows, total, err := s.Repo.List(f)
+	if err != nil {
+		return rows, total, err
+	}
+	for i := range rows {
+		if err := refreshCoverPath(&rows[i]); err != nil {
+			return nil, 0, err
+		}
+	}
+	return rows, total, nil
 }
 func (s *Service) Summary(a identity.PublicUser, f Filter, now time.Time) (Summary, error) {
 	if err := validate(a, f); err != nil {
@@ -80,7 +108,7 @@ func RecordPublication(tx *gorm.DB, v model.Work) (model.Work, error) {
 	if err != nil {
 		return model.Work{}, err
 	}
-	v.CoverResourcePath = "/api/v1/file-resources/" + f.ResourceToken
+	v.CoverResourcePath = files.AccessPath(f)
 	return (repository.Store{DB: tx}).Record(v)
 }
 func CheckFileReferences(tx *gorm.DB, id int64) error {

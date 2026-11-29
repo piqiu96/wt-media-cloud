@@ -1,3 +1,8 @@
+export function publicationCoverSlot(platform, profile) {
+  if (platform === 'bilibili') return profile.key === 'horizontal' ? 'bilibili-feed' : 'bilibili-space';
+  return profile.key === 'horizontal' ? 'baidu-landscape' : 'baidu-portrait';
+}
+
 export function coverRenderInput(config, output, rowKey, revision) {
   if (
     !config.template_id ||

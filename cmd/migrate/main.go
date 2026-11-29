@@ -15,6 +15,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database/migration"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/repository"
 )
 
 func main() {
@@ -52,12 +53,16 @@ func run(dir string, createDatabase bool) error {
 	defer cancel()
 
 	migrations, loadErr := migration.LoadDir(dir)
-	applied, applyErr := migration.Apply(ctx, database.DB(), migrations)
+	if loadErr != nil {
+		return errors.Join(loadErr, closer())
+	}
+	db := database.DB()
+	applied, applyErr := migration.Apply(ctx, db, migrations)
+	if applyErr == nil && db.Migrator().HasColumn("operations_files", "bucket_key") {
+		applyErr = files.BackfillLocations(ctx, db, config.Get().Storage.ObjectStorage)
+	}
 	closeErr := closer()
 
-	if loadErr != nil {
-		return loadErr
-	}
 	if applyErr != nil {
 		return applyErr
 	}

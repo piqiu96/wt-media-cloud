@@ -7,16 +7,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
+
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/compose"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
-	"strconv"
 )
 
-func OutputThumbnailWriter(binary string) func(context.Context, model.ComposeTask, int64, string, string) (int64, error) {
-	return func(ctx context.Context, task model.ComposeTask, outputID int64, videoSHA256, videoPath string) (int64, error) {
+func OutputThumbnailWriter(binary string) func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) {
+	return func(ctx context.Context, task model.ComposeTask, source model.Material, outputID int64, videoSHA256, videoPath string) (int64, error) {
 		owner := task.CreatedBy
 		if task.OperatorID != nil {
 			owner = *task.OperatorID
@@ -28,21 +29,35 @@ func OutputThumbnailWriter(binary string) func(context.Context, model.ComposeTas
 		if !found || actor.Status != identity.UserStatusEnabled {
 			return 0, ErrComposeOutputForbidden
 		}
-		data, err := compose.ExtractThumbnail(ctx, binary, videoPath)
-		if err != nil {
+		origin := filemodel.FileOrigin{OriginType: "output_first_frame"}
+		var data []byte
+		if source.CoverURL != "" {
+			data, err = compose.DownloadMaterialCover(ctx, source.CoverURL)
+			if err == nil {
+				origin = filemodel.FileOrigin{OriginType: "output_material_cover", OriginNote: fmt.Sprintf("素材 #%d", source.ID)}
+			}
+		}
+		if err := ctx.Err(); err != nil {
 			return 0, err
+		}
+		if len(data) == 0 {
+			data, err = compose.ExtractThumbnail(ctx, binary, videoPath)
+			if err != nil {
+				return 0, err
+			}
 		}
 		provenance, _ := json.Marshal(struct {
 			OutputID    string `json:"composite_output_id"`
 			VideoSHA256 string `json:"video_sha256"`
 			FrameMS     int    `json:"frame_ms"`
-		}{strconv.FormatInt(outputID, 10), videoSHA256, 0})
+			Origin      string `json:"origin"`
+		}{strconv.FormatInt(outputID, 10), videoSHA256, 0, origin.OriginType})
 		digest := sha256.Sum256(provenance)
 		svc, err := files.Wired()
 		if err != nil {
 			return 0, err
 		}
-		image, err := svc.UploadGeneratedImage(ctx, actor, fmt.Sprintf("成片%d缩略图", outputID), bytes.NewReader(data), filemodel.ImageMetadata{RenderInputHash: hex.EncodeToString(digest[:]), RenderVersion: "output-thumbnail.v1", RenderInput: provenance})
+		image, err := svc.UploadGeneratedImage(ctx, actor, fmt.Sprintf("成片%d封面", outputID), bytes.NewReader(data), filemodel.ImageMetadata{FileOrigin: origin, RenderInputHash: hex.EncodeToString(digest[:]), RenderVersion: "output-thumbnail.v1", RenderInput: provenance})
 		return image.ID, err
 	}
 }
@@ -72,7 +87,7 @@ func (s *ComposeOutputService) decorateThumbnail(ctx context.Context, o *model.C
 	if f.ID != id || f.Type != "image" || f.DeletedAt != nil || json.Unmarshal(f.MetadataJSON, &meta) != nil || meta.RenderVersion != "output-thumbnail.v1" || meta.Preview || meta.Width <= 0 || meta.Height <= 0 || meta.Format != "png" || json.Unmarshal(meta.RenderInput, &origin) != nil || origin.OutputID != strconv.FormatInt(o.ID, 10) || origin.VideoSHA256 != o.SHA256 || origin.FrameMS != 0 {
 		return ErrComposeOutputVerificationFailed
 	}
-	o.Thumbnail = &model.ComposeOutputThumbnail{FileID: id, ResourcePath: files.ResourcePath(f.ResourceToken), Width: meta.Width, Height: meta.Height}
+	o.Thumbnail = &model.ComposeOutputThumbnail{FileID: id, ResourcePath: files.AccessPath(f), Width: meta.Width, Height: meta.Height}
 	return nil
 }
 

@@ -69,6 +69,7 @@ const resourceReview = ref(null);
 const pending = ref(null);
 const recipes = ref({});
 const coverFiles = ref({});
+const coverDraftKeys = ref({});
 const loading = ref(false);
 const saving = ref(false);
 const preparing = ref(false);
@@ -250,8 +251,17 @@ function showRecords() {
   return loadRecords(detail.value.id, recordPage.value);
 }
 
+function coverDraftKey(row) {
+  if (!Object.hasOwn(coverDraftKeys.value, row.row_key)) {
+    coverDraftKeys.value = { ...coverDraftKeys.value, [row.row_key]: crypto.randomUUID() };
+  }
+  return coverDraftKeys.value[row.row_key];
+}
 function payload() {
-  return { form: form.value, recipes: recipes.value, step: step.value, resources_confirmed: resourcesConfirmed.value, pending: pending.value };
+  const coverKeys = Object.fromEntries((form.value?.config.candidates || [])
+    .filter(row => Object.hasOwn(coverDraftKeys.value, row.row_key))
+    .map(row => [row.row_key, coverDraftKeys.value[row.row_key]]));
+  return { form: form.value, recipes: recipes.value, cover_draft_keys: coverKeys, step: step.value, resources_confirmed: resourcesConfirmed.value, pending: pending.value };
 }
 function dirtyInput() {
   return view.value === "edit" ? { form: form.value, recipes: recipes.value } : payload();
@@ -281,6 +291,12 @@ function restore(value) {
   if (!value?.form) return;
   form.value = emptyBatch(value.form);
   recipes.value = value.recipes || {};
+  const restored = value.cover_draft_keys || {};
+  coverDraftKeys.value = Object.fromEntries(form.value.config.candidates.flatMap(row => {
+    const key = Object.hasOwn(restored, row.row_key) ? restored[row.row_key] : '';
+    return typeof key === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(key)
+      ? [[row.row_key, key]] : [];
+  }));
   step.value = Math.max(0, Math.min(2, value.step || 0));
   // Older drafts already beyond resources inherit the same one-way boundary.
   resourcesConfirmed.value = value.resources_confirmed === true || step.value > 0;
@@ -380,6 +396,7 @@ async function refresh() {
   recordPage.value = 1;
   recipes.value = {};
   coverFiles.value = {};
+  coverDraftKeys.value = {};
   persisted.value = false;
   step.value = 0;
   resourcesConfirmed.value = false;
@@ -757,7 +774,7 @@ onBeforeUnmount(() => {
       <BatchResourceSetup v-if="step === 0" :form="form" :catalog="catalog" :categories="categoryOptions"
          :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :platform-locked="view === 'edit'" :disabled="freeze || !!resourceReview" @work="preparing = $event" />
       <BatchCandidateWorkspace v-if="step === 1" :form="form" :catalog="catalog" :categories="categoryOptions"
-        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :disabled="freeze" :resources-locked="resourcesConfirmed" :focus-key="issueRowKey"
+        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :resources-locked="resourcesConfirmed" :focus-key="issueRowKey"
         :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review = null" @work="preparing = $event" />
       <template v-if="step === 2">
         <ResourceCard>
@@ -797,7 +814,7 @@ onBeforeUnmount(() => {
             </div>
           </ResourceSection>
         </ResourceCard>
-        <BatchCandidateWorkspace review-only :resources-locked="resourcesConfirmed" :form="form" :catalog="catalog" :categories="categoryOptions" :actor="actor" :recipes="recipes" :cover-files="coverFiles" :disabled="freeze" :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review=null" @work="preparing=$event"/>
+        <BatchCandidateWorkspace review-only :resources-locked="resourcesConfirmed" :form="form" :catalog="catalog" :categories="categoryOptions" :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review=null" @work="preparing=$event"/>
       </template>
     </div>
     <template #footer>

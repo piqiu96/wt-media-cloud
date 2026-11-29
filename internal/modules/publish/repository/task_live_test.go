@@ -32,7 +32,7 @@ func isolated(t *testing.T) *gorm.DB {
 
 func isolatedBeforeBatchExecution(t *testing.T) *gorm.DB {
 	db := isolatedDB(t, true)
-	for _, name := range []string{"20261118_103_operations_file_delete_state.sql", "20261119_106_operations_file_deleted_at.sql", "20261119_107_publication_attempt_revision.sql", "20261120_108_publication_task_profile_reference.sql", "20261120_109_publication_attempt_admission.sql", "20261121_112_public_work.sql", "20261121_113_publication_human.sql", "20261121_114_publication_observation.sql", "20261122_115_publication_check_policy.sql", "20261125_116_publication_batch.sql", "20261128_121_publication_check_recovery.sql"} {
+	for _, name := range []string{"20261118_103_operations_file_delete_state.sql", "20261119_106_operations_file_deleted_at.sql", "20261119_107_publication_attempt_revision.sql", "20261120_108_publication_task_profile_reference.sql", "20261120_109_publication_attempt_admission.sql", "20261121_112_public_work.sql", "20261121_113_publication_human.sql", "20261121_114_publication_observation.sql", "20261122_115_publication_check_policy.sql", "20261125_116_publication_batch.sql", "20261127_119_work_metrics.sql", "20261128_121_publication_check_recovery.sql", "20261129_122_file_locations.sql", "20261129_123_video_library.sql", "20261129_124_publication_cover_slot.sql", "20261129_125_publication_cover_retention.sql", "20261129_126_work_platform_cover.sql"} {
 		applyFileMigration(t, db, name)
 	}
 	return db
@@ -162,6 +162,23 @@ func fileStore(db *gorm.DB) filesrepo.Store {
 		return nil
 	}}
 }
+func TestLivePublicationRejectsChangedCoverSnapshot(t *testing.T) {
+	db := isolated(t)
+	s := store(db)
+	row := task("changed-cover", 42, 1)
+	row.ResourceSnapshot = []byte(fmt.Sprintf(`{"cover_sha256":"%064d","portrait_cover_sha256":"%064d"}`, 1, 1))
+	if err := db.Model(&filemodel.File{}).Where("id=?", 1).UpdateColumn("sha256", fmt.Sprintf("%064d", 2)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(row); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("accepted stale cover digest: %v", err)
+	}
+	row.ResourceSnapshot = []byte(fmt.Sprintf(`{"cover_sha256":"%064d","portrait_cover_sha256":"%064d"}`, 2, 2))
+	if _, err := s.Create(row); err != nil {
+		t.Fatalf("current cover could not be frozen: %v", err)
+	}
+}
+
 func TestLivePublicationCreateRaceAndAudit(t *testing.T) {
 	db := isolated(t)
 	s := store(db)
@@ -443,6 +460,9 @@ func TestLiveFileDeletionMigrationPreservesPendingDeletion(t *testing.T) {
 		if (f.DeletedAt != nil) != (id == 2) {
 			t.Fatalf("file %d deleted_at=%v", id, f.DeletedAt)
 		}
+	}
+	for _, name := range []string{"20261129_122_file_locations.sql", "20261129_123_video_library.sql", "20261129_124_publication_cover_slot.sql", "20261129_125_publication_cover_retention.sql"} {
+		applyFileMigration(t, db, name)
 	}
 	if err := fileStore(db).BeginDelete(2); err != nil {
 		t.Fatal(err)

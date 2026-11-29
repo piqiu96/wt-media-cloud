@@ -70,3 +70,9 @@ access-denied that reads like a permissions problem.
 `app.toml` 的 `[publication_generation]` 配置模型、HTTPS `base_url` 和单次调用 `timeout`；两套配置树保持同构。M6 使用 `deepseek-flash`，非思考模式生成完整 JSON，单次最多2048 tokens，不自动重试。调用取消沿生成连接传播，超时不超过180秒。此客户端在 `internal/infra/client/deepseek/`，使用支持进行中取消的标准 HTTP 客户端，由HTTP进程统一装配；Scheduler/Worker不加载它。
 
 本机从 `config/credentials/deepseek.toml` 读取 `api_key`，文件已忽略提交，建议权限0600；模板为同目录 `.example`。上线从 `WT_MEDIA_DEEPSEEK_API_KEY` 渲染凭据模板。缺少密钥仍可启动，生成接口明确拒绝。提示词、文案、密钥和模型原始错误正文不写日志；请求只带经授权素材标题与当前文字，不发送视频或平台登录信息。
+
+资源文件私有前缀由存储公开读入口控制。保留 `file-ku/files/upload/` 和已发放历史链接的公开读权限，拒绝匿名读取 `file-ku/files/generated/` 与 `file-ku/files/thumbnail/`。带凭据的 S3 服务仍须能读写这些目录。用脱敏的临时对象验证部署配置后，才可在本环境将 `files_private_prefixes_verified` 设为 `true`。
+
+```sh
+WT_MEDIA_CLOUD_HOME="$PWD" WT_MEDIA_TEST_STORAGE_POLICY=1 go test ./internal/infra/storage -run TestLiveResourcePrefixPolicy -count=1 -v
+```

@@ -6,6 +6,7 @@ import (
 )
 
 type PublicCheckClaim struct {
+	PlatformCoverSupported    bool    `json:"platform_cover_supported,omitempty"`
 	BaiduUntouchedPublication bool    `json:"baidu_untouched_publication,omitempty"`
 	IndependentProfileRead    bool    `json:"independent_profile_read,omitempty"`
 	ReservationID             uint64  `json:"reservation_id,string,omitempty"`

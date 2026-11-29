@@ -12,7 +12,7 @@ import (
 func starvationBatch(t *testing.T, s repo.ExecutionStore, index, profileID int, now time.Time) model.Batch {
 	t.Helper()
 	outputID := int64(1000 + index)
-	if err := s.DB.Exec("INSERT INTO composite_outputs VALUES(?)", outputID).Error; err != nil {
+	if err := s.DB.Exec("INSERT INTO composite_outputs(id) VALUES(?)", outputID).Error; err != nil {
 		t.Fatal(err)
 	}
 	key := fmt.Sprintf("starvation-row-%d", index)
@@ -130,7 +130,7 @@ func TestClaimPagesPastHundredLegacyQueuedTasksOnBusyProfile(t *testing.T) {
 	old := map[uint64]model.Task{}
 	for i := 0; i < 100; i++ {
 		outputID := int64(2000 + i)
-		if err := s.DB.Exec("INSERT INTO composite_outputs VALUES(?)", outputID).Error; err != nil {
+		if err := s.DB.Exec("INSERT INTO composite_outputs(id) VALUES(?)", outputID).Error; err != nil {
 			t.Fatal(err)
 		}
 		queued := makeTask(fmt.Sprintf("mixed-queue-old-%d", i), outputID, fmt.Sprintf("blocked-account-%d", i))

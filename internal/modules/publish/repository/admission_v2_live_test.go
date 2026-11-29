@@ -23,7 +23,7 @@ func TestParkedAttemptsKeepWindowButReturnAutomaticSlot(t *testing.T) {
 			}
 		}
 		if i >= 3 {
-			if err := s.DB.Exec("INSERT INTO composite_outputs VALUES(?)", outputID).Error; err != nil {
+			if err := s.DB.Exec("INSERT INTO composite_outputs(id) VALUES(?)", outputID).Error; err != nil {
 				t.Fatal(err)
 			}
 		}

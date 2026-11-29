@@ -15,6 +15,7 @@ import ResourceSelectionToolbar from "../../../shared/ui/resource/ResourceSelect
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
+import FileThumbnail from "../../../shared/ui/resource/FileThumbnail.vue";
 import ResourceEmptyState from "../../../shared/ui/resource/ResourceEmptyState.vue";
 import ImageAssetForm from "../components/ImageAssetForm.vue";
 import ImageAssetDetail from "../components/ImageAssetDetail.vue";
@@ -393,7 +394,7 @@ onMounted(() => {
                   :aria-label="`查看图片 ${row.name}`"
                   @click="openDetail(row)"
                 >
-                  <img :src="files.resourceURL(row)" alt="" /></button
+                  <FileThumbnail :id="row.id" asset /></button
                 ><ResourceNameLink @click="openDetail(row)">{{
                   row.name
                 }}</ResourceNameLink>

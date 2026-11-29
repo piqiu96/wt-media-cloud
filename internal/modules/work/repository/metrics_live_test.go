@@ -87,7 +87,11 @@ func metricStore(t *testing.T) repo.Store {
 	if e != nil {
 		t.Fatal(e)
 	}
-	m := []migration.Migration{{Version: "119", Name: "metrics", SQL: string(body)}}
+	cover, e := os.ReadFile(config.GetRuntimePaths().Migrations + "/20261129_126_work_platform_cover.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	m := []migration.Migration{{Version: "119", Name: "metrics", SQL: string(body)}, {Version: "126", Name: "platform cover", SQL: string(cover)}}
 	if _, e = migration.Apply(context.Background(), db, m); e != nil {
 		t.Fatal(e)
 	}
@@ -193,5 +197,19 @@ func TestLiveMetricsLifecycleAndLease(t *testing.T) {
 	s.DB.Model(&model.MetricSnapshot{}).Count(&snapshots)
 	if snapshots != 1 {
 		t.Fatal("failed/replayed reports made snapshots", snapshots)
+	}
+}
+
+func TestLiveWorkCoverPersistsAlongsideCloudReference(t *testing.T) {
+	s := metricStore(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	const cover = "https://i0.hdslb.com/bfs/archive/verified.jpg"
+	w := model.Work{ID: 1, Platform: "bilibili", PlatformWorkID: "123", PlatformCoverURL: cover, CoverFileID: 18, OperatorID: 9, TeamID: 7, CategoryID: 1, PublishedAt: now, FirstObservedAt: now}
+	if _, err := s.Record(w); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(w.ID)
+	if err != nil || got.PlatformCoverURL != cover || got.CoverFileID != w.CoverFileID {
+		t.Fatalf("work cover references changed: %+v %v", got, err)
 	}
 }

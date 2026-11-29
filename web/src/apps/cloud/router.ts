@@ -34,6 +34,7 @@ export const cloudRoutes = [
       { path: "comment-templates", name: "CommentTemplates", component: () => import("../../shared/ui/ComingSoon.vue") },
       { path: "cover-template", name: "CoverTemplate", component: () => import("../../modules/image/pages/CoverTemplatePage.vue") },
       { path: "image-library", name: "ImageLibrary", component: () => import("../../modules/image/pages/ImageLibraryPage.vue") },
+      { path: "video-library", name: "VideoLibrary", component: () => import("../../modules/files/pages/VideoLibraryPage.vue") },
       { path: "files", name: "Files", component: () => import("../../modules/files/pages/FilesPage.vue") },
       { path: "stats", name: "Stats", component: () => import("../../shared/ui/ComingSoon.vue") },
       { path: "accounts", name: "Accounts", component: () => import("../../modules/accounts/pages/AccountsPage.vue") },

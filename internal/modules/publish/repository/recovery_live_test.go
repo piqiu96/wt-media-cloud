@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	repo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 )
@@ -44,6 +45,84 @@ func unresolvedPublicationFrom(t *testing.T, s repo.ExecutionStore, v model.Task
 func resolution(c model.Claim, v model.Task) model.ResultResolution {
 	return model.ResultResolution{AttemptID: c.Attempt.ID, ExpectedRevision: v.Revision, Conclusion: "failed", Evidence: model.VerificationEvidence{PlatformUID: c.Attempt.Input.PlatformUID, Reason: "执行在上传前失败", Basis: "已检查原账号稿件及本机原尝试，确认没有可继续发布稿件，原执行进程与浏览器已经结束", SceneClosed: true, NoPublishableWork: true}}
 }
+func TestLiveFailedEditRequiresNoPlatformReceipt(t *testing.T) {
+	s, makeTask := ownedStore(t)
+	now := time.Now().UTC()
+	pending := makeTask(0)
+	if _, err := s.Start(pending, pending.Revision, 9, now); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := s.Claim(9, "automatic-safe-failure", now)
+	if err != nil || claim == nil {
+		t.Fatalf("claim: %+v %v", claim, err)
+	}
+	failOriginalAttempt(t, s, claim, now)
+	failed, err := s.Get(claim.Task.ID)
+	if err != nil || !failed.CanEditFailed {
+		t.Fatalf("automatically verified failure: %+v %v", failed, err)
+	}
+	if err := s.DB.Model(&model.Task{}).Where("id=?", failed.ID).Update("platform_submission_id", "test-receipt").Error; err != nil {
+		t.Fatal(err)
+	}
+	read, err := s.Get(failed.ID)
+	if err != nil || read.CanEditFailed {
+		t.Fatalf("receipt did not block edit: %+v %v", read, err)
+	}
+	if _, err := s.Edit(failed, failed.Revision); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("stale read did not block edit after receipt recorded: %v", err)
+	}
+}
+
+func TestLiveFailedEditPreservesHistoryAndRetryUsesNewContent(t *testing.T) {
+	s, claim, original := unresolvedPublication(t)
+	current, err := s.Get(claim.Task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := current
+	changed.Content.Description = "修改后的内容"
+	if _, err := s.Edit(changed, current.Revision); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("uncertain task edit: %v", err)
+	}
+	now := time.Now().UTC()
+	if _, err := s.ResolveResult(current, 9, resolution(claim, current), now); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := s.Get(current.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := identity.PublicUser{ID: 9, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, CategoryIDs: []identity.CategoryID{1}}
+	rows, total, err := s.List(repo.Filter{Actor: owner, Page: 1, PageSize: 10})
+	if err != nil || total != 1 || len(rows) != 1 || !rows[0].CanEditFailed || !failed.CanEditFailed {
+		t.Fatalf("failed edit availability: list=%+v detail=%+v err=%v", rows, failed, err)
+	}
+	changed = failed
+	changed.Content.Description = "修改后的内容"
+	later := now.Add(time.Hour)
+	changed.NotBefore = &later
+	edited, err := s.Edit(changed, failed.Revision)
+	if err != nil || edited.Status != model.StatusFailed || edited.Revision != failed.Revision+1 || edited.NotBefore != nil ||
+		edited.CurrentAttemptID == nil || *edited.CurrentAttemptID != claim.Attempt.ID || edited.AttemptCount != 1 {
+		t.Fatalf("saved failed task: %+v %v", edited, err)
+	}
+	if _, err := s.Edit(changed, failed.Revision); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("stale failed task edit: %v", err)
+	}
+	history, err := s.Attempt(edited.ID)
+	if err != nil || len(history) != 1 || history[0].ResultHash == nil || *history[0].ResultHash != original.ResultHash ||
+		history[0].Input.Content.Description != claim.Attempt.Input.Content.Description {
+		t.Fatalf("original attempt changed: %+v %v", history, err)
+	}
+	if _, err := s.Retry(edited, edited.Revision, 9, now); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.Claim(9, "edited-retry", now)
+	if err != nil || next == nil || next.Attempt.AttemptNo != 2 || next.Attempt.Input.Content.Description != changed.Content.Description {
+		t.Fatalf("retry did not freeze edited content: %+v %v", next, err)
+	}
+}
+
 func TestLiveResultResolutionAndRetryKeepOriginalAttemptAndOccupancy(t *testing.T) {
 	s, c, original := unresolvedPublication(t)
 	v, _ := s.Get(c.Task.ID)

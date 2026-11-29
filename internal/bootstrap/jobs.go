@@ -2,14 +2,21 @@ package bootstrap
 
 import (
 	"context"
-	publishing "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
+	"errors"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/config"
+	"github.com/wt-media/wt-media-cloud/internal/infra/logger"
 	"github.com/wt-media/wt-media-cloud/internal/jobs"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
+	images "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
+	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
+	publicationrepo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
+	publishing "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	"github.com/wt-media/wt-media-cloud/internal/scheduler"
+	"gorm.io/gorm"
 )
 
 func runSchedulerProcess() error {
@@ -79,10 +86,33 @@ func runWorkerProcess() error {
 	runner.Register("publication-reconcile", 30*time.Second, func(context.Context) error {
 		return publishing.ExecutionStore().InterruptStale(time.Now().UTC())
 	})
+	registerFileJob(runner, "file-thumbnail", cfg.Scheduler.WorkerInterval.Duration, files.ThumbnailSweep())
+	registerFileJob(runner, "file-replaced-cover-cleanup", cfg.Scheduler.WorkerInterval.Duration, files.ReplacedCoverSweep())
+	registerFileJob(runner, "file-original-retention", cfg.Scheduler.WorkerInterval.Duration, files.CoverReclaimSweep(func(tx *gorm.DB, id int64) (bool, error) {
+		for _, check := range []func(*gorm.DB, int64) error{images.CheckFileReferences, production.CheckOutputFileReferences} {
+			if err := check(tx, id); err != nil {
+				if errors.Is(err, files.ErrInUse) {
+					return false, nil
+				}
+				return false, err
+			}
+		}
+		return publicationrepo.CoverReclaimEligible(tx, id)
+	}))
 	runner.Register("transfer-reconcile", cfg.Scheduler.WorkerInterval.Duration, func(ctx context.Context) error {
 		return jobs.RunTransferReconcile(ctx)
 	})
 	runner.Start(ctx)
 	<-ctx.Done()
 	return nil
+}
+
+func registerFileJob(runner *scheduler.Scheduler, name string, interval time.Duration, run scheduler.JobFunc) {
+	runner.Register(name, interval, func(ctx context.Context) error {
+		err := run(ctx)
+		if err != nil && ctx.Err() == nil {
+			logger.Job().Warnf("module=files job=%s error=%v", name, err)
+		}
+		return err
+	})
 }

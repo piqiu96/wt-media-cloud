@@ -1,4 +1,5 @@
 <script setup>
+import FileThumbnail from "../../../shared/ui/resource/FileThumbnail.vue";
 import { coverMatchesRatio, coverMatchesProfile } from "../coverPreparation.js";
 import { OutputVideoStatus } from "../../compose/outputStatus.js";
 import { computed, onMounted, ref, watch } from "vue";
@@ -9,7 +10,6 @@ import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createPublicationClient, createPublicationBatchClient } from "../../../shared/api/publication.js";
 import { createImageClient } from "../../../shared/api/image.js";
-import { createFilesClient } from "../../../shared/api/files.js";
 import { batchOutputID, batchOutputProblem } from "../useBatchResourceCatalog.js";
 import { accountUnavailable, outputUnavailable } from "../eligibility.js";
 const props = defineProps({
@@ -29,7 +29,7 @@ const props = defineProps({
 const emit = defineEmits(["update:visible", "selected", "view-account"]);
 const accounts = createMediaAccountClient(),
   publication = createPublicationClient(),
-  files = createFilesClient(), images = createImageClient();
+  images = createImageClient();
 const rows = ref([]),
   total = ref(0),
   page = ref(1),
@@ -189,12 +189,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
             ><template v-if="!batch">类目 {{ row.category_id }} · </template>
             {{
               row.video?.status === OutputVideoStatus.Ready ? "视频可读" : "视频不可用"
-            }}</span><img
-            v-else-if="!row.deleted_at"
-            :src="files.resourceURL(row)"
-            alt="封面预览"
-            class="picker-cover"
-        /></template>
+            }}</span><FileThumbnail v-else-if="!row.deleted_at" :id="row.id" asset class="picker-cover" /></template>
         <template #op="{ row }"
           ><span v-if="reason(row)" class="picker-reason">{{
             reason(row)

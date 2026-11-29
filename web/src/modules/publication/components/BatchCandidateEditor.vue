@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
@@ -8,7 +8,7 @@ import BilibiliContentFields from "./BilibiliContentFields.vue";
 import PublishingCoverEditor from "./PublishingCoverEditor.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
 import { createFilesClient } from "../../../shared/api/files.js";
-import { coverConfigFromReference, coverMatchesRatio, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig } from "../coverPreparation.js";
+import { coverConfigFromReference, coverMatchesRatio, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
 import { generationPatch, generationValues, platformCoverProfiles } from "../platformContent.js";
 import { contentIssue, publicationTextLength } from "../eligibility.js";
 
@@ -18,6 +18,7 @@ const props = defineProps({
   outputName: String,
   accountName: String,
   platform: String,
+  draftKey: { type: String, required: true },
   recipes: { type: Object, required: true },
   covers: { type: Object, required: true },
   disabled: Boolean,
@@ -26,7 +27,6 @@ const emit = defineEmits(["close", "edit", "recipe", "cover"]);
 const files = createFilesClient();
 const selection = ref(null);
 const error = ref("");
-const staged = ref({});
 const coverProfiles = computed(() => platformCoverProfiles(props.platform));
 const values = computed(() => generationValues(props.platform, props.row.content, props.row.cover_title || ''));
 const check = computed(() => contentIssue({ ...props.row, platform: props.platform, content: {
@@ -52,28 +52,6 @@ const configs = computed(() => Object.fromEntries(coverProfiles.value.map(profil
   const recipe = props.recipes[profile.key] || (saved ? coverConfigFromReference(saved) : emptyCoverConfig());
   return [profile.key, { ...recipe, title: props.row.cover_title || "" }];
 })));
-function renderBasis(profile) {
-  return JSON.stringify({
-    rowKey: props.row.row_key,
-    inputRevision: props.row.input_revision,
-    outputID: props.row.composite_output_id,
-    titleRevision: props.row.field_revisions.cover_title,
-    fileRevision: props.row.field_revisions[profile.file],
-    renderRevision: props.row.field_revisions[profile.render],
-    config: configs.value[profile.key],
-  });
-}
-const stagedArtworks = computed(() => Object.fromEntries(coverProfiles.value.map(profile => {
-  const entry = staged.value[profile.key];
-  return [profile.key, entry?.basis === renderBasis(profile) ? entry.result : null];
-})));
-watch(() => coverProfiles.value.map(renderBasis), (bases) => {
-  coverProfiles.value.forEach((profile, index) => {
-    const entry = staged.value[profile.key];
-    if (entry && entry.basis !== bases[index]) delete staged.value[profile.key];
-  });
-});
-
 function setRecipe(profile, config) {
   if (config.title !== (props.row.cover_title || "")) emit("edit", { cover_title: config.title });
   emit("recipe", profile.key, config);
@@ -98,19 +76,13 @@ function matchesCurrentRender(profile, result) {
     return false;
   }
 }
-function stageArtwork(profile, result) {
-  if (!matchesCurrentRender(profile, result)) {
+function applyArtwork(profile, result) {
+  if (props.disabled || !matchesCurrentRender(profile, result)) {
     error.value = "封面产物与当前规格不符，请重新生成";
     return;
   }
   error.value = "";
-  staged.value[profile.key] = { result, basis: renderBasis(profile) };
-}
-function applyArtwork(profile) {
-  const result = stagedArtworks.value[profile.key];
-  if (props.disabled || !matchesCurrentRender(profile, result)) return;
   emit("cover", profile, result.file, coverReference(result));
-  delete staged.value[profile.key];
 }
 </script>
 
@@ -149,14 +121,11 @@ function applyArtwork(profile) {
             <div class="batch-cover-figure">
               <img v-if="url(covers[profile.key])" :src="url(covers[profile.key])" :alt="`已采用${profile.label}`" />
               <p v-else class="batch-muted">{{ row.content[profile.file] && row.content[profile.file] !== "0" ? "已选择封面，预览暂不可用" : "未选择封面" }}</p>
-              <template v-if="stagedArtworks[profile.key]">
-                <img v-if="url(stagedArtworks[profile.key].file)" :src="url(stagedArtworks[profile.key].file)" :alt="`生成的${profile.label}`" />
-                <t-button theme="primary" variant="outline" :disabled="disabled" @click="applyArtwork(profile)">采用生成封面</t-button>
-              </template>
             </div>
             <PublishingCoverEditor :config="configs[profile.key]" :aspect="profile.aspect" :output="output"
               :category="row.category_id" :disabled="disabled" :group-name="row.row_key"
-              @update:config="setRecipe(profile, $event)" @rendered="stageArtwork(profile, $event)"
+              :draft-key="draftKey" :slot="publicationCoverSlot(platform, profile)"
+              @update:config="setRecipe(profile, $event)" @rendered="applyArtwork(profile, $event)"
               @use-output="useOutput(profile)" @choose-image="selection = profile" />
           </div>
         </div>

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Task
-  version: 2026.11.28.1
+  version: 2026.11.29.1
   description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may cancel unclaimed tasks; stopping a claimed scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing results or abandon failed tasks only against the exact original recorded safe disposition, checked by the existing transaction. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. Baidu task preparation is available. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
 paths:
   /api/v1/publication/platform-rules:
@@ -181,10 +181,10 @@ paths:
                 content: {$ref: '#/components/schemas/Content'}
                 not_before: {type: [string, 'null'], format: date-time}
       responses:
-        '200': {description: 'Updated Publication, revision incremented. Platform/account/output/category remain fixed.'}
+        '200': {description: 'Updated Publication, revision incremented. A verified failed task without acceptance may save content while retaining its failure, earliest start and attempt history. Saving does not authorize or start a retry.'}
         '400': {description: 'Invalid or unconfirmed content.'}
         '404': {description: 'Task absent or outside actor scope.'}
-        '409': {description: 'Revision changed, task claimed or authorized, task no longer pending, or parent configuration is frozen. Reload before editing.'}
+        '409': {description: 'Stale revision, task outside the editable states (unauthorized pending or safely resolved failed without acceptance), or parent configuration blocked.'}
   /api/v1/publication/{id}/start:
     post:
       operationId: startPublication
@@ -255,7 +255,7 @@ paths:
         - {in: query, name: expected_revision, required: true, schema: {$ref: '#/components/schemas/ID'}}
       responses:
         '200':
-          description: 'Read-only reusable new-form input after scope and current revision checks. Published/cancelled/abandoned allowed; failed requires the exact original safely resolved unsubmitted attempt. Does not create a task, authorize execution or acquire occupancy. New resources and human confirmation required.'
+          description: 'Read-only reusable new-form input after scope and current revision checks. Published/cancelled/abandoned allowed; failed requires the exact original safely resolved unsubmitted attempt. Does not create a task, authorize execution or acquire occupancy. Prefills the original output and reusable content. A new account selection and human confirmation are required.'
           content:
             application/json:
               schema:
@@ -263,11 +263,12 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [platform, category_id, content]
+                    required: [platform, category_id, composite_output_id, content]
                     additionalProperties: false
                     properties:
                       platform: {type: string}
                       category_id: {$ref: '#/components/schemas/ID'}
+                      composite_output_id: {$ref: '#/components/schemas/ID'}
                       content:
                         type: object
                         required: [description, topics, declaration]
@@ -309,6 +310,7 @@ components:
         target_url: {type: string, maxLength: 2048}
         platform_work_id: {type: string, maxLength: 255}
         work_url: {type: string, maxLength: 2048}
+        platform_cover_url: {type: string, maxLength: 2048, description: Optional public Bilibili CDN image from the verified published work detail. Accepted only in the Cloud-Agent public check observation.}
         published_at: {type: [string, 'null'], format: date-time}
         evidence:
           type: object
@@ -531,7 +533,8 @@ components:
         operator_id: {$ref: '#/components/schemas/ID'}
         composite_output_id: {$ref: '#/components/schemas/ID'}
         content: {$ref: '#/components/schemas/Content'}
-        resources: {type: object}
+        resources: {type: object, description: 'Frozen resource snapshot. Task detail adds *_original_reclaimed flags when historical thumbnails replace reclaimed originals.'}
+        can_edit_failed: {type: boolean, readOnly: true, description: 'The exact current failed attempt is safely resolved and no platform acceptance or publication is recorded. Batch allowed_actions still applies.'}
         verification_required: {type: boolean, readOnly: true, description: 'Computed from original receipt, check stop/expiry at current time and latest effective manual conclusion. Neither timeout nor a note proves failure or public success.'}
         latest_manual_verification:
           oneOf:

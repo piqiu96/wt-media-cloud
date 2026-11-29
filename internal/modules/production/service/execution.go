@@ -123,7 +123,7 @@ type ComposeInputGate struct {
 // an interface or a function so the unit tests substitute memory fakes.
 type ComposeExecutorDeps struct {
 	RemoveThumbnail     func(context.Context, model.ComposeTask, int64) error
-	CreateThumbnail     func(context.Context, model.ComposeTask, int64, string, string) (int64, error)
+	CreateThumbnail     func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error)
 	ResolveFileResource func(context.Context, string) (frozenResource, error)
 	InspectResource     func(context.Context, string) (executor.MediaInput, error)
 	Tasks               composeTaskLifecycle
@@ -298,7 +298,7 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if deps.CreateThumbnail == nil || deps.RemoveThumbnail == nil {
 		return failTerminal(deps.Tasks, task, nodeID, commitStep, composeErrStorageError, "output thumbnail writer is not configured")
 	}
-	thumbnailID, err := deps.CreateThumbnail(ctx, task, outputID, digest, output.Path)
+	thumbnailID, err := deps.CreateThumbnail(ctx, task, source, outputID, digest, output.Path)
 	if err != nil || thumbnailID <= 0 {
 		return transientFailureInContext(ctx, deps, task, nodeID, commitStep, composeErrStorageError, "output thumbnail could not be saved")
 	}

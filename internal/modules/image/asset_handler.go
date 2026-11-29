@@ -12,6 +12,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
+	filehandlers "github.com/wt-media/wt-media-cloud/internal/modules/files"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/repository"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/service"
@@ -28,6 +29,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/image-asset/:id/reference", ListImageAssetReference)
 	h.DELETE("/api/v1/image-asset/:id", DeleteImageAsset)
 	h.GET("/api/v1/image-asset/:id", GetImageAsset)
+	h.GET("/api/v1/image-asset/:id/thumbnail", ImageAssetThumbnail)
 	h.PUT("/api/v1/image-asset/:id", UpdateImageAsset)
 	h.PUT("/api/v1/image-asset/:id/usage", SetImageAssetUsage)
 }
@@ -128,6 +130,34 @@ func GetImageAsset(_ context.Context, c *app.RequestContext) {
 	}
 	api.Success(c, v)
 }
+func ImageAssetThumbnail(ctx context.Context, c *app.RequestContext) {
+	a, ok := middleware.AuthenticateRequest(c)
+	if !ok {
+		return
+	}
+	id, e := assetID(c)
+	if e != nil {
+		fail(c, e)
+		return
+	}
+	asset, e := service.Wired().GetImageAsset(a, id)
+	if e != nil {
+		fail(c, e)
+		return
+	}
+	s, e := files.Wired()
+	if e != nil {
+		fail(c, e)
+		return
+	}
+	file, e := s.SavedReference(asset.FileID)
+	if e != nil {
+		fail(c, e)
+		return
+	}
+	filehandlers.ServeThumbnail(ctx, c, s, file)
+}
+
 func UpdateImageAsset(_ context.Context, c *app.RequestContext) {
 	a, ok := middleware.AuthenticateRequest(c)
 	if !ok {

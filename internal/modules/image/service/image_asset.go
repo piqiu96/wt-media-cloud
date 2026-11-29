@@ -218,7 +218,7 @@ func (s *Service) RegisterImageAsset(ctx context.Context, a identity.PublicUser,
 	if !a.CanAccessOwnedResource(identity.UserID(f.OwnerID), team) {
 		return model.ImageAsset{}, ErrNotFound
 	}
-	if f.ID != in.FileID || f.Type != "image" || f.UploadedAt == nil || f.DeletedAt != nil || f.SizeBytes <= 0 {
+	if f.ID != in.FileID || f.ProtectedCover() || f.Type != "image" || f.UploadedAt == nil || f.DeletedAt != nil || f.SizeBytes <= 0 {
 		return model.ImageAsset{}, ErrInvalid
 	}
 	teamID := int64(0)

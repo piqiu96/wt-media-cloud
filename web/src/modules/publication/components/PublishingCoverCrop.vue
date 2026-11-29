@@ -3,14 +3,16 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
 import { createFilesClient } from '../../../shared/api/files.js';
-import { createImageClient } from '../../../shared/api/image.js';
-import { createImageUpload } from '../../image/uploadImage.js';
 import { coverCropRect, encodeCoverCrop } from '../coverCrop.js';
 
-const props = defineProps({ source: { type: Object, required: true }, aspect: { type: Array, required: true }, category: String });
+const props = defineProps({
+  source: { type: Object, required: true },
+  aspect: { type: Array, required: true },
+  draftKey: { type: String, required: true },
+  slot: { type: String, required: true },
+});
 const emit = defineEmits(['close', 'saved']);
 const files = createFilesClient();
-const upload = createImageUpload(files, createImageClient());
 const image = shallowRef(null);
 const canvas = ref(null);
 const position = ref({ x: 0.5, y: 0.5 });
@@ -20,7 +22,7 @@ const error = ref('');
 const crop = computed(() => image.value && coverCropRect(image.value.width, image.value.height, props.aspect, position.value));
 const controller = new AbortController();
 let drag;
-let encodedCrop = '';
+let encodedCrop;
 
 async function load() {
   loading.value = true;
@@ -104,16 +106,13 @@ async function save() {
   const rect = crop.value;
   const cropKey = `${rect.x}:${rect.y}`;
   try {
-    const name = `${Array.from(props.source.name || '发布封面').slice(0, 60).join('')} · ${props.aspect.join('比')}裁剪`;
-    if (encodedCrop !== cropKey) {
+    if (encodedCrop?.key !== cropKey) {
       const blob = await encodeCoverCrop(image.value, rect, props.aspect);
       if (controller.signal.aborted) return;
-      const filename = `发布封面 · ${props.aspect.join('比')}裁剪.jpeg`;
-      upload.reset(new File([blob], filename, { type: 'image/jpeg' }));
-      encodedCrop = cropKey;
+      encodedCrop = { key: cropKey, blob };
     }
-    const asset = await upload.save({ name, allow_as_cover: true, allow_as_background: false, category_ids: [props.category] });
-    if (!controller.signal.aborted) emit('saved', asset);
+    const file = await files.savePublicationCrop(props.draftKey, props.slot, encodedCrop.blob);
+    if (!controller.signal.aborted) emit('saved', file);
   } catch (cause) {
     if (!controller.signal.aborted) error.value = cause.message || '保存裁剪封面失败，请重试';
   } finally {

@@ -296,6 +296,7 @@ components:
       required: [task, attempt, generation, expected_revision, reservation_id, reservation_state, replayed, browser_fallback_allowed]
       properties:
         baidu_untouched_publication: {type: boolean, description: Provider accepts exact Baidu publication observations without opening or closing a Profile.}
+        platform_cover_supported: {type: boolean, description: The provider accepts a verified public Bilibili work cover URL in the observation. Omit the URL on older providers.}
         independent_profile_read: {type: boolean, description: Opt-in support for read-only API progress and untouched disposition. Absent on older providers.}
         browser_fallback_allowed: {type: boolean, description: "False after the task already used a browser fallback. Explicit public-media verification may still use a browser; ordinary lookup failures must not reopen it."}
         task: {type: object, description: 'Original reviewing task, immutable submission ID and exact platform-supplied target_url if known.'}

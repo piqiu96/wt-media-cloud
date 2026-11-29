@@ -41,3 +41,21 @@ func TestBilibiliPublicIdentityIsBoundToTheExactOriginalAID(t *testing.T) {
 		t.Fatal("incorrect reviewing platform validation")
 	}
 }
+
+func TestBilibiliCoverURLIsPublicStaticCDNPath(t *testing.T) {
+	const valid = "https://i0.hdslb.com/bfs/archive/a123.jpg"
+	if !bilibiliCoverURL(valid) {
+		t.Fatal("expected a public cover")
+	}
+	for _, value := range []string{
+		"http://i0.hdslb.com/bfs/archive/a123.jpg",
+		"https://i0.hdslb.com.evil.example/bfs/archive/a123.jpg",
+		"https://user@i0.hdslb.com/bfs/archive/a123.jpg",
+		valid + "?token=private",
+		"https://i0.hdslb.com/bfs/archive/../other.jpg",
+	} {
+		if bilibiliCoverURL(value) {
+			t.Errorf("accepted invalid cover: %s", value)
+		}
+	}
+}

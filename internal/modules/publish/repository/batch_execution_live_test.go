@@ -74,7 +74,7 @@ func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy stri
 			t.Fatal(err)
 		}
 		if i >= 3 {
-			if err := s.DB.Exec("INSERT INTO composite_outputs VALUES(?)", 42+i).Error; err != nil {
+			if err := s.DB.Exec("INSERT INTO composite_outputs(id) VALUES(?)", 42+i).Error; err != nil {
 				t.Fatal(err)
 			}
 		}

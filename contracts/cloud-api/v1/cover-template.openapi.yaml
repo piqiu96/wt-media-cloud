@@ -183,6 +183,7 @@ paths:
         permitted background may produce a formal result. Returns fixed actual file,
         input hash, full template/input snapshot and renderer version through start/progress/item_result|item_error/done
         events. Business background requires exactly one source; output is resolved via the production service and must have an actual thumbnail. Fixed/solid backgrounds reject extra business sources. Snapshot includes background_file_id and background_output_id as decimal strings (zero when absent). Result is artwork and issues. No task or content confirmation is created. Batch items use unique row keys and specify platform, category and one or both required aspect ratios. A successful row returns artworks with specification and input digests only after all its requested renders succeed. Terminal batch events echo row and field revisions. A failed row does not stop other rows.
+        A single-task publication slot may request preview_only, which returns base64 PNG in artwork.preview_image and allocates no file. Confirming sends expected_render_input_hash with the same slot and draft key to save the rendered image. The current render inputs must still match the preview.
       responses:
         '200':
           description: text/event-stream; each completed row has exactly one terminal event. A deadline or interruption may terminate the stream early.
@@ -254,6 +255,10 @@ components:
         field_revisions: {type: object, minProperties: 1, maxProperties: 16, additionalProperties: {type: string, pattern: '^(0|[1-9][0-9]*)$'}}
         category_id: {$ref: '#/components/schemas/EntityID'}
         platform: {enum: [baidu, bilibili]}
+        publication_draft_key:
+          type: string
+          format: uuid
+          description: Generate images for review without registering files. Confirm each chosen preview using the single render request with its draft key, slot, and input hash.
         specs:
           type: array
           minItems: 1
@@ -403,6 +408,11 @@ components:
       - row_key
       - input_revision
       properties:
+        publication_draft_key: {type: string, format: uuid}
+        publication_slot: {type: string, enum: [baidu-landscape, baidu-portrait, bilibili-feed, bilibili-space]}
+        publication_category_id: {$ref: '#/components/schemas/EntityID'}
+        preview_only: {type: boolean}
+        expected_render_input_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
         template_id:
           $ref: '#/components/schemas/EntityID'
         expected_published_revision:

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -176,6 +177,11 @@ func (s *Service) decorateTaskParents(a identity.PublicUser, tasks []model.Task)
 	parents := map[uint64]model.Batch{}
 	for i := range tasks {
 		task := &tasks[i]
+		if bytes.Contains(task.ResourceSnapshot, []byte("/api/v1/file-access/")) {
+			if err := DecorateCoverHistory(task); err != nil {
+				return err
+			}
+		}
 		if task.BatchID == nil {
 			continue
 		}
@@ -281,7 +287,7 @@ func (s *Service) prepareTask(ctx context.Context, a identity.PublicUser, in Cre
 	if err != nil {
 		return model.Task{}, err
 	}
-	snapshotValues := map[string]any{"cover_render": coverSnapshot, "account_name": account.PlatformName, "account_owner": account.UserName, "browser_profile_id": account.BrowserProfileID, "output_name": o.Name, "video_sha256": o.SHA256, "video_size": o.FileSizeBytes, "cover_sha256": cover.SHA256, "cover_name": cover.Name, "cover_resource_path": "/api/v1/file-resources/" + cover.ResourceToken}
+	snapshotValues := map[string]any{"cover_render": coverSnapshot, "account_name": account.PlatformName, "account_owner": account.UserName, "browser_profile_id": account.BrowserProfileID, "output_name": o.Name, "video_sha256": o.SHA256, "video_size": o.FileSizeBytes, "cover_sha256": cover.SHA256, "cover_name": cover.Name, "cover_resource_path": files.AccessPath(cover)}
 	setSecondaryCoverSnapshot(snapshotValues, in.Platform, portrait, portraitSnapshot)
 	snapshot, _ := json.Marshal(snapshotValues)
 	now := time.Now().UTC()
@@ -296,7 +302,8 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	if !s.platformEnabled(v.Platform) {
 		return model.Task{}, ErrClosed
 	}
-	if v.Status != model.StatusPending || v.CurrentAttemptID != nil || v.AuthorizedAt != nil || v.Revision != in.ExpectedRevision {
+	pending := v.Status == model.StatusPending && v.CurrentAttemptID == nil && v.AuthorizedAt == nil && v.CancelRequestedAt == nil
+	if v.Revision != in.ExpectedRevision || !pending && !v.CanEditFailed {
 		return model.Task{}, &ConflictError{TaskID: v.ID, Revision: v.Revision}
 	}
 	if !contentValidFor(v.Platform, in.Content) {
@@ -335,13 +342,21 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	snapshot["cover_render"] = coverSnapshot
 	snapshot["cover_sha256"] = cover.SHA256
 	snapshot["cover_name"] = cover.Name
-	snapshot["cover_resource_path"] = "/api/v1/file-resources/" + cover.ResourceToken
+	snapshot["cover_resource_path"] = files.AccessPath(cover)
 	v.ResourceSnapshot, _ = json.Marshal(snapshot)
 	v.Content = in.Content
 	v.CoverFileID = cover.ID
-	v.NotBefore = in.NotBefore
+	if pending {
+		v.NotBefore = in.NotBefore
+	}
 	v.AuditActor = int64(a.ID)
-	return s.Repo.Edit(v, in.ExpectedRevision)
+	saved, err := s.Repo.Edit(v, in.ExpectedRevision)
+	if err != nil {
+		return saved, err
+	}
+	rows := []model.Task{saved}
+	err = s.decorateTaskParents(a, rows)
+	return rows[0], err
 }
 
 func ListFileReference(a identity.PublicUser, id int64) ([]repository.FileReference, error) {

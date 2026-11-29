@@ -69,8 +69,10 @@ watch(index, () => {
         <slot name="details" />
       </aside>
     </div>
-    <template #footer
-      ><t-button
+    <template #footer>
+      <t-button v-if="current?.downloadUrl" tag="a" variant="outline" :href="current.downloadUrl" target="_blank" rel="noopener noreferrer">下载原图</t-button>
+      <span v-else-if="current?.downloadUnavailable" :title="current.downloadUnavailable"><t-button disabled variant="outline">下载原图</t-button></span>
+      <t-button
         theme="default"
         variant="outline"
         @click="emit('update:visible', false)"

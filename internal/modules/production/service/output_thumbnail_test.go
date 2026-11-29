@@ -13,7 +13,7 @@ import (
 
 func TestComposeDoesNotCommitWhenThumbnailCannotBeSaved(t *testing.T) {
 	deps, lifecycle, _, _, task, runDir := attemptFixture(t)
-	deps.CreateThumbnail = func(context.Context, model.ComposeTask, int64, string, string) (int64, error) {
+	deps.CreateThumbnail = func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) {
 		return 0, errors.New("storage unavailable")
 	}
 	outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil)

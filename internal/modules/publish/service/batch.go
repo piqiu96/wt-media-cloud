@@ -370,11 +370,11 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		}
 		if file.ResourceToken != "" {
 			if cover.field == "cover_file_id" {
-				resources.CoverResourcePath = files.ResourcePath(file.ResourceToken)
+				resources.CoverResourcePath = files.AccessPath(file)
 			} else if platform == "bilibili" {
-				resources.SpaceCoverResourcePath = files.ResourcePath(file.ResourceToken)
+				resources.SpaceCoverResourcePath = files.AccessPath(file)
 			} else {
-				resources.PortraitCoverResourcePath = files.ResourcePath(file.ResourceToken)
+				resources.PortraitCoverResourcePath = files.AccessPath(file)
 			}
 		}
 		if len(file.SHA256) != 64 || verifyPlatformCoverSpec(platform, file, cover.width, cover.height) != nil {

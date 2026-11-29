@@ -102,7 +102,7 @@ func resolveFileResource(ctx context.Context, token string) (frozenResource, err
 	if f.Type != "video" {
 		return frozenResource{}, errors.New("composition resource must be a video")
 	}
-	return frozenResource{Location: f.ObjectKey, SHA256: f.SHA256, Size: f.SizeBytes}, nil
+	return frozenResource{Location: f.ObjectLocation(), SHA256: f.SHA256, Size: f.SizeBytes}, nil
 }
 
 // prepareResources handles declarations, immutable facts and lease ownership.

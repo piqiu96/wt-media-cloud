@@ -18,6 +18,7 @@ import {
   publicationScheduleInput,
   formatPublicationTime as date,
 } from "../../publication/dateTime.js";
+import FileThumbnail from "../../../shared/ui/resource/FileThumbnail.vue";
 import ResourcePageHeader from "../../../shared/ui/resource/ResourcePageHeader.vue";
 import ResourceStatGrid from "../../../shared/ui/resource/ResourceStatGrid.vue";
 import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
@@ -502,7 +503,7 @@ onMounted(() => {
                 :aria-label="`预览作品封面 ${row.title}`"
                 @click="previewCover(row)"
               >
-                <img :src="coverURL(row)" alt="作品封面" /></button
+                <FileThumbnail :id="row.id" :load-thumbnail="client.readThumbnail" :preferred-src="row.platform_cover_url" /></button
               ><ResourceNameLink @click="openDetail(row)">{{
                 row.title
               }}</ResourceNameLink>

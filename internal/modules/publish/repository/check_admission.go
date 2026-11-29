@@ -275,7 +275,7 @@ func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, no
 	return v, a, nil
 }
 func checkClaim(v model.Task, a model.Attempt, use model.ProfileUse, replay bool) model.PublicCheckClaim {
-	return model.PublicCheckClaim{IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,
+	return model.PublicCheckClaim{PlatformCoverSupported: v.Platform == "bilibili", IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,
 		BrowserFallbackAllowed: use.CheckBrowserFallbackAllowed, ReservationID: use.ID, ReservationState: "active", Replayed: replay}
 }
 func (s ExecutionStore) ReleasePublicCheck(actor model.CheckActor, task uint64, in model.PublicCheckRelease, now time.Time) (model.PublicCheckReleaseAck, error) {

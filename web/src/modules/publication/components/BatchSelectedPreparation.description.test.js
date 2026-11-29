@@ -1,7 +1,8 @@
 import { createSSRApp, reactive } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { expect, it, vi } from 'vitest';
-vi.mock('../../../shared/api/image.js',()=>({createImageClient:()=>({})}));
+const { renderCover } = vi.hoisted(() => ({ renderCover: vi.fn() }));
+vi.mock('../../../shared/api/image.js', () => ({ createImageClient: () => ({ renderCover }) }));
 vi.mock('../../../shared/api/files.js',()=>({createFilesClient:()=>({})}));
 vi.mock('../../../shared/api/publication.js',()=>({createPublicationBatchClient:()=>({generate:async(input,options)=>{
  for(const item of input.items) options.onEvent({event:'item_result',data:{...item,result:{content:{description:''},field_revisions:item.field_revisions}}});
@@ -17,8 +18,60 @@ it('reviews and explicitly applies empty Bilibili descriptions but rejects empty
   const info=state.rowsReviewed.value.r;
   if(platform==='bilibili') {
    expect(info.errors).toEqual([]);expect(info.values.description).toBe('');expect(state.canApply.value).toBe(true);
-   expect(row.content.description).toBe('原简介');state.apply(row,info);
+   expect(row.content.description).toBe('原简介');await state.applyRows([{ row, info }]);
    expect(emit).toHaveBeenCalledWith('apply','r',{description:''},[]);
   } else {expect(info.errors.length).toBe(1);expect(state.canApply.value).toBe(false);}
  }
+});
+
+it('saves a generated cover only when its batch preview is applied', async () => {
+  const row = {
+    row_key: 'candidate', input_revision: '1', category_id: '1',
+    media_account_id: '18', composite_output_id: '153', cover_title: '封面文字',
+    field_revisions: {}, content: {},
+  };
+  const draftKey = '3937d340-454b-459c-87d8-551ec82d08f9';
+  const hash = 'a'.repeat(64);
+  renderCover.mockReset();
+  renderCover.mockImplementation(async (input, options) => {
+    if (input.items) {
+      const [item] = input.items;
+      expect(item.publication_draft_key).toBe(draftKey);
+      options.onEvent({ event: 'item_result', data: { ...item, result: { artworks: [{
+        specification: 'recommendation', preview: true, preview_image: 'sample', render_input_hash: hash,
+        row_key: item.row_key, input_revision: item.input_revision,
+      }] } } });
+      return;
+    }
+    return { artwork: {
+      row_key: row.row_key, input_revision: row.input_revision, preview: false, render_input_hash: hash,
+      file: { id: '91', resource_path: '/api/v1/file-access/91', metadata: { width: 1200, height: 900, format: 'png' } },
+      snapshot: { template_id: '5', published_revision: 1, title: row.cover_title },
+    } };
+  });
+  const emit = vi.fn();
+  let state;
+  const props = reactive({ platform: 'bilibili', rows: [row], labelFor: () => '候选',
+    outputFor: () => undefined, coverDraftKey: () => draftKey });
+  await renderToString(createSSRApp({ setup() {
+    state = BatchSelectedPreparation.setup(props, { emit, expose: () => {} });
+    return () => null;
+  } }));
+  state.chosen.value = ['cover'];
+  state.coverKeys.value = ['horizontal'];
+  state.coverConfig.value.horizontal = { method: 'template', template_id: '5', published_revision: 1, background_mode: 'solid' };
+  await state.prepare();
+  const info = state.rowsReviewed.value.candidate;
+  expect(info.errors).toEqual([]);
+  expect(info.covers.horizontal).toMatchObject({ previewURL: 'data:image/png;base64,sample' });
+  expect(renderCover).toHaveBeenCalledTimes(1);
+  expect(emit.mock.calls.some(([event]) => event === 'apply')).toBe(false);
+  await state.applyRows([{ row, info }]);
+  expect(renderCover).toHaveBeenLastCalledWith(expect.objectContaining({
+    publication_draft_key: draftKey, publication_slot: 'bilibili-feed',
+    publication_category_id: row.category_id, expected_render_input_hash: hash,
+  }), expect.any(Object));
+  expect(emit).toHaveBeenCalledWith('apply', row.row_key, {}, [expect.objectContaining({
+    file: expect.objectContaining({ id: '91' }), render: expect.objectContaining({ render_input_hash: hash }),
+  })]);
 });

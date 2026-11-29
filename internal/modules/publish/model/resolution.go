@@ -2,6 +2,7 @@ package model
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,7 @@ type VerificationEvidence struct {
 	NoPublishableWork  bool   `json:"no_publishable_work"`
 }
 type ResultResolution struct {
+	PlatformCoverURL     string               `json:"platform_cover_url,omitempty"`
 	PlatformSubmissionID string               `json:"platform_submission_id,omitempty"`
 	TargetURL            string               `json:"target_url,omitempty"`
 	PlatformWorkID       string               `json:"platform_work_id,omitempty"`
@@ -40,6 +42,9 @@ func (r ResultResolution) ValidFor(platform string) bool {
 	if platform == "bilibili" {
 		targetURL, workURL = ExactBilibiliWorkURL, ExactBilibiliWorkURL
 	}
+	if r.PlatformCoverURL != "" && (r.Conclusion != StatusPublished || platform != "bilibili" || !bilibiliCoverURL(r.PlatformCoverURL)) {
+		return false
+	}
 	e := r.Evidence
 	if r.AttemptID == 0 || r.ExpectedRevision == 0 || strings.TrimSpace(e.PlatformUID) == "" || len(e.PlatformUID) > 255 || strings.TrimSpace(e.Reason) == "" || utf8.RuneCountInString(e.Reason) > 200 || utf8.RuneCountInString(strings.TrimSpace(e.Basis)) < 10 || utf8.RuneCountInString(e.Basis) > 2000 {
 		return false
@@ -53,6 +58,21 @@ func (r ResultResolution) ValidFor(platform string) bool {
 		return e.SceneClosed && e.WorkMatched && decimalIdentity(r.PlatformSubmissionID) && (r.TargetURL == "" || targetURL(r.PlatformSubmissionID, r.TargetURL)) && r.PlatformWorkID == "" && r.WorkURL == "" && r.PublishedAt == nil && !e.NoPublishableWork
 	case StatusPublished:
 		return e.SceneClosed && e.WorkMatched && e.PubliclyAccessible && !e.NoPublishableWork && decimalIdentity(r.PlatformSubmissionID) && (r.TargetURL == "" || targetURL(r.PlatformSubmissionID, r.TargetURL)) && workURL(r.PlatformWorkID, r.WorkURL) && (platform != "bilibili" || r.PlatformWorkID == r.PlatformSubmissionID) && r.PublishedAt != nil && !r.PublishedAt.IsZero() && !r.PublishedAt.After(time.Now())
+	}
+	return false
+}
+
+// Bilibili's verified public work detail supplies a static image on its CDN.
+var bilibiliCoverPath = regexp.MustCompile(`^/bfs/archive/[A-Za-z0-9_.-]+$`)
+
+func bilibiliCoverURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" || !bilibiliCoverPath.MatchString(u.Path) {
+		return false
+	}
+	switch u.Host {
+	case "i0.hdslb.com", "i1.hdslb.com", "i2.hdslb.com":
+		return !strings.Contains(u.Path, "..")
 	}
 	return false
 }

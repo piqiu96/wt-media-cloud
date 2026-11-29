@@ -2,11 +2,13 @@ package image
 
 import (
 	"context"
+
 	"encoding/json"
 	"errors"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
+	fileservice "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/render"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/repository"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/service"
@@ -316,6 +318,9 @@ func GetImageFont(_ context.Context, c *app.RequestContext) {
 }
 
 func generationError(e error) error {
+	if errors.Is(e, fileservice.ErrPrivateStorageUnavailable) {
+		return &api.StreamError{Code: "file_unavailable", Message: "发布封面存储暂不可用，请稍后重试"}
+	}
 	if errors.Is(e, service.ErrInvalid) {
 		return &api.StreamError{Code: "image_invalid", Message: strings.TrimPrefix(e.Error(), service.ErrInvalid.Error()+": ")}
 	}

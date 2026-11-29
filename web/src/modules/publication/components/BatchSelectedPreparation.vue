@@ -7,7 +7,7 @@ import PublishingCoverEditor from "./PublishingCoverEditor.vue";
 import { createImageClient } from "../../../shared/api/image.js";
 import { createFilesClient } from "../../../shared/api/files.js";
 import { createPublicationBatchClient } from "../../../shared/api/publication.js";
-import { coverMatchesRatio, coverMatchesProfile, selectMatchingCover, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig } from "../coverPreparation.js";
+import { coverMatchesProfile, selectMatchingCover, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
 import { generationInput, matchesCandidateField, publicContentPatch } from "../batchPreparation.js";
 
 import { generationValues, parseBilibiliTags, platformCoverProfiles, platformGenerationFields } from '../platformContent.js';
@@ -17,6 +17,7 @@ const props = defineProps({
   platform: String,
   outputFor: Function,
   labelFor: Function,
+  coverDraftKey: { type: Function, required: true },
 });
 const emit = defineEmits(["close", "apply", "work"]);
 const image = createImageClient();
@@ -181,6 +182,7 @@ async function prepare(onlyKeys) {
       }
       if (specs.length === profiles.length) renders.push({
         row_key: row.row_key, input_revision: row.input_revision, category_id: row.category_id, platform: props.platform,
+        publication_draft_key: props.coverDraftKey(row),
         field_revisions: Object.fromEntries(coverFields.map(field => [field, info.basis.field_revisions[field]])), specs,
       });
     }
@@ -194,12 +196,25 @@ async function prepare(onlyKeys) {
       for (const spec of request.specs) {
         const result = data.result?.artworks?.find(item => item.specification === spec.specification);
         const profile = coverProfiles.find(item => item.key === (spec.specification === 'landscape' || spec.specification === 'recommendation' ? 'horizontal' : spec.specification === 'space' ? 'space' : 'portrait'));
-        if (!coverResultMatches(result, { ...spec, row_key: request.row_key, input_revision: request.input_revision }) ||
-          !coverMatchesProfile(result.file,profile,props.platform) || !fileURL(result.file)) {
+        if (result?.preview !== true || !result.preview_image || !result.render_input_hash ||
+          result.row_key !== request.row_key || result.input_revision !== request.input_revision) {
           info.errors.push(`${profile.label}生成结果不匹配`);
           continue;
         }
-        info.covers[profile.key] = { file: result.file, render: coverReference(result), profile };
+        const { specification, ...input } = spec;
+        info.covers[profile.key] = {
+          profile,
+          previewURL: `data:image/png;base64,${result.preview_image}`,
+          confirmInput: {
+            ...input,
+            row_key: request.row_key,
+            input_revision: request.input_revision,
+            publication_draft_key: request.publication_draft_key,
+            publication_slot: publicationCoverSlot(request.platform, profile),
+            publication_category_id: request.category_id,
+            expected_render_input_hash: result.render_input_hash,
+          },
+        };
         info.result = true;
       }
     });
@@ -213,10 +228,10 @@ async function prepare(onlyKeys) {
   }
 }
 
-function currentCover(row, info, { profile, render }) {
+function currentCover(row, info, { profile, render, confirmInput }) {
   return matchesCandidateField(row, info.basis, profile.file) &&
     matchesCandidateField(row, info.basis, profile.render) &&
-    (!render || matchesCandidateField(row, info.basis, "cover_title"));
+    (!(render || confirmInput) || matchesCandidateField(row, info.basis, "cover_title"));
 }
 
 function currentChanges(row, info) {
@@ -226,25 +241,64 @@ function currentChanges(row, info) {
   };
 }
 
-function apply(row, info) {
+async function apply(row, info) {
   const { patch, covers } = currentChanges(row, info);
   if (!Object.keys(patch).length && !covers.length) return;
   if (Object.hasOwn(patch,'tags')) {
     try { parseBilibiliTags(patch.tags); }
     catch (failure) { info.errors.push(failure.message); return; }
   }
-  emit("apply", row.row_key, patch, covers);
+  const confirmed = [];
+  for (const item of covers) {
+    if (controller.signal.aborted) return;
+    if (!item.confirmInput) {
+      confirmed.push(item);
+      continue;
+    }
+    try {
+      const response = await image.renderCover(item.confirmInput, { signal: controller.signal });
+      const result = response.artwork;
+      if (!coverResultMatches(result, item.confirmInput) || !coverMatchesProfile(result.file, item.profile, props.platform)) {
+        throw new Error("封面结果与预览不一致，请重新生成");
+      }
+      confirmed.push({ profile: item.profile, file: result.file, render: coverReference(result) });
+    } catch (failure) {
+      if (failure.name === "AbortError") return;
+      info.errors.push(`${item.profile.label} · ${failure.message || "确认封面失败"}`);
+    }
+  }
+  if (controller.signal.aborted) return;
+  const current = props.rows.find(item => item.row_key === row.row_key);
+  if (!current || JSON.stringify(current) !== JSON.stringify(row)) {
+    info.errors.push("当前配置已变化，请重新核对后应用");
+    return;
+  }
+  if (Object.keys(patch).length || confirmed.length) emit("apply", row.row_key, patch, confirmed);
   for (const field of Object.keys(patch)) {
     info.appliedFields.push(field);
     delete info.values[field];
   }
-  for (const { profile } of covers) {
+  for (const { profile } of confirmed) {
     info.appliedCovers.push(profile.key);
     delete info.covers[profile.key];
   }
 }
-function applyAll() {
-  for (const { row, info } of review.value) if (info) apply(row, info);
+async function applyRows(entries) {
+  if (busy.value) return;
+  controller = new AbortController();
+  busy.value = true;
+  progress.value = "正在确认封面并应用配置";
+  emit("work", true);
+  try {
+    for (const { row, info } of entries) {
+      if (controller.signal.aborted) break;
+      if (info) await apply(row, info);
+    }
+  } finally {
+    controller = undefined;
+    busy.value = false;
+    emit("work", false);
+  }
 }
 </script>
 
@@ -299,11 +353,11 @@ function applyAll() {
             </label>
             <div v-if="Object.keys(info.covers).length" class="batch-inline">
               <figure v-for="item in info.covers" :key="item.profile.key" class="batch-result-cover">
-                <img v-if="fileURL(item.file)" :src="fileURL(item.file)" :alt="item.profile.label" />
+                <img v-if="item.previewURL || fileURL(item.file)" :src="item.previewURL || fileURL(item.file)" :alt="item.profile.label" />
                 <figcaption>{{ item.profile.label }}</figcaption>
               </figure>
             </div>
-            <t-button v-if="Object.keys(info.values).length || Object.keys(info.covers).length" size="small" variant="outline" :disabled="busy" @click="apply(row, info)">应用本条配置</t-button>
+            <t-button v-if="Object.keys(info.values).length || Object.keys(info.covers).length" size="small" variant="outline" :disabled="busy" @click="applyRows([{ row, info }])">应用本条配置</t-button>
             <t-button v-if="info.errors.length || (info.requested && !info.result)" size="small" variant="text" :disabled="busy" @click="prepare([row.row_key])">重试本条</t-button>
           </template>
         </div>
@@ -313,7 +367,7 @@ function applyAll() {
       <t-button v-if="busy" theme="default" variant="outline" @click="stop">停止准备</t-button>
       <template v-else>
         <t-button v-if="phase === 'setup'" theme="primary" :disabled="!ready" @click="prepare()">预览配置</t-button>
-        <t-button v-else theme="primary" :disabled="!canApply" @click="applyAll">应用可用配置</t-button>
+        <t-button v-else theme="primary" :disabled="!canApply" @click="applyRows(review)">应用可用配置</t-button>
       </template>
     </template>
   </ResourceOverlay>

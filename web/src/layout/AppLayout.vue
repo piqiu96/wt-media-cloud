@@ -57,6 +57,7 @@ const menuItems = [
   { value: 'operation-tools', title: '运营工具', icon: 'tools', children: [
     { title: '封面模板', path: '/cover-template', icon: 'image' },
     { title: '图片库', path: '/image-library', icon: 'image' },
+    { title: '视频库', path: '/video-library', icon: 'video' },
     { title: '文件管理', path: '/files', icon: 'folder' },
   ] },
   { value: 'system', title: '系统管理', icon: 'setting', children: [

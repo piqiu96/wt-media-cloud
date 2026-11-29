@@ -46,17 +46,22 @@ type ArtworkReference struct {
 }
 
 type ArtworkInput struct {
-	CategoryID             int64  `json:"-"`
-	Platform               string `json:"-"`
-	SpecWidth              int    `json:"-"`
-	SpecHeight             int    `json:"-"`
-	BackgroundOutputID     int64  `json:"background_output_id,string"`
-	TemplateID             uint64 `json:"template_id,string"`
-	PublishedRevision      uint32 `json:"expected_published_revision"`
-	Title                  string `json:"title"`
-	BackgroundImageAssetID uint64 `json:"background_image_asset_id,string"`
-	RowKey                 string `json:"row_key"`
-	InputRevision          string `json:"input_revision"`
+	PublicationDraftKey     string `json:"publication_draft_key,omitempty"`
+	PublicationSlot         string `json:"publication_slot,omitempty"`
+	PublicationCategoryID   int64  `json:"publication_category_id,string,omitempty"`
+	PreviewOnly             bool   `json:"preview_only,omitempty"`
+	ExpectedRenderInputHash string `json:"expected_render_input_hash,omitempty"`
+	CategoryID              int64  `json:"-"`
+	Platform                string `json:"-"`
+	SpecWidth               int    `json:"-"`
+	SpecHeight              int    `json:"-"`
+	BackgroundOutputID      int64  `json:"background_output_id,string"`
+	TemplateID              uint64 `json:"template_id,string"`
+	PublishedRevision       uint32 `json:"expected_published_revision"`
+	Title                   string `json:"title"`
+	BackgroundImageAssetID  uint64 `json:"background_image_asset_id,string"`
+	RowKey                  string `json:"row_key"`
+	InputRevision           string `json:"input_revision"`
 }
 type ArtworkSnapshot struct {
 	BackgroundOutputID     int64           `json:"background_output_id,string"`
@@ -76,6 +81,7 @@ type ArtworkFile struct {
 }
 
 type Artwork struct {
+	PreviewImage    []byte          `json:"preview_image,omitempty"`
 	File            ArtworkFile     `json:"file"`
 	RenderInputHash string          `json:"render_input_hash"`
 	Snapshot        ArtworkSnapshot `json:"snapshot"`
@@ -114,7 +120,7 @@ func (s *ArtworkService) RenderDocument(ctx context.Context, a identity.PublicUs
 		if f.DeletedAt != nil || f.SizeBytes <= 0 || f.SizeBytes > fileService.MaxBytes {
 			return result, nil, ErrInvalid
 		}
-		reader, e := fileService.Objects.Open(ctx, f.ObjectKey)
+		reader, e := fileService.Objects.Open(ctx, f.ObjectLocation())
 		if e != nil {
 			return result, nil, e
 		}
@@ -143,16 +149,32 @@ func (s *ArtworkService) RenderDocument(ctx context.Context, a identity.PublicUs
 	// Resource paths are presentation data, not render input identity.
 	result.Snapshot.Document.Image = ""
 	result.RenderInputHash = templateHash(result.Snapshot)
+	if inHash := input.ExpectedRenderInputHash; inHash != "" && inHash != result.RenderInputHash {
+		return result, nil, ErrConflict
+	}
 	data, issues, e := render.Render(ctx, d, title, background)
 	if e != nil {
 		return result, issues, fmt.Errorf("%w: %s", ErrInvalid, e)
 	}
+	if input.PreviewOnly {
+		if len(data) > files.PublicationCoverMaxBytes {
+			return result, issues, fmt.Errorf("%w: 封面超过5MB，请换用较小规格的模板", ErrInvalid)
+		}
+		result.Preview, result.PreviewImage = true, data
+		return result, issues, nil
+	}
 	provenance, _ := json.Marshal(result.Snapshot)
+	metadata := filemodel.ImageMetadata{ReferenceFileIDs: artworkReferenceFileIDs(backgroundFileID), RenderInputHash: result.RenderInputHash, RenderVersion: render.Version, RenderInput: provenance, Preview: preview}
+	if input.PublicationSlot != "" {
+		stored, err := fileService.SavePublicationArtwork(ctx, a, input.PublicationDraftKey, input.PublicationSlot, data, metadata)
+		result.File = ArtworkFile{FileView: stored, ID: stored.ID, OwnerID: stored.OwnerID, TeamID: stored.TeamID}
+		return result, issues, err
+	}
 	prefix := "封面"
 	if preview {
 		prefix = "预览样例"
 	}
-	stored, e := fileService.UploadGeneratedImage(ctx, a, prefix+"-"+result.RenderInputHash[:16], bytes.NewReader(data), filemodel.ImageMetadata{ReferenceFileIDs: artworkReferenceFileIDs(backgroundFileID), RenderInputHash: result.RenderInputHash, RenderVersion: render.Version, RenderInput: provenance, Preview: preview})
+	stored, e := fileService.UploadGeneratedImage(ctx, a, prefix+"-"+result.RenderInputHash[:16], bytes.NewReader(data), metadata)
 	result.File = ArtworkFile{FileView: stored, ID: stored.ID, OwnerID: stored.OwnerID, TeamID: stored.TeamID}
 	return result, issues, e
 }
@@ -166,6 +188,13 @@ func (s *TemplateService) RenderCover(ctx context.Context, a identity.PublicUser
 	}
 	if in.RowKey == "" || len(in.RowKey) > 100 || in.InputRevision == "" || len(in.InputRevision) > 100 {
 		return Artwork{}, nil, ErrInvalid
+	}
+	if in.PublicationSlot != "" || in.PreviewOnly || in.PublicationDraftKey != "" || in.ExpectedRenderInputHash != "" {
+		spec, ok := files.PublicationCoverSlot(in.PublicationSlot)
+		if !ok || in.PublicationDraftKey == "" || in.PublicationCategoryID <= 0 || !in.PreviewOnly && len(in.ExpectedRenderInputHash) != 64 {
+			return Artwork{}, nil, ErrInvalid
+		}
+		in.CategoryID, in.Platform, in.SpecWidth, in.SpecHeight = in.PublicationCategoryID, spec.Platform, spec.Width, spec.Height
 	}
 	if in.CategoryID > 0 {
 		category := strconv.FormatInt(in.CategoryID, 10)

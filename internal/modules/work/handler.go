@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
+	filehandler "github.com/wt-media/wt-media-cloud/internal/modules/files"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/service"
 	api "github.com/wt-media/wt-media-cloud/internal/shared/api"
@@ -22,6 +24,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/work", List)
 	h.GET("/api/v1/work/summary", Summary)
 	h.GET("/api/v1/work/:id", Get)
+	h.GET("/api/v1/work/:id/thumbnail", Thumbnail)
 }
 func fail(c *app.RequestContext, err error) {
 	switch {
@@ -125,4 +128,36 @@ func Get(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	api.Success(c, v)
+}
+
+// Thumbnail uses the work's authorization before reading its saved cover.
+func Thumbnail(ctx context.Context, c *app.RequestContext) {
+	a, ok := middleware.AuthenticateRequest(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, service.ErrInvalid)
+		return
+	}
+	work, err := service.Wired().Get(a, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	svc, err := files.Wired()
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	file, err := svc.SavedReference(work.CoverFileID)
+	if errors.Is(err, files.ErrNotFound) {
+		err = service.ErrNotFound
+	}
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	filehandler.ServeThumbnail(ctx, c, svc, file)
 }

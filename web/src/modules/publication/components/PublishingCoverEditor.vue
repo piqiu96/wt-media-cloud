@@ -14,6 +14,8 @@ const props = defineProps({
   disabled: Boolean,
   batchSettings: Boolean,
   cropExisting: Boolean,
+  draftKey: String,
+  slot: String,
   groupName: { type: String, default: "publication" },
 });
 const emit = defineEmits([
@@ -23,6 +25,7 @@ const emit = defineEmits([
   "use-output",
 ]);
 const client = createImageClient();
+const candidate = ref(null);
 const outputMatches = computed(() => coverMatchesRatio(props.output?.thumbnail, ...props.aspect));
 const canCropOutput = computed(() => props.cropExisting && !!props.output?.thumbnail?.resource_path && !outputMatches.value);
 const templates = ref([]),
@@ -160,8 +163,8 @@ function chooseBackground(row) {
     background_image_asset_id: String(row.image_asset_id),
   });
 }
-async function generate() {
-  if (rendering.value || props.disabled) return;
+async function generate(confirm = false) {
+  if (rendering.value || props.disabled || confirm && !candidate.value) return;
   const sequence = ++renderSequence;
   const signature = JSON.stringify({
     config: props.config,
@@ -194,7 +197,14 @@ async function generate() {
       crypto.randomUUID(),
       String(sequence),
     );
-    progress.value = "正在生成封面";
+    if (props.draftKey && props.slot) {
+      input.publication_draft_key = props.draftKey;
+      input.publication_slot = props.slot;
+      input.publication_category_id = props.category;
+      input.preview_only = !confirm;
+      if (confirm) input.expected_render_input_hash = candidate.value.hash;
+    }
+    progress.value = confirm ? "正在保存封面" : "正在生成封面";
     const response = await client.renderCover(input, {
       signal: controller.signal,
       onEvent: ({ event, data }) => {
@@ -210,10 +220,18 @@ async function generate() {
         JSON.stringify({ config: props.config, output: props.output?.id })
     )
       return;
+    if (input.preview_only) {
+      if (!result?.preview || !result.preview_image || !result.render_input_hash || result.row_key !== input.row_key || result.input_revision !== input.input_revision)
+        throw new Error("封面预览与当前配置不一致，请重新生成");
+      candidate.value = { src: `data:image/png;base64,${result.preview_image}`, hash: result.render_input_hash };
+      progress.value = "请核对预览后确认封面";
+      return;
+    }
     if (!coverResultMatches(result, input))
       throw new Error("封面结果与当前配置不一致，请重新生成");
+    candidate.value = null;
     emit("rendered", result);
-    progress.value = "已生成实际封面，请预览并核对";
+    progress.value = confirm ? "已确认封面" : "已生成实际封面，请预览并核对";
   } catch (e) {
     if (sequence === renderSequence && e.name !== "AbortError") {
       progress.value = "";
@@ -224,9 +242,10 @@ async function generate() {
   }
 }
 watch(
-  () => [props.config, props.output?.id],
+  () => [props.config, props.output?.id, props.draftKey, props.slot, props.category],
   () => {
     renderSequence++;
+    candidate.value = null;
     controller?.abort();
     rendering.value = false;
     progress.value = "";
@@ -390,9 +409,13 @@ onBeforeUnmount(() => {
           variant="outline"
           :loading="rendering"
           :disabled="disabled"
-          @click="generate"
-          >生成封面</t-button
+          @click="generate(false)"
+          >{{ draftKey && slot ? '生成预览' : '生成封面' }}</t-button
         >
+        <div v-if="candidate" class="publication-template-preview">
+          <img :src="candidate.src" alt="待确认的封面预览" />
+          <t-button theme="primary" :disabled="disabled || rendering" @click="generate(true)">确认封面</t-button>
+        </div>
       </div>
       <p v-if="progress" class="publication-cover-note" role="status">
         {{ progress }}
@@ -410,6 +433,8 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.publication-template-preview { display: grid; justify-items: start; gap: 10px; margin-top: 12px; }
+.publication-template-preview img { display: block; max-width: 100%; max-height: 280px; object-fit: contain; }
 .publication-cover-controls {
   display: flex;
   flex-direction: column;

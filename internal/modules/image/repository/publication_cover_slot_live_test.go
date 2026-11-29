@@ -1,0 +1,161 @@
+package repository_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"io"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
+	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
+	filerepo "github.com/wt-media/wt-media-cloud/internal/modules/files/repository"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"gorm.io/gorm"
+)
+
+type coverObjects struct {
+	storage.ImmutableStore
+	objects map[string][]byte
+	fail    error
+}
+
+func (*coverObjects) Reference(key string) (string, error) {
+	return (&url.URL{Scheme: "s3", Host: "wt-media", Path: "/" + key}).String(), nil
+}
+
+func (o *coverObjects) PutImmutable(_ context.Context, key string, body io.Reader, size int64, _ string, digest string) error {
+	if o.fail != nil {
+		return o.fail
+	}
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) != size || storage.DigestOf(data) != digest {
+		return errors.New("wrong write checksum")
+	}
+	o.objects[key] = data
+	return nil
+}
+
+func (o *coverObjects) Remove(_ context.Context, key string) error {
+	delete(o.objects, key)
+	return nil
+}
+
+func cropJPEG(t *testing.T, fill color.Color) []byte {
+	t.Helper()
+	pic := image.NewRGBA(image.Rect(0, 0, 48, 64))
+	draw.Draw(pic, pic.Bounds(), image.NewUniform(fill), image.Point{}, draw.Src)
+	var data bytes.Buffer
+	if err := jpeg.Encode(&data, pic, nil); err != nil {
+		t.Fatal(err)
+	}
+	return data.Bytes()
+}
+
+func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
+	db := isolated(t)
+	objects := &coverObjects{objects: make(map[string][]byte)}
+	referenced := false
+	repo := filerepo.Store{DB: db, CheckReferences: func(_ *gorm.DB, _ int64) error {
+		if referenced {
+			return filerepo.ErrInUse
+		}
+		return nil
+	}}
+	svc := files.Service{Repo: repo, Objects: objects, Bucket: "wt-media"}
+	ctx := context.Background()
+	actor := identity.PublicUser{ID: 1, Role: identity.RoleOperator, Status: identity.UserStatusEnabled}
+	const draft = "2bcd98a5-45e4-451a-90e5-8d2d03764c5c"
+	save := func(data []byte) (filemodel.FileView, error) {
+		return svc.SavePublicationCrop(ctx, actor, draft, "baidu-portrait", bytes.NewReader(data))
+	}
+	firstJPEG := cropJPEG(t, color.Black)
+	secondJPEG := cropJPEG(t, color.White)
+	if _, err := save(firstJPEG); !errors.Is(err, files.ErrPrivateStorageUnavailable) || len(objects.objects) != 0 {
+		t.Fatalf("unverified storage accepted a cover: %v", err)
+	}
+	svc.PrivatePrefixesVerified = true
+	first, err := save(firstJPEG)
+	if err != nil || first.ID == 0 || first.PublicURL != "" {
+		t.Fatalf("save returned an invalid private file: %+v %v", first, err)
+	}
+	if dup, err := save(firstJPEG); err != nil || dup.ID != first.ID || len(objects.objects) != 1 {
+		t.Fatalf("same crop is not idempotent: %+v %v", dup, err)
+	}
+	before, err := repo.Find(first.ID)
+	if err != nil || !strings.HasPrefix(before.ObjectKey, filemodel.PublicationPrefix) {
+		t.Fatalf("wrong crop object prefix: %+v %v", before, err)
+	}
+	objects.fail = errors.New("simulated storage write failure")
+	if _, err := save(secondJPEG); !errors.Is(err, objects.fail) {
+		t.Fatal(err)
+	}
+	still, err := repo.Find(first.ID)
+	if err != nil || still.ObjectLocation() != before.ObjectLocation() || !bytes.Equal(objects.objects[still.ObjectLocation()], firstJPEG) {
+		t.Fatalf("failed replacement lost the confirmed original: %+v %v", still, err)
+	}
+	objects.fail = nil
+	after, err := save(secondJPEG)
+	if err != nil || after.ID != first.ID || after.SHA256 == first.SHA256 || len(objects.objects) != 1 {
+		t.Fatalf("replacement created a new file ID or failed cleanup: %+v %v", after, err)
+	}
+	if _, ok := objects.objects[before.ObjectLocation()]; ok {
+		t.Fatal("old original remains after replacement")
+	}
+	other := actor
+	other.ID++
+	if _, err := svc.ReadView(other, after.ID); !errors.Is(err, filerepo.ErrNotFound) {
+		t.Fatalf("other operator can read the file: %v", err)
+	}
+	referenced = true
+	if _, err := save(firstJPEG); !errors.Is(err, filerepo.ErrInUse) {
+		t.Fatalf("referenced file could be rewritten: %v", err)
+	}
+	var count int64
+	if err := db.Table("image_asset").Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("crop register touched the image library: %d %v", count, err)
+	}
+	retained, err := repo.Find(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := func(*gorm.DB, int64) (bool, error) { return true, nil }
+	if marked, err := repo.MarkCoverReclaim(ctx, retained, allow); err != nil || marked {
+		t.Fatalf("cover without a thumbnail was marked for reclaim: %t, %v", marked, err)
+	}
+	thumbnail := filemodel.ThumbnailPrefix + "historical-fixture.webp"
+	if err := db.Model(&filemodel.File{}).Where("id=?", first.ID).UpdateColumn("thumbnail_key", thumbnail).Error; err != nil {
+		t.Fatal(err)
+	}
+	retained, err = repo.Find(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marked, err := repo.MarkCoverReclaim(ctx, retained, allow); err != nil || !marked {
+		t.Fatalf("eligible cover was not fenced: %t, %v", marked, err)
+	}
+	if err := filerepo.LockAvailable(db, []int64{first.ID}); !errors.Is(err, filerepo.ErrNotFound) {
+		t.Fatalf("a new original reference was allowed after reclaim began: %v", err)
+	}
+	if err := objects.Remove(ctx, retained.ObjectLocation()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.FinishCoverReclaim(ctx, retained); err != nil {
+		t.Fatal(err)
+	}
+	archived, err := repo.Find(first.ID)
+	if err != nil || archived.ObjectKey != "" || archived.ThumbnailKey == nil || *archived.ThumbnailKey != thumbnail || archived.ReclaimedObjectKey == nil || *archived.ReclaimedObjectKey != retained.ObjectKey {
+		t.Fatalf("reclaim lost the historical file or thumbnail: %+v, %v", archived, err)
+	}
+
+}

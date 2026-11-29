@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/go-sql-driver/mysql"
+	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/shared/id"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -68,16 +71,23 @@ func (s Store) ByRequest(actor int64, key string) (model.Task, error) {
 }
 func (s Store) Get(id uint64) (model.Task, error) {
 	var v model.Task
-	err := s.DB.Select(cancellationProjection).First(&v, id).Error
-	v.VerificationRequired = v.VerificationRequiredAt(s.planNow(time.Now().UTC()))
-	return v, missing(err)
+	if err := s.DB.Select(cancellationProjection).First(&v, id).Error; err != nil {
+		return v, missing(err)
+	}
+	tasks := []model.Task{v}
+	err := s.populateTaskReadState(tasks)
+	return tasks[0], err
 }
 func (s Store) Create(v model.Task) (model.Task, error) {
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if s.LockFiles == nil {
 			return errors.New("file reference locking unavailable")
 		}
-		if err := s.LockFiles(tx, taskCoverIDs(v)); err != nil {
+		ids := taskCoverIDs(v)
+		if err := s.LockFiles(tx, ids); err != nil {
+			return err
+		}
+		if err := checkCoverSnapshot(tx, v, ids); err != nil {
 			return err
 		}
 		if err := tx.Create(&v).Error; err != nil {
@@ -118,8 +128,25 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		if err := tx.First(&old, v.ID).Error; err != nil {
 			return missing(err)
 		}
-		if old.Revision != revision || old.Status != model.StatusPending || old.CurrentAttemptID != nil || old.AuthorizedAt != nil {
-			return &ConflictError{TaskID: old.ID, Revision: old.Revision}
+		conflict := &ConflictError{TaskID: old.ID, Revision: old.Revision}
+		if old.Revision != revision || old.CancelRequestedAt != nil {
+			return conflict
+		}
+		switch {
+		case old.Status == model.StatusPending && old.CurrentAttemptID == nil && old.AuthorizedAt == nil:
+		case failedEditCandidate(old):
+			var attempt model.Attempt
+			if err := tx.First(&attempt, *old.CurrentAttemptID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return conflict
+				}
+				return err
+			}
+			if !safeFailedEditAttempt(old, attempt) {
+				return conflict
+			}
+		default:
+			return conflict
 		}
 		// Existing references already prevent deletion. Lock only newly selected
 		// files so independent edits do not serialize on an unchanged cover.
@@ -136,7 +163,14 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		if err := s.LockFiles(tx, ids); err != nil {
 			return err
 		}
-		if err := updateTask(tx, old, map[string]any{"content_json": mustJSON(v.Content), "resource_snapshot_json": string(v.ResourceSnapshot), "cover_file_id": v.CoverFileID, "not_before": v.NotBefore, "updated_at": time.Now().UTC()}); err != nil {
+		if err := checkCoverSnapshot(tx, v, ids); err != nil {
+			return err
+		}
+		updates := map[string]any{"content_json": mustJSON(v.Content), "resource_snapshot_json": string(v.ResourceSnapshot), "cover_file_id": v.CoverFileID, "updated_at": time.Now().UTC()}
+		if old.Status == model.StatusPending {
+			updates["not_before"] = v.NotBefore
+		}
+		if err := updateTask(tx, old, updates); err != nil {
 			return err
 		}
 		return audit(tx, v.AuditActor, v.ID, "publication.edit", revision+1)
@@ -193,6 +227,44 @@ func (s Store) Summary(f Filter) (map[string]int64, error) {
 	}
 	return counts, nil
 }
+
+// The file ID can be reused by a draft. Recheck the bytes captured by the
+// service while holding the file lock, before attaching them to a task.
+func checkCoverSnapshot(tx *gorm.DB, task model.Task, lockedIDs []int64) error {
+	var snapshot struct {
+		CoverSHA    string `json:"cover_sha256"`
+		PortraitSHA string `json:"portrait_cover_sha256"`
+		SpaceSHA    string `json:"space_cover_sha256"`
+	}
+	if len(task.ResourceSnapshot) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(task.ResourceSnapshot, &snapshot); err != nil {
+		return err
+	}
+	for _, cover := range []struct {
+		id  int64
+		sha string
+	}{
+		{task.CoverFileID, snapshot.CoverSHA},
+		{task.Content.PortraitCoverFileID, snapshot.PortraitSHA},
+		{task.Content.SpaceCoverFileID, snapshot.SpaceSHA},
+	} {
+		if cover.sha == "" || !slices.Contains(lockedIDs, cover.id) {
+			continue
+		}
+		var file filemodel.File
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "sha256").First(&file, cover.id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && file.SHA256 != cover.sha {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s Store) List(f Filter) ([]model.Task, int64, error) {
 	q := s.query(f)
 	var total int64
@@ -200,13 +272,48 @@ func (s Store) List(f Filter) ([]model.Task, int64, error) {
 		return nil, 0, err
 	}
 	out := []model.Task{}
-	err := q.Select(cancellationProjection).Order("id DESC").Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Find(&out).Error
-	now := s.planNow(time.Now().UTC())
-	for i := range out {
-		out[i].VerificationRequired = out[i].VerificationRequiredAt(now)
+	if err := q.Select(cancellationProjection).Order("id DESC").Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Find(&out).Error; err != nil {
+		return nil, 0, err
 	}
-	return out, total, err
+	return out, total, s.populateTaskReadState(out)
 }
+func failedEditCandidate(v model.Task) bool {
+	return v.Status == model.StatusFailed && v.CurrentAttemptID != nil && v.AuthorizedAt != nil &&
+		v.CancelRequestedAt == nil && v.PlatformSubmissionID == nil && v.AcceptedAt == nil &&
+		v.PlatformWorkID == nil && v.WorkID == nil && v.PublishedAt == nil
+}
+
+func safeFailedEditAttempt(v model.Task, a model.Attempt) bool {
+	return a.PublicationID == v.ID && a.ExecutorUserID == v.OperatorID && safeDisposition(a) == model.StatusFailed
+}
+
+func (s Store) populateTaskReadState(tasks []model.Task) error {
+	now := s.planNow(time.Now().UTC())
+	byAttempt := make(map[uint64]*model.Task)
+	var ids []uint64
+	for i := range tasks {
+		v := &tasks[i]
+		v.VerificationRequired = v.VerificationRequiredAt(now)
+		if failedEditCandidate(*v) {
+			id := *v.CurrentAttemptID
+			ids = append(ids, id)
+			byAttempt[id] = v
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var attempts []model.Attempt
+	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
+		return err
+	}
+	for _, attempt := range attempts {
+		v := byAttempt[attempt.ID]
+		v.CanEditFailed = safeFailedEditAttempt(*v, attempt)
+	}
+	return nil
+}
+
 func audit(tx *gorm.DB, actor int64, task uint64, action string, revision uint64) error {
 	return auditDetails(tx, actor, task, action, map[string]any{"revision": revision})
 }

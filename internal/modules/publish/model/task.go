@@ -64,6 +64,7 @@ type Task struct {
 	CheckGeneration      uint64              `json:"-"`
 	LastCheckedAt        *time.Time          `json:"last_checked_at"`
 	LastCheckMessage     *string             `json:"last_check_message"`
+	CanEditFailed        bool                `json:"can_edit_failed" gorm:"-"`
 	CanCancel            bool                `json:"can_cancel" gorm:"->;-:migration"`
 	CancelRequestedAt    *time.Time          `json:"cancel_requested_at"`
 	AcceptedAt           *time.Time          `json:"accepted_at"`

@@ -24,8 +24,8 @@ func TestLiveCopyChecksExactSafeAttemptWithoutCreatingWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if input.Content.Description != v.Content.Description {
-		t.Fatal("lost original text")
+	if input.Content.Description != v.Content.Description || input.CompositeOutputID != v.CompositeOutputID {
+		t.Fatal("lost original content or output")
 	}
 	current, _ := s.Get(v.ID)
 	history, _ := s.Attempt(v.ID)

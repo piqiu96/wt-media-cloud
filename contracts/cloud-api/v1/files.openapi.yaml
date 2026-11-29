@@ -9,12 +9,13 @@ paths:
       operationId: listOperationsFiles
       security: [{sessionCookie: []}]
       parameters:
+        - {in: query, name: directory, schema: {type: string, enum: [all, upload, upload/image, upload/video, generated, generated/output, generated/publication, history], default: all}}
         - {in: query, name: type, schema: {type: string, enum: [image, video]}}
         - {in: query, name: search, schema: {type: string, maxLength: 100}}
         - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
         - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
       responses:
-        '200': {description: '{items: [OperationsFile], total, page, page_size}, scoped on the server.'}
+        '200': {description: '{items: [OperationsFile], total, page, page_size, directories, upload_max_bytes}, scoped on the server. A directory type takes precedence over a manual filter.'}
         '400': {description: Invalid filters.}
         '403': {description: Actor unavailable.}
     post:
@@ -35,7 +36,65 @@ paths:
         '400': {description: Missing/invalid name, empty or unsupported/unreadable media.}
         '413': {description: Upload exceeds the configured limit.}
         '503': {description: Storage or persistence failed; no upload success claimed.}
+  /api/v1/files/publication-cover-crop:
+    post:
+      operationId: savePublicationCoverCrop
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [draft_key, slot, file]
+              properties:
+                draft_key: {type: string, format: uuid}
+                slot: {type: string, enum: [baidu-portrait, bilibili-space]}
+                file: {type: string, format: binary, description: JPEG within the selected slot aspect and 5 MiB.}
+      responses:
+        '200': {description: Verified private OperationsFile. An unreferenced draft slot keeps its file ID.}
+        '409': {description: This file has a saved reference and can no longer be replaced in the draft slot.}
+        '503': {description: Private storage or persistence unavailable.}
+  /api/v1/video-library:
+    get:
+      operationId: listVideoLibrary
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: query, name: search, schema: {type: string, maxLength: 100}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Scoped registered videos in the same page shape as GET /files.}
+    post:
+      operationId: registerLibraryVideo
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [file_id], properties: {file_id: {type: integer, format: int64, minimum: 1}}}
+      responses:
+        '200': {description: The registered OperationsFile. Repeated registration uses the same file ID.}
+        '400': {description: Invalid ID or the file is not a video.}
+        '404': {description: File missing or outside actor scope.}
+  /api/v1/video-library/{file_id}:
+    delete:
+      operationId: removeLibraryVideo
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: path, name: file_id, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {description: Registration removed. The original file and its links remain.}
+        '404': {description: File missing or outside actor scope.}
   /api/v1/files/{file_id}:
+    get:
+      operationId: getOperationsFile
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: path, name: file_id, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: OperationsFile in the current actor's scope.}
+        '404': {description: Missing or outside actor scope.}
     parameters:
       - {in: path, name: file_id, required: true, schema: {type: integer, minimum: 1}}
     patch:
@@ -57,10 +116,62 @@ paths:
         '404': {description: File missing or outside actor scope.}
         '409': {description: File referenced by a saved file_id; no deletion started. URL-only production inputs do not block deletion.}
         '503': {description: Deletion incomplete; deletion timestamp is retained and unavailable for new references or grants. Retry the same DELETE.}
+  /api/v1/files/{file_id}/usage:
+    get:
+      operationId: readOperationsFileUsage
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: path, name: file_id, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: Current deletion blocker message or an empty reason.}
+        '404': {description: File missing or outside actor scope.}
+  /api/v1/files/{file_id}/thumbnail:
+    get:
+      operationId: readOperationsFileThumbnail
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: path, name: file_id, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: WebP list thumbnail with private cache and ETag.}
+        '304': {description: Cached thumbnail matches the object ETag.}
+        '404': {description: Thumbnail pending, missing, or outside actor scope.}
+  /api/v1/image-asset/{id}/thumbnail:
+    get:
+      operationId: readImageLibraryThumbnail
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: WebP list thumbnail authorized by image-library scope.}
+        '304': {description: Cached thumbnail matches the object ETag.}
+        '404': {description: Thumbnail pending, missing, or outside image-library scope.}
+  /api/v1/file-access/{file_id}/{expires}/{signature}:
+    get:
+      operationId: openProtectedCover
+      description: Short-lived cover link projected only from an authorized file, task or work. Reclaimed originals have a historical thumbnail grant and cannot be downloaded.
+      parameters:
+        - {in: path, name: file_id, required: true, schema: {type: integer, minimum: 1}}
+        - {in: path, name: expires, required: true, schema: {type: integer, format: int64}}
+        - {in: path, name: signature, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        - {in: query, name: download, schema: {type: string, enum: ['1']}}
+      responses:
+        '307': {description: Short-lived grant for the authorized object.}
+        '404': {description: Invalid or expired access, or unavailable object.}
+  /api/v1/file-access/{file_id}/{expires}/{signature}/image:
+    get:
+      operationId: readProtectedCoverPixels
+      security: [{sessionCookie: []}, {desktopSessionToken: []}]
+      parameters:
+        - {in: path, name: file_id, required: true, schema: {type: integer, minimum: 1}}
+        - {in: path, name: expires, required: true, schema: {type: integer, format: int64}}
+        - {in: path, name: signature, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+      responses:
+        '200': {description: Original raster bytes for an authorized image operation.}
+        '404': {description: Invalid or expired access or original is unavailable.}
   /api/v1/file-resources/{token}:
     get:
       operationId: openOperationsFileResource
-      description: Bearer capability URL, valid until file deletion. Resolve against the actual Cloud origin (HTTPS in production). Compatibility endpoint retained for existing links and attachment downloads. Each request verifies the current file then redirects to a fresh short-lived object GET. Does not require a login cookie. No durable bucket credential is exposed.
+      description: Bearer capability URL, valid until file deletion. Resolve against the actual Cloud origin (HTTPS in production). Compatibility endpoint retained for existing links and attachment downloads. New protected covers never use this endpoint. Each request verifies the current file then redirects to a fresh short-lived object GET. Does not require a login cookie. No durable bucket credential is exposed.
       parameters:
         - {in: path, name: token, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
         - {in: query, name: download, schema: {type: string, enum: ['1']}, description: Request attachment disposition with the current filename.}
@@ -98,13 +209,14 @@ components:
       properties:
         metadata:
           type: object
-          description: Actual inspected image dimensions and format; omitted for non-image files.
-          required: [width, height, format, source]
+          description: Known origin and inspected image dimensions and format, when applicable.
           properties:
             width: {type: integer, minimum: 1}
             height: {type: integer, minimum: 1}
             format: {type: string, enum: [png, jpg, jpeg, webp, gif]}
-            source: {type: string, enum: [upload]}
+            source: {type: string, enum: [upload, render]}
+            origin_type: {type: string, enum: [upload, publication_template, template_preview, output_first_frame, output_material_cover, publication_crop]}
+            origin_note: {type: string}
         deleted_at: {type: [string, 'null'], format: date-time, description: Logical deletion time; non-null files cannot be selected or accessed and allow DELETE retry.}
         id: {type: integer, format: int64}
         name: {type: string}
@@ -118,5 +230,5 @@ components:
         team_id: {type: [integer, 'null'], format: int64}
         team_name: {type: string}
         created_at: {type: string, format: date-time}
-        public_url: {type: string, format: uri, description: Permanent public HTTPS bucket URL from the persisted object location. Contains no signature; readable by anyone holding it. Display rename leaves it unchanged. Deleting removes the origin object; cached copies follow cache policy.}
+        public_url: {type: string, description: Empty if the file has no public URL. Otherwise the permanent public HTTPS bucket URL from the persisted object location. Contains no signature; readable by anyone holding it. Display rename leaves it unchanged. Deleting removes the origin object; cached copies follow cache policy.}
         resource_path: {type: string, description: Stable opaque Cloud path, never an expiring S3 signature.}

@@ -13,6 +13,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/cloudagent"
 	"github.com/wt-media/wt-media-cloud/internal/modules/contentpool"
 	"github.com/wt-media/wt-media-cloud/internal/modules/files"
+	filerepo "github.com/wt-media/wt-media-cloud/internal/modules/files/repository"
 	fileservice "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/filetransfer"
 	"github.com/wt-media/wt-media-cloud/internal/modules/identity"
@@ -99,16 +100,23 @@ func registerHealthRoutes(h *server.Hertz) {
 // ConfigureFileReferences injects the same provider checks into HTTP and Worker processes.
 func ConfigureFileReferences() {
 	fileservice.SetReferenceCheck(func(tx *gorm.DB, id int64) error {
-		if e := imageservice.CheckFileReferences(tx, id); e != nil {
-			return e
+		for _, source := range []struct {
+			name  string
+			check func(*gorm.DB, int64) error
+		}{
+			{"图片库、模板或封面底图", imageservice.CheckFileReferences},
+			{"成片封面", productionservice.CheckOutputFileReferences},
+			{"发布任务、批次或执行记录", publishservice.CheckFileReferences},
+			{"已发布作品", workservice.CheckFileReferences},
+		} {
+			if e := source.check(tx, id); e != nil {
+				if errors.Is(e, fileservice.ErrInUse) {
+					return &filerepo.ReferenceError{Reason: source.name}
+				}
+				return e
+			}
 		}
-		if e := productionservice.CheckOutputFileReferences(tx, id); e != nil {
-			return e
-		}
-		if e := publishservice.CheckFileReferences(tx, id); e != nil {
-			return e
-		}
-		return workservice.CheckFileReferences(tx, id)
+		return nil
 	})
 	imageservice.SetReferenceProvider(func(tx *gorm.DB, id int64) error {
 		if e := imageservice.CheckArtworkFileReferences(tx, id); e != nil {

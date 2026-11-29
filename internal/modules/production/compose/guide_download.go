@@ -27,6 +27,12 @@ var errGuideUnsafe = errors.New("guide endpoint is not public HTTPS")
 // Proxies are disabled; each redirect is checked and each destination is
 // resolved and pinned before a connection is opened.
 func DownloadGuide(ctx context.Context, rawURL, path string) error {
+	return readPublicMedia(ctx, rawURL, func(body io.Reader, length int64) error {
+		return saveGuideBody(body, length, path, MaxGuideBytes)
+	})
+}
+
+func readPublicMedia(ctx context.Context, rawURL string, consume func(io.Reader, int64) error) error {
 	if err := executor.ValidatePublicMediaURL(rawURL); err != nil {
 		return err
 	}
@@ -81,7 +87,7 @@ func DownloadGuide(ctx context.Context, rawURL, path string) error {
 		}
 		return fmt.Errorf("download guide: HTTP %d", response.StatusCode)
 	}
-	return saveGuideBody(response.Body, response.ContentLength, path, MaxGuideBytes)
+	return consume(response.Body, response.ContentLength)
 }
 
 // A resource may keep transferring beyond five minutes. Bound idle reads

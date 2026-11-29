@@ -9,3 +9,6 @@ use_ssl = true
 legacy_bucket = 'data'
 legacy_prefix = {{WT_OBJECT_STORAGE_PREFIX}}
 files_public_base_url = 'https://wt-media.bucket.oss.longyanyue.cn'
+
+# Enable only after the public origin rejects system image and thumbnail reads.
+files_private_prefixes_verified = false

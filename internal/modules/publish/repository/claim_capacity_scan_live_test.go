@@ -36,7 +36,7 @@ func TestClaimFullOwnerCapacityDoesNotTraverseQueuedBacklog(t *testing.T) {
 			}
 			for i := 0; i < 205; i++ {
 				output := int64(3000 + i)
-				if err := s.DB.Exec("INSERT INTO composite_outputs VALUES(?)", output).Error; err != nil {
+				if err := s.DB.Exec("INSERT INTO composite_outputs(id) VALUES(?)", output).Error; err != nil {
 					t.Fatal(err)
 				}
 				queued := makeTask(fmt.Sprintf("capacity-backlog-%d", i), output, fmt.Sprintf("waiting-account-%d", i))

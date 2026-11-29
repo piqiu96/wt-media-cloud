@@ -59,7 +59,7 @@ func (s *TemplateService) decorate(v model.CoverTemplate) (model.CoverTemplate, 
 		if e != nil {
 			return v, e
 		}
-		v.ThumbnailResourcePath = files.ResourcePath(f.ResourceToken)
+		v.ThumbnailResourcePath = files.AccessPath(f)
 	}
 	return v, nil
 }

@@ -156,6 +156,10 @@ const secondaryProfile = computed(() => platformCoverProfiles(form.value?.platfo
 const secondaryPrefix = computed(() => form.value?.platform === 'bilibili' ? 'space' : 'portrait');
 const portraitCover=ref(null), portraitCoverConfig=ref(emptyCoverConfig()), coverTarget=ref("horizontal");
 const cropSource = ref(null);
+const editedCoverDraftKey = ref('');
+const coverDraftKey = computed(() => editing.value ? editedCoverDraftKey.value : form.value?.request_key);
+const primarySlot = computed(() => form.value?.platform === 'bilibili' ? 'bilibili-feed' : 'baidu-landscape');
+const secondarySlot = computed(() => form.value?.platform === 'bilibili' ? 'bilibili-space' : 'baidu-portrait');
 watch([
   view,
   () => form.value?.request_key,
@@ -217,9 +221,14 @@ function closeVideo(visible) {
 }
 const preview = ref(false);
 const previewImages = ref([]);
-function previewImage(path, label) {
+function previewImage(path, label, originalReclaimed = false) {
   if (!path) return;
-  previewImages.value = [{ src: files.resourceURL({ resource_path: path }), label }];
+  const src = files.resourceURL({ resource_path: path });
+  previewImages.value = [{
+    src, label,
+    downloadUrl: originalReclaimed ? undefined : `${src}?download=1`,
+    downloadUnavailable: originalReclaimed ? '任务原图已清理' : '',
+  }];
   preview.value = true;
 }
 const source = ref(false),
@@ -380,6 +389,11 @@ async function openCreate(sourceOutput = null, copyInput = null, copyUserId = nu
       await draftClient.clear();
       await verifyOwner();
     }
+    let copiedOutput = null;
+    if (choice !== "continue" && copyInput?.composite_output_id) {
+      copiedOutput = await readPublicationOutput(copyInput.platform, copyInput.category_id, copyInput.composite_output_id).catch(() => null);
+      await verifyOwner();
+    }
     initializeCreate();
     draftResourceIssue.value = {};
     draftConflict.value = false;
@@ -387,8 +401,11 @@ async function openCreate(sourceOutput = null, copyInput = null, copyUserId = nu
     else if (copyInput) {
       form.value.platform = copyInput.platform;
       form.value.category_id = String(copyInput.category_id);
+      if (copiedOutput) setOutput(copiedOutput);
+      form.value.composite_output_id = String(copyInput.composite_output_id || "");
       form.value.content = { ...form.value.content, ...initialPlatformContent(copyInput.platform,platforms.ruleFor(copyInput.platform)), ...JSON.parse(JSON.stringify(copyInput.content)), confirmed: false };
-      feedback.toast.info("已复制文案、话题和声明；请重新选择账号、成片和封面，并核对确认内容。");
+      updateOutputIssue();
+      feedback.toast.info("已带入原成片和发布内容，请选择账号并核对内容。");
     } else if (sourceOutput?.id) {
       source.value = true;
       setOutput(sourceOutput);
@@ -404,6 +421,20 @@ async function openCreate(sourceOutput = null, copyInput = null, copyUserId = nu
     return false;
   } finally { busy.value = false; }
 }
+async function readPublicationOutput(platform, category, id) {
+  const page = await client.outputs({ platform, category_id: category, output_ids: String(id), page: 1, page_size: 1 });
+  const row = page.items.find(item => String(item.composite_output_id ?? item.id) === String(id));
+  return typeof row?.occupied === "boolean" ? { ...row, id: String(id) } : null;
+}
+function updateOutputIssue() {
+  if (!form.value.composite_output_id) {
+    delete draftResourceIssue.value.output;
+    return;
+  }
+  draftResourceIssue.value.output = output.value
+    ? outputUnavailable(output.value, form.value.category_id, account.value, form.value.platform)
+    : "原成片不可用，填写内容已保留";
+}
 async function restoreDraft(payload) {
   if (!payload?.form?.content || !payload.form.request_key || !['baidu','bilibili'].includes(payload.form.platform)) throw new Error("续编输入无法读取，请保留原草稿后核对");
   form.value = capturePublicationDraft(payload.form, payload.schedule, null, null).form;
@@ -415,15 +446,15 @@ async function restoreDraft(payload) {
   if (!pendingRequest.value) form.value.content.confirmed = false;
   const results = await Promise.allSettled([
     form.value.media_account_id ? accounts.get(form.value.media_account_id) : null,
-    form.value.composite_output_id ? compose.getComposeOutput(form.value.composite_output_id) : null,
+    form.value.composite_output_id ? readPublicationOutput(form.value.platform, form.value.category_id, form.value.composite_output_id) : null,
     payload.image_asset_id ? createImageClient().getImageAsset(payload.image_asset_id) : null,
     form.value.content.cover_render ? createImageClient().getCover(form.value.content.cover_file_id) : null,
   ]);
   const [a, o, c, artwork] = results.map(result => result.status === "fulfilled" ? result.value : null);
   account.value = a;
-  output.value = o?.output || null;
+  output.value = o;
   if (form.value.media_account_id) draftResourceIssue.value.account = !a ? "原账号不可用，请恢复原账号或重新选择" : accountUnavailable(a, form.value.category_id, currentUser.value?.id,form.value.platform);
-  if (form.value.composite_output_id) draftResourceIssue.value.output = !output.value ? "原成片不可用，填写内容已保留" : outputUnavailable(output.value, form.value.category_id, a,form.value.platform);
+  updateOutputIssue();
   if (form.value.content.cover_file_id) {
     cover.value = { id: form.value.content.cover_file_id, image_asset_id: String(payload.image_asset_id || ""), origin: String(payload.cover_origin || ""), output_id: String(payload.cover_output_id || ""), name: "原封面暂不可用" };
     const thumbnail = output.value?.thumbnail;
@@ -465,6 +496,13 @@ async function restorePortraitCover(payload) {
         origin: "output",
         output_id: form.value.composite_output_id,
       };
+    } else if (!payload[secondaryPrefix.value+'_image_asset_id'] && ['cropped_output', 'publication_crop'].includes(payload[secondaryPrefix.value+'_cover_origin'])) {
+      const origin = payload[secondaryPrefix.value+'_cover_origin'];
+      const outputID = payload[secondaryPrefix.value+'_cover_output_id'];
+      if (origin === 'cropped_output' && outputID !== form.value.composite_output_id) throw new Error();
+      const item = await files.get(id);
+      if (item.metadata?.origin_type !== 'publication_crop') throw new Error();
+      portraitCover.value = { ...item, ...item.metadata, id, origin, output_id: outputID };
     } else {
       const item = await createImageClient().getImageAsset(
         payload[secondaryPrefix.value+'_image_asset_id'],
@@ -566,7 +604,8 @@ function applyExecutionHistory(history) {
   attempts.value = history.value;
   executionHistoryError.value = "";
 }
-const editable = (task) => task.status === PublicationStatus.Pending && !task.current_attempt_id && !task.authorized_at && !task.cancel_requested_at;
+const startable = (task) => task.status === PublicationStatus.Pending && !task.current_attempt_id && !task.authorized_at && !task.cancel_requested_at;
+const editable = (task) => startable(task) || task.status === PublicationStatus.Failed && task.can_edit_failed === true;
 const retryable = (task) => task.status === PublicationStatus.Failed && !task.cancel_requested_at;
 const cancellable = (task) => task.can_cancel === true && !task.cancel_requested_at;
 const abandonable = (task) => task.status === PublicationStatus.Failed && !!task.current_attempt_id;
@@ -582,7 +621,7 @@ function taskActions(task, linkedDetail = false) {
   function add(key, label, show, { reason = "", primary = false, danger = false } = {}) {
     if (show) actions.push({ key, label, reason, primary, danger, disabled: busy.value || !!reason });
   }
-  add("start", "执行", canPublish.value && taskCan(task, "start", editable(task)), { reason: ownerReason(task), primary: true });
+  add("start", "执行", canPublish.value && taskCan(task, "start", startable(task)), { reason: ownerReason(task), primary: true });
   add("resume", "去处理", canPublish.value && taskCan(task, "resume", task.status === PublicationStatus.AwaitingHuman), {
     reason: humanReason(task), primary: true,
   });
@@ -593,7 +632,8 @@ function taskActions(task, linkedDetail = false) {
   add("resolve", task.status === PublicationStatus.Reviewing ? "补录结果" : "核实结果",
     taskCan(task, "resolve", [PublicationStatus.Uncertain, PublicationStatus.Reviewing].includes(task.status)),
     { reason: verificationReason(task), primary: true });
-  add("retry", "重试", canPublish.value && taskCan(task, "retry", retryable(task)), { reason: ownerReason(task), primary: true });
+  const retryReason = ownerReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
+  add("retry", "重试", canPublish.value && taskCan(task, "retry", retryable(task)), { reason: retryReason, primary: true });
   add("edit", "编辑", taskCan(task, "edit", editable(task)));
   add("cancel", "终止", taskCan(task, "cancel", cancellable(task)), { reason: cancelReason(task), danger: true });
   add("abandon", "放弃", taskCan(task, "abandon", abandonable(task)), { danger: true });
@@ -604,6 +644,12 @@ function taskActions(task, linkedDetail = false) {
   }
   return actions;
 }
+function detailTaskActions(task) {
+  if (detailReturn.value === "batch") return taskActions(task, true);
+  if (task.status !== PublicationStatus.Failed || !editable(task)) return [];
+  return taskActions(task, true).filter(action => action.key === "edit" || action.key === "retry");
+}
+
 function runTaskAction(key, task) {
   switch (key) {
     case "start": return startExecution(task);
@@ -692,7 +738,7 @@ async function startExecution(row) {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
-    if (!taskCan(task, "start", editable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
+    if (!taskCan(task, "start", startable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
     if (!(await feedback.confirmWarning({title:"确认执行发布",message:`将使用账号「${task.resources.account_name}」自动发布此任务。请确认文案、封面和声明；执行后不能再编辑。`,confirmText:"确认执行"}))) return;
     await client.start(task.id, {expected_revision: task.revision});
     await refreshActionResult();
@@ -788,9 +834,8 @@ async function retryExecution(row) {
     await refreshActionResult();
     feedback.toast.success("原任务已重新排队，等待所属用户的 Agent 领取");
   } catch (e) {
-    const message = e.message;
-    await load();
-    error.value = message;
+    await refreshActionResult();
+    if (!disposed) feedback.toast.error(e.message || "重试未完成，请核对任务状态");
   } finally { busy.value = false; }
 }
 async function edit(row) {
@@ -808,6 +853,7 @@ async function edit(row) {
     draftResourceIssue.value = {};
     draftConflict.value = false;
     editing.value = v;
+    editedCoverDraftKey.value = crypto.randomUUID();
     account.value = a;
     output.value = o.output;
     cover.value = {
@@ -938,10 +984,12 @@ function setPortraitImage(image) {
   if (reviewedInput() !== previousInput) invalidate();
   else formError.value = "";
 }
-function useCroppedPortrait(asset) {
+function useCroppedPortrait(file) {
   if (!cropSource.value || frozen.value) return;
   const { origin, output_id } = cropSource.value;
-  setPortraitImage({ ...asset, image_asset_id: asset.id, origin, output_id });
+  setPortraitImage({ ...file, ...file.metadata, file_id: String(file.id), origin: origin || 'publication_crop', output_id });
+  // The same position may now hold different content at the same file ID.
+  invalidate();
   cropSource.value = null;
 }
 function usePortraitArtwork(item) {
@@ -963,15 +1011,10 @@ function picked(row) {
     delete draftResourceIssue.value.account;
     account.value = row;
     form.value.media_account_id = String(row.id);
-    if (
-      output.value &&
-      outputUnavailable(output.value, form.value.category_id, row)
-    ) {
-      setOutput(null);
-    }
+    updateOutputIssue();
   } else if (picker.value === "output") {
-    delete draftResourceIssue.value.output;
     setOutput(row);
+    updateOutputIssue();
   } else if (coverTarget.value === "portrait") {
     if (coverMatchesProfile(row, secondaryProfile.value, form.value.platform)) {
       setPortraitImage(row);
@@ -1037,7 +1080,7 @@ async function submit() {
         ? {
             expected_revision: editing.value.revision,
             content: publicationContentInput(form.value.platform,form.value.content),
-            not_before,
+            ...(editing.value.status !== PublicationStatus.Failed && { not_before }),
           }
         : { ...form.value, content: publicationContentInput(form.value.platform,form.value.content), not_before });
     pendingRequest.value = payload;
@@ -1053,11 +1096,15 @@ async function submit() {
       schedule: schedule.value,
       cover_config:coverConfig.value,portrait_cover_config:portraitCoverConfig.value,
     });
-    // Created or editable tasks have no execution history. Drop any records
-    // retained from a different task detail before showing the saved task.
-    attempts.value = [];
+    if (detail.value?.id !== saved.id) attempts.value = [];
     executionHistoryError.value = "";
     detail.value = saved;
+    if (saved.current_attempt_id) {
+      const history = await client.attempt(saved.id).then(value => ({ value }), error => ({ error }));
+      applyExecutionHistory(history);
+    } else {
+      attempts.value = [];
+    }
     view.value = "detail";
     detailReturn.value = source.value ? "source" : saved.batch_id && batchTaskReturn(route.query)?.query.id === saved.batch_id ? "batch" : "list";
     feedback.toast.success(
@@ -1361,7 +1408,7 @@ onMounted(async () => {
           </div>
           <div class="quick-selected-asset">
             <div>
-              <strong>{{ output?.name || "选择本次要发布的成片" }}</strong
+              <strong>{{ output?.name || (form.composite_output_id ? `成片 ${form.composite_output_id}` : "选择本次要发布的成片") }}</strong
               ><small>{{
                 output
                   ? `成片 ${output.id} · ${categoryName(output.category_id)}`
@@ -1372,7 +1419,7 @@ onMounted(async () => {
               variant="outline"
               :disabled="!form.media_account_id || !!editing || frozen"
               @click="picker = 'output'"
-              >{{ output ? "更换成片" : "选择成片" }}</t-button
+              >{{ form.composite_output_id ? "更换成片" : "选择成片" }}</t-button
             ><t-button v-if="output" theme="default" variant="outline" :disabled="busy" @click="previewOutput">预览成片</t-button>
           </div>
         </section>
@@ -1399,14 +1446,14 @@ onMounted(async () => {
             <FeedbackAlert v-if="draftResourceIssue.cover" theme="error" :message="draftResourceIssue.cover" />
             <div class="quick-cover-workspace">
               <div class="publication-cover-preview"><button v-if="cover?.resource_path" type="button" class="publication-image-button" aria-label="预览发布封面" @click="previewImage(cover.resource_path, cover.name)"><img :src="files.resourceURL(cover)" alt="当前发布封面" /><span>预览封面</span></button><div v-else class="publication-cover-empty">请选择图片或生成封面</div></div>
-              <PublishingCoverEditor :config="coverConfig" :aspect="primaryProfile.aspect" :output="output" :category="form.category_id" :disabled="frozen" @update:config="updateCoverConfig" @rendered="useRenderedCover" @choose-image="chooseCoverImage('horizontal')" @use-output="useOutputCover" />
+              <PublishingCoverEditor :draft-key="coverDraftKey" :slot="primarySlot" :config="coverConfig" :aspect="primaryProfile.aspect" :output="output" :category="form.category_id" :disabled="frozen" @update:config="updateCoverConfig" @rendered="useRenderedCover" @choose-image="chooseCoverImage('horizontal')" @use-output="useOutputCover" />
             </div>
             <h4>{{secondaryProfile.label}}</h4>
             <FormError id="publication-portrait-error" v-if="validationField === 'portrait'" :message="formError" />
             <FeedbackAlert v-if="draftResourceIssue.portrait_cover" theme="error" :message="draftResourceIssue.portrait_cover" />
             <div class="quick-cover-workspace">
               <div class="publication-cover-preview"><button v-if="portraitCover?.resource_path" type="button" class="publication-image-button" :aria-label="'预览'+secondaryProfile.label" @click="previewImage(portraitCover.resource_path, portraitCover.name)"><img :src="files.resourceURL(portraitCover)" :alt="secondaryProfile.label" /><span>预览封面</span></button><div v-else class="publication-cover-empty">请选择图片或生成{{secondaryProfile.label}}</div></div>
-              <PublishingCoverEditor :config="portraitCoverConfig" :aspect="secondaryProfile.aspect" crop-existing :output="output" :category="form.category_id" :disabled="frozen" @update:config="updatePortraitConfig" @rendered="usePortraitArtwork" @choose-image="chooseCoverImage('portrait')" @use-output="choosePortraitOutput" />
+              <PublishingCoverEditor :draft-key="coverDraftKey" :slot="secondarySlot" :config="portraitCoverConfig" :aspect="secondaryProfile.aspect" crop-existing :output="output" :category="form.category_id" :disabled="frozen" @update:config="updatePortraitConfig" @rendered="usePortraitArtwork" @choose-image="chooseCoverImage('portrait')" @use-output="choosePortraitOutput" />
             </div>
           </div>
           <label v-if="form.platform === 'baidu'"
@@ -1434,7 +1481,7 @@ onMounted(async () => {
           <h3><span>03</span>发布设置</h3>
           <div class="quick-resource-grid two">
             <label>发布方式<t-input value="自动发布" disabled /></label>
-            <label><span class="quick-field-heading">最早执行时间<ResourceFieldHelp label="最早执行时间" content="留空表示确认执行后尽快发布；指定时间为最早开始执行时间。创建任务后仍需单独确认执行。" /></span><ResourceDateTime v-model:value="schedule" aria-label="最早执行时间" :disabled="frozen" /></label>
+            <label><span class="quick-field-heading">最早执行时间<ResourceFieldHelp label="最早执行时间" content="留空表示确认执行后尽快发布；指定时间为最早开始执行时间。创建任务后仍需单独确认执行。" /></span><ResourceDateTime v-model:value="schedule" aria-label="最早执行时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
           </div>
           <t-checkbox v-model="form.content.confirmed" :disabled="frozen" :aria-describedby="validationField === 'confirmation' && formError ? 'publication-confirmation-error' : undefined" @change="formError = ''"
             >已核对当前文案、封面和声明，确认内容可用</t-checkbox
@@ -1484,12 +1531,12 @@ onMounted(async () => {
           <t-descriptions-item label="发布标题" full><span class="publication-description">{{ publicationTitle(detail.platform,detail.content) }}</span></t-descriptions-item>
           <t-descriptions-item label="发布封面" full>
             <div class="publication-cover-summary">
-              <button v-if="detail.resources.cover_resource_path" type="button" class="publication-image-button" aria-label="预览最终发布封面" @click="previewImage(detail.resources.cover_resource_path, detail.resources.cover_name)"><img :src="files.resourceURL({ resource_path: detail.resources.cover_resource_path })" alt="最终发布封面" /><span>预览封面</span></button>
+              <button v-if="detail.resources.cover_resource_path" type="button" class="publication-image-button" aria-label="预览最终发布封面" @click="previewImage(detail.resources.cover_resource_path, detail.resources.cover_name, detail.resources.cover_original_reclaimed)"><img :src="files.resourceURL({ resource_path: detail.resources.cover_resource_path })" alt="最终发布封面" /><span>预览封面</span></button>
               <span>{{ detail.resources.cover_name || detail.content.cover_file_id }}</span>
             </div>
           </t-descriptions-item>
           <t-descriptions-item v-if="detail.platform === 'baidu'" label="话题" full>{{ detail.content.topics || "—" }}</t-descriptions-item>
-          <t-descriptions-item :label="detail.platform === 'bilibili' ? '个人空间封面' : '竖版封面'" full><button v-if="detail.resources[detail.platform === 'bilibili' ? 'space_cover_resource_path' : 'portrait_cover_resource_path']" type="button" class="publication-image-button" @click="previewImage(detail.resources[detail.platform === 'bilibili' ? 'space_cover_resource_path' : 'portrait_cover_resource_path'],detail.resources[detail.platform === 'bilibili' ? 'space_cover_name' : 'portrait_cover_name'])"><img :src="files.resourceURL({resource_path:detail.resources[detail.platform === 'bilibili' ? 'space_cover_resource_path' : 'portrait_cover_resource_path']})" :alt="detail.platform === 'bilibili' ? '个人空间封面' : '竖版封面'" /><span>预览封面</span></button><span>{{detail.resources[detail.platform === 'bilibili' ? 'space_cover_name' : 'portrait_cover_name'] || '—'}}</span></t-descriptions-item>
+          <t-descriptions-item :label="detail.platform === 'bilibili' ? '个人空间封面' : '竖版封面'" full><button v-if="detail.resources[detail.platform === 'bilibili' ? 'space_cover_resource_path' : 'portrait_cover_resource_path']" type="button" class="publication-image-button" @click="previewImage(detail.resources[detail.platform === 'bilibili' ? 'space_cover_resource_path' : 'portrait_cover_resource_path'],detail.resources[detail.platform === 'bilibili' ? 'space_cover_name' : 'portrait_cover_name'],detail.resources[detail.platform === 'bilibili' ? 'space_cover_original_reclaimed' : 'portrait_cover_original_reclaimed'])"><img :src="files.resourceURL({resource_path:detail.resources[detail.platform === 'bilibili' ? 'space_cover_resource_path' : 'portrait_cover_resource_path']})" :alt="detail.platform === 'bilibili' ? '个人空间封面' : '竖版封面'" /><span>预览封面</span></button><span>{{detail.resources[detail.platform === 'bilibili' ? 'space_cover_name' : 'portrait_cover_name'] || '—'}}</span></t-descriptions-item>
           <t-descriptions-item label="创作声明">{{ detail.platform === 'bilibili' ? detail.content.bilibili?.statement : detail.content.declaration }}</t-descriptions-item>
           <t-descriptions-item v-if="detail.platform === 'bilibili'" label="简介" full>{{detail.content.description || '—'}}</t-descriptions-item>
           <t-descriptions-item v-if="detail.platform === 'bilibili'" label="分区">{{detail.content.bilibili?.partition_name}}</t-descriptions-item>
@@ -1519,8 +1566,8 @@ onMounted(async () => {
         <PublishingExecutionHistory v-if="!executionHistoryError || attempts.length" :task="detail" :attempts="attempts" />
       </ResourceSection></ResourceCard>
       <PublishingTaskLog v-if="nativePublicationDesktop() && ownsTask(detail)" :task-id="String(detail.id)" :user-id="String(currentUser.id)" />
-      <template v-if="detailReturn === 'batch'" #footer>
-        <PublicationTaskActions :actions="taskActions(detail, true)" @action="runTaskAction($event, detail)" />
+      <template #footer>
+        <PublicationTaskActions :actions="detailTaskActions(detail)" @action="runTaskAction($event, detail)" />
       </template>
     </ResourceDetailPage>
     <ResourceOverlay :visible="videoVisible" title="成片预览" :width="960" :footer="!!videoError" form-actions @update:visible="closeVideo">
@@ -1551,7 +1598,8 @@ onMounted(async () => {
       @view-account="viewAccount"
     />
     <PublishingCoverCrop
-      v-if="cropSource && form" :source="cropSource" :aspect="secondaryProfile.aspect" :category="form.category_id"
+      v-if="cropSource && form" :source="cropSource" :aspect="secondaryProfile.aspect"
+      :draft-key="coverDraftKey" :slot="secondarySlot"
       @close="cropSource = null" @saved="useCroppedPortrait"
     />
     <AccountSummaryDialog v-model:visible="accountSummaryVisible" :account-id="accountSummaryId" />

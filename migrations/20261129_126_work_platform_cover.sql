@@ -1,0 +1,1 @@
+ALTER TABLE `work` ADD COLUMN `platform_cover_url` VARCHAR(2048) NOT NULL DEFAULT '';

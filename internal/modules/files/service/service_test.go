@@ -17,12 +17,16 @@ import (
 )
 
 type memoryFiles struct {
-	records map[int64]model.File
-	next    int64
+	records      map[int64]model.File
+	next         int64
+	directory    model.Directory
+	kind, search string
+	page         int
 }
 
-func (m *memoryFiles) SetLocation(id int64, key string) error {
+func (m *memoryFiles) SetLocation(id int64, bucket, key string) error {
 	f := m.records[id]
+	f.BucketKey = bucket
 	f.ObjectKey = key
 	m.records[id] = f
 	return nil
@@ -65,8 +69,12 @@ func (m *memoryFiles) BeginDelete(id int64) error {
 	m.records[id] = f
 	return nil
 }
-func (m *memoryFiles) Delete(id int64) error { delete(m.records, id); return nil }
-func (m *memoryFiles) List(scope model.Scope, kind, search string, page, size int) ([]model.File, int64, error) {
+func (m *memoryFiles) References(int64) error      { return nil }
+func (m *memoryFiles) RegisterVideo(int64) error   { return nil }
+func (m *memoryFiles) UnregisterVideo(int64) error { return nil }
+func (m *memoryFiles) Delete(id int64) error       { delete(m.records, id); return nil }
+func (m *memoryFiles) List(scope model.Scope, directory model.Directory, kind, search string, page, size int) ([]model.File, int64, error) {
+	m.directory, m.kind, m.search, m.page = directory, kind, search, page
 	var out []model.File
 	for _, f := range m.records {
 		if f.UploadedAt != nil && (scope.All || scope.OwnerID == f.OwnerID || (scope.TeamID > 0 && f.TeamID != nil && scope.TeamID == *f.TeamID)) {
@@ -89,7 +97,7 @@ func (m *memoryObjects) Stat(_ context.Context, k string) (storage.ObjectInfo, e
 	if !ok {
 		return storage.ObjectInfo{}, storage.ErrObjectNotFound
 	}
-	return storage.ObjectInfo{Size: int64(len(s))}, nil
+	return storage.ObjectInfo{Key: k, Size: int64(len(s))}, nil
 }
 func (m *memoryObjects) Open(_ context.Context, k string) (io.ReadCloser, error) {
 	return io.NopCloser(strings.NewReader(m.contents[k])), nil
@@ -142,7 +150,7 @@ func TestUploadRequiresNameAndNeverPublishesFailedObject(t *testing.T) {
 	if _, err := s.Upload(context.Background(), a, "开头图片", "image.png", strings.NewReader("png")); err == nil {
 		t.Fatal("upload failure became success")
 	}
-	items, _, _ := r.List(model.Scope{All: true}, "", "", 1, 20)
+	items, _, _ := r.List(model.Scope{All: true}, model.Directory{}, "", "", 1, 20)
 	if len(items) != 0 {
 		t.Fatal("unverified upload visible")
 	}
@@ -158,7 +166,7 @@ func TestVerifiedFileHasIDNameStableURLAndRenameKeepsObject(t *testing.T) {
 	if stored.DeletedAt != nil {
 		t.Fatalf("uploaded file deleted_at=%v", stored.DeletedAt)
 	}
-	if stored.ObjectKey != "s3://wt-media/file-ku/files/1_%E5%BC%80%E5%A4%B4%E5%9B%BE%E7%89%87.png" || f.Filename != "开头图片.png" || !strings.HasPrefix(f.ResourcePath, "/api/v1/file-resources/") {
+	if stored.BucketKey != "wt-media" || stored.ObjectKey != "file-ku/files/upload/image/1_开头图片.png" || f.Filename != "开头图片.png" || !strings.HasPrefix(f.ResourcePath, "/api/v1/file-resources/") {
 		t.Fatalf("file=%+v stored=%+v", f, stored)
 	}
 	changed, err := s.Rename(a, f.ID, "新名称")
@@ -248,7 +256,7 @@ func TestPublicURLUsesStoredNameAfterDisplayRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "https://wt-media.bucket.example/file-ku/files/1_%E5%BC%80%E5%A4%B4%20100%25%231.png"
+	want := "https://wt-media.bucket.example/file-ku/files/upload/image/1_%E5%BC%80%E5%A4%B4%20100%25%231.png"
 	if f.PublicURL != want {
 		t.Fatalf("public URL: %q", f.PublicURL)
 	}
@@ -389,5 +397,19 @@ func TestUploadRejectsUnknownImageSizeBeforeAllocation(t *testing.T) {
 	_, err := s.Upload(context.Background(), operator(1, 10, identity.RoleOperator), "封面", "cover.png", strings.NewReader("png"))
 	if !errors.Is(err, ErrInvalid) || len(r.records) != 0 || len(o.contents) != 0 {
 		t.Fatalf("unknown dimensions accepted: %v", err)
+	}
+}
+
+func TestDirectoryLocksTypeAndKeepsSearchScope(t *testing.T) {
+	s, repo, _ := testService()
+	a := operator(1, 10, identity.RoleOperator)
+	if _, _, err := s.ListDirectory(a, "upload/image", "video", "  42  ", 2, 10); err != nil {
+		t.Fatal(err)
+	}
+	if repo.directory.ID != "upload/image" || repo.kind != "image" || repo.search != "42" || repo.page != 2 {
+		t.Fatalf("directory=%q type=%q search=%q page=%d", repo.directory.ID, repo.kind, repo.search, repo.page)
+	}
+	if _, _, err := s.ListDirectory(a, "upload/%", "", "", 1, 10); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unexpected directory accepted: %v", err)
 	}
 }

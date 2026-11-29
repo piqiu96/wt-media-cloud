@@ -25,12 +25,13 @@ type batchCoverSpec struct {
 }
 
 type batchCoverRow struct {
-	RowKey         string            `json:"row_key"`
-	InputRevision  string            `json:"input_revision"`
-	FieldRevisions map[string]string `json:"field_revisions"`
-	Platform       string            `json:"platform"`
-	CategoryID     int64             `json:"category_id,string"`
-	Specs          []batchCoverSpec  `json:"specs"`
+	RowKey              string            `json:"row_key"`
+	InputRevision       string            `json:"input_revision"`
+	FieldRevisions      map[string]string `json:"field_revisions"`
+	Platform            string            `json:"platform"`
+	PublicationDraftKey string            `json:"publication_draft_key"`
+	CategoryID          int64             `json:"category_id,string"`
+	Specs               []batchCoverSpec  `json:"specs"`
 }
 
 type specifiedArtwork struct {
@@ -132,11 +133,22 @@ func renderBatchCover(c *app.RequestContext, a identity.PublicUser) {
 						return nil, err
 					}
 					width, height, _ := batchCoverRatio(row.Platform, spec.Specification)
-					artwork, issues, err := templates.RenderCover(ctx, a, service.ArtworkInput{
+					input := service.ArtworkInput{
 						RowKey: row.RowKey, InputRevision: row.InputRevision, TemplateID: spec.TemplateID, PublishedRevision: spec.PublishedRevision, Title: spec.Title,
 						BackgroundImageAssetID: spec.BackgroundImageAssetID, BackgroundOutputID: spec.BackgroundOutputID,
 						CategoryID: row.CategoryID, Platform: row.Platform, SpecWidth: width, SpecHeight: height,
-					})
+					}
+					if row.PublicationDraftKey != "" {
+						slot := spec.Specification
+						if slot == "recommendation" {
+							slot = "feed"
+						}
+						input.PublicationSlot = row.Platform + "-" + slot
+						input.PublicationDraftKey = row.PublicationDraftKey
+						input.PublicationCategoryID = row.CategoryID
+						input.PreviewOnly = true
+					}
+					artwork, issues, err := templates.RenderCover(ctx, a, input)
 					if err != nil {
 						return map[string]any{"specification": spec.Specification, "issues": issues}, generationError(err)
 					}

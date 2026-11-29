@@ -1,11 +1,11 @@
 package model
 
-// PublicationCopy is new-form input only. It never carries resources,
-// confirmation, request identity, execution authorization or old results.
+// PublicationCopy prefills a new form, including the original output selection.
 type PublicationCopy struct {
-	Platform   string      `json:"platform"`
-	CategoryID int64       `json:"category_id,string"`
-	Content    CopyContent `json:"content"`
+	Platform          string      `json:"platform"`
+	CategoryID        int64       `json:"category_id,string"`
+	CompositeOutputID int64       `json:"composite_output_id,string"`
+	Content           CopyContent `json:"content"`
 }
 type CopyContent struct {
 	Title       string           `json:"title,omitempty"`

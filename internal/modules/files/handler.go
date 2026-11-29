@@ -10,28 +10,45 @@ import (
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
+	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	fileservice "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	api "github.com/wt-media/wt-media-cloud/internal/shared/api"
 )
 
 func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/files", List)
+	h.GET("/api/v1/video-library", ListVideos)
+	h.POST("/api/v1/video-library", RegisterVideo)
+	h.DELETE("/api/v1/video-library/:file_id", UnregisterVideo)
 	h.POST("/api/v1/files", Upload)
+	h.POST("/api/v1/files/publication-cover-crop", SavePublicationCrop)
+	h.GET("/api/v1/files/:file_id", Read)
+	h.GET("/api/v1/files/:file_id/thumbnail", Thumbnail)
+	h.GET("/api/v1/files/:file_id/usage", Usage)
 	h.PATCH("/api/v1/files/:file_id", Rename)
 	h.DELETE("/api/v1/files/:file_id", Delete)
 	h.GET("/api/v1/file-resources/:token", Resource)
 	h.GET("/api/v1/file-resources/:token/image", ImageBytes)
+	h.GET("/api/v1/file-access/:file_id/:expires/:signature", ProtectedResource)
+	h.GET("/api/v1/file-access/:file_id/:expires/:signature/image", ProtectedImageBytes)
 }
 func fail(c *hertzapp.RequestContext, err error) {
 	switch {
 	case errors.Is(err, fileservice.ErrInvalid):
 		api.FailureNamed(c, consts.StatusBadRequest, 17001, "请填写有效文件名并选择可读取的图片或视频", "file_invalid")
 	case errors.Is(err, fileservice.ErrInUse):
-		api.FailureNamed(c, consts.StatusConflict, 17006, "文件正在被使用，不能删除", "file_in_use")
+		message := "文件正在被使用，不能删除"
+		var referenced *fileservice.ReferenceError
+		if errors.As(err, &referenced) {
+			message = referenced.Error()
+		}
+		api.FailureNamed(c, consts.StatusConflict, 17006, message, "file_in_use")
 	case errors.Is(err, fileservice.ErrTooLarge):
 		api.FailureNamed(c, consts.StatusRequestEntityTooLarge, 17002, "文件超过上传大小限制", "file_too_large")
 	case errors.Is(err, fileservice.ErrNotFound):
 		api.FailureNamed(c, consts.StatusNotFound, 17003, "文件不存在或没有访问权限", "file_not_found")
+	case errors.Is(err, fileservice.ErrPrivateStorageUnavailable):
+		api.FailureNamed(c, consts.StatusServiceUnavailable, 17005, "发布封面存储暂不可用，请稍后重试", "file_unavailable")
 	case errors.Is(err, fileservice.ErrForbidden):
 		api.FailureNamed(c, consts.StatusForbidden, 17004, "没有权限操作文件", "file_forbidden")
 	default:
@@ -54,7 +71,10 @@ func fileID(c *hertzapp.RequestContext) (int64, bool) {
 	}
 	return id, true
 }
-func List(_ context.Context, c *hertzapp.RequestContext) {
+func List(_ context.Context, c *hertzapp.RequestContext)       { list(c, false) }
+func ListVideos(_ context.Context, c *hertzapp.RequestContext) { list(c, true) }
+
+func list(c *hertzapp.RequestContext, videos bool) {
 	actor, ok := middleware.AuthenticateRequest(c)
 	if !ok {
 		return
@@ -74,12 +94,19 @@ func List(_ context.Context, c *hertzapp.RequestContext) {
 			*target = v
 		}
 	}
-	items, total, err := s.List(actor, c.Query("type"), c.Query("search"), page, size)
+	var items []filemodel.FileView
+	var total int64
+	var err error
+	if videos {
+		items, total, err = s.ListVideos(actor, c.Query("search"), page, size)
+	} else {
+		items, total, err = s.ListDirectory(actor, c.Query("directory"), c.Query("type"), c.Query("search"), page, size)
+	}
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	api.Success(c, map[string]any{"items": items, "total": total, "page": page, "page_size": size, "upload_max_bytes": s.MaxBytes})
+	api.Success(c, map[string]any{"items": items, "total": total, "page": page, "page_size": size, "upload_max_bytes": s.MaxBytes, "directories": filemodel.Directories()})
 }
 func Upload(ctx context.Context, c *hertzapp.RequestContext) {
 	actor, ok := middleware.AuthenticateRequest(c)
@@ -154,6 +181,27 @@ func Rename(_ context.Context, c *hertzapp.RequestContext) {
 	}
 	api.Success(c, item)
 }
+func Usage(_ context.Context, c *hertzapp.RequestContext) {
+	actor, ok := middleware.AuthenticateRequest(c)
+	if !ok {
+		return
+	}
+	id, ok := fileID(c)
+	if !ok {
+		return
+	}
+	s, ok := wired(c)
+	if !ok {
+		return
+	}
+	reason, err := s.DeletionUsage(actor, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	api.Success(c, map[string]string{"reason": reason})
+}
+
 func Delete(ctx context.Context, c *hertzapp.RequestContext) {
 	actor, ok := middleware.AuthenticateRequest(c)
 	if !ok {
@@ -180,6 +228,10 @@ func Resource(ctx context.Context, c *hertzapp.RequestContext) {
 	if !ok {
 		return
 	}
+	if err := s.CheckLegacyAccess(c.Param("token")); err != nil {
+		fail(c, err)
+		return
+	}
 	grant, err := s.Resource(ctx, c.Param("token"), c.Query("download") == "1")
 	if err != nil {
 		fail(c, err)
@@ -196,6 +248,10 @@ func ImageBytes(ctx context.Context, c *hertzapp.RequestContext) {
 	}
 	s, ok := wired(c)
 	if !ok {
+		return
+	}
+	if err := s.CheckLegacyAccess(c.Param("token")); err != nil {
+		fail(c, err)
 		return
 	}
 	file, body, err := s.OpenImage(ctx, c.Param("token"))

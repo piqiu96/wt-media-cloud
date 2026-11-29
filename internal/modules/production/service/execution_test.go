@@ -271,7 +271,7 @@ func attemptFixture(t *testing.T) (ComposeExecutorDeps, *lifecycleFake, *storeFa
 	t.Cleanup(func() { _ = runDir.Release() })
 	deps := ComposeExecutorDeps{
 		RemoveThumbnail: func(context.Context, model.ComposeTask, int64) error { return nil },
-		CreateThumbnail: func(context.Context, model.ComposeTask, int64, string, string) (int64, error) { return 123, nil },
+		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) { return 123, nil },
 		Tasks:           lifecycle, Materials: materials, Registry: registry, Store: store,
 		Runner: runner, GrantTTL: time.Minute, Client: memClient(store),
 	}
@@ -397,7 +397,7 @@ func TestGuideAttemptProducesVerifiedOutputFromFrozenAddress(t *testing.T) {
 	address := "https://media.example.com/guide.mp4"
 	deps := ComposeExecutorDeps{
 		RemoveThumbnail: func(context.Context, model.ComposeTask, int64) error { return nil },
-		CreateThumbnail: func(context.Context, model.ComposeTask, int64, string, string) (int64, error) { return 123, nil },
+		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) { return 123, nil },
 		Tasks:           lifecycle, Materials: materialsFake{byID: map[int64]model.Material{42: {ID: 42, TeamID: 7, VideoStatus: model.VideoReady, SourceObjectKey: fakeSourceKey}}},
 		Registry: registry, Store: store, Runner: &compose.Runner{FFmpegPath: ffmpeg, FFprobePath: ffprobe, Registry: registry}, GrantTTL: time.Minute, Client: memClient(store),
 		FetchGuide: func(_ context.Context, got, path string) error {

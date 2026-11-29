@@ -120,5 +120,5 @@ func setSecondaryCoverSnapshot(snapshot map[string]any, platform string, file fi
 	snapshot[key+"_render"] = render
 	snapshot[key+"_sha256"] = file.SHA256
 	snapshot[key+"_name"] = file.Name
-	snapshot[key+"_resource_path"] = "/api/v1/file-resources/" + file.ResourceToken
+	snapshot[key+"_resource_path"] = files.AccessPath(file)
 }
