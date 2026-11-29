@@ -57,12 +57,12 @@ func (s Store) SavePublicationCover(ctx context.Context, seed model.File, digest
 }
 
 func updatePublicationCover(tx *gorm.DB, file model.File) error {
-	return tx.Model(&model.File{}).Where("id=?", file.ID).Updates(map[string]any{
-		"object_key": file.ObjectKey, "bucket_key": file.BucketKey, "size_bytes": file.SizeBytes,
-		"sha256": file.SHA256, "metadata_json": string(file.MetadataJSON), "thumbnail_key": nil,
-		"uploaded_at": file.UploadedAt, "updated_at": file.UpdatedAt,
-		"extension": file.Extension, "content_type": file.ContentType,
-	}).Error
+	// The model treats metadata as read-only. Write it explicitly with the
+	// verified dimensions and provenance when installing the original.
+	return tx.Exec(`UPDATE operations_files SET object_key=?,bucket_key=?,size_bytes=?,sha256=?,metadata_json=?,thumbnail_key=NULL,
+		uploaded_at=?,updated_at=?,extension=?,content_type=? WHERE id=?`,
+		file.ObjectKey, file.BucketKey, file.SizeBytes, file.SHA256, string(file.MetadataJSON),
+		file.UploadedAt, file.UpdatedAt, file.Extension, file.ContentType, file.ID).Error
 }
 
 // ReplaceSavedPublicationCover moves a verified object into an existing file

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -72,6 +73,10 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 		file, err := repo.Find(saved.ID)
 		if err != nil {
 			t.Fatal(err)
+		}
+		var metadata model.ImageMetadata
+		if err := json.Unmarshal(file.MetadataJSON, &metadata); err != nil || metadata.Width != 480 || metadata.Height != 640 || metadata.OriginType != "publication_crop" {
+			t.Fatalf("stored cover metadata unavailable: %+v %v", metadata, err)
 		}
 		return file
 	}
