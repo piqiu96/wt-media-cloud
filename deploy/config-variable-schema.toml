@@ -62,6 +62,12 @@ required = true
 secret = false
 
 [[variables]]
+name = "WT_FILES_PRIVATE_PREFIXES_VERIFIED"
+type = "boolean"
+required = false
+secret = false
+
+[[variables]]
 name = "WT_OBJECT_STORAGE_ACCESS_KEY"
 type = "string"
 required = true

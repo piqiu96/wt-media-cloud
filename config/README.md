@@ -71,7 +71,7 @@ access-denied that reads like a permissions problem.
 
 本机从 `config/credentials/deepseek.toml` 读取 `api_key`，文件已忽略提交，建议权限0600；模板为同目录 `.example`。上线从 `WT_MEDIA_DEEPSEEK_API_KEY` 渲染凭据模板。缺少密钥仍可启动，生成接口明确拒绝。提示词、文案、密钥和模型原始错误正文不写日志；请求只带经授权素材标题与当前文字，不发送视频或平台登录信息。
 
-资源文件私有前缀由存储公开读入口控制。保留 `file-ku/files/upload/` 和已发放历史链接的公开读权限，拒绝匿名读取 `file-ku/files/generated/` 与 `file-ku/files/thumbnail/`。带凭据的 S3 服务仍须能读写这些目录。用脱敏的临时对象验证部署配置后，才可在本环境将 `files_private_prefixes_verified` 设为 `true`。
+资源文件私有前缀由存储公开读入口控制。保留 `file-ku/files/upload/` 和已发放历史链接的公开读权限，拒绝匿名读取 `file-ku/files/generated/` 与 `file-ku/files/thumbnail/`。带凭据的 S3 服务仍须能读写这些目录。用脱敏的临时对象验证部署配置后，才可在本环境将 `files_private_prefixes_verified` 设为 `true`。上线模板通过 `WT_FILES_PRIVATE_PREFIXES_VERIFIED` 设置，省略时为 `false`。
 
 ```sh
 WT_MEDIA_CLOUD_HOME="$PWD" WT_MEDIA_TEST_STORAGE_POLICY=1 go test ./internal/infra/storage -run TestLiveResourcePrefixPolicy -count=1 -v

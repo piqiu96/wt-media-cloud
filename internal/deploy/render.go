@@ -60,6 +60,11 @@ func RenderConfig(configDir, variablesFile, environment string, schema VariableS
 	if err := validateVariableValues(values, schema); err != nil {
 		return "", err
 	}
+	for _, spec := range schema.Variables {
+		if _, exists := values[spec.Name]; !exists && !spec.Required && spec.Type == "boolean" {
+			values[spec.Name] = false
+		}
+	}
 	parent := filepath.Dir(configDir)
 	temp, err := os.MkdirTemp(parent, "."+filepath.Base(configDir)+".render-")
 	if err != nil {
