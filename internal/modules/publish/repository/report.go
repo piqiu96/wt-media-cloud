@@ -38,6 +38,17 @@ type reportStep struct {
 func verified(a model.Attempt, r model.ExecutionReport) bool {
 	return r.PlatformUID == a.Input.PlatformUID && r.BitProfileID == a.Input.BitProfileID && r.VideoSHA256 == a.Input.VideoSHA256 && r.CoverSHA256 == a.Input.CoverSHA256 && r.PortraitCoverSHA256 == a.Input.PortraitCoverSHA256 && r.SpaceCoverSHA256 == a.Input.SpaceCoverSHA256
 }
+func allowedActivity(stage model.AttemptStage, activity string) bool {
+	switch activity {
+	case "download_video", "download_cover", "check_account":
+		return stage == model.AttemptStagePreparing
+	case "upload_video", "fill_form":
+		return stage == model.AttemptStageReady
+	default:
+		return false
+	}
+}
+
 func (s ExecutionStore) Report(candidate model.Task, user int64, r model.ExecutionReport, currentSession bool, now time.Time) (model.ExecutionFeedback, error) {
 	var out model.ExecutionFeedback
 	e := currentTransaction(s.DB, func(tx *gorm.DB) error {
@@ -53,9 +64,11 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 		if r.SceneParked && (r.Stage != model.AttemptStageAwaitingHuman || !currentSession) {
 			return ErrConflict
 		}
+		if r.Activity != "" && (r.Stage != "" || !currentSession) {
+			return ErrConflict
+		}
 		if r.Stage == "" {
-			// No stage means keepalive only. It never revalidates resources,
-			// appends history, changes task revision, or grants submission.
+			// Keepalive and advisory activity cannot change task revision or grant submission.
 			if r.PlatformUID != "" || r.BitProfileID != "" || r.VideoSHA256 != "" || r.CoverSHA256 != "" || r.PortraitCoverSHA256 != "" || r.SpaceCoverSHA256 != "" {
 				return ErrConflict
 			}
@@ -65,6 +78,32 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			}
 			if r.Seq == 0 || r.Seq < a.ReportSeq || a.ResolvedAt != nil {
 				return ErrConflict
+			}
+			if r.Activity != "" {
+				out = parentFeedback(v, a, parent)
+				if out.StopRequested {
+					return nil
+				}
+				if a.Status != model.AttemptStatusRunning || !allowedActivity(a.Stage, r.Activity) {
+					return ErrConflict
+				}
+				var steps []reportStep
+				if e := json.Unmarshal(a.Steps, &steps); e != nil {
+					return e
+				}
+				if r.Seq == a.ReportSeq {
+					if len(steps) == 0 || steps[len(steps)-1].Report != r {
+						return ErrConflict
+					}
+					return nil
+				}
+				steps = append(steps, reportStep{Seq: r.Seq, Report: r, At: now})
+				if e := updateAttempt(tx, a, map[string]any{"report_seq": r.Seq, "heartbeat_at": now, "steps_json": mustJSON(steps)}); e != nil {
+					return e
+				}
+				a.ReportSeq = r.Seq
+				out = parentFeedback(v, a, parent)
+				return nil
 			}
 			if a.Status == model.AttemptStatusRunning || a.Status == model.AttemptStatusAwaitingHuman {
 				if e := updateAttempt(tx, a, map[string]any{"heartbeat_at": now, "report_seq": r.Seq}); e != nil {
@@ -230,6 +269,14 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 			if *a.ResultHash != r.ResultHash || a.ReportSeq != r.Seq {
 				return ErrConflict
 			}
+			if r.SceneClosed {
+				if result.Status != model.StatusReviewing {
+					return ErrConflict
+				}
+				if e = closeAcceptedScene(tx, a.ID, now); e != nil {
+					return e
+				}
+			}
 			out = parentFeedback(v, a, parent)
 			return nil
 		}
@@ -237,11 +284,14 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 			return ErrConflict
 		}
 		status := result.Status
+		if r.SceneClosed && status != model.StatusReviewing {
+			return ErrConflict
+		}
 		attemptStatus := model.AttemptStatusCompleted
 		switch status {
 		case model.StatusReviewing:
 			ev := result.Evidence
-			if a.SubmitStartedAt == nil || result.PlatformWorkID == "" || ev.ReceiptID != result.PlatformWorkID || !ev.SceneClosed || ev.PlatformUID != a.Input.PlatformUID || ev.BitProfileID != a.Input.BitProfileID || ev.VideoSHA256 != a.Input.VideoSHA256 || ev.CoverSHA256 != a.Input.CoverSHA256 || ev.PortraitCoverSHA256 != a.Input.PortraitCoverSHA256 || ev.SpaceCoverSHA256 != a.Input.SpaceCoverSHA256 {
+			if a.SubmitStartedAt == nil || result.PlatformWorkID == "" || ev.ReceiptID != result.PlatformWorkID || ev.PlatformUID != a.Input.PlatformUID || ev.BitProfileID != a.Input.BitProfileID || ev.VideoSHA256 != a.Input.VideoSHA256 || ev.CoverSHA256 != a.Input.CoverSHA256 || ev.PortraitCoverSHA256 != a.Input.PortraitCoverSHA256 || ev.SpaceCoverSHA256 != a.Input.SpaceCoverSHA256 {
 				return ErrConflict
 			}
 		case model.StatusFailed:
@@ -270,6 +320,7 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		}
 		if status == model.StatusReviewing {
 			taskUpdates["accepted_at"] = now
+			taskUpdates["next_check_at"] = now
 		}
 		if e := updateTask(tx, v, taskUpdates); e != nil {
 			return e
@@ -280,7 +331,11 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		if e := audit(tx, user, v.ID, "publication.result", v.Revision+1); e != nil {
 			return e
 		}
-		if attemptStatus == model.AttemptStatusCompleted {
+		if status == model.StatusReviewing && r.SceneClosed {
+			if e = closeAcceptedScene(tx, a.ID, now); e != nil {
+				return e
+			}
+		} else if attemptStatus == model.AttemptStatusCompleted && result.Evidence.SceneClosed {
 			if e = releasePublishUse(tx, a.ID, now); e != nil {
 				return e
 			}
@@ -294,6 +349,16 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		return advanceBatch(tx, parent, now)
 	})
 	return out, e
+}
+
+// The original receipt packet remains immutable. This later acknowledgement
+// records only verified closure of its own publishing scene.
+func closeAcceptedScene(tx *gorm.DB, attempt uint64, now time.Time) error {
+	if err := tx.Model(&model.Attempt{}).Where("id=? AND scene_closed_at IS NULL", attempt).
+		UpdateColumn("scene_closed_at", now).Error; err != nil {
+		return err
+	}
+	return releasePublishUse(tx, attempt, now)
 }
 
 func parentFeedback(v model.Task, a model.Attempt, b *model.Batch) model.ExecutionFeedback {

@@ -20,16 +20,18 @@ type ExecutionReport struct {
 	AttemptID           uint64       `json:"attempt_id,string"`
 	Seq                 uint64       `json:"report_seq"`
 	Stage               AttemptStage `json:"stage,omitempty"`
+	Activity            string       `json:"activity,omitempty"`
 	PlatformUID         string       `json:"platform_uid,omitempty"`
 	BitProfileID        string       `json:"bit_profile_id,omitempty"`
 	VideoSHA256         string       `json:"video_sha256,omitempty"`
 	CoverSHA256         string       `json:"cover_sha256,omitempty"`
 }
 type Completion struct {
-	AttemptID  uint64          `json:"attempt_id,string"`
-	Seq        uint64          `json:"report_seq"`
-	ResultHash string          `json:"result_hash"`
-	Result     json.RawMessage `json:"result"`
+	SceneClosed bool            `json:"scene_closed,omitempty"`
+	AttemptID   uint64          `json:"attempt_id,string"`
+	Seq         uint64          `json:"report_seq"`
+	ResultHash  string          `json:"result_hash"`
+	Result      json.RawMessage `json:"result"`
 }
 type ResultEvidence struct {
 	SpaceCoverSHA256    string `json:"space_cover_sha256,omitempty"`

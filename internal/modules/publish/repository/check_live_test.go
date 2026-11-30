@@ -438,3 +438,81 @@ func TestLiveBaiduWindowFreeCheckProjectsPublishedWork(t *testing.T) {
 		t.Fatalf("settled task log is not eligible for retention cleanup: %+v %v", settlement, err)
 	}
 }
+
+func TestLiveAcceptedReceiptCanBeVerifiedWhileItsOriginalWindowIsHeld(t *testing.T) {
+	s, makeTask := ownedStore(t)
+	v := makeTask(0)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	started, err := s.Start(v, 1, 9, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capacity := model.ExecutionCapacity{AutomaticSlots: 1, WindowSlots: 1}
+	c, err := s.ClaimWithCapacity(9, "receipt-first-publish", capacity, now)
+	if err != nil || c == nil || c.Task.ID != started.ID {
+		t.Fatalf("publish claim: %+v %v", c, err)
+	}
+	source := c.Attempt.Input
+	progress := model.ExecutionReport{AttemptID: c.Attempt.ID, Seq: 1, Stage: model.AttemptStageReady,
+		PlatformUID: source.PlatformUID, BitProfileID: source.BitProfileID, VideoSHA256: source.VideoSHA256,
+		CoverSHA256: source.CoverSHA256, PortraitCoverSHA256: source.PortraitCoverSHA256}
+	if _, err = s.Report(c.Task, 9, progress, true, now); err != nil {
+		t.Fatal(err)
+	}
+	progress.Seq, progress.Stage = 2, model.AttemptStageSubmitting
+	if feedback, e := s.Report(c.Task, 9, progress, true, now); e != nil || !feedback.AllowSubmit {
+		t.Fatalf("submit permission: %+v %v", feedback, e)
+	}
+	const receipt = "1882371730190912814"
+	result, _ := json.Marshal(model.ExecutionResult{Status: model.StatusReviewing, PlatformWorkID: receipt,
+		Evidence: model.ResultEvidence{ReceiptID: receipt, PlatformUID: source.PlatformUID, BitProfileID: source.BitProfileID,
+			VideoSHA256: source.VideoSHA256, CoverSHA256: source.CoverSHA256, PortraitCoverSHA256: source.PortraitCoverSHA256}})
+	digest, _ := model.CompletionHash(3, result)
+	completion := model.Completion{AttemptID: c.Attempt.ID, Seq: 3, ResultHash: digest, Result: result}
+	if feedback, e := s.Complete(c.Task, 9, completion, now); e != nil || feedback.TaskStatus != model.StatusReviewing {
+		t.Fatalf("receipt was blocked by closure: %+v %v", feedback, e)
+	}
+	var holder model.ProfileUse
+	if err = s.DB.Where("attempt_id=? AND kind='publish'", c.Attempt.ID).Take(&holder).Error; err != nil || holder.ReleasedAt != nil {
+		t.Fatalf("receipt released the original scene: %+v %v", holder, err)
+	}
+	original, err := s.OriginalAttempt(v.ID, c.Attempt.ID, 9)
+	if err != nil || original.SceneResolved || original.ResultHash == nil || *original.ResultHash != digest {
+		t.Fatalf("read-back conflated receipt and closed scene: %+v %v", original, err)
+	}
+	actor := model.CheckActor{UserID: 9, SessionID: "receipt-first", Current: true}
+	in := model.CheckClaimInput{RequestKey: "receipt-first-api", WindowFreeCheck: true, Capacity: capacity}
+	data, err := s.ClaimPublicCheckV2(actor, in, now)
+	check, ok := data.(model.PublicCheckClaim)
+	if err != nil || !ok || !check.WindowFreeCheck || check.Attempt.ID != c.Attempt.ID {
+		t.Fatalf("API check blocked by its own publish scene: %+v %v", data, err)
+	}
+	browser := model.PublicCheckProgress{ReservationID: check.ReservationID, Generation: check.Generation, Stage: "browser"}
+	if err = s.ReportPublicCheckProgress(actor, v.ID, browser); !errors.Is(err, repo.ErrCapacityWait) {
+		t.Fatalf("browser fallback bypassed capacity: %v", err)
+	}
+	observation := publicResolution(*c, check.Task)
+	observation.ExpectedRevision, observation.PlatformSubmissionID, observation.Evidence.SceneClosed = check.ExpectedRevision, receipt, false
+	report := model.PublicCheckReport{ReservationID: check.ReservationID, Generation: check.Generation,
+		ProfileDisposition: "untouched", LookupResult: "found", Observation: observation}
+	if ack, e := s.ObservePublication(check.Task, 9, report, now); e != nil || !ack.Released {
+		t.Fatalf("API result was blocked by original browser: %+v %v", ack, e)
+	}
+	actual, err := s.Get(v.ID)
+	if err != nil || actual.Status != model.StatusPublished || actual.WorkID == nil {
+		t.Fatalf("missing work after API result: %+v %v", actual, err)
+	}
+	if err = s.DB.Where("id=?", holder.ID).Take(&holder).Error; err != nil || holder.ReleasedAt != nil {
+		t.Fatalf("API observation released original publisher: %+v %v", holder, err)
+	}
+	completion.SceneClosed = true
+	for range 2 {
+		if feedback, e := s.Complete(actual, 9, completion, now); e != nil || feedback.TaskStatus != model.StatusPublished {
+			t.Fatalf("closure replay changed public state: %+v %v", feedback, e)
+		}
+	}
+	original, err = s.OriginalAttempt(v.ID, c.Attempt.ID, 9)
+	if err != nil || !original.SceneResolved || original.ResultHash == nil || *original.ResultHash != digest || !original.TaskLogCleanupAllowed {
+		t.Fatalf("original closure was not acknowledged: %+v %v", original, err)
+	}
+}

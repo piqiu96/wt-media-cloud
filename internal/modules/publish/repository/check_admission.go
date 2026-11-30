@@ -84,7 +84,11 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 		}
 		var digest string
 		if !in.SettleUnreceived {
-			hash := sha256.Sum256([]byte(mustJSON(in.Capacity)))
+			capacityKey := mustJSON(in.Capacity)
+			if in.WindowFreeCheck {
+				capacityKey += ":window-free"
+			}
+			hash := sha256.Sum256([]byte(capacityKey))
 			digest = hex.EncodeToString(hash[:])
 			if intent.RequestHash != nil && *intent.RequestHash != digest {
 				return ErrConflict
@@ -99,6 +103,9 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				return ErrProfileUse
 			}
 			if in.SettleUnreceived && use.ReleasedAt == nil {
+				if use.CheckWindowLimit > 0 && use.WindowSlot > 0 {
+					return ErrProfileUse
+				}
 				if e = releaseCheckUse(tx, &use, "not_opened", nil, now); e != nil {
 					return e
 				}
@@ -147,8 +154,10 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 		if intent.AgentSessionID != actor.SessionID {
 			return ErrProfileUse
 		}
-		if err = admissionOpen(tx); err != nil {
-			return err
+		if !in.WindowFreeCheck {
+			if err = admissionOpen(tx); err != nil {
+				return err
+			}
 		}
 		capacity := s.localCapacity(in.Capacity)
 		var afterTime *time.Time
@@ -156,16 +165,20 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 		for {
 			// The request intent was locked and any original winner replayed
 			// above. A full owner window must not scan the remaining backlog.
-			window, e := freeWindowSlot(tx, actor.UserID, capacity.WindowSlots)
-			if e != nil {
-				return e
-			}
-			if window == 0 {
-				return errNoCheck
+			if !in.WindowFreeCheck {
+				window, e := freeWindowSlot(tx, actor.UserID, capacity.WindowSlots)
+				if e != nil {
+					return e
+				}
+				if window == 0 {
+					return errNoCheck
+				}
 			}
 			rows := []model.Task{}
 			query := tx.Where("operator_id=? AND status=? AND platform IN ? AND next_check_at<=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL) AND accepted_at>?",
-				actor.UserID, model.StatusReviewing, supported, now, now.Add(-publicCheckLifetime)).Where(`
+				actor.UserID, model.StatusReviewing, supported, now, now.Add(-publicCheckLifetime))
+			if !in.WindowFreeCheck {
+				query = query.Where(`
 				NOT EXISTS (
 					SELECT 1 FROM publication_attempt a
 					JOIN publication_profile_use p
@@ -173,6 +186,7 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 					AND p.active_profile_id=JSON_UNQUOTE(JSON_EXTRACT(a.input_snapshot_json,'$.bit_profile_id'))
 					WHERE a.id=publication_task.current_attempt_id
 				)`)
+			}
 			if afterTime != nil {
 				query = query.Where("next_check_at>? OR (next_check_at=? AND id>?)", *afterTime, *afterTime, afterID)
 			}
@@ -182,7 +196,7 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 			// The actual Profile unique key resolves contention with claims made
 			// after this read. Hold at most one batch lock per transaction.
 			for _, row := range rows {
-				v, a, e := s.checkCandidate(tx, row, actor.UserID, now)
+				v, a, e := s.checkCandidate(tx, row, actor.UserID, now, in.WindowFreeCheck)
 				if errors.Is(e, ErrInputChanged) || errors.Is(e, ErrNotFound) || errors.Is(e, ErrConflict) {
 					continue
 				}
@@ -193,12 +207,15 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				if _, e = lockTaskBatch(tx, v); e != nil {
 					return e
 				}
-				use, e := tryProfileUse(tx, actor.UserID, v, a.Input, "check", capacity.WindowSlots, now)
-				if errors.Is(e, ErrProfileUse) || errors.Is(e, ErrCapacityWait) {
-					return errNoCheck
-				}
-				if e != nil {
-					return e
+				var use model.ProfileUse
+				if !in.WindowFreeCheck {
+					use, e = tryProfileUse(tx, actor.UserID, v, a.Input, "check", capacity.WindowSlots, now)
+					if errors.Is(e, ErrProfileUse) || errors.Is(e, ErrCapacityWait) {
+						return errNoCheck
+					}
+					if e != nil {
+						return e
+					}
 				}
 				current, e := taskSnapshot(tx.Clauses(clause.Locking{Strength: "UPDATE"}), v.ID)
 				if e != nil {
@@ -220,9 +237,18 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				}
 				use.AttemptID, use.CheckGeneration, use.CheckRevision = &a.ID, &generation, &v.Revision
 				use.CheckBrowserFallbackAllowed = v.CheckBrowserUsedAt == nil
-				if e = tx.Model(&model.ProfileUse{}).Where("id=?", use.ID).Updates(map[string]any{
-					"attempt_id": a.ID, "check_generation": generation, "check_revision": v.Revision, "check_browser_fallback_allowed": use.CheckBrowserFallbackAllowed,
-				}).Error; e != nil {
+				if in.WindowFreeCheck {
+					// A logical grant binds this check without reserving a Profile or slot.
+					use.OwnerID, use.PublicationID, use.Kind, use.AcquiredAt = actor.UserID, v.ID, "check", now
+					use.BitMainUserID, use.BitProfileID = a.Input.BitMainUserID, a.Input.BitProfileID
+					use.CheckWindowLimit = capacity.WindowSlots
+					e = tx.Create(&use).Error
+				} else {
+					e = tx.Model(&model.ProfileUse{}).Where("id=?", use.ID).Updates(map[string]any{
+						"attempt_id": a.ID, "check_generation": generation, "check_revision": v.Revision, "check_browser_fallback_allowed": use.CheckBrowserFallbackAllowed,
+					}).Error
+				}
+				if e != nil {
 					return e
 				}
 				if e = tx.Model(&model.PublicCheckRequest{}).Where("owner_id=? AND request_key=?", actor.UserID, in.RequestKey).Updates(map[string]any{
@@ -254,7 +280,7 @@ func eligibleCheck(v model.Task, user int64, now time.Time) bool {
 		v.PlatformSubmissionID != nil && v.NextCheckAt != nil && !v.NextCheckAt.After(now) && (v.CheckStoppedAt == nil || v.ManualCheckRequestedAt != nil) &&
 		v.AcceptedAt != nil && now.Before(v.AcceptedAt.Add(publicCheckLifetime))
 }
-func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, now time.Time) (model.Task, model.Attempt, error) {
+func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, now time.Time, windowFree bool) (model.Task, model.Attempt, error) {
 	if !eligibleCheck(v, user, now) {
 		return v, model.Attempt{}, ErrConflict
 	}
@@ -262,7 +288,7 @@ func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, no
 	if err := tx.Where("id=? AND publication_id=? AND executor_user_id=?", v.CurrentAttemptID, v.ID, user).First(&a).Error; err != nil {
 		return v, a, missing(err)
 	}
-	if safeDisposition(a) != model.StatusReviewing {
+	if attemptDisposition(a, !windowFree) != model.StatusReviewing {
 		return v, a, ErrConflict
 	}
 	in, err := s.readInput(tx, v)
@@ -275,7 +301,7 @@ func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, no
 	return v, a, nil
 }
 func checkClaim(v model.Task, a model.Attempt, use model.ProfileUse, replay bool) model.PublicCheckClaim {
-	return model.PublicCheckClaim{PlatformCoverSupported: v.Platform == "bilibili", IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,
+	return model.PublicCheckClaim{WindowFreeCheck: use.CheckWindowLimit > 0, PlatformCoverSupported: v.Platform == "bilibili", IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,
 		BrowserFallbackAllowed: use.CheckBrowserFallbackAllowed, ReservationID: use.ID, ReservationState: "active", Replayed: replay}
 }
 func (s ExecutionStore) ReleasePublicCheck(actor model.CheckActor, task uint64, in model.PublicCheckRelease, now time.Time) (model.PublicCheckReleaseAck, error) {

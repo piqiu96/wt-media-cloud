@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Cloud-Agent Publication Execution
-  version: 2026.11.28.2
+  version: 2026.11.30.2
   description: >-
     Owner-scoped publication execution for standalone and batch tasks. New work requires a current
     Desktop session and Agent contract revision 2026.11.25.2 or newer. Original attempt keepalive,
@@ -55,7 +55,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Completion'}}}}
       responses:
         '200':
-          description: Exact result and sequence replay acknowledges the original completion. Reviewing requires the real matching receipt. Completion may update original task facts and group progress without reopening a stopped or ended batch. Public success is verified separately.
+          description: Exact result and sequence replay acknowledges the original completion. Reviewing requires the real matching receipt. The receipt can be recorded before closure. A replay with scene_closed=true releases only the original publishing scene. Completion may update original task facts and group progress without reopening a stopped or ended batch. Public success is verified separately.
           content: {application/json: {schema: {$ref: '#/components/schemas/FeedbackEnvelope'}}}
         '409': {description: "Foreign/non-current attempt, stale sequence, conflicting result, or an already resolved scene."}
   /api/v1/cloud-agent/publication-task/{id}/attempt/{attempt_id}:
@@ -127,9 +127,9 @@ paths:
       security: [{agentBearer: []}]
       description: >-
         Strict current Desktop session. Claim one due original submission check for this owner. Acquire its
-        actual Profile use and reserve window capacity in the same transaction as the observation generation.
-        Publishing and checking the same BitBrowser main-account/Profile pair conflict before a new attempt or
-        observation generation is created. Journal the exact request key and input before sending. Persist
+        a logical observation generation with window_free_check=true. The browser progress request must succeed
+        before touching a browser; only then is actual Profile use and window capacity reserved. Legacy clients
+        acquire window capacity at claim. Journal the exact request key and input before sending. Persist
         the returned reservation and original snapshot before any read or window activity. Persist a separate
         possible-open barrier before attempting to open the Profile, then persist trustworthy closure and the
         exact settlement packet before sending it. Preserve the journal across session replacement until original
@@ -230,8 +230,8 @@ paths:
                 generation: {$ref: '#/components/schemas/ID'}
                 stage: {type: string, enum: [api, browser, close, report]}
       responses:
-        '200': {description: 'Display-only progress for the current original-submission check.'}
-        '409': {description: 'The original reservation is inactive or stale.'}
+        '200': {description: 'Current original-submission progress. Browser stage reserves the window for a window-free check before any local window use.'}
+        '409': {description: 'The original reservation is inactive or stale, or the requested browser slot or Profile is busy.'}
 components:
   securitySchemes:
     agentBearer: {type: http, scheme: bearer}
@@ -269,6 +269,7 @@ components:
         request_key: {$ref: '#/components/schemas/RequestKey'}
         capacity: {$ref: '#/components/schemas/ExecutionCapacity'}
         supported_platforms: {$ref: '#/components/schemas/SupportedPlatforms'}
+        window_free_check: {type: boolean, description: Claim a logical check without reserving a Profile or window.}
     SupportedPlatforms:
       type: array
       minItems: 1
@@ -295,10 +296,11 @@ components:
       type: object
       required: [task, attempt, generation, expected_revision, reservation_id, reservation_state, replayed, browser_fallback_allowed]
       properties:
+        window_free_check: {type: boolean, description: This grant requires successful browser progress before browser access.}
         baidu_untouched_publication: {type: boolean, description: Provider accepts exact Baidu publication observations without opening or closing a Profile.}
         platform_cover_supported: {type: boolean, description: The provider accepts a verified public Bilibili work cover URL in the observation. Omit the URL on older providers.}
         independent_profile_read: {type: boolean, description: Opt-in support for read-only API progress and untouched disposition. Absent on older providers.}
-        browser_fallback_allowed: {type: boolean, description: "False after the task already used a browser fallback. Explicit public-media verification may still use a browser; ordinary lookup failures must not reopen it."}
+        browser_fallback_allowed: {type: boolean, description: "False after the task already used a browser fallback. API reads remain eligible."}
         task: {type: object, description: 'Original reviewing task, immutable submission ID and exact platform-supplied target_url if known.'}
         attempt: {type: object, description: 'Original frozen input and Profile, no file grants or execution authority.'}
         generation: {$ref: '#/components/schemas/ID'}
@@ -325,9 +327,9 @@ components:
       additionalProperties: false
       required: [reservation_id, generation, observation, profile_disposition]
       properties:
-        browser_used: {type: boolean, description: "This read opened an owned Profile scene."}
+        browser_used: {type: boolean, description: "This read used a Profile scene. An existing operator-owned window can be left untouched."}
         retryable: {type: boolean, description: For a blocked result only. False when the exact platform outcome is known and another read is unlikely to resolve it.}
-        lookup_result: {type: string, enum: [found, not_found, blocked], description: "Optional lookup outcome. not_found requires a complete successful original-account search; blocked stops automatic reads pending operator action."}
+        lookup_result: {type: string, enum: [found, not_found, blocked], description: "Optional lookup outcome. not_found requires a successful exact-ID lookup in the original account; blocked stops automatic reads pending operator action."}
         reservation_id: {$ref: '#/components/schemas/ID'}
         generation: {$ref: '#/components/schemas/ID'}
         profile_disposition: {$ref: '#/components/schemas/ProfileDisposition'}
@@ -342,7 +344,7 @@ components:
                   required: [scene_closed]
                   properties:
                     scene_closed: {type: boolean}
-              description: untouched requires scene_closed=false. A Baidu observation may conclude published with the exact work and original receipt. Other dispositions require scene_closed=true.
+              description: untouched requires scene_closed=false. An exact original-receipt API observation may conclude published for either platform. Other dispositions require scene_closed=true.
       allOf:
         - if: {required: [retryable]}
           then: {required: [lookup_result], properties: {lookup_result: {const: blocked}}}
@@ -389,13 +391,19 @@ components:
       additionalProperties: false
       description: >-
         A single sequence covers keepalive and progress. Omit stage and all evidence fields for
-        keepalive; it remains report-safe after the Desktop session is replaced. Progress with stage
+        ordinary keepalive; it remains report-safe after the Desktop session is replaced. An optional activity
+        records a display-only action on the current running attempt and requires the current Desktop session.
+        Progress with stage
         requires the current Desktop session, except awaiting_human. Retry with the original packet;
         repeated packets never replay submit permission. Each new report uses an increasing sequence.
       properties:
         attempt_id: {$ref: '#/components/schemas/ID'}
         report_seq: {type: integer, minimum: 1}
         stage: {type: string, enum: [preparing, ready, submitting, awaiting_human]}
+        activity:
+          type: string
+          enum: [download_video, download_cover, check_account, upload_video, fill_form]
+          description: Display-only activity. Download and account actions require a preparing attempt. Upload and form actions require a ready attempt. Cloud records its own receipt time in the original attempt steps. This does not grant permission or revise task status.
         scene_parked:
           const: true
           description: A current Desktop session is required to record new parking evidence. The original controller has stopped automated actions in the pre-submit wait callback and registered the live local scene. At this exact increasing report_seq, the server may release only the automatic slot. Older awaiting_human packets have no such effect.
@@ -416,6 +424,8 @@ components:
                 - {required: [cover_sha256]}
                 - {required: [portrait_cover_sha256]}
                 - {required: [space_cover_sha256]}
+        - if: {required: [activity]}
+          then: {not: {required: [stage]}}
         - if: {required: [scene_parked]}
           then: {required: [stage], properties: {stage: {const: awaiting_human}}}
     Completion:
@@ -427,6 +437,7 @@ components:
         report_seq: {type: integer, minimum: 1}
         result_hash: {type: string, pattern: '^[a-f0-9]{64}$', description: 'SHA256 of canonical UTF-8 JSON {report_seq,result}: keys sorted, no whitespace, unescaped Unicode; strings use JSON control escapes, numbers are integers. Persist and resend the original packet.'}
         result: {$ref: '#/components/schemas/Result'}
+        scene_closed: {type: boolean, description: Verified closure of the same reviewing attempt. Outside the immutable result hash. Only true releases the retained scene.}
     Result:
       type: object
       required: [status, evidence]
@@ -454,6 +465,7 @@ components:
       type: object
       required: [task, attempt, replayed]
       properties:
+        receipt_before_close: {type: boolean, description: Provider accepts an exact original receipt before window closure.}
         task: {type: object, description: 'Formal task with decimal-string IDs; ownership and fixed content.'}
         attempt: {type: object, description: 'Attempt with frozen input, owner, Cloud/BitBrowser Profile IDs and file sizes/digests; no grants or secrets.'}
         replayed: {type: boolean}

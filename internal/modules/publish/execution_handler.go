@@ -71,6 +71,9 @@ func Claim(ctx context.Context, c *app.RequestContext) {
 		fail(c, e)
 		return
 	}
+	if v != nil {
+		v.ReceiptBeforeClose = true
+	}
 	api.Success(c, v)
 }
 func Report(_ context.Context, c *app.RequestContext) {
@@ -90,7 +93,7 @@ func Report(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	current := false
-	if in.Stage != "" {
+	if in.Stage != "" || in.Activity != "" {
 		_, failure, checkErr := localagent.CheckDesktopSession(auth.Claims)
 		if checkErr != nil {
 			fail(c, checkErr)

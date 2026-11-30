@@ -351,6 +351,48 @@ func TestLiveReportKeepaliveDoesNotRecordProgressOrRepeatPermission(t *testing.T
 	}
 }
 
+func TestLiveReportActivityRecordsCurrentAttemptWithoutRevisingTask(t *testing.T) {
+	s, claim, now := runningClaim(t)
+	preparing := model.ExecutionReport{AttemptID: claim.Attempt.ID, Seq: 1, Stage: model.AttemptStagePreparing}
+	if _, err := s.Report(claim.Task, 9, preparing, true, now); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Get(claim.Task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activity := model.ExecutionReport{AttemptID: claim.Attempt.ID, Seq: 2, Activity: "download_video"}
+	if _, err = s.Report(claim.Task, 9, activity, false, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("stale session activity: %v", err)
+	}
+	for _, at := range []time.Time{now.Add(time.Second), now.Add(2 * time.Second)} {
+		ack, err := s.Report(claim.Task, 9, activity, true, at)
+		if err != nil || ack.AllowSubmit || ack.Seq != 2 || ack.TaskStatus != model.StatusRunning {
+			t.Fatalf("activity acknowledgement: %+v %v", ack, err)
+		}
+	}
+	var saved model.Attempt
+	if err = s.DB.First(&saved, claim.Attempt.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var steps []struct {
+		Report model.ExecutionReport `json:"report"`
+		At     time.Time             `json:"at"`
+	}
+	if err = json.Unmarshal(saved.Steps, &steps); err != nil || len(steps) != 2 || steps[1].Report != activity || !steps[1].At.Equal(now.Add(time.Second)) {
+		t.Fatalf("saved activity steps: %s %v", saved.Steps, err)
+	}
+	after, err := s.Get(claim.Task.ID)
+	if err != nil || after.Revision != before.Revision || saved.SubmitStartedAt != nil || saved.Stage != model.AttemptStagePreparing {
+		t.Fatalf("activity altered the task or execution stage: %+v %+v %v", after, saved, err)
+	}
+	activity.Seq++
+	activity.Activity = "fill_form"
+	if _, err = s.Report(claim.Task, 9, activity, true, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("activity outside its stage: %v", err)
+	}
+}
+
 func TestLiveInputChangeStopsWithoutGrantAndSurvivesKeepalive(t *testing.T) {
 	s, c, now := runningClaim(t)
 	s.ReadInput = func(*gorm.DB, model.Task) (model.ExecutionInput, error) {

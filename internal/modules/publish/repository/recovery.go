@@ -10,6 +10,10 @@ import (
 // Disposition refers to this original attempt, independent of the task's next
 // attempt. It is never a permit to reopen the old scene or click again.
 func safeDisposition(a model.Attempt) model.Status {
+	return attemptDisposition(a, true)
+}
+
+func attemptDisposition(a model.Attempt, requireClosed bool) model.Status {
 	if a.ResolvedAt != nil && a.ResolutionNote != nil {
 		var v model.ResultResolution
 		if json.Unmarshal([]byte(*a.ResolutionNote), &v) == nil && v.ValidFor(a.Input.PublicationPlatform()) && v.AttemptID == a.ID && (v.Conclusion == model.StatusFailed || v.Conclusion == model.StatusReviewing || v.Conclusion == model.StatusPublished) && v.Evidence.PlatformUID == a.Input.PlatformUID {
@@ -24,10 +28,10 @@ func safeDisposition(a model.Attempt) model.Status {
 		return ""
 	}
 	ev := r.Evidence
-	if !ev.SceneClosed || ev.PlatformUID != a.Input.PlatformUID || ev.BitProfileID != a.Input.BitProfileID || ev.VideoSHA256 != a.Input.VideoSHA256 || ev.CoverSHA256 != a.Input.CoverSHA256 || ev.PortraitCoverSHA256 != a.Input.PortraitCoverSHA256 || ev.SpaceCoverSHA256 != a.Input.SpaceCoverSHA256 {
+	if (requireClosed && !ev.SceneClosed && a.SceneClosedAt == nil) || ev.PlatformUID != a.Input.PlatformUID || ev.BitProfileID != a.Input.BitProfileID || ev.VideoSHA256 != a.Input.VideoSHA256 || ev.CoverSHA256 != a.Input.CoverSHA256 || ev.PortraitCoverSHA256 != a.Input.PortraitCoverSHA256 || ev.SpaceCoverSHA256 != a.Input.SpaceCoverSHA256 {
 		return ""
 	}
-	if r.Status == model.StatusFailed && ev.NotSubmitted && a.SubmitStartedAt == nil {
+	if r.Status == model.StatusFailed && ev.SceneClosed && ev.NotSubmitted && a.SubmitStartedAt == nil {
 		return model.StatusFailed
 	}
 	if r.Status == model.StatusReviewing && a.SubmitStartedAt != nil && r.PlatformWorkID != "" && ev.ReceiptID == r.PlatformWorkID {

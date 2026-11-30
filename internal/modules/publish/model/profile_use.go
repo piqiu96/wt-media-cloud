@@ -25,6 +25,7 @@ type ProfileUse struct {
 	CheckGeneration             *uint64
 	CheckRevision               *uint64
 	CheckBrowserFallbackAllowed bool
+	CheckWindowLimit            uint16
 	WindowSlot                  uint16
 	AcquiredAt                  time.Time
 	ReleasedAt                  *time.Time

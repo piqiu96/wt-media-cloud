@@ -165,6 +165,9 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 		if r.ReservationID != 0 && use.ReleasedAt != nil {
 			return ErrProfileUse
 		}
+		if use.CheckWindowLimit > 0 && use.WindowSlot == 0 && (r.BrowserUsed || r.ProfileDisposition != "untouched") {
+			return ErrProfileUse
+		}
 		in := r.Observation
 		if (v.CheckStoppedAt != nil && v.ManualCheckRequestedAt == nil) || v.AcceptedAt == nil || !now.Before(v.AcceptedAt.Add(publicCheckLifetime)) || v.Status != model.StatusReviewing || v.Revision != in.ExpectedRevision || v.CheckGeneration != r.Generation || v.PlatformSubmissionID == nil || v.CurrentAttemptID == nil || *v.CurrentAttemptID != in.AttemptID {
 			return ErrConflict
@@ -173,7 +176,7 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 		if err != nil {
 			return err
 		}
-		if safeDisposition(a) != model.StatusReviewing || a.Input.PlatformUID != in.Evidence.PlatformUID || v.PlatformAccountUID != in.Evidence.PlatformUID {
+		if attemptDisposition(a, use.CheckWindowLimit == 0) != model.StatusReviewing || a.Input.PlatformUID != in.Evidence.PlatformUID || v.PlatformAccountUID != in.Evidence.PlatformUID {
 			return ErrConflict
 		}
 		input, err := s.readInput(tx, v)
@@ -190,6 +193,17 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 			"manual_check_requested_at": nil, "check_retry_available": false, "check_stopped_at": nil}
 		if r.BrowserUsed {
 			updates["check_browser_used_at"] = now
+		}
+		if use.CheckWindowLimit > 0 && r.LookupResult == "" && in.Conclusion == model.StatusUncertain {
+			// A busy browser is temporary. Preserve any operator request and
+			// recheck the API after the original publisher can finish cleanup.
+			updates["manual_check_requested_at"] = v.ManualCheckRequestedAt
+			updates["check_stopped_at"] = v.CheckStoppedAt
+			next := now.Add(15 * time.Second)
+			if deadline := v.AcceptedAt.Add(publicCheckLifetime); next.After(deadline) {
+				next = deadline
+			}
+			updates["next_check_at"] = next
 		}
 		switch r.LookupResult {
 		case "not_found":

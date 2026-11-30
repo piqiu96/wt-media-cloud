@@ -6,6 +6,7 @@ import (
 )
 
 type PublicCheckClaim struct {
+	WindowFreeCheck           bool    `json:"window_free_check,omitempty"`
 	PlatformCoverSupported    bool    `json:"platform_cover_supported,omitempty"`
 	BaiduUntouchedPublication bool    `json:"baidu_untouched_publication,omitempty"`
 	IndependentProfileRead    bool    `json:"independent_profile_read,omitempty"`
@@ -42,10 +43,10 @@ func (r PublicCheckReport) ValidFor(platform string) bool {
 			return false
 		}
 		untouched := r.ProfileDisposition == "untouched"
-		if r.BrowserUsed && r.ProfileDisposition != "closed" && !(untouched && platform == "baidu") {
+		if r.BrowserUsed && r.ProfileDisposition != "closed" && !untouched {
 			return false
 		}
-		if observation.Evidence.SceneClosed == untouched || (untouched && observation.Conclusion == StatusPublished && platform != "baidu") {
+		if observation.Evidence.SceneClosed == untouched {
 			return false
 		}
 		// ResultResolution validates the common evidence fields. The check-specific
@@ -85,6 +86,7 @@ type CheckActor struct {
 }
 
 type CheckClaimInput struct {
+	WindowFreeCheck    bool              `json:"window_free_check,omitempty"`
 	SupportedPlatforms []string          `json:"supported_platforms,omitempty"`
 	RequestKey         string            `json:"request_key"`
 	Capacity           ExecutionCapacity `json:"capacity"`

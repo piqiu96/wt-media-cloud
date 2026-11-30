@@ -47,7 +47,7 @@ func freeAutomaticSlot(tx *gorm.DB, owner int64, limit uint16) (uint16, error) {
 
 func freeWindowSlot(tx *gorm.DB, owner int64, limit uint16) (uint16, error) {
 	var slots []uint16
-	err := tx.Model(&model.ProfileUse{}).Where("owner_id=? AND released_at IS NULL", owner).Pluck("window_slot", &slots).Error
+	err := tx.Model(&model.ProfileUse{}).Where("owner_id=? AND released_at IS NULL AND window_slot>0", owner).Pluck("window_slot", &slots).Error
 	return freeSlot(slots, limit), err
 }
 
@@ -106,7 +106,7 @@ func holderCount(tx *gorm.DB, owner int64, automatic bool) (int, error) {
 	if automatic {
 		err = tx.Model(&model.Attempt{}).Where("executor_user_id=? AND active_automatic_slot IS NOT NULL", owner).Count(&n).Error
 	} else {
-		err = tx.Model(&model.ProfileUse{}).Where("owner_id=? AND released_at IS NULL", owner).Count(&n).Error
+		err = tx.Model(&model.ProfileUse{}).Where("owner_id=? AND released_at IS NULL AND window_slot>0", owner).Count(&n).Error
 	}
 	return int(n), err
 }

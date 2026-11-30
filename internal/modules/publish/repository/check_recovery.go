@@ -62,8 +62,42 @@ func (s ExecutionStore) ReportPublicCheckProgress(actor model.CheckActor, task u
 			use.CheckRevision == nil {
 			return ErrProfileUse
 		}
-		return tx.Model(&model.Task{}).Where("id=? AND revision=? AND check_generation=? AND status=?", task, *use.CheckRevision, in.Generation, model.StatusReviewing).
-			UpdateColumns(map[string]any{"last_check_message": message, "updated_at": s.planNow(time.Now())}).Error
+		if in.Stage == "browser" && use.CheckWindowLimit > 0 {
+			if !use.CheckBrowserFallbackAllowed {
+				return ErrProfileUse
+			}
+			if err = admissionOpen(tx); err != nil {
+				return err
+			}
+			if use.WindowSlot == 0 {
+				slot, e := freeWindowSlot(tx, actor.UserID, use.CheckWindowLimit)
+				if e != nil {
+					return e
+				}
+				if slot == 0 {
+					return ErrCapacityWait
+				}
+				e = tx.Model(&model.ProfileUse{}).Where("id=? AND window_slot=0", use.ID).UpdateColumn("window_slot", slot).Error
+				if duplicateIndex(e, "uq_publication_profile_use") {
+					return ErrProfileUse
+				}
+				if duplicateIndex(e, "uq_publication_window_slot") {
+					return ErrCapacityWait
+				}
+				if e != nil {
+					return e
+				}
+			}
+		}
+		result := tx.Model(&model.Task{}).Where("id=? AND revision=? AND check_generation=? AND status=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL)", task, *use.CheckRevision, in.Generation, model.StatusReviewing).
+			UpdateColumns(map[string]any{"last_check_message": message, "updated_at": s.planNow(time.Now())})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 && in.Stage == "browser" && use.CheckWindowLimit > 0 {
+			return ErrProfileUse
+		}
+		return nil
 	})
 }
 

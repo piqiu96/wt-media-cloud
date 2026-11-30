@@ -16,6 +16,10 @@ and an Agent Token is not accepted on user business API.
 
 - `v1/publications.openapi.yaml`: owner-only publication claim, unified report (keepalive/progress/pre-submit check) and report-safe original result. Revision `2026.11.22.2` adds independently frozen portrait cover grants and matching progress/result evidence; matching Agent and Desktop must be deployed together (ADR-0036). Revision `2026.11.22.1` adds owner-only due original-submission check claims and independent revision/generation-bound observations; public work is recorded atomically without mutating the original attempt. Agent routes use the singular `/api/v1/cloud-agent/publication-task` prefix.
 
+## Display-only publication activity
+
+Revision `2026.11.30.1` accepts an optional activity on the original attempt's report route. Activity evidence uses the same ordered sequence and current-session check as progress. It never grants submission or changes the task revision. The existing attempt view exposes the activity and the Cloud receipt time in the steps array.
+
 ## Publication admission revision 2026.11.25.2
 
 Revision `2026.11.25.2` remains the minimum Baidu Agent revision; the current
@@ -94,3 +98,5 @@ and completions must match that digest. Baidu canonical input JSON and original
 ReportSafe settlement remain unchanged. Deployment availability remains closed
 by default until the complete live acceptance is verified.
 - `v1/work-metrics.openapi.yaml`: additive owner-scoped six-counter public Bilibili collection; strict claims, report-safe lease results, 90-second leases, hourly success interval and failure backoff. No CK, browser scene or publication mutation. Deploy matching Local/Sidecar support for automatic/manual requests; old or offline Agents leave refresh queued.
+
+Revision `2026.11.30.2` accepts the original receipt before window closure, and allows a logical check grant without reserving a Profile. Browser fallback acquires a separate window slot through the browser progress step. A verified close can be acknowledged on replay without changing the original result hash.
