@@ -115,5 +115,8 @@ func InspectMedia(ctx context.Context, binary, filename string) (executor.MediaI
 	if info.videoDurationMS > 0 {
 		duration = info.videoDurationMS
 	}
-	return executor.MediaInput{Path: filename, Duration: float64(duration) / 1000, Width: info.width, Height: info.height, HasAudio: info.hasAudio}, nil
+	return executor.MediaInput{
+		Path: filename, Duration: float64(duration) / 1000, Width: info.width, Height: info.height, HasAudio: info.hasAudio,
+		DisplayWidth: info.displayWidth, DisplayHeight: info.displayHeight,
+	}, nil
 }

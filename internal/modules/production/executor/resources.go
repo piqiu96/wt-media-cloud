@@ -16,6 +16,10 @@ type MediaInput struct {
 	Width    int     `json:"width"`
 	Height   int     `json:"height"`
 	HasAudio bool    `json:"has_audio"`
+	// Display dimensions are derived from the probe of the hashed input file.
+	// Keep the existing execution-manifest representation for older templates.
+	DisplayWidth  float64 `json:"-"`
+	DisplayHeight float64 `json:"-"`
 }
 type RenderInput struct {
 	Source     MediaInput

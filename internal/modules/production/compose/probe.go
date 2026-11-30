@@ -20,11 +20,11 @@ type videoProbe struct {
 	hasAudio                         bool
 	width                            int
 	height                           int
+	displayWidth, displayHeight      float64
 }
 
 // probeFile asks ffprobe about one file with fixed arguments. The report is
-// JSON, but only two facts of it are read: a missing or unusable duration is an
-// error, because both the input check and the output check depend on it.
+// JSON supplies duration, stream flags and the geometry used by the renderer.
 func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error) {
 	var stdout, stderr bytes.Buffer
 	command := exec.CommandContext(ctx, ffprobePath, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path)
@@ -38,10 +38,17 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 			Duration string `json:"duration"`
 		} `json:"format"`
 		Streams []struct {
-			CodecType string `json:"codec_type"`
-			Width     int    `json:"width"`
-			Height    int    `json:"height"`
-			Duration  string `json:"duration"`
+			CodecType   string `json:"codec_type"`
+			Width       int    `json:"width"`
+			Height      int    `json:"height"`
+			Duration    string `json:"duration"`
+			SAR         string `json:"sample_aspect_ratio"`
+			Disposition struct {
+				AttachedPicture int `json:"attached_pic"`
+			} `json:"disposition"`
+			SideData []struct {
+				Rotation int `json:"rotation"`
+			} `json:"side_data_list"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
@@ -61,6 +68,22 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 			value, _ := strconv.ParseFloat(stream.Duration, 64)
 			probe.videoDurationMS = int64(value*1000 + .5)
 			probe.width, probe.height = stream.Width, stream.Height
+			// Match the first non-cover video stream selected by FFmpeg in v2.
+			if probe.displayWidth == 0 && stream.Disposition.AttachedPicture == 0 {
+				probe.displayWidth, probe.displayHeight = float64(stream.Width), float64(stream.Height)
+				numerator, denominator, _ := strings.Cut(stream.SAR, ":")
+				n, _ := strconv.Atoi(numerator)
+				d, _ := strconv.Atoi(denominator)
+				if n > 0 && d > 0 {
+					probe.displayWidth *= float64(n) / float64(d)
+				}
+				for _, data := range stream.SideData {
+					if data.Rotation%180 == 90 || data.Rotation%180 == -90 {
+						probe.displayWidth, probe.displayHeight = probe.displayHeight, probe.displayWidth
+						break
+					}
+				}
+			}
 		} else if stream.CodecType == "audio" {
 			probe.hasAudio = true
 			value, _ := strconv.ParseFloat(stream.Duration, 64)

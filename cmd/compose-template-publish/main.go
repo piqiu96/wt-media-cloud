@@ -27,6 +27,7 @@ func run() error {
 	}{
 		{executor.DynamicPIPEndingV1(), "动态画中画与配乐片尾"},
 		{executor.AdPIPEndingV1(), "广告画中画＋片尾"},
+		{executor.AdPIPEndingV2(), "广告画中画＋片尾（原片画幅）"},
 	} {
 		item, err := repository.PublishTemplate(entry.definition, entry.name)
 		if err != nil {

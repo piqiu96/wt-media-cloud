@@ -25,7 +25,10 @@ const dynamicSchema = `{"type":"object","properties":{
  "transition_seconds":{"type":"number","minimum":0,"maximum":1,"title":"段落转场时长（秒）","editable":false}
  },"required":["intro_video_url","ad_video_url","start_seconds","end_seconds","max_duration_seconds","ad_start_min_seconds","ad_start_max_seconds","intro_pip_width","ad_pip_width","transition_seconds"],"additionalProperties":false}`
 
-type DynamicExecutor struct{ omitIntro bool }
+type DynamicExecutor struct {
+	omitIntro    bool
+	sourceCanvas bool
+}
 
 func DynamicPIPEndingV1() Definition {
 	return Definition{Code: "dynamic_pip_ending", Version: 1, Schema: json.RawMessage(dynamicSchema), ExecutorID: "dynamic_pip_ending_v1", Executor: DynamicExecutor{}}
@@ -64,6 +67,18 @@ func AdPIPEndingV1() Definition {
 	return Definition{Code: "ad_pip_ending", Version: 1, Schema: raw, ExecutorID: "ad_pip_ending_v1", Executor: DynamicExecutor{omitIntro: true}}
 }
 
+func AdPIPEndingV2() Definition {
+	definition := AdPIPEndingV1()
+	var schema map[string]any
+	_ = json.Unmarshal(definition.Schema, &schema)
+	schema["description"] = "正片按素材画幅播放 → 广告画中画 → 从插入点继续正片 → 配乐片尾。广告以插入点起等长正片作模糊背景，仅播放广告声音；广告无音轨时该段静音。"
+	definition.Schema, _ = json.Marshal(schema)
+	definition.Version = 2
+	definition.ExecutorID = "ad_pip_ending_v2"
+	definition.Executor = DynamicExecutor{omitIntro: true, sourceCanvas: true}
+	return definition
+}
+
 type DynamicParams struct {
 	IntroURL    string  `json:"intro_video_url"`
 	AdURL       string  `json:"ad_video_url"`
@@ -82,7 +97,8 @@ type DynamicPlan interface {
 }
 type dynamicPlan struct {
 	DynamicParams
-	omitIntro bool
+	omitIntro    bool
+	sourceCanvas bool
 }
 type Segment struct {
 	Name        string  `json:"name"`
@@ -176,7 +192,7 @@ func (e DynamicExecutor) ValidateParams(raw json.RawMessage) (Plan, error) {
 	if err := ValidateMediaURL(p.AdURL); err != nil {
 		return nil, err
 	}
-	return dynamicPlan{DynamicParams: p, omitIntro: e.omitIntro}, nil
+	return dynamicPlan{DynamicParams: p, omitIntro: e.omitIntro, sourceCanvas: e.sourceCanvas}, nil
 }
 func FileResourceToken(value string) (string, bool) {
 	u, err := url.Parse(value)
