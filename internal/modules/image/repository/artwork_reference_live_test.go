@@ -20,6 +20,11 @@ func TestLiveArtworkSourceReferenceAndReadyFence(t *testing.T) {
 	if err := db.Exec("UPDATE operations_files SET metadata_json=? WHERE id=2", metadata).Error; err != nil {
 		t.Fatal(err)
 	}
+	seedFile(t, db, 3, 640, 360)
+	previewMetadata := `{"preview":true,"render_input":{"background_file_id":"1"}}`
+	if err := db.Exec("UPDATE operations_files SET metadata_json=? WHERE id=3", previewMetadata).Error; err != nil {
+		t.Fatal(err)
+	}
 	fileStore := filerepo.Store{DB: db, CheckReferences: imageservice.CheckArtworkFileReferences}
 	if err := fileStore.BeginDelete(1); !errors.Is(err, files.ErrInUse) {
 		t.Fatalf("source deletion not blocked: %v", err)
@@ -33,6 +38,12 @@ func TestLiveArtworkSourceReferenceAndReadyFence(t *testing.T) {
 		t.Fatalf("cross owner reference exposed: %v %v", refs, err)
 	}
 	if err = db.Exec("UPDATE operations_files SET uploaded_at=NULL WHERE id=2").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = fileStore.BeginDelete(1); !errors.Is(err, files.ErrInUse) {
+		t.Fatalf("preview source deletion not blocked: %v", err)
+	}
+	if err = db.Exec("UPDATE operations_files SET deleted_at=NOW(6) WHERE id=3").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = fileStore.BeginDelete(1); err != nil {

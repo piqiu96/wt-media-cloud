@@ -110,6 +110,20 @@ it('does not show task A attempts after editing and saving task B from the list'
   expect(state.attempts.value).toEqual([]);
 });
 
+it('returns to the same task and its execution history after opening edit from detail', async () => {
+  const failed = { ...task('A'), status: 'failed', can_edit_failed: true, current_attempt_id: 'attempt-A' };
+  services.publication.get.mockResolvedValue(failed);
+  await state.openDetail(failed);
+  await state.edit(failed);
+  expect(state.view.value).toBe('form');
+  await state.back();
+  expect(state.view.value).toBe('detail');
+  expect(state.detail.value.id).toBe('A');
+  expect(state.attempts.value).toEqual(history);
+  await state.back();
+  expect(state.view.value).toBe('list');
+});
+
 it('shows Edit for a safely failed task and reloads the same history after saving', async () => {
   const failed = { ...task('A'), status: 'failed', can_edit_failed: true, current_attempt_id: 'attempt-A' };
   expect(state.taskActions(failed).map(action => action.key)).toContain('edit');
@@ -722,6 +736,16 @@ it('shows manual examination only after a recoverable check failure and renders 
 });
 
 
+it('reports a rejected manual examination as a toast and keeps the task in review', async () => {
+  const reviewing = { ...task('31'), status: 'reviewing', check_retry_available: true };
+  state.currentUser.value = { id: '9', role: 'operator' };
+  services.publication.recheck.mockRejectedValueOnce(new Error('任务状态已变化，请刷新后再试'));
+  await state.runTaskAction('recheck', reviewing);
+  expect(feedback.toast.error).toHaveBeenCalledExactlyOnceWith('任务状态已变化，请刷新后再试');
+  expect(state.error.value).toBe('');
+  expect(state.displayStatus(reviewing)).toBe('reviewing');
+});
+
 it('disables retry with a reason when the platform rules close publication', async () => {
   state.currentUser.value = { id: '9', role: 'operator' };
   const failed = { ...task('7'), platform: 'bilibili', status: 'failed' };
@@ -743,4 +767,19 @@ it('shows a rejected retry in a toast and reloads without a persistent page erro
   expect(services.publication.list).toHaveBeenCalledOnce();
   expect(feedback.toast.error).toHaveBeenCalledExactlyOnceWith('当前平台尚未开放该操作');
   expect(state.error.value).toBe('');
+});
+
+
+it('shows the measured activity and its timestamp instead of the task update time', async () => {
+  const row = { ...task('A'), status: 'running', current_attempt_id: 'attempt-A', execution_stage: 'preparing', updated_at: '2026-11-29T14:59:00+08:00' };
+  services.publication.get.mockResolvedValue(row);
+  services.publication.attempt.mockResolvedValue([{ ...history[0], stage: 'preparing', steps: [
+    { at: '2026-11-29T14:20:00+08:00', report: { stage: 'preparing' } },
+    { at: '2026-11-29T14:21:00+08:00', report: { activity: 'download_video' } },
+  ] }]);
+  await state.openDetail(row);
+  expect(state.publicationProgress.value).toEqual({ label: '正在下载成片', timeLabel: '阶段开始', at: '2026-11-29T14:21:00+08:00' });
+  services.publication.get.mockResolvedValue({ ...row, status: 'reviewing', accepted_at: '2026-11-29T14:30:00+08:00' });
+  await state.refreshExecution();
+  expect(state.publicationProgress.value).toEqual({ label: '已收到投稿回执，等待平台审核', timeLabel: '开始等待', at: '2026-11-29T14:30:00+08:00' });
 });

@@ -15,7 +15,6 @@ defineEmits(['back'])
 .resource-editor-page :deep(.resource-detail-page__footer) { align-items: center; }
 .resource-editor-page :deep(.resource-detail-page__back:disabled) { cursor: not-allowed; }
 .resource-editor-page :deep(.resource-overlay__body) { max-width: none; margin: 0; }
-.resource-editor-page :deep(.resource-detail-page__footer > .resource-overlay__footer) { display: contents; }
 .resource-editor-page :deep(.t-input), .resource-editor-page :deep(.t-select) { font-weight: 400; }
 .resource-editor-page :deep(.resource-editor-section) { min-width: 0; padding: 24px; border: 1px solid var(--wt-border); border-radius: 8px; background: var(--wt-bg-card); }
 @media (max-width: 680px) { .resource-editor-page :deep(.resource-editor-section) { padding: 20px 16px; } }

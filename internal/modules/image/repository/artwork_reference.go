@@ -15,7 +15,8 @@ func ArtworkFileReferenced(db *gorm.DB, id int64) (bool, error) {
 	return n > 0, err
 }
 func ListArtworkFileReference(db *gorm.DB, sc model.Scope, id int64) ([]model.Reference, error) {
-	q := artworkReferenceQuery(db, id)
+	q := artworkReferenceQuery(db, id).
+		Where("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata_json,'$.preview')), 'false') <> 'true'")
 	if !sc.All {
 		if sc.OwnerID > 0 {
 			q = q.Where("owner_id=?", sc.OwnerID)

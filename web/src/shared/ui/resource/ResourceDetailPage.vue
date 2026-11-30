@@ -39,7 +39,7 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
     <div class="resource-detail-page__content"><slot /></div>
     <footer v-if="returnButton || $slots.footer" ref="footer" :style="footerBounds" class="resource-detail-page__footer" aria-label="页面操作">
       <Button v-if="returnButton" class="resource-detail-page__back" theme="default" variant="outline" :aria-description="backLabel" :disabled="busy" @click="emit('back')">返回</Button>
-      <slot name="footer" />
+      <div v-if="$slots.footer" class="resource-detail-page__actions"><slot name="footer" /></div>
     </footer>
   </section>
 </template>
@@ -53,10 +53,12 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
 .resource-detail-page__content > :deep(.resource-notice) { margin: 0; }
 .resource-detail-page__content :deep(.detail-card) { padding: var(--wt-space-card, 24px); }
 .resource-detail-page__content :deep(.task-detail), .resource-detail-page__content :deep(.batch-detail-layout) { gap: var(--wt-space-block, 16px); }
-.resource-detail-page__footer { position: fixed; left: var(--resource-detail-sidebar-width, 0px); right: 0; bottom: 0; z-index: 20; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 28px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--wt-border); background: var(--wt-bg-card); }
+.resource-detail-page__footer { position: fixed; left: var(--resource-detail-sidebar-width, 0px); right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 28px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--wt-border); background: var(--wt-bg-card); }
+.resource-detail-page__back { flex: none; }
+.resource-detail-page__actions { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .resource-detail-page__footer :deep(.t-button) { height: 36px; font-size: 14px; font-weight: 400; }
 .resource-detail-page__footer :deep(.resource-overlay__footer) { display: contents; }
-.resource-detail-page__footer :deep(.resource-footer-status), .resource-detail-page__footer :deep(.quick-footer-note), .resource-detail-page__footer :deep(.batch-footer-note), .resource-detail-page__footer :deep(.cover-save-status) { order: -1; margin-right: auto; }
+.resource-detail-page__footer :deep(.resource-footer-status), .resource-detail-page__footer :deep(.quick-footer-note), .resource-detail-page__footer :deep(.batch-footer-note), .resource-detail-page__footer :deep(.cover-save-status) { order: -1; margin-inline-end: auto; overflow-wrap: anywhere; }
 .resource-detail-page__footer :deep(.is-danger) { color: var(--wt-danger); background: var(--wt-danger-bg); }
 .resource-detail-page__footer :deep(.is-danger:hover:not(:disabled)) { color: var(--wt-danger); background: var(--wt-danger-bg); }
 @media (max-width: 1100px) { .resource-detail-page__footer { padding-inline: 20px; } }

@@ -17,18 +17,21 @@ const resourcePath = '/api/v1/file-resources/' + 'a'.repeat(64);
 const account = { id: '9', user_id: '1', platform: 'baidu', platform_name: '走查账号', platform_account_id: '123456789', user_name: '运营用户', enabled: true, identification_status: 'identified', browser_profile_id: '8', platform_login_status: 'normal', category_ids: ['1'], team_id: '1' };
 const output = { id: '130', name: '真实接口字段的成片摘要 · 横版', category_id: '1', team_id: '1', platforms: ['baidu'], video: { status: 'ready' }, publish_status: 'unpublished' };
 const cover = { id: '12', name: '走查封面', resource_path: resourcePath, deleted_at: null };
-const task = { id: '3', revision: '2', request_key: 'visual-only', platform: 'baidu', category_id: '1', media_account_id: '9', composite_output_id: '130', platform_account_uid: '123456789', status: 'pending', attempt_count: 0, current_attempt_id: null, authorized_at: null, created_at: '2026-11-18T06:00:00Z', not_before: null, content: { description: '走查内容，核对公共布局与返回后输入保留。', cover_file_id: '12', topics: '#公共规范', declaration: '无需声明', confirmed: true }, resources: { account_name: account.platform_name, account_owner: '运营用户', output_name: output.name, cover_name: cover.name, cover_resource_path: resourcePath } };
+const title = '这是一个特别长的发布标题'.repeat(5);
+const task = { id: '3', operator_id: '1', revision: '2', request_key: 'visual-only', platform: 'baidu', category_id: '1', media_account_id: '9', composite_output_id: '130', platform_account_uid: '123456789', status: 'pending', attempt_count: 0, current_attempt_id: null, authorized_at: null, created_at: '2026-11-18T06:00:00Z', not_before: null, content: { description: title, cover_file_id: '12', topics: '#公共规范', declaration: '无需声明', confirmed: true }, resources: { account_name: account.platform_name, account_owner: '运营用户', output_name: output.name, cover_name: cover.name, cover_resource_path: resourcePath } };
 const checks = [], errors = [], writes = [];
 const check = (name, value) => { assert(value, name); checks.push(name); };
 const style = (locator, properties) => locator.evaluate((node, keys) => Object.fromEntries(keys.map(key => [key, getComputedStyle(node)[key]])), properties);
 try {
  for (const width of (process.env.WT_MEDIA_BROWSER_WIDTH ? [Number(process.env.WT_MEDIA_BROWSER_WIDTH)] : [1440, 390])) {
-  task.status = 'pending'; task.revision = '2'; task.revision = '2';
+  task.status = 'pending'; task.revision = '2';
+  task.current_attempt_id = task.execution_stage = task.accepted_at = null;
   const context = await browser.newContext({ viewport: { width, height: 1000 } });
   // WebKit may leave currentSrc empty when CSP rejects a video before selection.
   await context.addInitScript(() => Object.defineProperty(HTMLMediaElement.prototype, 'currentSrc', { get() { return ''; } }));
   let videoRequests = 0, history = [], candidateFailure = false, candidate131Occupied = false, accountFailure = false;
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(8500);
   await page.route('https://video.visual.invalid/**', route => route.fulfill({ status: 404, body: 'fixture media unavailable' }));
   await page.route('**/api/v1/**', async route => {
    const request = route.request(), url = new URL(request.url()), p = url.pathname;
@@ -38,6 +41,7 @@ try {
    if (p === '/api/v1/auth/me') data = { id: '1', username: 'operator01', nickname: '走查用户', role: 'operator', category_ids: ['1'] };
    else if (p.endsWith('/categories')) data = [{ id: '1', name: '游戏', enabled: true }];
    else if (p.endsWith('/publication')) { check(`${width}: default page size`, url.searchParams.get('page_size') === '10'); data = { items: [task], total: 1, summary: { all: 1, awaiting_human: 0, running: 0, uncertain: 0 } }; }
+   else if (p.endsWith('/platform-rules')) data = { revision: '1', platforms: [{ platform: 'baidu', enabled: true }] };
    else if (p.endsWith('/attempt')) data = history;
    else if (p === '/api/v1/publication/output') {
     if (candidateFailure) return route.fulfill({ status: 503, json: { errcode: 18006, message: '模拟成片占用查询失败', data: null } });
@@ -57,20 +61,21 @@ try {
    }
    else if (p === '/api/v1/compose-outputs/130') data = { output };
    else if (p.endsWith('/compose-outputs')) data = { items: [output], total: 1 };
-   else if (p === '/api/v1/image-asset') data = { items: [{ ...cover, file_id: cover.id, width: 1280, height: 720, size_bytes: 1000, enabled: true, use_as_cover: true }], total: 1 };
+   else if (p === '/api/v1/image-asset') data = { items: [{ ...cover, file_id: cover.id, width: 1280, height: 720, size_bytes: 1000, format: 'png', enabled: true, allow_as_cover: true }], total: 1 };
    else if (p.endsWith('/files')) data = { items: [cover], total: 1 };
    else data = { items: [], total: 0 };
    await route.fulfill({ json: { errcode: 0, message: 'ok', data } });
   });
   await page.goto(base + '/publish');
   await page.getByRole('heading', { name: '发布任务', exact: true }).waitFor();
-  if (width < 600) { await page.locator('.topbar .t-button').first().click(); await page.waitForFunction(() => document.querySelector('.app-aside').getBoundingClientRect().width < 70); }
-  await page.locator('.publication-content strong').waitFor();
+  const titleNode = page.locator('.publication-content strong');
+  await titleNode.waitFor();
+  check(`${width}: title ellipsis and full text on hover`, await titleNode.getAttribute('title') === title && await titleNode.evaluate(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === 'ellipsis' && node.parentElement.clientWidth <= node.closest('td').clientWidth));
   await page.getByRole('button', { name: '走查账号', exact: true }).click();
   const accountSummary = page.getByRole('dialog', { name: '账号信息', exact: true });
   await accountSummary.getByText('走查绑定窗口', { exact: true }).waitFor();
   check(`${width}: account summary shows UID and login`, await accountSummary.getByText('123456789', { exact: true }).isVisible() && await accountSummary.getByText('登录正常', { exact: true }).isVisible());
-  check(`${width}: web explains disabled browser action`, await accountSummary.getByRole('button', { name: '打开浏览器窗口', exact: true }).isDisabled() && await accountSummary.getByText('请在起飞桌面端打开浏览器窗口', { exact: true }).isVisible());
+  check(`${width}: web explains disabled browser action`, await accountSummary.getByRole('button', { name: '打开窗口', exact: true }).count() === 0 && await accountSummary.getByText('请在起飞桌面端操作浏览器窗口', { exact: true }).isVisible());
   await page.screenshot({ path: path.join(evidence, `${width}-account-summary.png`), fullPage: true });
   await accountSummary.getByRole('button', { name: '关闭', exact: true }).click(); await accountSummary.waitFor({ state: 'hidden' });
   const h = await style(page.locator('.resource-page-header h1'), ['fontSize', 'fontWeight']);
@@ -85,6 +90,14 @@ try {
     const footer = node.getBoundingClientRect(), aside = document.querySelector('.app-aside').getBoundingClientRect();
     return { left: footer.left, sidebarRight: aside.right, bottom: footer.bottom, viewportHeight: innerHeight };
   });
+  const checkFooter = async () => page.locator('footer[aria-label="页面操作"]').evaluate(footer => {
+    const returned = footer.querySelector('.resource-detail-page__back').getBoundingClientRect();
+    const button = footer.querySelector('.resource-detail-page__actions button:last-of-type');
+    const bounds = footer.getBoundingClientRect(), style = getComputedStyle(footer);
+    return Math.abs(returned.left - bounds.left - parseFloat(style.paddingLeft)) < 1
+      && (!button || Math.abs(bounds.right - button.getBoundingClientRect().right - parseFloat(style.paddingRight)) < 1);
+  });
+  check(`${width}: create footer back left, actions right`, await checkFooter());
   const expanded = await footerBoundary();
   check(`${width}: page footer never covers sidebar`, expanded.left >= expanded.sidebarRight - 1);
   if (width > 600) {
@@ -115,7 +128,7 @@ try {
   accountFailure = true;
   await page.getByRole('button', { name: '查看账号信息', exact: true }).click();
   await accountSummary.getByText('账号信息暂时不可读', { exact: true }).waitFor();
-  check(`${width}: failed account read disables opening`, await accountSummary.getByRole('button', { name: '打开浏览器窗口', exact: true }).isDisabled());
+  check(`${width}: failed account read disables opening`, await accountSummary.getByRole('button', { name: '打开窗口', exact: true }).count() === 0);
   accountFailure = false;
   await accountSummary.getByRole('button', { name: '重新读取', exact: true }).click();
   await accountSummary.getByText('走查绑定窗口', { exact: true }).waitFor();
@@ -153,9 +166,17 @@ try {
   await accountSummary.getByRole('button', { name: '关闭', exact: true }).click(); await accountSummary.waitFor({ state: 'hidden' });
   check(`${width}: account summary returns to task detail`, await page.getByRole('heading', { name: '发布任务详情', exact: true }).isVisible());
   check(`${width}: detail only returns to list`, await page.locator('.resource-detail-page__footer button').allTextContents().then(labels => labels.length === 1 && labels[0].trim() === '返回'));
-  check(`${width}: no invented refresh action`, await page.getByRole('button', { name: '刷新进展', exact: true }).count() === 0);
+  check(`${width}: detail with no business actions has return on the left`, await checkFooter());
+  check(`${width}: progress refreshes automatically without a manual button`, await page.getByRole('button', { name: '刷新执行进度', exact: true }).count() === 0);
   check(`${width}: shared detail fields`, await page.locator('.resource-descriptions').count() === 3);
-  if (width < 600) check(`${width}: compact fields preserve readable value width`, await page.locator('.resource-descriptions .t-descriptions__content').first().evaluate(node => node.getBoundingClientRect().width >= 160));
+  if (width < 600) {
+   const compact = page.locator('.resource-descriptions').first();
+   const bounds = await compact.evaluate(node => {
+    const value = node.querySelector('.t-descriptions__content');
+    return { section: node.getBoundingClientRect().width, value: value.getBoundingClientRect().width, columns: node.dataset.columns };
+   });
+   check(`${width}: compact fields stay in one column`, bounds.columns === '1' && bounds.value > bounds.section / 2);
+  }
   await page.locator('.content-area').evaluate(node => { node.scrollTop = 0; });
   await page.screenshot({ path: path.join(evidence, `${width}-detail.png`), fullPage: true });
   await page.getByRole('button', { name: '预览最终发布封面', exact: true }).click();
@@ -260,14 +281,26 @@ try {
   }
   await page.getByRole('button', { name: '返回', exact: true }).click();
   task.status = 'running';
-  history = [{ ...history[1], status: 'running', result_status: null, finished_at: null, stage: 'preparing' }];
+  history = [{ ...history[1], status: 'running', result_status: null, finished_at: null, stage: 'preparing',
+    steps: [{ at: task.created_at, report: { activity: 'download_video' } }] }];
+  task.current_attempt_id = history[0].id;
+  task.execution_stage = 'preparing';
   await page.getByRole('button', { name: '查询', exact: true }).click();
   await page.locator('tbody .resource-status-badge').filter({ hasText: /^执行中$/ }).waitFor();
   await page.getByRole('button', { name: '详情', exact: true }).click();
   await page.getByRole('button', { name: '查看第 2 次执行详情', exact: true }).click();
   const liveDrawer = page.getByRole('button', { name: '关闭执行详情', exact: true });
   await liveDrawer.waitFor();
+  await liveDrawer.click(); await liveDrawer.waitFor({ state: 'hidden' });
+  const liveProgress = page.locator('.publication-progress');
+  await liveProgress.getByText('正在下载成片', { exact: true }).waitFor();
+  check(`${width}: current activity and start time occupy the same row`, await liveProgress.locator(':scope > div').evaluateAll(nodes =>
+    nodes.length === 2 && nodes[0].offsetTop === nodes[1].offsetTop && nodes[0].offsetLeft < nodes[1].offsetLeft));
+  await liveProgress.screenshot({ path: path.join(evidence, `${width}-live-progress.png`) });
+  await page.getByRole('button', { name: '查看第 2 次执行详情', exact: true }).click();
+  await liveDrawer.waitFor();
   task.status = 'reviewing';
+  task.accepted_at = '2026-11-18T06:00:01Z';
   history = [{ ...history[0], status: 'completed', result_status: 'reviewing', finished_at: task.created_at, stage: 'finished' }];
   await page.locator('.publication-attempt-detail .resource-status-badge').filter({ hasText: /^平台审核中$/ }).waitFor();
   check(`${width}: executing detail and open attempt drawer refresh automatically`, await liveDrawer.isVisible());

@@ -1,14 +1,16 @@
 <script setup>
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatBytes,formatDurationMs } from '../../../shared/utils/units.js'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
 import { settingFields,platformText } from '../strategySettings.js'
 import { outputTitle,outputVideoState } from '../outputManagement.js'
-const props=defineProps({detail:Object,previewUrl:{type:String,default:''},previewLoading:Boolean,templates:{type:Array,default:()=>[]},linkable:Boolean,management:Boolean,title:String,triggerType:String,taskName:String,downloadState:{type:Object,default:()=>({})},tabs:Array,tab:String})
+const props=defineProps({detail:Object,previewUrl:{type:String,default:''},previewLoading:Boolean,inlineVideo:Boolean,templates:{type:Array,default:()=>[]},linkable:Boolean,management:Boolean,title:String,triggerType:String,taskName:String,downloadState:{type:Object,default:()=>({})},tabs:Array,tab:String})
 const emit=defineEmits(['update:tab','retry-preview','open-material','open-strategy','open-task','open-batch','open-folder','open-file'])
+const playbackFailed=ref(false)
+watch(()=>props.previewUrl,()=>{playbackFailed.value=false})
 const task=computed(()=>props.detail?.trace?.compose_task||{})
 const video=computed(()=>outputVideoState(props.detail?.output,props.downloadState))
 const fields=computed(()=>{
@@ -36,7 +38,13 @@ const publicationLabel=value=>({unarranged:'未安排',scheduled:'已安排',pub
    <strong v-else :title="video.reason">{{ detail.output.file_name || '文件名未记录' }}</strong>
    <div class="output-detail__metadata"><span>时长 {{ metadata[0] }}</span><span>分辨率 {{ metadata[1] }}</span><span>文件大小 {{ metadata[2] }}</span></div>
    <p v-if="!previewUrl && downloadState.key!=='downloaded'" class="output-detail__hint">{{ video.reason || '视频地址尚未核验' }} <t-link theme="primary" :disabled="previewLoading" @click="emit('retry-preview')">重新核验</t-link></p>
-  </div></ResourceSection>
+  </div>
+   <video v-if="inlineVideo && previewUrl && !playbackFailed" class="output-detail__video"
+    :src="previewUrl" controls preload="metadata" aria-label="成片预览" @error="playbackFailed=true" />
+   <p v-if="inlineVideo && playbackFailed" class="output-detail__hint" role="alert">
+    成片预览加载失败 <t-link theme="primary" :disabled="previewLoading" @click="emit('retry-preview')">重试预览</t-link>
+   </p>
+  </ResourceSection>
   <ResourceSection title="制作来源"><ResourceDescriptions>
    <t-descriptions-item label="来源素材" :span="2"><t-link v-if="linkable && detail.trace?.material?.id" theme="primary" @click="emit('open-material',detail.trace.material.id)">{{ detail.trace.material.title || `素材 ${detail.trace.material.id}` }}</t-link><strong v-else>{{ detail.trace?.material?.title || '—' }}</strong></t-descriptions-item>
    <t-descriptions-item label="合成策略"><t-link v-if="linkable && detail.trace?.strategy?.id" theme="primary" @click="emit('open-strategy',detail.trace.strategy.id)">{{ detail.trace.strategy.name || detail.trace.strategy.id }}</t-link><strong v-else>{{ detail.trace?.strategy?.name || '—' }}</strong></t-descriptions-item>
@@ -53,6 +61,7 @@ const publicationLabel=value=>({unarranged:'未安排',scheduled:'已安排',pub
 .output-detail :deep(.resource-section) { margin-top:0; }
 .output-detail strong { font-weight:400;overflow-wrap:anywhere; }
 .output-detail__file { display:grid;grid-template-columns:112px minmax(0,1fr);align-items:start;gap:8px 0;font-size:14px;line-height:24px; }
+.output-detail__video { display:block;width:100%;max-height:50vh;margin-top:16px;background:var(--wt-bg-page); }
 .output-detail__label { color:var(--wt-text-tertiary); }
 .output-detail__file-link { color:var(--wt-primary);text-decoration:none;overflow-wrap:anywhere; }
 .output-detail__file-link:hover { text-decoration:underline; }

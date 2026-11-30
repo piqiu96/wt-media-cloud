@@ -16,6 +16,10 @@ describe('output asset detail',()=>{
   expect(html).toContain('href="https://media.test/real.mp4"');expect(html).toContain('原素材-42.mp4');expect(html).toContain('target="_blank"')
   expect(html).toContain('12.5');expect(html).toContain('720 × 1280');expect(html).toContain('2.0 KB')
  })
+ it('renders a player when opened from a publication task',async()=>{
+  const html=await render({detail,inlineVideo:true,previewUrl:'https://media.test/real.mp4'})
+  expect(html).toMatch(/<video[^>]+src="https:\/\/media.test\/real.mp4"[^>]+controls/)
+ })
  it('uses original final parameters and exact schema, never current strategy defaults or signed guide URL',async()=>{
   const html=await render({detail,linkable:true,templates:[{code:'insert',version:99,schema:{properties:{wrong:{title:'错误新版默认'}}}}]})
   for(const value of ['插入秒数','3 秒','原设置','30','252','已配置（固定）'])expect(html).toContain(value)

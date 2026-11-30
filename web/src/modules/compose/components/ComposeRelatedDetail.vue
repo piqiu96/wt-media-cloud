@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
 import { createComposeClient } from '../../../shared/api/compose.js'
@@ -13,7 +13,7 @@ import ComposeOutputDetail from './ComposeOutputDetail.vue'
 import MaterialDetailDrawer from '../../materials/MaterialDetailDrawer.vue'
 // Each association owns its instance and draft-free state. Returning to an ancestor
 // closes its descendants rather than changing an object hidden under another layer.
-const props=defineProps({visible:Boolean,kind:String,entityId:Number,canRetry:Boolean,ancestors:{type:Array,default:()=>[]}})
+const props=defineProps({visible:Boolean,kind:String,entityId:[Number,String],canRetry:Boolean,outputDialog:Boolean,ancestors:{type:Array,default:()=>[]}})
 const emit=defineEmits(['update:visible','back'])
 const client=createComposeClient(),materials=createMaterialsClient()
 const child=ref(null),row=ref(null),loading=ref(false),error=ref(''),templates=ref([]),teams=ref([]),categories=ref([]),videoUrl=ref('')
@@ -46,17 +46,18 @@ async function load(){
   }
  }catch(e){if(request===sequence)error.value=e?.message||'读取详情失败'}finally{if(request===sequence)loading.value=false}
 }
+onBeforeUnmount(()=>{++sequence})
 watch(()=>[props.visible,props.kind,props.entityId],()=>{++sequence;child.value=null;if(props.visible)load()},{immediate:true})
 </script>
 <template>
  <ComposeTaskDetailDrawer v-if="kind==='task'" :visible="visible" :task-id="entityId" :can-retry="canRetry" @update:visible="close" @material="open('material',$event)" @strategy="open('strategy',$event)" @output="open('output',$event)" @batch="open('batch',$event)" />
  <ComposeTaskBatchDetail v-else-if="kind==='batch'" :visible="visible" :batch-id="entityId" :can-retry="canRetry" @update:visible="close" @task="open('task',$event.id)" />
  <MaterialDetailDrawer v-else-if="kind==='material'" :visible="visible" :material="row" :loading="loading" :error="error" @retry="load" :categories="categories" mode="readonly" :show-page-link="false" @update:visible="close" />
- <ResourceOverlay v-else kind="drawer" :visible="visible" :title="title" :width="kind==='strategy'?960:800" :footer="false" @close="close">
+ <ResourceOverlay v-else :kind="kind==='output' && outputDialog ? 'dialog' : 'drawer'" :visible="visible" :title="title" :width="kind==='strategy'?960:800" :footer="false" @close="close">
   <FeedbackAlert v-if="error" theme="error" :message="error" /><t-button v-if="error" variant="text" @click="load">重试</t-button>
   <t-loading :loading="loading">
    <ComposeStrategySummary v-if="kind==='strategy'&&row" :strategy="row" :templates="templates" :team="teams.find(item=>item.id===row.team_id)?.name" :category="categories.find(item=>item.id===row.category_id)?.name" />
-   <ComposeOutputDetail v-if="kind==='output'&&row" :detail="row" :preview-url="videoUrl" management linkable @open-material="open('material',$event)" @open-strategy="open('strategy',$event)" @open-task="open('task',$event)" @open-batch="open('batch',$event)" />
+   <ComposeOutputDetail v-if="kind==='output'&&row" :detail="row" :preview-url="videoUrl" :preview-loading="loading" :inline-video="outputDialog" management linkable @retry-preview="load" @open-material="open('material',$event)" @open-strategy="open('strategy',$event)" @open-task="open('task',$event)" @open-batch="open('batch',$event)" />
   </t-loading>
  </ResourceOverlay>
  <ComposeRelatedDetail v-if="child" :key="child.key" :visible="visible" :kind="child.kind" :entity-id="child.id" :ancestors="path" :can-retry="canRetry" @update:visible="child=null" @back="back" />

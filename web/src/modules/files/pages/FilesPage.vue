@@ -245,7 +245,9 @@ onMounted(load)
         </ResourceFilterBar>
         <div class="table-scroll-wrap resource-data-table"><t-table class="wt-resource-table" :data="items" :columns="columns" row-key="id" :loading="loading" :scroll="tableScroll" size="small" hover>
           <template #empty><t-empty :description="error ? '暂无法加载文件' : hasAppliedFilters ? '未找到符合条件的文件' : '暂无文件'">
-            <template #action><t-button v-if="!error" variant="outline" @click="hasAppliedFilters ? reset() : openUpload()">{{ hasAppliedFilters ? '重置' : createLabel }}</t-button></template>
+            <template v-if="!error && (hasAppliedFilters || videoLibrary)" #action>
+              <t-button variant="outline" @click="hasAppliedFilters ? reset() : openUpload()">{{ hasAppliedFilters ? '重置' : createLabel }}</t-button>
+            </template>
           </t-empty></template>
           <template #filename="{row}"><span class="file-name-cell"><FileThumbnail v-if="row.type === 'image' && !row.deleted_at" :id="row.id" :sha256="row.sha256" /><span class="file-name-cell__text" :title="row.filename">{{ row.filename }}</span><t-button v-if="!row.deleted_at && row.public_url" size="small" variant="text" class="file-copy" title="复制文件链接" :aria-label="`复制文件链接：${row.filename}`" @click="copy(row)"><CopyIcon /></t-button></span></template>
           <template #type="{row}"><t-tag variant="light">{{ row.type === 'video' ? '视频' : '图片' }}</t-tag></template>
@@ -368,7 +370,6 @@ onMounted(load)
 .files-directory__item--child[aria-current] {
   color: var(--wt-primary);
   background: var(--td-brand-color-light);
-  box-shadow: inset 2px 0 var(--wt-primary);
   font-weight: 600;
 }
 .files-directory__toggle:focus-visible,

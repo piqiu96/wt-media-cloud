@@ -19,6 +19,8 @@ import MediaPreview from "../../../shared/ui/media/MediaPreview.vue";
 import { platformLabel } from "../../../shared/utils/platforms.js";
 import ResourceEditorPage from "../../../shared/ui/resource/ResourceEditorPage.vue";
 import ResourceDetailPage from "../../../shared/ui/resource/ResourceDetailPage.vue";
+import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
+import ComposeRelatedDetail from "../../compose/components/ComposeRelatedDetail.vue";
 import PublicationTaskActions from "../components/PublicationTaskActions.vue";
 import { batchTaskReturn } from "../batchExecution.js";
 import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
@@ -55,11 +57,12 @@ import PublishingCoverCrop from "../components/PublishingCoverCrop.vue";
 import { emptyCoverConfig, coverConfigFromReference, coverReference, coverMatchesRatio, coverMatchesProfile } from "../coverPreparation.js";
 import PublishingExecutionHistory from "../components/PublishingExecutionHistory.vue";
 import PublishingTaskLog from "../components/PublishingTaskLog.vue";
-import { executionPhase } from "../executionPresentation.js";
+import { currentPublicationProgress } from "../executionPresentation.js";
 import PublishingResourcePicker from "../components/PublishingResourcePicker.vue";
 import PublishingRecoveryDialog from "../components/PublishingRecoveryDialog.vue";
 import PublishingTerminationDialog from "../components/PublishingTerminationDialog.vue";
 import AccountSummaryDialog from "../../accounts/components/AccountSummaryDialog.vue";
+import WorkPreviewDialog from "../../work/components/WorkPreviewDialog.vue";
 const client = createPublicationClient(),
   compose = createComposeClient(),
   accounts = createMediaAccountClient(),
@@ -95,6 +98,16 @@ const attempts = ref([]);
 const executionHistoryError = ref("");
 const refreshInFlight = ref(false);
 const accountSummaryVisible = ref(false), accountSummaryId = ref("");
+const workPreviewId = ref("");
+function viewWork(id) {
+  if (id) workPreviewId.value = String(id);
+}
+function openWorkDetail() {
+  const id = workPreviewId.value;
+  if (!id) return;
+  workPreviewId.value = "";
+  return router.push({ path: "/work", query: { work_id: id } });
+}
 function viewAccount(id) {
   if (!id) return;
   accountSummaryId.value = String(id);
@@ -233,15 +246,18 @@ function previewImage(path, label, originalReclaimed = false) {
 }
 const source = ref(false),
   detailReturn = ref("list");
-const columns = [
+const editingFromDetail = computed(() => !!editing.value && detail.value?.id === editing.value.id);
+const outputDetailVisible = ref(false);
+watch([view, () => detail.value?.id], () => { outputDetailVisible.value = false; });
+const columns = computed(() => [
   { colKey: "id", title: "任务 ID", width: 80 },
   { colKey: "content", title: "发布内容", width: 280 },
   { colKey: "platform", title: "平台 / 类目", width: 120 },
   { colKey: "account", title: "发布账号", width: 180 },
   { colKey: "status", title: "状态", width: 120 },
   { colKey: "created_at", title: "创建时间", width: 170 },
-  { colKey: "op", title: "操作", width: opColumnWidth(["执行", "编辑", "终止", "详情"], { variant: "text", primary: true }), fixed: "right" },
-];
+  { colKey: "op", title: "操作", width: taskOperationWidth.value, fixed: "right" },
+]);
 watch(view, async (next, previous) => {
   const container = pageRoot.value?.closest(".content-area");
   if (previous === "list") listScroll = container?.scrollTop || 0;
@@ -259,6 +275,7 @@ const dirty = computed(
       baseline.value,
 );
 const statusLabel = (v) => publicationStatuses[v] || v;
+const bilibiliVisibilityLabels = { public: "公开可见", private: "仅自己可见" };
 const categoryName = (id) =>
   categories.value.find((c) => String(c.id) === String(id))?.name || "—";
 const emptyForm = (platform = 'baidu') => ({
@@ -616,6 +633,8 @@ function taskCan(task, action, legacy) {
 const manualCheckRunning = task => task?.status === PublicationStatus.Reviewing && !!task.manual_check_requested_at;
 const checkRetryAvailable = task => task?.status === PublicationStatus.Reviewing && task.check_retry_available === true;
 const displayStatus = task => manualCheckRunning(task) ? PublicationStatus.Running : task.status;
+const publicationProgress = computed(() => currentPublicationProgress(detail.value,
+  attempts.value.find(attempt => attempt.id === detail.value?.current_attempt_id)));
 function taskActions(task, linkedDetail = false) {
   const actions = [];
   function add(key, label, show, { reason = "", primary = false, danger = false } = {}) {
@@ -644,10 +663,27 @@ function taskActions(task, linkedDetail = false) {
   }
   return actions;
 }
+const taskOperationWidth = computed(() => {
+  const failedWidth = opColumnWidth(["重试", "编辑", "放弃", "复制", "详情"], { variant: "text", primary: true });
+  return rows.value.reduce((width, row) => {
+    const actions = taskActions(row);
+    const primaryCount = actions.filter(action => action.primary).length;
+    const baseWidth = opColumnWidth(actions.map(action => action.label), {
+      variant: "text",
+      primary: primaryCount > 0,
+    });
+    // The width helper includes the wider padding for one primary action.
+    return Math.max(width, baseWidth + Math.max(0, primaryCount - 1) * 12);
+  }, failedWidth);
+});
+
 function detailTaskActions(task) {
-  if (detailReturn.value === "batch") return taskActions(task, true);
-  if (task.status !== PublicationStatus.Failed || !editable(task)) return [];
-  return taskActions(task, true).filter(action => action.key === "edit" || action.key === "retry");
+  if (detailReturn.value !== "batch" && (task.status !== PublicationStatus.Failed || !editable(task))) return [];
+  const actions = taskActions(task, true);
+  const footerActions = detailReturn.value === "batch"
+    ? actions
+    : actions.filter(action => action.key === "edit" || action.key === "retry");
+  return footerActions.sort((left, right) => Number(left.primary) - Number(right.primary));
 }
 
 function runTaskAction(key, task) {
@@ -660,7 +696,7 @@ function runTaskAction(key, task) {
     case "edit": return edit(task);
     case "cancel": return openTermination(task, "cancel");
     case "abandon": return openTermination(task, "abandon");
-    case "work": return router.push({ path: "/work", query: { work_id: task.work_id } });
+    case "work": return viewWork(task.work_id);
     case "copy": return copyTask(task);
     case "detail": detailReturn.value = "list"; return openDetail(task);
   }
@@ -677,7 +713,7 @@ async function requestManualCheck(task) {
     await client.recheck(task.id, { expected_revision: task.revision });
     if (!disposed) await refreshActionResult();
   } catch (e) {
-    if (!disposed) error.value = e.message;
+    if (!disposed) feedback.toast.error(e.message || "人工检验未能发起，请核对任务状态后再试");
   } finally {
     busy.value = false;
   }
@@ -1147,8 +1183,12 @@ async function canLeave() {
 async function back() {
   if (busy.value) return;
   if (view.value === "form" && !(await canLeave())) return;
+  if (view.value === "form" && editingFromDetail.value) {
+    view.value = "detail";
+    await refreshExecution({ manual: true });
+    return;
+  }
   if (detailReturn.value === "batch") {
-    if (view.value === "form" && editing.value) return openDetail(editing.value);
     const destination = batchTaskReturn(route.query);
     if (destination) return router.push(destination);
   }
@@ -1317,7 +1357,7 @@ onMounted(async () => {
                   class="publication-thumbnail"
                 />
                 <div class="publication-content">
-                  <strong>{{ publicationTitle(row.platform,row.content) }}</strong
+                  <strong :title="publicationTitle(row.platform, row.content)">{{ publicationTitle(row.platform, row.content) }}</strong
                   ><small>成片 {{ row.composite_output_id }}</small>
                 </div>
               </div></template
@@ -1361,7 +1401,7 @@ onMounted(async () => {
       v-else-if="view === 'form'"
       :title="editing ? '编辑发布内容' : '快速发布'"
       :busy="busy"
-      :back-label="source ? '返回成片管理' : '返回发布任务列表'"
+      :back-label="editingFromDetail ? '返回发布任务详情' : source ? '返回成片管理' : '返回发布任务列表'"
       @back="back"
     >
       <FeedbackAlert v-if="formError && (!validationField || form?.platform === 'bilibili')" theme="error" :message="formError" />
@@ -1521,9 +1561,14 @@ onMounted(async () => {
           <t-descriptions-item label="真实 UID">{{ detail.platform_account_uid }}</t-descriptions-item>
           <t-descriptions-item v-if="detail.last_checked_at" label="最近核验">{{formatDateTime(detail.last_checked_at)}}</t-descriptions-item>
           <t-descriptions-item v-if="detail.platform_submission_id" label="投稿回执 ID">{{detail.platform_submission_id}}</t-descriptions-item>
-          <t-descriptions-item v-if="detail.work_id" label="关联作品"><t-button variant="text" @click="router.push({path:'/work',query:{work_id:detail.work_id}})">作品 {{detail.work_id}}</t-button></t-descriptions-item>
+          <t-descriptions-item v-if="detail.work_id" label="关联作品"><t-button variant="text" @click="viewWork(detail.work_id)">作品 {{detail.work_id}}</t-button></t-descriptions-item>
           <t-descriptions-item v-if="detail.published_at" label="平台实际发布时间">{{formatDateTime(detail.published_at)}}</t-descriptions-item>
-          <t-descriptions-item label="成片" full>{{ detail.resources.output_name || detail.composite_output_id }}</t-descriptions-item>
+          <t-descriptions-item label="成片" full>
+            <ResourceNameLink v-if="detail.composite_output_id" @click="outputDetailVisible = true">
+              {{ detail.resources.output_name || detail.composite_output_id }}
+            </ResourceNameLink>
+            <span v-else>—</span>
+          </t-descriptions-item>
         </ResourceDescriptions>
       </ResourceSection></ResourceCard>
       <ResourceCard class="detail-card"><ResourceSection title="发布内容">
@@ -1541,7 +1586,7 @@ onMounted(async () => {
           <t-descriptions-item v-if="detail.platform === 'bilibili'" label="简介" full>{{detail.content.description || '—'}}</t-descriptions-item>
           <t-descriptions-item v-if="detail.platform === 'bilibili'" label="分区">{{detail.content.bilibili?.partition_name}}</t-descriptions-item>
           <t-descriptions-item v-if="detail.platform === 'bilibili'" label="标签">{{detail.content.bilibili?.tags?.join('，')}}</t-descriptions-item>
-          <t-descriptions-item v-if="detail.platform === 'bilibili'" label="可见范围">{{detail.content.bilibili?.visibility === 'public' ? '公开可见' : '仅自己可见'}}</t-descriptions-item>
+          <t-descriptions-item v-if="detail.platform === 'bilibili'" label="可见范围">{{ bilibiliVisibilityLabels[detail.content.bilibili?.visibility] || '—' }}</t-descriptions-item>
         </ResourceDescriptions>
       </ResourceSection></ResourceCard>
       <ResourceCard class="detail-card"><ResourceSection title="发布设置">
@@ -1553,21 +1598,24 @@ onMounted(async () => {
         </ResourceDescriptions>
       </ResourceSection></ResourceCard>
       <ResourceCard class="detail-card"><ResourceSection title="发布进度">
-        <template #title-extra>
-          <t-button size="small" variant="text" :loading="refreshInFlight" :disabled="busy || loading" @click="refreshExecution({ manual: true })">刷新执行进度</t-button>
-        </template>
-        <ResourceDescriptions>
-          <t-descriptions-item label="当前阶段">{{ manualCheckRunning(detail) ? '原稿核验' : detail.execution_stage && detail.status === PublicationStatus.Running ? executionPhase(detail.execution_stage) : publicationStatuses[detail.status] || detail.status }}</t-descriptions-item>
-          <t-descriptions-item label="最近更新">{{ formatDateTime(detail.updated_at) }}</t-descriptions-item>
-          <t-descriptions-item v-if="detail.last_check_message && detail.status !== PublicationStatus.Published" label="核验进度" full>{{ detail.last_check_message }}</t-descriptions-item>
-        </ResourceDescriptions>
+        <dl v-if="publicationProgress" class="publication-progress">
+          <div><dt>当前阶段</dt><dd>{{ publicationProgress.label }}</dd></div>
+          <div v-if="publicationProgress.at"><dt>{{ publicationProgress.timeLabel }}</dt><dd>{{ formatDateTime(publicationProgress.at) }}</dd></div>
+        </dl>
         <FeedbackAlert v-if="detail.execution_block?.message" theme="info" :message="detail.execution_block.message" />
         <FeedbackAlert v-if="executionHistoryError" theme="warning" :message="'执行记录更新失败：' + executionHistoryError" />
         <PublishingExecutionHistory v-if="!executionHistoryError || attempts.length" :task="detail" :attempts="attempts" />
       </ResourceSection></ResourceCard>
       <PublishingTaskLog v-if="nativePublicationDesktop() && ownsTask(detail)" :task-id="String(detail.id)" :user-id="String(currentUser.id)" />
+      <ComposeRelatedDetail v-if="outputDetailVisible" v-model:visible="outputDetailVisible"
+        kind="output" :entity-id="detail.composite_output_id" output-dialog />
       <template #footer>
-        <PublicationTaskActions :actions="detailTaskActions(detail)" @action="runTaskAction($event, detail)" />
+        <t-button v-for="action in detailTaskActions(detail)" :key="action.key"
+          :theme="action.danger ? 'danger' : action.primary ? 'primary' : 'default'"
+          :variant="action.primary && !action.danger ? 'base' : 'outline'"
+          :class="{ 'is-primary': action.primary, 'is-danger': action.danger }"
+          :disabled="action.disabled" :title="action.reason || undefined"
+          @click="runTaskAction(action.key, detail)">{{ action.label }}</t-button>
       </template>
     </ResourceDetailPage>
     <ResourceOverlay :visible="videoVisible" title="成片预览" :width="960" :footer="!!videoError" form-actions @update:visible="closeVideo">
@@ -1603,9 +1651,14 @@ onMounted(async () => {
       @close="cropSource = null" @saved="useCroppedPortrait"
     />
     <AccountSummaryDialog v-model:visible="accountSummaryVisible" :account-id="accountSummaryId" />
+    <WorkPreviewDialog :work-id="workPreviewId" @close="workPreviewId = ''" @open-detail="openWorkDetail" />
   </div>
 </template>
 <style scoped>
+.publication-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0 0 12px; }
+.publication-progress > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.publication-progress dt { color: var(--wt-text-tertiary); font-size: 13px; }
+.publication-progress dd { margin: 0; color: var(--wt-text-primary); font-size: 14px; overflow-wrap: anywhere; }
 .publication-draft-help { margin-right: auto; color: var(--wt-text-secondary); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
 @media (max-width: 680px) { .publication-draft-help { flex-basis: 100%; } }
 .publication-content-cell {
@@ -1615,6 +1668,7 @@ onMounted(async () => {
   min-width: 0;
 }
 .publication-thumbnail {
+  flex: none;
   width: 64px;
   height: 48px;
   object-fit: contain;
@@ -1716,6 +1770,7 @@ onMounted(async () => {
 .publication-cover-summary > span { overflow-wrap: anywhere; }
 .publishing-page .pagination-bar { border-top: 1px solid var(--wt-border); padding: 0; }
 .publication-content {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1734,6 +1789,8 @@ onMounted(async () => {
   white-space: pre-wrap;
 }
 @media (max-width: 720px) {
+  .publishing-page :deep(.t-table__cell--fixed-right) { position: static; }
+  .publishing-page :deep(.t-table__cell--fixed-right-first::after) { display: none; }
   .quick-resource-grid,
   .quick-resource-grid.two {
     grid-template-columns: 1fr;

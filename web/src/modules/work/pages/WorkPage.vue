@@ -36,6 +36,7 @@ import { feedback } from "../../../shared/ui/feedback/index.js";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import MediaPreview from "../../../shared/ui/media/MediaPreview.vue";
 import AccountSummaryDialog from "../../accounts/components/AccountSummaryDialog.vue";
+import { publicWorkURL } from "../publicWorkURL.js";
 const client = createWorkClient(),
   compose = createComposeClient(),
   accounts = createMediaAccountClient(),
@@ -209,8 +210,9 @@ const columns = [
   {
     colKey: "op",
     title: "操作",
-    width: opColumnWidth(["详情", "刷新指标", "打开作品", "原任务"], {
+    width: opColumnWidth(["详情", "刷新指标"], {
       variant: "text",
+      loading: true,
     }),
     fixed: "right",
   },
@@ -345,13 +347,7 @@ function previewCover(row) {
   preview.value = true;
 }
 function publicURL(row) {
-  try {
-    const u = new URL(row.work_url);
-    if (u.protocol !== "https:" || u.username || u.password) return "";
-    return u.href;
-  } catch {
-    return "";
-  }
+  return publicWorkURL(row.work_url);
 }
 watch(
   () => route.query.work_id,
@@ -504,9 +500,15 @@ onMounted(() => {
                 @click="previewCover(row)"
               >
                 <FileThumbnail :id="row.id" :load-thumbnail="client.readThumbnail" :preferred-src="row.platform_cover_url" /></button
-              ><ResourceNameLink @click="openDetail(row)">{{
-                row.title
-              }}</ResourceNameLink>
+              >
+              <ResourceNameLink
+                v-if="publicURL(row)"
+                as="a"
+                :href="publicURL(row)"
+                target="_blank"
+                rel="noopener noreferrer"
+              >{{ row.title }}</ResourceNameLink>
+              <span v-else>{{ row.title }}</span>
             </div></template
           >
           <template #platform="{ row }">{{
@@ -566,16 +568,6 @@ onMounted(() => {
                 :loading="refreshing.includes(String(row.id))"
                 @click="refreshMetrics(row)"
                 >刷新指标</t-button
-              ><t-button
-                v-if="publicURL(row)"
-                variant="text"
-                size="small"
-                :href="publicURL(row)"
-                target="_blank"
-                rel="noopener noreferrer"
-                >打开作品</t-button
-              ><t-button variant="text" size="small" @click="sourceTask(row)"
-                >原任务</t-button
               ></ResourceRowActions
             ></template
           >

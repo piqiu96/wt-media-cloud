@@ -395,9 +395,16 @@ onMounted(() => {
                   @click="openDetail(row)"
                 >
                   <FileThumbnail :id="row.id" asset /></button
-                ><ResourceNameLink @click="openDetail(row)">{{
-                  row.name
-                }}</ResourceNameLink>
+                >
+                <ResourceNameLink
+                  v-if="row.resource_path"
+                  as="a"
+                  :href="files.resourceURL(row)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ row.name }}</ResourceNameLink
+                >
+                <span v-else>{{ row.name }}</span>
               </div></template
             >
             <template #category="{ row }">{{

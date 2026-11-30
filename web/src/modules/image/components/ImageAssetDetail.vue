@@ -13,6 +13,18 @@ const props = defineProps({
   references: { type: Array, default: () => [] },
 });
 defineEmits(["close", "retry"]);
+const referenceLabels = {
+  cover_template: "封面模板",
+  publication: "发布任务",
+  publication_batch: "发布批次",
+  composite_output: "成片封面",
+  cover: "合成封面文件",
+  publication_attempt: "发布执行记录",
+};
+const usage = computed(() => Object.entries(referenceLabels).flatMap(([kind, label]) => {
+  const ids = [...new Set(props.references.filter(reference => reference.kind === kind).map(reference => reference.id))];
+  return ids.length ? [{ kind, label, ids }] : [];
+}));
 const fileSize = computed(() => {
   const n = Number(props.image?.size);
   return n > 0
@@ -80,25 +92,15 @@ const fileSize = computed(() => {
           }}</t-descriptions-item>
         </ResourceDescriptions>
       </ResourceSection>
-      <ResourceSection title="引用记录"><template #title-extra><span class="reference-count">{{ references.length }}</span></template>
+      <ResourceSection title="使用情况">
         <t-loading v-if="loading" />
-        <ul v-else-if="references.length" class="image-reference-list">
-          <li v-for="r in references" :key="r.kind + r.id">
-            <span
-              >{{
-                {
-                  publication: "发布任务",
-                  publication_attempt: "执行记录",
-                  composite_output: "成片缩略图",
- cover: "模板成品",
-                  cover_template: "封面模板",
-                }[r.kind] || r.kind
-              }}
-              {{ r.id }}</span
-            >
-          </li>
-        </ul>
-        <ResourceEmptyState v-else-if="!error" title="暂无可查看的引用" />
+        <dl v-else-if="usage.length" class="image-reference-list">
+          <div v-for="item in usage" :key="item.kind">
+            <dt>{{ item.label }}（{{ item.ids.length }}）</dt>
+            <dd>{{ item.ids.join("、") }}</dd>
+          </div>
+        </dl>
+        <ResourceEmptyState v-else-if="!error" title="暂无可查看的使用记录" />
       </ResourceSection>
     </div>
     <template #footer
@@ -129,20 +131,22 @@ const fileSize = computed(() => {
   height: 100%;
   object-fit: contain;
 }
-.reference-count { font-size:13px; font-weight:400; color:var(--wt-text-tertiary); }
-
 .image-reference-list {
-  padding: 0;
   margin: 0;
-  list-style: none;
 }
-.image-reference-list li {
+.image-reference-list > div {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
   gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid var(--wt-border);
   font-size: 13px;
+}
+.image-reference-list dt {
+  color: var(--wt-text-secondary);
+}
+.image-reference-list dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 </style>
