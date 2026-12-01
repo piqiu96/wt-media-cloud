@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Task
-  version: 2026.11.29.1
+  version: 2026.12.01.1
   description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may cancel unclaimed tasks; stopping a claimed scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing results or abandon failed tasks only against the exact original recorded safe disposition, checked by the existing transaction. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. Baidu task preparation is available. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
 paths:
   /api/v1/publication/platform-rules:
@@ -29,6 +29,43 @@ paths:
                       platforms:
                         type: array
                         items: {$ref: '#/components/schemas/PlatformRule'}
+        '401': {description: Authentication required.}
+  /api/v1/publication/copy-styles:
+    get:
+      operationId: getPublicationCopyStyles
+      security: [{sessionCookie: []}]
+      description: Lists editable writing guides for the selected publishing platform. Includes a general default when no platform-specific guide applies.
+      parameters:
+        - name: platform
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Writing guides in the standard response envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [errcode, message, data, logid]
+                properties:
+                  errcode: {type: integer}
+                  message: {type: string}
+                  logid: {type: string}
+                  data:
+                    type: object
+                    required: [styles, default_style]
+                    properties:
+                      default_style: {type: string}
+                      styles:
+                        type: array
+                        items:
+                          type: object
+                          required: [key, label, guide]
+                          properties:
+                            key: {type: string}
+                            label: {type: string}
+                            guide: {type: string, maxLength: 500}
+                            platforms: {type: array, items: {type: string}}
         '401': {description: Authentication required.}
   /api/v1/publication/generate:
     post:

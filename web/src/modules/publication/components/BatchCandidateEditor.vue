@@ -16,6 +16,7 @@ const props = defineProps({
   row: { type: Object, required: true },
   output: Object,
   outputName: String,
+  categoryName: String,
   accountName: String,
   platform: String,
   draftKey: { type: String, required: true },
@@ -91,7 +92,8 @@ function applyArtwork(profile, result) {
     @update:visible="!$event && emit('close')">
     <div class="batch-stack">
       <div class="batch-content-source"><div><small>发布账号</small><strong>{{accountName}}</strong><span>{{platform === 'bilibili' ? 'B站' : '百家号'}}</span></div><div><small>发布成片</small><strong :title="outputName">{{outputName}}</strong><span>成片 ID：{{row.composite_output_id}}</span></div></div>
-      <ResourceSection title="文案与创作声明">
+      <ResourceSection title="文案与创作声明" class="candidate-copy-section">
+        <template #title-extra><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="disabled" @adopt="adopt" /></template>
         <BilibiliContentFields v-if="platform === 'bilibili'" :content="row.content" :disabled="disabled" @patch="emit('edit', $event)" />
         <div v-else class="batch-form-grid">
           <label class="batch-form-wide">发布文案
@@ -110,8 +112,6 @@ function applyArtwork(profile, result) {
           </label>
         </div>
         <label v-if="platform === 'bilibili'">封面短标题<t-input :value="row.cover_title || ''" :maxlength="100" aria-label="封面短标题" :disabled="disabled" @change="emit('edit', { cover_title: $event })" /></label>
-        <PublicationContentGenerator :context="generationContext" :values="values" template :disabled="disabled"
-          @adopt="adopt" />
       </ResourceSection>
       <ResourceSection title="封面">
         <FeedbackAlert v-if="error" theme="error" :message="error" />
@@ -140,3 +140,7 @@ function applyArtwork(profile, result) {
   <PublishingResourcePicker v-if="selection" visible kind="image" :platform="platform" :category="row.category_id" :aspect="selection.aspect"
     @selected="selectedImage" @update:visible="selection = null" />
 </template>
+<style scoped>
+.candidate-copy-section :deep(.resource-section__header h3) { width:100%; }
+.candidate-copy-section :deep(.publication-copy-trigger) { margin-left:auto; }
+</style>

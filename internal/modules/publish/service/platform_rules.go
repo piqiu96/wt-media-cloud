@@ -1,7 +1,5 @@
 package service
 
-import "github.com/wt-media/wt-media-cloud/internal/config"
-
 const platformRulesRevision = "2026.11.27.1"
 
 var bilibiliStatements = []string{"内容无需标注", "含AI生成内容", "含虚构演绎内容", "内容含营销信息", "个人观点，仅供参考", "内容为转载"}
@@ -56,15 +54,6 @@ type PlatformRules struct {
 }
 
 func GetPlatformRules() PlatformRules {
-	return platformRules(config.Get().App.PublicationPlatforms)
-}
-
-func platformRules(cfg config.PublicationPlatformsConfig) PlatformRules {
-	visibility := cfg.Bilibili.Visibility
-	if visibility == "" {
-		visibility = "public"
-	}
-	tags := append([]string{}, cfg.Bilibili.Tags...)
 	cover := func(field string, width, height int) CoverRule {
 		formats := []string{"png", "jpeg", "webp"}
 		if field == "space_cover_file_id" || width == 4 && height == 3 {
@@ -75,27 +64,13 @@ func platformRules(cfg config.PublicationPlatformsConfig) PlatformRules {
 	return PlatformRules{Revision: platformRulesRevision, Platforms: []PlatformRule{
 		{Platform: "baidu", Name: "百家号", Enabled: true, TitleMaxLength: 50, DescriptionMaxLength: 50, LengthUnit: "unicode_code_points", StatementOptions: []string{"无需声明"}, PartitionOptions: []PartitionOption{}, VisibilityOptions: []string{"public"},
 			Cover: cover("cover_file_id", 16, 9), SecondaryCover: cover("portrait_cover_file_id", 3, 4), Defaults: map[string]any{"declaration": "无需声明"}},
-		{Platform: "bilibili", Name: "B站", Enabled: cfg.BilibiliEnabled, TitleMaxLength: 80, DescriptionMaxLength: 2000, TagsMaxCount: 10, TagMaxLength: 20, LengthUnit: "utf16_code_units",
+		{Platform: "bilibili", Name: "B站", Enabled: true, TitleMaxLength: 80, DescriptionMaxLength: 2000, TagsMaxCount: 10, TagMaxLength: 20, LengthUnit: "utf16_code_units",
 			StatementOptions: append([]string{}, bilibiliStatements...), PartitionOptions: bilibiliPartitions(), SourceMaxLength: 200, SourceRequiredStatement: "内容为转载", VisibilityOptions: []string{"public", "private"},
 			Cover: cover("cover_file_id", 4, 3), SecondaryCover: cover("space_cover_file_id", 16, 9),
-			Defaults: map[string]any{"partition_id": cfg.Bilibili.PartitionID, "partition_name": cfg.Bilibili.PartitionName, "tags": tags, "visibility": visibility, "statement": "内容无需标注"}},
+			Defaults: map[string]any{"visibility": "public", "statement": "内容无需标注"}},
 	}}
 }
 
-func enabledPlatform(platform string, cfg config.PublicationPlatformsConfig) bool {
-	return platform == "baidu" || platform == "bilibili" && cfg.BilibiliEnabled
-}
-
-func (s *Service) platformEnabled(platform string) bool {
-	return enabledPlatform(platform, s.PlatformSettings)
-}
-
 func platformEnabled(platform string) bool {
-	if platform == "baidu" {
-		return true
-	}
-	if platform != "bilibili" {
-		return false
-	}
-	return enabledPlatform(platform, config.Get().App.PublicationPlatforms)
+	return platform == "baidu" || platform == "bilibili"
 }

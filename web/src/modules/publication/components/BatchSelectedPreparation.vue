@@ -1,8 +1,10 @@
 <script setup>
+import PublicationCopyPrompt from './PublicationCopyPrompt.vue';
 import { computed, onBeforeUnmount, ref } from "vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
+import { feedback } from "../../../shared/ui/feedback/index.js";
 import PublishingCoverEditor from "./PublishingCoverEditor.vue";
 import { createImageClient } from "../../../shared/api/image.js";
 import { createFilesClient } from "../../../shared/api/files.js";
@@ -17,6 +19,7 @@ const props = defineProps({
   platform: String,
   outputFor: Function,
   labelFor: Function,
+  categoryName: Function,
   coverDraftKey: { type: Function, required: true },
 });
 const emit = defineEmits(["close", "apply", "work"]);
@@ -28,7 +31,8 @@ const generationFields = platformGenerationFields(props.platform);
 const coverProfiles = platformCoverProfiles(props.platform);
 const defaults = ref(Object.fromEntries(Object.keys(generationFields).map(field => [field, ''])));
 const overwrite = ref(false);
-const fields = ref(Object.keys(generationFields));
+const fields = ref(Object.keys(generationFields).filter(field => ['title','description'].includes(field)));
+const styleReady = ref(false);
 const instruction = ref("");
 const coverKeys = ref([]);
 const coverTitle = ref("");
@@ -46,6 +50,7 @@ const modeOptions = [
   { label: "封面设置", value: "cover" },
 ];
 const fieldOptions = Object.entries(generationFields).map(([value, label]) => ({ value, label }));
+const selectedCategories = computed(() => [...new Set(props.rows.map(row => props.categoryName?.(row.category_id) || row.category_id))].join('、'));
 const profileOptions = coverProfiles.map(profile => ({ value: profile.key, label: profile.label }));
 const ready = computed(() => chosen.value.length && (!chosen.value.includes("ai") || fields.value.length) &&
   (!chosen.value.includes("cover") || coverKeys.value.length));
@@ -285,6 +290,11 @@ async function apply(row, info) {
 }
 async function applyRows(entries) {
   if (busy.value) return;
+  const replacements = entries.flatMap(({row, info}) => info ? Object.entries(currentChanges(row, info).patch)
+    .filter(([field, value]) => valueFor(row, field)?.trim() && valueFor(row, field) !== value) : []);
+  if (replacements.length && !(await feedback.confirmWarning({
+    title:'替换已有文案？', message:`将替换所选候选中 ${replacements.length} 个已填写字段。`, confirmText:'确认替换', cancelText:'继续审阅',
+  }))) return;
   controller = new AbortController();
   busy.value = true;
   progress.value = "正在确认封面并应用配置";
@@ -317,8 +327,10 @@ async function applyRows(entries) {
       </ResourceSection>
       <ResourceSection v-if="chosen.includes('ai')" title="AI 文案">
         <div class="batch-stack">
-          <t-checkbox-group v-model="fields" :options="fieldOptions" aria-label="生成字段" />
-          <label>文案要求<t-textarea v-model="instruction" aria-label="文案要求" :maxlength="500" placeholder="描述风格或提供需要保留的信息" /></label>
+          <PublicationCopyPrompt v-model="instruction" :platform="platform" :category-name="selectedCategories" :disabled="busy" @ready="styleReady=$event">
+            <template #source><strong v-if="rows.length===1">{{labelFor(rows[0])}}</strong><details v-else><summary>已选 {{rows.length}} 条成片</summary><ul><li v-for="row in rows" :key="row.row_key">{{labelFor(row)}}</li></ul></details></template>
+            <template #fields><div class="batch-copy-fields"><strong>生成字段</strong><t-checkbox-group v-model="fields" :options="fieldOptions" aria-label="生成字段" /></div></template>
+          </PublicationCopyPrompt>
         </div>
       </ResourceSection>
       <t-checkbox v-if="chosen.some(mode => mode !== 'cover')" v-model="overwrite">替换已填写的所选文案</t-checkbox>
@@ -366,9 +378,15 @@ async function applyRows(entries) {
     <template #footer>
       <t-button v-if="busy" theme="default" variant="outline" @click="stop">停止准备</t-button>
       <template v-else>
-        <t-button v-if="phase === 'setup'" theme="primary" :disabled="!ready" @click="prepare()">预览配置</t-button>
+        <t-button theme="default" variant="outline" @click="emit('close')">关闭</t-button>
+        <t-button v-if="phase === 'setup'" theme="primary" :disabled="!ready || (chosen.includes('ai') && (!styleReady || !instruction.trim()))" @click="prepare()">预览配置</t-button>
         <t-button v-else theme="primary" :disabled="!canApply" @click="applyRows(review)">应用可用配置</t-button>
       </template>
     </template>
   </ResourceOverlay>
 </template>
+<style scoped>
+.batch-copy-fields { display:grid; gap:8px; }
+.publication-copy-prompt summary { cursor:pointer; font-weight:600; }
+.publication-copy-prompt ul { max-height:110px; overflow:auto; margin:4px 0; padding-left:20px; }
+</style>

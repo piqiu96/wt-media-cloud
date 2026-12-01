@@ -72,6 +72,7 @@ func workerResourcePlan() []resourceStep {
 		databaseResource(),
 		storageResource(),
 		clientsResource("douyin"),
+		deepSeekResource(),
 	}
 }
 
@@ -164,7 +165,7 @@ func bitBrowserResource() resourceStep {
 	return resourceStep{
 		name: "bit_browser",
 		open: func() (func() error, error) {
-			freshFor := config.Get().App.BitBrowser.ObservationFreshFor.Duration
+			freshFor := config.Get().SConf.BitBrowser.ObservationFreshFor.Duration
 			profileservice.ConfigureObservedFreshFor(freshFor)
 			return nil, nil
 		},
@@ -338,6 +339,6 @@ func selectHTTPClientConfigs(configs []httpclient.Config, names ...string) ([]ht
 func deepSeekResource() resourceStep {
 	return resourceStep{name: "deepseek", open: func() (func() error, error) {
 		cfg := config.Get()
-		return deepseek.Initialize(cfg.App.PublicationGeneration, cfg.Credentials.DeepSeek)
+		return deepseek.Initialize(cfg.Credentials.DeepSeek)
 	}}
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wt-media/wt-media-cloud/internal/config"
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
@@ -54,7 +53,7 @@ func TestCopyBilibiliCandidateDropsFormalProductsAndOwnsOptions(t *testing.T) {
 	}
 }
 
-func TestBilibiliPlanRequiresDeploymentAvailabilityAndConservesEachPlatform(t *testing.T) {
+func TestBilibiliPlanConservesEachPlatform(t *testing.T) {
 	s, a, _ := fixture()
 	s.BatchCategory = func(id identity.CategoryID) (identity.Category, bool, error) {
 		return identity.Category{ID: id, Enabled: true}, true, nil
@@ -63,10 +62,6 @@ func TestBilibiliPlanRequiresDeploymentAvailabilityAndConservesEachPlatform(t *t
 		{RowKey: "a", Name: "百度批次", Platform: "baidu", GroupOrder: 1, BatchOrder: 1, Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: 1}}},
 		{RowKey: "b", Name: "B站批次", Platform: "bilibili", GroupOrder: 2, BatchOrder: 1, Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: 2}}},
 	}}
-	if err := s.validatePlan(a, in); !errors.Is(err, ErrClosed) {
-		t.Fatalf("default opened Bilibili plan: %v", err)
-	}
-	s.PlatformSettings = config.PublicationPlatformsConfig{BilibiliEnabled: true}
 	if err := s.validatePlan(a, in); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +77,6 @@ func (preparedBiliExecution) ValidatePreparedTask(model.Task) error { return nil
 
 func TestBilibiliExecutionPreviewUsesItsOwnContentRules(t *testing.T) {
 	s, a, _ := fixture()
-	s.PlatformSettings = config.PublicationPlatformsConfig{BilibiliEnabled: true}
 	s.Repo = batchOccupancyFixture{Repository: s.Repo}
 	s.BatchExecutionRepo = preparedBiliExecution{}
 	account, output, file := s.Account, s.Output, s.File

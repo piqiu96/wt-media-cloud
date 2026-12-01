@@ -1464,7 +1464,7 @@ onMounted(async () => {
           </div>
         </section>
         <section v-if="output || form.composite_output_id" class="resource-editor-section quick-block">
-          <div class="quick-content-heading"><h3><span>02</span>发布内容</h3><PublicationContentGenerator :context="generationContext" :values="generationValues" :template="coverConfig.method === 'template'" :disabled="frozen" @adopt="adoptGeneratedContent" /></div>
+          <div class="quick-content-heading"><h3><span>02</span>发布内容</h3><PublicationContentGenerator :context="generationContext" :values="generationValues" :output-name="output?.name || `成片 ${form.composite_output_id}`" :category-name="categoryName(form.category_id)" :template="coverConfig.method === 'template'" :disabled="frozen" @adopt="adoptGeneratedContent" /></div>
           <div class="quick-copy-fields">
           <BilibiliContentFields v-if="form.platform === 'bilibili'" :content="form.content" :disabled="frozen" @patch="patchContent" />
           <label v-else
@@ -1529,12 +1529,10 @@ onMounted(async () => {
           <FormError id="publication-confirmation-error" v-if="validationField === 'confirmation'" :message="formError" />
         </section>
       </div>
-      <template #footer
-        ><span v-if="!editing" class="publication-draft-help">{{ draftPersistent ? '保存草稿后可重启续编，不占用成片或启动发布。' : '仅暂存当前填写；刷新、关闭或退出登录后清空。' }}</span><t-button v-if="!editing" theme="default" variant="outline" :disabled="busy" @click="saveDraft">保存草稿</t-button
-        ><t-button :loading="busy" @click="submit">{{
-          pendingRequest ? "查询创建结果" : editing ? "保存" : "创建任务"
-        }}</t-button></template
-      >
+      <template #footer>
+        <t-button v-if="!editing" theme="default" variant="outline" :disabled="busy" @click="saveDraft">保存草稿</t-button>
+        <t-button :loading="busy" @click="submit">{{ pendingRequest ? "查询创建结果" : editing ? "保存" : "创建任务" }}</t-button>
+      </template>
     </ResourceEditorPage>
     <ResourceDetailPage
       v-else-if="detail"
@@ -1659,8 +1657,6 @@ onMounted(async () => {
 .publication-progress > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .publication-progress dt { color: var(--wt-text-tertiary); font-size: 13px; }
 .publication-progress dd { margin: 0; color: var(--wt-text-primary); font-size: 14px; overflow-wrap: anywhere; }
-.publication-draft-help { margin-right: auto; color: var(--wt-text-secondary); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
-@media (max-width: 680px) { .publication-draft-help { flex-basis: 100%; } }
 .publication-content-cell {
   display: flex;
   align-items: center;

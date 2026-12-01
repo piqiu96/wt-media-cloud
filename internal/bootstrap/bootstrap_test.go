@@ -132,7 +132,7 @@ func TestInitializeWorkerInitializesOnlyDouyinHTTPClient(t *testing.T) {
 	// `storage` was added to this list deliberately: the preparation worker writes
 	// the prepared source object, so it needs the store. `clients` is still
 	// pinned to douyin alone.
-	want := []string{"config", "logger", "metrics", "tracing", "database", "storage", "clients"}
+	want := []string{"config", "logger", "metrics", "tracing", "database", "storage", "clients", "deepseek"}
 	assertOrder(t, names, want)
 }
 

@@ -318,7 +318,7 @@ function hasFailed(task) {
               <span v-else>{{ sourceName(row) }}</span>
             </template>
             <template #team="{ row }">{{ teamName(row.team_id) }}</template>
-            <template #category="{ row }">{{ categoryName(row.snapshot?.category_id) }}</template>
+            <template #category="{ row }">{{ row.snapshot?.category_name || categoryName(row.snapshot?.category_id) }}</template>
             <template #trigger="{ row }">{{ triggerLabel(row) }}</template>
             <template #found="{ row }"><MetricList :items="foundStats(row)" /></template>
             <template #status="{ row }"><BusinessStatus :status="row.status" :label="statusLabel(row.status)" /></template>
@@ -336,12 +336,24 @@ function hasFailed(task) {
               <ResourceSection title="基本信息"><ResourceDescriptions>
                 <t-descriptions-item label="任务名称" full>{{ taskName(detail) }}</t-descriptions-item>
                 <t-descriptions-item label="任务 ID">{{ detail.id }}</t-descriptions-item><t-descriptions-item label="状态"><BusinessStatus :status="detail.status" :label="statusLabel(detail.status)" /></t-descriptions-item>
-                <t-descriptions-item label="类目">{{ categoryName(detail.snapshot?.category_id) }}</t-descriptions-item><t-descriptions-item label="运营团队">{{ teamName(detail.team_id) }}</t-descriptions-item>
+                <t-descriptions-item label="类目">{{ detail.snapshot?.category_name || categoryName(detail.snapshot?.category_id) }}</t-descriptions-item><t-descriptions-item label="运营团队">{{ teamName(detail.team_id) }}</t-descriptions-item>
                 <t-descriptions-item label="任务来源"><t-link v-if="isStrategyTask(detail)" theme="primary" @click="openStrategy(detail)">{{ sourceName(detail) }}</t-link><span v-else>{{ sourceName(detail) }}</span></t-descriptions-item><t-descriptions-item label="触发方式">{{ triggerLabel(detail) }}</t-descriptions-item>
                 <t-descriptions-item label="发起人" full>{{ triggerLabel(detail) === '定时' ? '系统' : detail.created_by_name || '—' }}</t-descriptions-item>
               </ResourceDescriptions></ResourceSection>
               <ResourceSection title="执行结果">
                 <p class="task-result-summary">{{ taskResultSummary(detail) }}</p>
+                <ResourceDescriptions v-if="detail.snapshot?.goal || detail.snapshot?.strategy_id">
+                  <t-descriptions-item v-if="detail.snapshot.goal" label="当次挖掘目标" full><span style="white-space: pre-wrap">{{ detail.snapshot.goal }}</span></t-descriptions-item>
+                  <t-descriptions-item v-else-if="detail.snapshot.strategy_type === 'keyword'" label="当次关键词" full>{{ detail.snapshot.keywords?.join('、') || detail.snapshot.keyword || '—' }}</t-descriptions-item>
+                  <t-descriptions-item label="当次平台">{{ platformLabel(detail.snapshot.platform || detail.platform) }}</t-descriptions-item>
+                  <t-descriptions-item label="转素材规则">{{ materialRulesSummary(detail.snapshot) }}</t-descriptions-item>
+                  <template v-if="detail.snapshot.goal_result && detail.task_type !== 'retry_failed_task'">
+                    <t-descriptions-item label="目标新增">{{ detail.snapshot.goal_result.target }} 条</t-descriptions-item>
+                    <t-descriptions-item label="实际新增">{{ detail.snapshot.goal_result.added }} 条</t-descriptions-item>
+                    <t-descriptions-item label="尚缺">{{ detail.snapshot.goal_result.shortfall }} 条</t-descriptions-item>
+                    <t-descriptions-item label="停止原因">{{ ({ target_reached: '已达到目标', keywords_exhausted: '可用关键词已搜完', search_budget_exhausted: '已达到搜索次数上限', supplement_failed: '补词请求失败', execution_interrupted: '任务执行中断' })[detail.snapshot.goal_result.stop_reason] || '—' }}</t-descriptions-item>
+                  </template>
+                </ResourceDescriptions>
                 <ResourceNotice v-if="detailExceptions.length" tone="warning">
                   {{ detailExceptions[0].reason }}
 
@@ -349,13 +361,14 @@ function hasFailed(task) {
                 <details :key="detail.id" class="task-process">
                   <summary><span class="task-process-open">查看过程</span><span class="task-process-close">收起过程</span></summary>
                   <div class="task-process-body">
+                    <div v-if="detail.snapshot?.goal_result?.used_keywords?.length">本次搜索词 {{ detail.snapshot.goal_result.used_keywords.join('、') }}</div>
                     <t-timeline>
                       <t-timeline-item v-for="(event, index) in taskExecutionEvents(detail)" :key="index"><div>{{ event.label }}</div><time class="task-event-time">{{ formatDateTime(event.time) }}</time></t-timeline-item>
                     </t-timeline>
                     <div v-if="detailExceptions.length" class="task-exceptions">
                       <div v-for="(item, index) in detailExceptions" :key="index" class="task-exception">
                         <strong>{{ item.stage }}</strong>
-                        <ResourceDescriptions><t-descriptions-item label="处理对象" full>{{ item.scope }}</t-descriptions-item><t-descriptions-item label="失败原因" full>{{ item.reason }}</t-descriptions-item></ResourceDescriptions>
+                        <ResourceDescriptions><t-descriptions-item label="处理对象" full>{{ item.scope }}</t-descriptions-item><t-descriptions-item label="失败原因" full>{{ item.reason }}</t-descriptions-item><t-descriptions-item v-if="item.logid" label="供应商 Log ID" full><code>{{ item.logid }}</code></t-descriptions-item></ResourceDescriptions>
                       </div>
                     </div>
                   </div>
@@ -394,9 +407,10 @@ function hasFailed(task) {
           <ResourceNotice>本次任务创建时保存的配置。</ResourceNotice>
           <ResourceSection title="策略信息"><ResourceDescriptions>
             <t-descriptions-item label="策略名称" full>{{ strategyDrawer.strategy_name || '—' }}</t-descriptions-item>
-            <t-descriptions-item label="类目">{{ categoryName(strategyDrawer.category_id) }}</t-descriptions-item><t-descriptions-item label="平台">{{ platformLabel(strategyDrawer.platform) }}</t-descriptions-item>
+            <t-descriptions-item label="类目">{{ strategyDrawer.category_name || categoryName(strategyDrawer.category_id) }}</t-descriptions-item><t-descriptions-item label="平台">{{ platformLabel(strategyDrawer.platform) }}</t-descriptions-item>
             <t-descriptions-item label="类型">{{ strategyDrawer.strategy_type === 'author' ? '作者' : '关键词' }}</t-descriptions-item><t-descriptions-item label="执行周期">{{ scheduleLabel(strategyDrawer.schedule) }}</t-descriptions-item>
-            <t-descriptions-item label="关键词 / 作者" full>{{ (strategyDrawer.keywords || []).join('、') || strategyDrawer.author || '—' }}</t-descriptions-item><t-descriptions-item label="转素材规则" full>{{ materialRulesSummary(strategyDrawer) }}</t-descriptions-item>
+            <t-descriptions-item v-if="strategyDrawer.goal" label="当次挖掘目标" full><span style="white-space: pre-wrap">{{ strategyDrawer.goal }}</span></t-descriptions-item>
+            <t-descriptions-item v-else label="关键词 / 作者" full>{{ (strategyDrawer.keywords || []).join('、') || strategyDrawer.keyword || strategyDrawer.author || '—' }}</t-descriptions-item><t-descriptions-item label="转素材规则" full>{{ materialRulesSummary(strategyDrawer) }}</t-descriptions-item>
           </ResourceDescriptions></ResourceSection>
         </template>
         <template #footer><t-button v-if="strategyDrawer?.strategy_id" theme="primary" @click="goStrategy">查看策略</t-button></template>

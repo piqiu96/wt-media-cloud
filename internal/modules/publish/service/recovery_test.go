@@ -51,7 +51,7 @@ func TestRecoveryRequiresCurrentScopeAndNeverUsesAnOldResultAsAuthorization(t *t
 	if _, e := s.Resolve(owner, 1, in); e != nil || f.writes != 1 {
 		t.Fatal(e)
 	}
-	f.task.Platform = "bilibili"
+	f.task.Platform = "douyin"
 	if _, e := s.Retry(owner, 1, 3); !errors.Is(e, ErrClosed) {
 		t.Fatal(e)
 	}

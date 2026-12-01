@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/wt-media/wt-media-cloud/internal/config"
 )
 
 func TestBilibiliGenerationSeparatesTitleDescriptionAndTagsWithoutAdopting(t *testing.T) {
 	s, a, _ := fixture()
-	s.PlatformSettings = config.PublicationPlatformsConfig{BilibiliEnabled: true}
 	in := GenerationInput{RowKey: "bili", InputRevision: "1", Platform: "bilibili", CategoryID: 1, CompositeOutputID: 42, Fields: []string{"title", "description", "cover_title", "tags"}, FieldRevisions: map[string]string{"title": "1", "description": "2", "cover_title": "0", "tags": "3"}, Content: map[string]string{"title": "人工标题", "description": "人工简介", "tags": "游戏"}}
 	s.GenerateJSON = func(_ context.Context, system, user string) (string, error) {
 		if !strings.Contains(system, "B站") || !strings.Contains(system, "不得生成声明") || !strings.Contains(user, "人工标题") {
@@ -56,7 +53,6 @@ func TestBilibiliGenerationSeparatesTitleDescriptionAndTagsWithoutAdopting(t *te
 
 func TestBilibiliGenerationAcceptsEmptyOptionalDescriptionAndRequiresTitle(t *testing.T) {
 	s, a, _ := fixture()
-	s.PlatformSettings.BilibiliEnabled = true
 	in := GenerationInput{RowKey: "empty-intro", InputRevision: "1", Platform: "bilibili", CategoryID: 1, CompositeOutputID: 42, Fields: []string{"title", "description"}, FieldRevisions: map[string]string{"title": "0", "description": "0"}, Content: map[string]string{}}
 	raw := `{"title":"三角洲行动跳拉操作","description":""}`
 	s.GenerateJSON = func(_ context.Context, system, user string) (string, error) {

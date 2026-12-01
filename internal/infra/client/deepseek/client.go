@@ -28,14 +28,20 @@ var resource struct {
 	client *Client
 }
 
-func Initialize(settings config.PublicationGenerationConfig, credentials config.DeepSeekCredentialConfig) (func() error, error) {
+const (
+	defaultModel   = "deepseek-flash"
+	defaultBaseURL = "https://api.deepseek.com"
+	defaultTimeout = 170 * time.Second
+)
+
+func Initialize(credentials config.DeepSeekCredentialConfig) (func() error, error) {
 	resource.Lock()
 	defer resource.Unlock()
 	if resource.client != nil {
 		return nil, errors.New("DeepSeek already initialized")
 	}
-	transport := &http.Transport{MaxConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: settings.Timeout.Duration}
-	resource.client = NewWithClient(&http.Client{Transport: transport, Timeout: settings.Timeout.Duration, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, settings.BaseURL, credentials.APIKey, settings.Model)
+	transport := &http.Transport{MaxConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: defaultTimeout}
+	resource.client = NewWithClient(&http.Client{Transport: transport, Timeout: defaultTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, defaultBaseURL, credentials.APIKey, defaultModel)
 	return Close, nil
 }
 func Close() error {

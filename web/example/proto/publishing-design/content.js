@@ -95,13 +95,19 @@ export function adopt(r, field) {
   s.status = "已采用";
   return true;
 }
-export function demoValues(r, style = "实战攻略") {
+export function demoValues(r, style = "实战攻略", instruction = "", assetTitle = "", variant = 0) {
+  const concise = style === '简洁' || style === '简洁直述' || /简短|短句/.test(instruction);
+  const alternate = variant % 2 === 1;
+  const subject = assetTitle || r.category;
+  const suffix = concise ? (alternate ? '片段看点' : '实战要点') : style === '自然口语' ? (alternate ? '一起看这段' : '这段你怎么看') : (alternate ? '回看操作细节' : '实战复盘');
+  const limit = r.platform === '小红书' ? 20 : r.platform === '百家号' ? 50 : 80;
+  const title = `${Array.from(subject || '').slice(0, limit - suffix.length - 1).join('')}：${suffix}`;
   return {
-    title:
-      r.category + "：" + (style === "简洁" ? "实战要点" : "这次转点怎么选"),
+    subTitle: alternate ? '实战看点 · 细节回顾' : '实战记录 · 进阶思路',
+    title,
     shortTitle: r.category === "火影忍者" ? "连招进阶指南" : "转点实战技巧",
     topics: "#" + r.category + " #游戏攻略",
     tags: r.category + ",游戏攻略",
-    description: "结合本条成片整理操作与路线思路。",
+    description: r.platform === '百家号' ? title : concise ? `${subject}。${alternate ? '回看本段操作。' : '看本段实战要点。'}` : style === '自然口语' ? `一起看看「${subject}」，${alternate ? '你最关注哪个细节？' : '你会怎么操作？'}` : `回看「${subject}」，${alternate ? '结合前后画面复盘操作选择。' : '按发生顺序梳理关键操作与处理思路。'}`,
   };
 }

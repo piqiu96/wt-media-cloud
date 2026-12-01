@@ -68,7 +68,10 @@ export function planProblem(p) {
     return "请填写计划名称（最多100字）";
   if (!p.date_start || !p.date_end || p.date_end < p.date_start)
     return "请填写有效执行周期";
-  if (!p.goals.length || !p.batches.length) return "请填写目标并完成拆批";
+  return planSplitProblem(p);
+}
+export function planSplitProblem(p) {
+  if (!p.goals.length || !Array.isArray(p.batches) || !p.batches.length) return "请填写目标并完成拆批";
   const totals = {};
   for (const g of p.goals) {
     const k = g.platform + ":" + g.category_id;
@@ -84,7 +87,7 @@ export function planProblem(p) {
   const groups = new Set();
   let platform, group = 0, order = 0;
   for (const b of p.batches) {
-    if (!b.row_key || rowKeys.has(b.row_key)) return "批次标识重复或缺失";
+    if (!b?.row_key || rowKeys.has(b.row_key)) return "批次标识重复或缺失";
     rowKeys.add(b.row_key);
     if (b.platform !== platform) {
       if (groups.has(b.platform)) return "同一平台的批次须连续排列";
@@ -96,9 +99,9 @@ export function planProblem(p) {
     order++;
     if (b.group_order !== group || b.batch_order !== order)
       return "批次分组或顺序无效，请重新整理批次安排";
-    if (!b.targets.length) return "每个批次至少分配一项目标";
+    if (!Array.isArray(b.targets) || !b.targets.length) return "每个批次至少分配一项目标";
     const categoryKeys = new Set();
-    if (!b.name.trim() || [...b.name].length > 100)
+    if (typeof b.name !== "string" || !b.name.trim() || [...b.name].length > 100)
       return "请填写每批名称（最多100字）";
     for (const t of b.targets) {
       const k = b.platform + ":" + t.category_id;

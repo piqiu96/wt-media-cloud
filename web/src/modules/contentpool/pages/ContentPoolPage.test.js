@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(new URL('./ContentPoolPage.vue', import.meta.url), 'utf8')
 
+const discover = readFileSync(new URL('./ContentDiscoveryPage.vue', import.meta.url), 'utf8')
+
 describe('content pool page', () => {
   it.each([
     [{}, 'pending'],
@@ -24,21 +26,10 @@ describe('content pool page', () => {
     expect(source).not.toContain('ResourceStatGrid')
     expect(source).toContain('ResourceStatusBadge')
     expect(source).toContain('发现内容')
-    expect(source).toContain('ID/链接发现')
-    expect(source).toContain('关键词发现')
-    expect(source).toContain('转素材')
+    expect(source).toContain('ContentDiscoveryPage')
+    expect(source).not.toContain('reviewMode')
+    expect(source).not.toContain('reviewQueue')
     expect(source).toContain('批量转素材')
-    expect(source).toContain('审核模式')
-    expect(source).toContain('转素材并下一条')
-    expect(source).toContain('忽略并下一条')
-    expect(source).toContain('client.batchMaterialize')
-    expect(source).toContain('strategy_id')
-    expect(source).toContain('crawl_task_id')
-    expect(source).toContain('ID/链接')
-    expect(source).toContain('KeywordTags')
-    expect(source).toContain('开始发现')
-    expect(source).toContain('idList')
-    expect(source).toContain('ResourceChoiceCards')
     expect(source).not.toContain('筛选条件')
     expect(source).toContain('interaction')
     expect(source).toContain("colKey: 'source'")
@@ -46,11 +37,6 @@ describe('content pool page', () => {
     expect(source).not.toContain("colKey: 'source_task'")
     expect(source).toContain('updated_by_name')
     expect(source).toContain('interactionLabel')
-    expect(source).toContain('result?.items')
-    expect(source).toContain('discovery.importResults')
-    expect(source).toContain('loadManualContext')
-    expect(source).toContain('team_id: selectedTeamID()')
-    expect(source).toContain('label="类目"')
     expect(source).toContain('category_id')
     expect(source).toContain('categoryName')
     expect(source).not.toContain('导入链接')
@@ -65,45 +51,12 @@ describe('content pool page', () => {
     expect(source).toContain("{ colKey: 'published_at', title: '发布时间', width: 150, sorter: true }")
   })
 
-  it('consolidates video search and fetches IDs or links synchronously', () => {
-    expect(source).toContain("openManual('id')")
-    expect(source).toContain("openManual('keyword')")
-    expect(source).toContain('function parseSearchTargets()')
-    expect(source).toContain('new Set(')
-    expect(source).toContain("query: targets.join('\\n')")
-    expect(source).not.toContain('discovery.importUrl')
-    expect(source).not.toContain('ID 搜索任务已创建')
-    expect(source).not.toContain("manualMode === 'url'")
-  })
-
-  it('hides unavailable Douyin author search and keeps keyword pagination', () => {
-    expect(source).not.toContain("openManual('author')")
-    expect(source).not.toContain('discovery.authorSearch')
-    expect(source).toContain('manualPagination')
-    expect(source).toContain('next_offset')
-    expect(source).toContain('has_more')
-    expect(source).toContain('searchManual(true)')
-  })
-
-  it('shows direct search results and keyword-only pagination', () => {
-    expect(source).toContain('v-if="manualResults.length"')
-    expect(source).toContain("manualMode === 'keyword' && manualSearched")
-    expect(source).not.toContain("manualMode === 'id' && manualPagination")
-  })
-
-  it('renders synchronous search results without polling a crawl task', () => {
-    expect(source).not.toContain('discovery.getTask')
-    expect(source).not.toContain('waitForSearchTask')
-    expect(source).not.toContain('setTimeout')
-    expect(source).toContain('manualResults.value = Array.isArray(result?.items) ? result.items : []')
-  })
-
-  it('resolves and locks the assigned team for non-admin users', () => {
-    expect(source).toContain('const manualTeamLocked = ref(false)')
-    expect(source).toContain('const data = await users.listTeams()')
-    expect(source).toContain("manualTeamLocked.value = user?.role !== 'admin'")
-    expect(source).toContain(':disabled="manualTeamLocked"')
-    expect(source).toContain('team.name')
+  it('provides independent keyword and direct discovery with cursor-based continuation', () => {
+    expect(discover).toMatch(/<ResourceEditorPage\s+title="发现内容"/)
+    expect(discover).toContain("query: targets.join('\\n')")
+    expect(discover).toMatch(/keyword: word,\s+limit: 30,\s+offset/)
+    expect(discover).toContain('Boolean(data?.has_more) && cursor.value > offset')
+    expect(discover).toContain("user?.role !== 'admin' || busy")
   })
 
   // 目录仍按 scope=all 取（名称解析与人工导入要看全团队），但选项只列启用类目：
@@ -119,16 +72,15 @@ describe('content pool page', () => {
     expect(source).toContain('const enabledCategoryOptions = computed(() => enabledCategories(categories.value))')
     expect(source).toContain('const enabledIds = new Set(enabledCategoryOptions.value.map((category) => category.id))')
     expect(source).toContain('return ids.filter((id) => enabledIds.has(id))')
-    expect(source.match(/v-for="category in enabledCategoryOptions"/g)).toHaveLength(2)
+    expect(source.match(/v-for="category in enabledCategoryOptions"/g)).toHaveLength(1)
     expect(source).not.toContain('v-for="category in categories"')
-    expect(source).toContain('const enabled = enabledCategoryOptions.value')
-    expect(source).toContain("enabled.find((g) => g.id === 'other') || enabled[0]")
+    expect(source).toContain(':categories="enabledCategoryOptions"')
     expect(source).toContain('category_ids: categoryFilter.value.length ? categoryFilter.value : undefined')
     expect(source).toContain('team_id: teamFilter.value || undefined')
     expect(source).toContain('function changeTeamFilter()')
     expect(source).toContain('categoryFilter.value = []')
     expect(source).toContain('v-model="categoryFilter"')
-    expect(source).toContain('v-model="manualCategoryId"')
+    expect(discover).toContain('v-model="category"')
     expect(source).toContain('v-model="teamFilter"')
     expect(source).toContain('v-if="isAdmin"')
     // 名称解析仍读全量目录，停用类目的历史行不会显示成裸 ID。
@@ -136,8 +88,10 @@ describe('content pool page', () => {
   })
 
   it('imports only the results selected by the user', () => {
-    expect(source).toContain('manualResults.value.filter')
-    expect(source).toContain('items: selected')
+    expect(discover).toContain('importRows([...selected.values()])')
+    expect(discover).toContain('discovery.importResults(')
+    expect(discover).toContain("receipt?.status === 'imported' || receipt?.status === 'duplicate'")
+    expect(discover).toContain('!processed.get(team.value)?.has(id)')
   })
 
   it('keeps the operation column pinned while allowing the source columns to scroll', () => {
@@ -173,8 +127,8 @@ describe('content pool page', () => {
     expect(source).toContain('function coverAvailable(')
     const guards = source.match(/v-if="coverAvailable\(/g) || []
     const handlers = source.match(/@error="markCoverFailed\(/g) || []
-    expect(guards).toHaveLength(3)
-    expect(handlers).toHaveLength(3)
+    expect(guards).toHaveLength(2)
+    expect(handlers).toHaveLength(2)
     // 破图不再出现：所有封面按钮都由 coverAvailable 把关
     expect(source).not.toContain('v-if="row.cover_url"')
     expect(source).not.toContain('v-if="detail.cover_url"')
@@ -198,16 +152,12 @@ describe('content pool page', () => {
     expect(source).not.toContain('查看素材')
   })
 
-  // 用户 2026-10-27：管理员转素材后要知道素材落在哪个团队。目标团队恒为来源内容的
-  // 团队，管理员不选团队；单条用单按钮告知，批量按目标团队聚合，审核模式用非阻塞
-  // toast 带出去向，不打断「转素材并下一条」。运营 / 高级运营保留原 toast。
   it('tells an administrator which team received the material', () => {
     expect(source).toContain('function teamName(id)')
-    expect(source).toContain('function announceMaterialized(material, { modal = true } = {})')
-    expect(source).toContain('if (modal) feedback.notice({ title: \'已转入素材库\', message })')
+    expect(source).toContain('function announceMaterialized(material)')
+    expect(source).toContain('feedback.notice({ title: \'已转入素材库\', message })')
     expect(source).toContain('已转入团队「${teamName(material?.team_id)}」的素材库')
     expect(source).toContain('announceMaterialized(material)')
-    expect(source).toContain('announceMaterialized(material, { modal: false })')
     expect(source).toContain('const succeeded = (result.items || []).filter((item) => item.success && item.material)')
     expect(source).toContain('if (isAdmin.value && succeeded.length) {')
     expect(source).toContain('团队「${teamName(teamID)}」：${count} 条')
@@ -239,15 +189,13 @@ describe('content pool page', () => {
     expect(source).not.toContain('?strategy_id=${row.strategy_id}')
   })
 
-  it('groups content facts in the shared drawer and keeps review actions in its footer', () => {
-    expect(source).toContain('title="发现内容" :width="960"')
-    expect(source).toContain('kind="drawer" :width="960" :busy="reviewProcessing" :footer="reviewMode"')
+  it('groups content facts in the shared drawer for ordinary content details', () => {
+    expect(source).toContain('kind="drawer" :width="960" :footer="false"')
     expect(source).toContain('ResourceDescriptions')
     expect(source).toContain('ResourceSection title="基本信息"')
     expect(source).toContain('ResourceSection title="来源追溯"')
     expect(source).toContain('@click="viewMaterial(detail)">素材详情</t-link>')
     expect(source).toContain('router.push(`/crawl-tasks?task_id=${detail.crawl_task_id}`)')
-    expect(source).toContain('<template v-if="reviewMode" #footer>')
   })
 
   it('labels the ingest time as 入库时间 and never as 发现时间', () => {
@@ -278,15 +226,4 @@ describe('content pool page', () => {
     expect(source).toContain('@click.stop="openImageViewer(detail.cover_url)"')
   })
 
-  it('keeps review progress, failure state, and explicit exit behavior explicit', () => {
-    expect(source).toContain('reviewQueue')
-    expect(source).toContain('reviewIndex')
-    expect(source).toContain('当前 {{ reviewIndex + 1 }} / {{ reviewQueue.length }}')
-    expect(source).toContain('reviewError')
-    expect(source).toContain('reviewProcessing')
-    expect(source).toContain("reviewError.value = e.message || '审核操作失败，当前内容保持可处理状态'")
-    expect(source).toContain("reviewAction('skip')")
-    expect(source).toContain('function exitReviewMode(')
-    expect(source).toContain('取消审核')
-  })
 })

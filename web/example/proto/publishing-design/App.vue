@@ -172,6 +172,17 @@ async function commitTemplates(templates) {
   await saveQueue;
   db.templates = clone(templates);
 }
+async function commitPlanChange(apply) {
+  if (!hydrated.value) throw new Error('计划尚未加载，请稍后重试');
+  clearTimeout(saveTimer);
+  saveQueue = saveQueue.catch(() => {}).then(async () => {
+    const snapshot = clone(db);
+    apply(snapshot);
+    await savePrototype(snapshot);
+    apply(db);
+  });
+  await saveQueue;
+}
 async function reloadLatest() {
   if (
     await feedback.confirmWarning({
@@ -1584,7 +1595,7 @@ function cloneTask(t) {
         ></t-alert
       >
       <PersonalSettingsPage v-if="isAccountPage" :key="page+prototypeSession.actor+accountSceneKey" :page="page" ref="accountRef" @navigate="navigateContext" />
-      <PlanPage v-if="page === 'plans' && hydrated" :db="db" :persist="persistNow" :plan-review="planReview" :key="prototypeSession.actor" ref="planRef" @navigate="navigateContext" @view-change="value=>planPageView=value" />
+      <PlanPage v-if="page === 'plans' && hydrated" :db="db" :persist="persistNow" :commit-plan-change="commitPlanChange" :plan-review="planReview" :key="prototypeSession.actor" ref="planRef" @navigate="navigateContext" @view-change="value=>planPageView=value" />
       <ProductionPage v-if="isProduction && productionContext" :context="productionContext" :page="page" />
       <component v-if="operationsPage" :is="operationsPage" :db="db" :actor="operationsActor"
         :route="operationsRoute" :persist="persistNow" v-bind="['works', 'replications'].includes(page) ? { production: productionContext } : {}" @navigate="navigateContext" />

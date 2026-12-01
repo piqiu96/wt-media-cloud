@@ -53,6 +53,7 @@ await page.route("**/api/v1/**", async route => {
   switch (resource) {
     case "/api/v1/auth/me": return send(actor);
     case "/api/v1/categories": return send([category,secondCategory]);
+    case "/api/v1/publication/copy-styles": return send({default_style:'concise',styles:[{key:'concise',label:'简洁直述',guide:'用短句写清素材看点。'}]});
     case "/api/v1/publication/account": return send({ items: [account,alternateAccount], total: 2 });
     case "/api/v1/publication/resource": await new Promise(resolve=>setTimeout(resolve,300)); return send({ availability: "available", available_output_count: 2,
       eligible_account_count: 2, account_count: 2, unknown_output_count: 0, as_of: now });
@@ -73,7 +74,9 @@ await page.route("**/api/v1/**", async route => {
     case "/api/v1/image-asset": return send({ items: [libraryCover], total: 1 });
     case "/api/v1/cover/render": {
       const { row_key, input_revision, template_id, expected_published_revision, title } = input;
-      const artwork = {
+      const artwork = input.preview_only ? {
+        row_key, input_revision, preview: true, preview_image: 'cHJldmlldw==', render_input_hash: 'b'.repeat(64),
+      } : {
         row_key, input_revision, preview: false, render_input_hash: "b".repeat(64),
         snapshot: { template_id, published_revision: expected_published_revision, title },
         file: { id: "906", metadata: { width: 1280, height: 720 },
@@ -256,6 +259,15 @@ try {
   await firstRow.locator(".t-checkbox").click();
   await button("批量配置").click();
   await page.getByText("AI 文案", { exact: true }).click();
+  const copyPrompt = page.locator(".publication-copy-prompt");
+  const guideInput = copyPrompt.locator("textarea");
+  await page.waitForFunction(() => document.querySelector(".publication-copy-prompt textarea")?.value === "用短句写清素材看点。");
+  await guideInput.fill("本次运营手工补充的要求");
+  const resetGuide = copyPrompt.getByRole("button", { name: "重置", exact: true });
+  await resetGuide.click();
+  assert.equal(await guideInput.inputValue(), "用短句写清素材看点。");
+  assert.equal(await resetGuide.count(), 0);
+
   await button("预览配置").click();
   await page.getByText("生成结果与请求的行或版本不一致", { exact: true }).waitFor();
   assert.equal(await page.getByText("迟到的文案", { exact: true }).count(), 0);
@@ -267,13 +279,13 @@ try {
   await horizontal.getByText("模板合成", { exact: true }).click();
   await horizontal.getByPlaceholder("搜索并选择封面模板").click();
   await page.locator(".t-select-option").getByText(/合成横版模板/).click();
-  await horizontal.getByRole("button", { name: "生成封面", exact: true }).click();
-  const adopt = horizontal.getByRole("button", { name: "采用生成封面", exact: true });
+  await horizontal.getByRole("button", { name: "生成预览", exact: true }).click();
+  const adopt = horizontal.getByRole("button", { name: "确认封面", exact: true });
   await adopt.waitFor();
   await input("封面短标题").fill("人工新标题");
   await input("封面短标题").press("Tab");
   assert.equal(await adopt.count(), 0, "修改短标题后不应继续提供旧封面的采用入口");
-  await horizontal.getByRole("button", { name: "生成封面", exact: true }).click();
+  await horizontal.getByRole("button", { name: "生成预览", exact: true }).click();
   await adopt.click();
   await horizontal.getByAltText("已采用横版封面 · 16:9").waitFor();
 

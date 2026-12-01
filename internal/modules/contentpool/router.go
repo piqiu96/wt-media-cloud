@@ -13,6 +13,8 @@ func RegisterRoutes(h *server.Hertz) {
 	h.POST("/api/v1/content-pool/batch/materialize", BatchMaterializeContent)
 	h.POST("/api/v1/discovery-scheduler/run-due", RunDueDiscovery)
 	h.POST("/api/v1/content-pool/search", SearchContent)
+	h.GET("/api/v1/content-pool/discovery-guides", DiscoveryGuides)
+	h.POST("/api/v1/content-pool/keyword-suggestions", RecommendKeywords)
 	h.POST("/api/v1/content-pool/author-search", AuthorSearchContent)
 	h.POST("/api/v1/content-pool/import-results", ImportSearchResults)
 	h.POST("/api/v1/content-pool/import-url", ImportContentURL)

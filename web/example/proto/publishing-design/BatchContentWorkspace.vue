@@ -1,8 +1,6 @@
 <script setup>
+import PublishCopyDialog from './PublishCopyDialog.vue';
 import { computed, nextTick, ref, watch } from "vue";
-import {
-  StarIcon as SparklesIcon,
-} from "tdesign-icons-vue-next";
 import ResourceCard from "../../../src/shared/ui/resource/ResourceCard.vue";
 import ResourceFilterBar from "../../../src/shared/ui/resource/ResourceFilterBar.vue";
 import "../../../src/shared/styles/resource-data-table.css";
@@ -11,14 +9,11 @@ import ResourceFieldHelp from "../../../src/shared/ui/resource/ResourceFieldHelp
 import ResourceOverlay from "./PrototypeOverlay.vue";
 import BatchContentTable from "./BatchContentTable.vue";
 import BatchConfiguration from "./BatchConfiguration.vue";
-import { contentState, fillSuggestedBlanks, confirmContent, suggestionFields } from "./batchContentActions.js";
+import { contentState, confirmContent, suggestionFields } from "./batchContentActions.js";
 import {
   initCandidate,
   editField,
-  requestSuggestion,
-  receiveSuggestion,
   adopt,
-  demoValues,
   invalidateCover,
 } from "./content.js";
 import { ensureCoverResults, coverSpecs, coverSignature, coverTextFieldsForRow, isTemplateCover, inspectCoverImage, coverReadinessIssues } from "./covers.js";
@@ -50,12 +45,7 @@ const selected = ref([]),
   error = ref(""),
   notice = ref("");
 const configurationOpen=ref(false),approving=ref(false);
-const aiIds = ref([]), aiGenerated = ref(false);
 const aiOpen = ref(false),
-  aiScope = ref("筛选结果"),
-  aiFields = ref([...fieldKeys]),
-  style = ref("实战攻略"),
-  busy = ref(false),
   editOpen = ref(false),
   editing = ref(null),
   editOriginal = ref(""),
@@ -72,10 +62,6 @@ const categories = computed(() => [
 ]);
 const account = (id) => props.db.accounts.find((a) => a.id === id);
 const asset = (id) => props.db.assets.find((v) => v.id === id);
-const hasSuggestion = (r) =>
-  Object.values(r.ai?.suggestions || {}).some(
-    (s) => s.status === "待采用" && !s.error && !s.expired,
-  );
 const rowStatus = row=>contentState(row,props.db);
 const filtered = computed(() => props.rows.filter((row) => {
   const filter = applied.value;
@@ -106,53 +92,12 @@ watch(
   },
   { immediate: true, deep: false },
 );
-function scopeRows() {
-  return aiScope.value === "当前任务" ? [editing.value].filter(Boolean) : props.rows.filter(row=>aiIds.value.includes(row.candidateId));
-}
-function openAI(single = false) {
-  if (!single && !selectedRows.value.length) return;
-  aiScope.value = single ? "当前任务" : "勾选任务";
-  aiIds.value=selectedRows.value.map(row=>row.candidateId);
-  aiGenerated.value=false;
-  aiFields.value=availableAIFields.value;
-  aiOpen.value = true;
-  error.value = "";
-}
-const availableAIFields=computed(()=>[...new Set(scopeRows().flatMap(suggestionFields))]);
-async function generate() {
-  const rows = scopeRows();
-  if (!rows.length || !aiFields.value.length) {
-    error.value = "请选择至少一条任务与一个生成字段。";
-    return;
-  }
-  busy.value = true;
-  error.value = "";
-  await nextTick();
-  // Local suggestions are labelled as demonstrations and never call a model service.
-  for (const row of rows) {
-    const req = requestSuggestion(row, aiFields.value.filter(field=>suggestionFields(row).includes(field)));
-    const values = {
-      ...demoValues(row, style.value),
-      subTitle: "实战记录 · 进阶思路",
-    };
-    receiveSuggestion(row, req, values);
-    row.ai.progress = "演示建议已生成";
-  }
-  busy.value = false;
-  aiGenerated.value = true;
-}
 function adoptField(row, field) {
   if (!suggestionFields(row).includes(field)) return;
   if (adopt(row, field)) {
     row.contentVersion = (row.contentVersion || 1) + 1;
     feedback.toast.success(`已采用${labels[field]}`);
-  } else if(aiOpen.value) error.value = "建议已过期或已采用，请重新生成当前字段。";
-  else editError.value = "建议已过期或已采用，请重新生成当前字段。";
-}
-const emptySuggestions = computed(()=>scopeRows().reduce((n,row)=>n+aiFields.value.filter(f=>suggestionFields(row).includes(f) && !String(row[f]||'').trim() && row.ai?.suggestions?.[f]?.status==='待采用' && !row.ai.suggestions[f].expired && !row.ai.suggestions[f].error).length,0));
-function adoptBatch() {
-  const n=fillSuggestedBlanks(scopeRows(),aiFields.value);
-  aiOpen.value=false;feedback.toast.success(`已补齐 ${n} 个空白字段`);
+  } else editError.value = "建议已过期或已采用，请重新生成当前字段。";
 }
 function edit(row) {
   if(approving.value) return;
@@ -375,51 +320,12 @@ defineExpose({ edit });
     </ResourceCard>
   </section>
   <BatchConfiguration v-model:visible="configurationOpen" :rows="rows" :ids="selected" :db="db" @preview="emit('preview',$event)" @working="value=>emit('working',value)" />
-  <ResourceOverlay
-    v-model:visible="aiOpen"
-    title="AI 生成"
-    :width="800"
-    :busy="busy"
-    ><div class="batch-ai-dialog">
-      <t-tag theme="primary" variant="light">本地演示</t-tag>
-      <p class="batch-ai-scope">{{ aiScope === '当前任务' ? '当前编辑内容 · 1 条' : `已选 ${scopeRows().length} 条` }}</p>
-      <label>生成字段</label
-      ><t-checkbox-group v-model="aiFields" class="batch-ai-fields"
-        ><t-checkbox v-for="f in availableAIFields" :key="f" :value="f">{{
-          labels[f]
-        }}</t-checkbox></t-checkbox-group
-      ><label
-        >文案风格<t-select
-          :popup-props="{ attach: 'body', zIndex: 5500 }"
-          v-model="style"
-          :options="
-            ['实战攻略', '简洁'].map((s) => ({ label: s, value: s }))
-          " /></label
-      ><t-alert v-if="error" theme="warning" :message="error" />
-      <div v-if="aiGenerated" class="batch-ai-results">
-        <details v-for="(row,index) in scopeRows()" :key="row.candidateId" :open="index===0"><summary>{{asset(row.assetId)?.title}}</summary>
-          <div v-for="field in aiFields.filter(field=>suggestionFields(row).includes(field))" :key="field" class="batch-ai-result-field"><strong>{{labels[field]}}</strong><p>{{row.ai?.suggestions?.[field]?.value || '暂无建议'}}</p><small v-if="row[field]">当前：{{row[field]}}</small><t-button variant="text" theme="primary" size="small" :disabled="row.ai?.suggestions?.[field]?.status!=='待采用' || row.ai?.suggestions?.[field]?.expired" @click="adoptField(row,field)">{{row[field]?'替换此字段':'采用此字段'}}</t-button></div>
-        </details>
-      </div>
-    </div>
-    <template #footer
-      ><t-button variant="outline" @click="aiOpen = false">取消</t-button
-      ><t-button
-        :variant="aiGenerated ? 'outline' : 'base'" :theme="aiGenerated ? 'default' : 'primary'"
-        :loading="busy"
-        :disabled="!scopeRows().length || !aiFields.length"
-        @click="generate"
-        >{{aiGenerated ? '重新生成' : '生成建议'}}</t-button>
-      <t-button v-if="aiGenerated" :disabled="!emptySuggestions" @click="adoptBatch">补齐空白</t-button>
-      </template
-    ></ResourceOverlay
-  >
   <ResourceOverlay :visible="editOpen" @update:visible="value => { if (!value) closeEdit(); }" title="编辑发布内容" :width="960" :busy="saving">
     <div v-if="editing" class="batch-content-editor">
       <div class="batch-content-source"><div><small>发布账号</small><strong>{{account(editing.accountId)?.name}}</strong><span>{{editing.platform}}</span></div><div><small>发布成片</small><strong>{{asset(editing.assetId)?.title}}</strong><span>V-{{editing.assetId}} · {{editing.category}}</span></div></div>
       <t-alert ref="editAlert" role="alert" v-if="editError" theme="warning" :message="editError" class="batch-content-message" />
       <div class="batch-content-form">
-        <div class="batch-content-form-heading"><h4>发布文案</h4><t-button variant="text" size="small" @click="openAI(true)"><template #icon><SparklesIcon /></template>AI推荐</t-button></div>
+        <div class="batch-content-form-heading"><h4>发布文案</h4><t-button class="batch-ai-trigger" variant="outline" theme="default" :disabled="saving || !asset(editing.assetId)" @click="aiOpen = true">AI 填写</t-button></div>
         <label v-if="editing.platform === '百家号'" class="batch-content-field"><span><em>*</em> 作品描述</span><t-textarea :value="editing.description || ''" :maxlength="50" :autosize="{ minRows: 2, maxRows: 4 }" aria-label="作品描述" @change="value => editField(editing, 'description', value)" /></label>
         <label v-else class="batch-content-field"><span><em>*</em> 发布标题</span><t-input :value="editing.title || ''" :maxlength="editing.platform === 'B站' ? 80 : 20" show-limit-number aria-label="发布标题" @change="value => editField(editing, 'title', value)" /></label>
         <label v-if="editing.platform !== '百家号'" class="batch-content-field"><span>{{ editing.platform === 'B站' ? '简介' : '正文' }}</span><t-textarea :value="editing.description || ''" :maxlength="editing.platform === 'B站' ? 2000 : 1000" :autosize="{ minRows: 3, maxRows: 6 }" aria-label="简介 / 正文" @change="value => editField(editing, 'description', value)" /></label>
@@ -454,10 +360,12 @@ defineExpose({ edit });
       <t-button :loading="saving" @click="saveEdit()">{{ replication ? '保存并确认' : '保存' }}</t-button>
     </template>
   </ResourceOverlay>
+  <PublishCopyDialog v-model:visible="aiOpen" :row="editing" :asset="asset(editing?.assetId)" @adopt="(field, value) => editField(editing, field, value)" />
 
 </template>
 
 <style scoped>
+.batch-content-form-heading .batch-ai-trigger.t-button { background:var(--wt-color-bg-container); color:var(--wt-color-primary); border-color:var(--wt-color-primary); min-height:32px; height:32px; }
 .batch-content-workspace { min-width: 0; margin-top: 16px; color: var(--wt-color-text-primary); }
 .batch-content-panel-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 20px 24px 0; }
 .batch-content-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
@@ -490,7 +398,7 @@ defineExpose({ edit });
 .batch-content-form-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: -8px; }
 .batch-content-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--wt-color-text-primary); }
 .batch-content-field > span { font-weight: 500; }
-.batch-content-editor em, .batch-ai-dialog em { color: var(--wt-color-danger); font-style: normal; }
+.batch-content-editor em { color: var(--wt-color-danger); font-style: normal; }
 .batch-content-field small, .batch-content-suggestions h4 small { color: var(--wt-color-text-secondary); font-size: 12px; font-weight: 400; }
 .batch-content-field span small { margin-left: 6px; }
 .batch-content-cover-section { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
@@ -507,11 +415,6 @@ defineExpose({ edit });
 .batch-content-suggestions { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--wt-color-border); border-radius: 4px; background: var(--wt-color-bg-subtle); }
 .batch-content-suggestion { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; gap: 8px; align-items: start; font-size: 13px; }
 .batch-content-suggestion p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.batch-ai-dialog { display: flex; flex-direction: column; gap: 16px; }
-.batch-ai-dialog p { margin: 0; }
-.batch-ai-dialog > label { margin: 0; display: flex; flex-direction: column; gap: 8px; color: var(--wt-color-text-primary); font-size: 13px; font-weight: 500; }
-.batch-bulk-edit-dialog > :deep(.t-checkbox) { flex-direction: row; justify-content: flex-start; align-items: center; gap: 0; margin: 0; align-self: flex-start; font-weight: 400; }
-.batch-ai-dialog > :deep(.t-tag) { align-self: flex-start; }
 .batch-inline-note { font-size: 12px; line-height: 20px; color: var(--wt-color-text-secondary); }
 @media (max-width: 680px) {
   .batch-content-panel-header { padding: 20px 16px 0; }
@@ -525,6 +428,4 @@ defineExpose({ edit });
   .batch-content-suggestion { grid-template-columns: minmax(0, 1fr); }
 }
 
-.batch-ai-results{max-height:300px;overflow:auto;border:1px solid var(--wt-color-border);border-radius:6px;padding:0 16px;}
-.batch-ai-results details{padding:12px 0;}.batch-ai-results details+details{border-top:1px solid var(--wt-color-border)}.batch-ai-results summary{cursor:pointer;font-size:14px;font-weight:500;}.batch-ai-result-field{display:grid;grid-template-columns:100px minmax(0,1fr) auto;gap:6px 12px;padding-top:12px;font-size:13px;}.batch-ai-result-field strong{font-weight:500;}.batch-ai-result-field p{overflow-wrap:anywhere;}.batch-ai-result-field small{grid-column:2;color:var(--wt-color-text-secondary);font-size:12px;}.batch-ai-result-field .t-button{grid-column:3;grid-row:1 / span 2;}@media(max-width:680px){.batch-ai-result-field{grid-template-columns:minmax(0,1fr)}.batch-ai-result-field small,.batch-ai-result-field .t-button{grid-column:1;grid-row:auto}}
 </style>

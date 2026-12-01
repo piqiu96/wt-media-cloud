@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +30,8 @@ var current struct {
 
 type Config struct {
 	App         AppConfig
+	SConf       SConf
+	AIPrompt    AIPromptConfig
 	Databases   []DatabaseConfig
 	Loggers     LoggerConfigs
 	Clients     ClientsConfig
@@ -38,12 +40,6 @@ type Config struct {
 	Storage     StorageConfig
 	Media       MediaConfig
 	Compose     ComposeConfig
-}
-
-type PublicationGenerationConfig struct {
-	Model   string   `toml:"model"`
-	BaseURL string   `toml:"base_url"`
-	Timeout Duration `toml:"timeout"`
 }
 
 // PublicationBatchConfig sets deployment input bounds, independently of execution capacity.
@@ -82,28 +78,9 @@ func (c PublicationExecutionConfig) WithDefaults() PublicationExecutionConfig {
 }
 
 type AppConfig struct {
-	PublicationPlatforms  PublicationPlatformsConfig  `toml:"publication_platforms"`
-	PublicationExecution  PublicationExecutionConfig  `toml:"publication_execution"`
-	PublicationBatch      PublicationBatchConfig      `toml:"publication_batch"`
-	PublicationGeneration PublicationGenerationConfig `toml:"publication_generation"`
-	Name                  string                      `toml:"name"`
-	Server                ServerConfig                `toml:"server"`
-	InitialAdmin          InitialAdminConfig          `toml:"initial_admin"`
-	BitBrowser            BitBrowserConfig            `toml:"bitbrowser"`
-}
-
-// PublicationPlatformsConfig controls deployment availability and new-content
-// defaults only. Saved publication content is never rewritten by these values.
-type PublicationPlatformsConfig struct {
-	BilibiliEnabled bool                        `toml:"bilibili_enabled"`
-	Bilibili        BilibiliPublicationDefaults `toml:"bilibili"`
-}
-
-type BilibiliPublicationDefaults struct {
-	PartitionID   int64    `toml:"partition_id"`
-	PartitionName string   `toml:"partition_name"`
-	Tags          []string `toml:"tags"`
-	Visibility    string   `toml:"visibility"`
+	Name         string             `toml:"name"`
+	Server       ServerConfig       `toml:"server"`
+	InitialAdmin InitialAdminConfig `toml:"initial_admin"`
 }
 
 type ServerConfig struct {
@@ -184,6 +161,7 @@ type CredentialsConfig struct {
 
 // ObjectStorageConfig names the bucket every prepared source object lives in.
 type ObjectStorageConfig struct {
+	LocalPublicationCrop         bool              `toml:"local_publication_crop"`
 	FilesPublicBaseURL           string            `toml:"files_public_base_url"`
 	FilesPublicOrigins           map[string]string `toml:"files_public_origins"`
 	FilesPrivatePrefixesVerified bool              `toml:"files_private_prefixes_verified"`
@@ -403,8 +381,18 @@ func resolveRelativeMediaAndComposePaths(cfg *Config, home string) {
 // LoadFromDir loads and validates a configuration tree rooted at root.
 func LoadFromDir(root string) (Config, error) {
 	var cfg Config
-	if err := requiredTOML(filepath.Join(root, "app.toml"), &cfg.App); err != nil {
-		return Config{}, err
+	for _, file := range []struct {
+		path string
+		dst  any
+	}{
+		{"app.toml", &cfg.App},
+		{"sconf/sconf.toml", &cfg.SConf},
+		{"ai_prompt/publish.toml", &cfg.AIPrompt.Publish},
+		{"ai_prompt/claw_content.toml", &cfg.AIPrompt.ClawContent},
+	} {
+		if err := requiredTOML(filepath.Join(root, file.path), file.dst); err != nil {
+			return Config{}, err
+		}
 	}
 
 	databases, err := loadDatabases(filepath.Join(root, "database"))
@@ -479,23 +467,14 @@ func LoadFromDir(root string) (Config, error) {
 }
 
 func (c Config) Validate() error {
-	if err := c.App.PublicationPlatforms.Validate(); err != nil {
+	if err := c.SConf.Validate(); err != nil {
 		return err
 	}
-	if limits := c.App.PublicationBatch; limits.MaxCandidates < 0 || limits.MaxCandidates > 10000 ||
-		limits.MaxConcurrency < 0 || limits.MaxConcurrency > 10000 || limits.MaxGroupIntervalSeconds < 0 ||
-		int64(limits.MaxGroupIntervalSeconds) > 4294967295 {
-		return errors.New("publication batch input bounds invalid")
+	if err := c.AIPrompt.Validate(); err != nil {
+		return err
 	}
-
-	if settings := c.App.PublicationGeneration; settings.Model != "" {
-		u, err := url.Parse(settings.BaseURL)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || settings.Timeout.Duration <= 0 || settings.Timeout.Duration > 180*time.Second {
-			return errors.New("DeepSeek connection configuration invalid")
-		}
-	}
-	if key := c.Credentials.DeepSeek.APIKey; key != "" && (strings.TrimSpace(key) != key || strings.ContainsAny(key, "\r\n") || strings.TrimSpace(c.App.PublicationGeneration.Model) == "") {
-		return errors.New("DeepSeek credential and model configuration invalid")
+	if key := c.Credentials.DeepSeek.APIKey; strings.TrimSpace(key) != key || strings.ContainsAny(key, "\r\n") {
+		return errors.New("credentials/deepseek.toml: invalid api_key")
 	}
 	if strings.TrimSpace(c.App.Name) == "" {
 		return errors.New("app.name is required")
@@ -508,9 +487,6 @@ func (c Config) Validate() error {
 	}
 	if len(strings.TrimSpace(c.Credentials.AgentToken.Secret)) < 32 {
 		return errors.New("credentials.agent_token.secret must be at least 32 characters")
-	}
-	if c.App.BitBrowser.ObservationFreshFor.Duration < 0 {
-		return errors.New("app.bitbrowser.observation_fresh_for must not be negative")
 	}
 	if err := validateDatabases(c.Databases); err != nil {
 		return err
@@ -811,7 +787,11 @@ func loadCloudFile(path string) (pkgconfig.File, error) {
 
 func clone(source Config) Config {
 	cloned := source
-	cloned.App.PublicationPlatforms.Bilibili.Tags = append([]string(nil), source.App.PublicationPlatforms.Bilibili.Tags...)
+	cloned.AIPrompt.Publish.Copywriting.Styles = slices.Clone(source.AIPrompt.Publish.Copywriting.Styles)
+	for index := range cloned.AIPrompt.Publish.Copywriting.Styles {
+		style := &cloned.AIPrompt.Publish.Copywriting.Styles[index]
+		style.Platforms = slices.Clone(style.Platforms)
+	}
 	if source.Compose.Templates != nil {
 		raw, _ := json.Marshal(source.Compose.Templates)
 		cloned.Compose.Templates = nil

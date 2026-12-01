@@ -48,7 +48,7 @@ func fail(c *hertzapp.RequestContext, err error) {
 	case errors.Is(err, fileservice.ErrNotFound):
 		api.FailureNamed(c, consts.StatusNotFound, 17003, "文件不存在或没有访问权限", "file_not_found")
 	case errors.Is(err, fileservice.ErrPrivateStorageUnavailable):
-		api.FailureNamed(c, consts.StatusServiceUnavailable, 17005, "发布封面存储暂不可用，请稍后重试", "file_unavailable")
+		api.FailureNamed(c, consts.StatusServiceUnavailable, 17005, "发布封面的私有存储配置未就绪，请联系管理员", "file_unavailable")
 	case errors.Is(err, fileservice.ErrForbidden):
 		api.FailureNamed(c, consts.StatusForbidden, 17004, "没有权限操作文件", "file_forbidden")
 	default:

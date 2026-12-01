@@ -44,7 +44,7 @@ func (s *Service) Get(a identity.PublicUser, id uint64) (model.Work, error) {
 }
 
 func refreshCoverPath(v *model.Work) error {
-	if !strings.HasPrefix(v.CoverResourcePath, "/api/v1/file-access/") {
+	if v.CoverFileID <= 0 {
 		return nil
 	}
 	f, err := files.ReadSavedReference(database.DB(), v.CoverFileID)

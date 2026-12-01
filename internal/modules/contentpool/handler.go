@@ -65,17 +65,19 @@ type strategyRequest struct {
 	Status       model.StrategyStatus       `json:"status"`
 }
 type manualSearchRequest struct {
-	TeamID     *identityservice.TeamID    `json:"team_id"`
-	CategoryID *sharedidentity.CategoryID `json:"category_id"`
-	Platform   string                     `json:"platform"`
-	Keyword    string                     `json:"keyword"`
-	Query      string                     `json:"query"`
-	Author     string                     `json:"author"`
-	URL        string                     `json:"url"`
-	URLs       []string                   `json:"urls"`
-	Limit      int                        `json:"limit"`
-	Offset     int                        `json:"offset"`
-	MaxCursor  int64                      `json:"max_cursor"`
+	TeamID       *identityservice.TeamID    `json:"team_id"`
+	CategoryID   *sharedidentity.CategoryID `json:"category_id"`
+	Platform     string                     `json:"platform"`
+	Keyword      string                     `json:"keyword"`
+	Query        string                     `json:"query"`
+	Author       string                     `json:"author"`
+	URL          string                     `json:"url"`
+	URLs         []string                   `json:"urls"`
+	Limit        int                        `json:"limit"`
+	Offset       int                        `json:"offset"`
+	MaxCursor    int64                      `json:"max_cursor"`
+	PublishDays  int                        `json:"publish_days"`
+	DurationBand string                     `json:"duration_band"`
 }
 
 func actor(c *hertzapp.RequestContext) (identityservice.PublicUser, bool) {
@@ -316,13 +318,37 @@ func SearchContent(ctx context.Context, c *hertzapp.RequestContext) {
 	if !api.DecodeJSON(c, &request) {
 		return
 	}
-	result, err := contentservice.Search(ctx, dto.SearchInput{Platform: request.Platform, Keyword: request.Keyword, Query: request.Query, Limit: request.Limit, Offset: request.Offset})
+	result, err := contentservice.Search(ctx, dto.SearchInput{Platform: request.Platform, Keyword: request.Keyword, Query: request.Query, Limit: request.Limit, Offset: request.Offset, PublishDays: request.PublishDays, DurationBand: request.DurationBand})
 	if err != nil {
 		writeDiscoveryError(c, err)
 		return
 	}
 	api.Success(c, result)
 }
+func DiscoveryGuides(_ context.Context, c *hertzapp.RequestContext) {
+	if _, ok := actor(c); !ok {
+		return
+	}
+	api.Success(c, contentservice.DiscoveryGuides())
+}
+
+func RecommendKeywords(ctx context.Context, c *hertzapp.RequestContext) {
+	user, ok := actor(c)
+	if !ok {
+		return
+	}
+	var input dto.KeywordRecommendationInput
+	if !api.DecodeJSON(c, &input) {
+		return
+	}
+	keywords, err := contentservice.RecommendKeywords(ctx, user, input)
+	if err != nil {
+		writeDiscoveryError(c, err)
+		return
+	}
+	api.Success(c, map[string][]string{"keywords": keywords})
+}
+
 func AuthorSearchContent(ctx context.Context, c *hertzapp.RequestContext) {
 	if _, ok := actor(c); !ok {
 		return
@@ -612,6 +638,8 @@ func writeDiscoveryError(c *hertzapp.RequestContext, err error) {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		api.FailureCode(c, 504, errcode.DiscoveryUpstreamTimeout, "内容发现上游服务响应超时，请稍后重试", "discovery_upstream_timeout", nil, true, "")
+	case errors.Is(err, contentservice.ErrDiscoveryAIUnavailable):
+		api.FailureCode(c, 502, errcode.DiscoveryUpstreamUnavailable, "AI 关键词推荐暂未完成，请重试", "discovery_ai_unavailable", nil, true, "")
 	case errors.Is(err, contentservice.ErrDiscoveryUpstreamUnavailable):
 		api.FailureCode(c, 502, errcode.DiscoveryUpstreamUnavailable, "内容发现上游服务暂时不可用，请稍后重试", "discovery_upstream_unavailable", nil, true, "")
 	case errors.Is(err, contentservice.ErrCrawlerUnavailable):

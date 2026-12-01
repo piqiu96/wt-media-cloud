@@ -2,12 +2,22 @@ import { describe, it, expect } from "vitest";
 import {
   emptyPlan,
   planProblem,
+  planSplitProblem,
   planProgressLabels,
   splitBatch,
   mergeBatch,
   planReturn,
   sendPlanCommand,
 } from "./planPreparation.js";
+it("validates suggested quantities for each platform and category before adoption",()=>{
+  const goals=["baidu","bilibili"].flatMap(platform=>["1","2"].map((category_id,index)=>({platform,category_id,target_count:index+1})));
+  const batches=["baidu","bilibili"].map((platform,index)=>({platform,name:platform,row_key:platform,group_order:index+1,batch_order:1,targets:[{category_id:"1",target_count:1},{category_id:"2",target_count:2}]}));
+  expect(planSplitProblem({goals,batches})).toBe("");
+  batches[0].targets[0].target_count=2;
+  batches[0].targets[1].target_count=1;
+  expect(planSplitProblem({goals,batches})).toContain("每格");
+  expect(planSplitProblem({goals,batches:[null]})).toContain("标识");
+});
 describe("plan preparation", () => {
   it("conserves target when splitting and merging stable batches", () => {
     let p = emptyPlan();

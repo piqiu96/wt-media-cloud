@@ -33,14 +33,17 @@ export function taskExceptions(task) {
   const items = (task.results || [])
     .filter(item => ['failed', 'material_failed'].includes(item.processing_status))
     .map(item => ({
-      stage: item.processing_status === 'material_failed' ? '转素材失败' : '内容处理失败',
+      stage: item.operation === 'keyword' && item.offset !== undefined ? '搜索失败' : item.processing_status === 'material_failed' ? '转素材失败' : '内容处理失败',
+      ...(item.logid ? { logid: item.logid } : {}),
       reason: item.failure_reason || '未记录失败原因',
-      scope: item.title || item.platform_content_id || item.failure_key || '—',
+      scope: item.operation === 'keyword' && item.offset !== undefined
+        ? `${item.failure_key}（游标 ${item.offset}）`
+        : item.title || item.platform_content_id || item.failure_key || '—',
     }))
   if (task.error && !items.some(item => item.reason === task.error)) {
     items.unshift({ stage: '执行异常', reason: task.error, scope: '任务' })
   }
-  if (!items.length && (task.stats?.failed > 0 || ['failed', 'partial_success'].includes(task.status))) {
+  if (!items.length && (task.stats?.failed > 0 || (task.status === 'failed' || (task.status === 'partial_success' && !task.snapshot?.goal_result)))) {
     items.push({ stage: '执行异常', reason: '未记录失败原因', scope: '任务' })
   }
   return items

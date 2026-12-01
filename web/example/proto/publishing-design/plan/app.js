@@ -135,6 +135,9 @@ promoteLegacyPlan();
 for(const key of ['filters','filterDraft'])if(state[key]?.status==='draft')state[key].status='all';
 if(plans.find(p=>p.id===state.planId)?.status==='draft')state.page='list';
 let editorBaseline='';
+let splitSuggestion=null;
+let savingPlan=false;
+let numericRefreshTimer=null;
 function hasCreationInput(e){return !!e&&(!!e.name?.trim()||!!e.note?.trim()||e.platforms?.length||e.categories?.length||e.batches?.length||e.target>0||!!e.dateStart||!!e.dateEnd||!!(e.ownerId&&e.createdBy&&e.ownerId!==e.createdBy));}
 function restoreCreation(){const e=clone(state.recoveryEditor),user=actor();e.owner=user.name;e.ownerId=user.id;return e;}
 function rememberCreation(){if(state.editor?.mode==='create'&&hasCreationInput(state.editor))state.recoveryEditor={...clone(state.editor),savedAt:new Date().toISOString()};}
@@ -202,6 +205,7 @@ function focusKey(el){if(!el||!el.matches?.('button,input,select,textarea,a,[tab
 function findFocus(key){if(!key)return null;if(key.id)return dom.querySelector('#'+CSS.escape(key.id));return [...dom.querySelectorAll(key.tag)].find(el=>Object.entries(key.attrs).every(([k,v])=>el.getAttribute(k)===v));}
 function render(){
  if(disposed)return;
+ clearTimeout(numericRefreshTimer);
  clearBatchDrag();
  syncDetailURL();
  persistPrototype();
@@ -238,6 +242,12 @@ function render(){
  dom.querySelectorAll('.btn').forEach(b=>{b.classList.add('ex-button');if(!b.getAttribute('type'))b.type='button';if(b.classList.contains('icon-btn'))b.setAttribute('aria-label',b.getAttribute('aria-label')||b.title||'关闭');});
  dom.querySelectorAll('label').forEach((label,i)=>{if(label.htmlFor||label.closest('#plan-list,#plan-basics,#plan-goal-scope'))return;const control=label.parentElement.querySelector('input:not([type=checkbox]),textarea,select');if(control){control.id||='plan-field-'+i;label.htmlFor=control.id;}});
  const drawer=dom.querySelector('dialog.plan-drawer'),modal=dom.querySelector('dialog.plan-modal');
+ if(savingPlan){
+  dom.querySelector('.plan-content').inert=true;
+  if(modal)modal.querySelectorAll('button').forEach(button=>button.disabled=true);
+  const submit=dom.querySelector('[data-act="do-confirm-plan"],[data-act="do-confirm-draft"],[data-act="save-edit"]');
+  if(submit)submit.textContent='保存中…';
+ }
  for(const [dialog,label] of [[drawer,'.drawer-title'],[modal,'.modal-head h3']])if(dialog){const heading=dialog.querySelector(label);if(heading){heading.id='title-'+dialog.className;dialog.setAttribute('aria-labelledby',heading.id);}dialog.showModal();dialog.addEventListener('cancel',event=>{event.preventDefault();if(dom.querySelector(':popover-open'))return;if(state.modal){leaveResolve?.(false);leaveResolve=null;state.modal=null;}else state.drawer=null;render();});}
  drawer?.classList.toggle('under-modal',!!modal);
  if(state.toast&&(modal||drawer)){const toast=dom.querySelector('.toast');if(toast)(modal||drawer).append(toast);}
@@ -320,7 +330,7 @@ function renderEditor(){const e=state.editor;if(!e)return '';
  ${section(1,'基础信息','',`<div id="plan-basics"></div>`)}
  ${section(2,'资源盘点','资源盘点用于容量预估，不锁定账号或成片；同一账号的额度在各类目间共享。',renderInventory(e),`<button class="btn sm" data-act="refresh-inventory">${$icon('refresh',14)}重新盘点</button>`)}
  ${section(3,'目标设定','按平台与类目设置目标。容量受平台周期额度、类目兼容性和账号共享额度约束；批次拆解只分解目标。',renderGoalEditor(e,lockGoal),lockGoal?`<span class="badge orange">${$icon('lock',12)} 目标配置已锁定</span>`:'')}
- ${section(4,'批次拆解','规则 / AI 推荐生成初始批次，运营可以调整未锁定批次。',renderBatchEditor(e))}
+ ${section(4,'批次拆解','根据计划目标、可用资源和已有批次推荐拆分方案。',renderBatchEditor(e),renderSplitActions(e))}
  <div class="editor-footer"><div class="foot-note">${issues.length?`${$icon('alert',14)} 尚有 ${issues.length} 项配置需要确认`:`${$icon('check-circle',14)} 目标与批次分配已匹配`}</div><div class="buttons"><button class="btn" data-act="${e.mode==='edit'?'detail':'list'}" ${e.mode==='edit'?`data-id="${E(e.sourceId)}"`:''}>返回</button>${e.mode==='create'?`<button class="btn secondary" data-act="save-draft">保存草稿</button><button class="btn primary" data-act="confirm-plan">创建计划</button>`:`<button class="btn primary" data-act="save-edit">保存</button>`}</div></div>`;
 }
 function renderInventory(e){return `<div class="stat-grid">
@@ -352,11 +362,37 @@ function renderGoalEditor(e,locked){const matrixSum=sumMatrix(e.goals);
  <div class="matrix-foot"><div class="${matrixSum===e.target?'valid':'invalid'}">${$icon(matrixSum===e.target?'check-circle':'alert',15)} ${matrixSum===e.target?'目标分配平衡':matrixSum<e.target?`仍有 ${e.target-matrixSum} 条未分配`:`超出总目标 ${matrixSum-e.target} 条`}</div><span class="subtext">平台目标和类目目标由矩阵自动汇总</span></div></div>`:`<div class="empty" style="border:1px dashed var(--line)">请先选择至少一个平台和一个类目</div>`}
 `;
 }
-function renderBatchEditor(e){const edited=e.editedBatches;const issues=batchValidation(e);const locked=e.batches.filter(b=>b.locked).length;
+function splitFixed(e){
+ return e.batches.some(batch=>!batchEditable(e,batch)) ||
+  (e.mode==='edit' && !!getPlan(e.sourceId)?.batches.some(batch=>!batchEditable(e,batch)));
+}
+function splitInputs(e){
+ return JSON.stringify([e.target,e.platforms,e.categories,e.goals,e.dateStart,e.dateEnd,
+  e.batches.map(batch=>[batch.id,batch.name,batch.platform,batch.cats,batch.locked,batch.phase]),PLATFORM_DATA]);
+}
+function currentSuggestion(e){
+ if(splitSuggestion && (splitSuggestion.editor!==e || splitFixed(e) || splitSuggestion.inputs!==splitInputs(e)))splitSuggestion=null;
+ return splitSuggestion?.batches;
+}
+function renderSplitActions(e){
+ const blocked=splitFixed(e)?'disabled title="已有固定批次，不能整体替换"':'';
+ return `<div class="plan-split-actions"><button class="btn sm" data-act="distribute" ${blocked}>按目标生成一批</button><button class="btn sm" data-act="add-batch">新增批次</button><button class="btn sm plan-suggest-button" data-act="recommend" ${blocked}>AI 推荐拆批</button></div>`;
+}
+function renderSplitSuggestion(e,headers){
+ const rows=currentSuggestion(e);
+ if(!rows)return '';
+ return `<section class="plan-split-suggestion" aria-label="AI 拆批建议"><div class="plan-suggest-head">
+ <div><strong>AI 拆批建议</strong><span class="meta-info">${rows.length} 批 · 共 ${rows.reduce((total,row)=>total+sumBatch(row),0)} 条</span></div>
+ <div class="plan-split-actions"><button class="btn-link" data-act="discard-recommend">放弃建议</button><button class="btn primary sm" data-act="adopt-recommend">采用建议</button></div></div>
+ <div class="table-wrap resource-data-table resource-embedded-table is-flush"><table class="table ex-table"><thead><tr><th>顺序</th><th>批次名称</th><th>平台</th>${headers}<th class="resource-table-number">批次合计</th></tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${String(index+1).padStart(2,'0')}</td><td>${E(row.name)}</td><td>${E(row.platform)}</td>${e.categories.map(cat=>`<td class="resource-table-number">${row.cats[cat]||0}</td>`).join('')}<td class="resource-table-number">${sumBatch(row)}</td></tr>`).join('')}</tbody></table></div>
+ <p>采用后替换下方当前安排，仍可调整批次和数量。</p></section>`;
+}
+function renderBatchEditor(e){const issues=batchValidation(e);const locked=e.batches.filter(b=>b.locked).length;
  const headers=e.categories.map(c=>`<th class="resource-table-number" style="min-width:85px">${E(c)}</th>`).join('');
  return `
  ${locked?`<div class="plan-locked m-bottom16">${$icon('lock',14)} 当前有 ${locked} 个批次已锁定资源。为避免破坏账号、成片映射，已锁定行不可调整；未锁定批次允许按剩余目标进行拆分、合并、数量调整与排序。</div>`:''}
- <div class="section-split"><div class="subheading">批次规划表 <span class="meta-info">共 ${e.batches.length} 批 · 严格串行</span></div><div class="resource-form-actions" style="display:flex;gap:8px"><button class="btn secondary sm" data-act="recommend" ${locked?'disabled title="已有资源锁定，不可整体重新推荐"':''}>${$icon('sparkles',13)}AI 推荐</button><button class="btn sm" data-act="add-batch">${$icon('plus',13)}新增批次</button></div></div>
+ ${renderSplitSuggestion(e,headers)}
+ <div class="section-split"><div class="subheading">当前批次安排</div><span class="meta-info">${e.batches.length} 批 · 共 ${targetBatches(e)} 条 · 按顺序执行</span></div>
  <div class="batches-table table-wrap resource-data-table resource-embedded-table is-editable"><table class="table ex-table"><thead><tr><th style="min-width:85px">顺序</th><th style="min-width:174px">批次名称</th><th style="min-width:120px">平台</th>${headers}<th class="resource-table-number">批次合计</th><th>资源状态</th><th style="min-width:160px">操作</th></tr></thead><tbody>${e.batches.map((b,i)=>{const can=batchEditable(e,b);const prev=e.batches[i-1];const samePrev=prev&&!prev.locked&&can&&prev.platform===b.platform&&prev.type===b.type;
   return `<tr data-plan-batch-row="${E(b.id)}"><td><div class="batch-order"><button type="button" class="plan-batch-drag-handle" data-plan-batch-handle="${E(b.id)}" draggable="${can}" aria-label="${E(can?'调整'+b.name+'顺序':b.name+'顺序不可调整')}" title="${can?'拖拽排序，也可使用上下方向键':b.locked?'已锁定，无法拖拽':'当前批次不可调整顺序'}" ${can?'':'disabled'}>${$icon('grip',16)}</button><span>${String(i+1).padStart(2,'0')}</span></div></td>
    <td>${can?`<input class="input batch-name-input" value="${E(b.name)}" data-batch-name="${i}"/>`:`<div style="font-weight:680">${E(b.name)}</div>`}</td>
@@ -384,13 +420,26 @@ function recommendationIssues(e){
  }
  return [...new Set(issues)];
 }
-function genBatchSplit(e,ai=false){if(recommendationIssues(e).length)return [];let packs=[];const all={};for(const p of e.platforms){const values=e.goals[p]||{};const total=sumVals(values);if(total<=0)continue;const max=ai?30:25;const times=Math.ceil(total/max);let remain=clone(values);
- for(let t=0;t<times;t++){const size=Math.min(max,sumVals(remain));const piece={};let left=size;
- // 按类目轮询切分，避免单个批次独占某一类目
- while(left>0){let changed=false;for(const c of e.categories){if(remain[c]>0&&left>0){piece[c]=(piece[c]||0)+1;remain[c]-=1;left--;changed=true;}}if(!changed)break;}
- (all[p]??=[]).push(b('TEMP-'+(packs.length+1),'',p,piece));}}
- const longest=Math.max(0,...Object.values(all).map(a=>a.length));for(let i=0;i<longest;i++)for(const p of e.platforms)if(all[p]?.[i])packs.push(all[p][i]);
- return packs.map((item,i)=>({...item,id:'TEMP-'+(i+1),name:`批次 ${String(i+1).padStart(2,'0')} · ${item.platform}`}));}
+function genBatchSplit(e,ai=false){
+ if(recommendationIssues(e).length)return [];
+ const platforms=[...new Set([...e.batches.map(batch=>batch.platform),...e.platforms])].filter(platform=>e.platforms.includes(platform));
+ const groups=platforms.map(platform=>{
+  const goals=e.goals[platform],total=sumVals(goals);
+  if(!total)return [];
+  const count=ai?Math.ceil(total/15):1;
+  const rows=Array.from({length:count},(_,index)=>b(uniqueId('TEMP'),platform+' · '+(count===1?'常规发布':index===0?'首批':`第${index+1}批`),platform,{}));
+  let start=0;
+  for(const category of e.categories){
+   const quantity=goals[category]||0,base=Math.floor(quantity/count),extra=quantity%count;
+   for(let index=0;index<count;index++)rows[(start+index)%count].cats[category]=base+Number(index<extra);
+   start=(start+extra)%count;
+  }
+  return rows;
+ });
+ const result=[];
+ for(let index=0;index<Math.max(0,...groups.map(group=>group.length));index++)for(const group of groups)if(group[index])result.push(group[index]);
+ return result;
+}
 function detailPlan(id){const p=getPlan(id);if(!p)return;if(state.page==='list')listScroll=window.scrollY||0;state.page='detail';state.planId=id;state.editor=null;state.modal=null;state.drawer=null;render();window.scrollTo(0,0);}
 function actualByCell(p,pl,cat){return p.batches.reduce((s,b)=>{
  if(b.platform!==pl||b.success<=0)return s;
@@ -540,7 +589,7 @@ function renderModal(){const m=state.modal;if(!m)return '';const p=m.planId?getP
  }else if(m.type==='delete-batch'){
  const bt=state.editor.batches[m.index];title='删除批次规划';content=`<p class="modal-text">确认删除「${E(bt.name)}」？该批次的目标数量将回到待分配区。必须重新分配数量才能确认或保存正式计划。</p>`;footer=cancelBtn+dangerBtn('确认删除','do-delete-batch');
  }else if(m.type==='overwrite-reco'){
- title='覆盖现有批次规划？';content=`<p class="modal-text">重新推荐会覆盖当前未锁定批次的人工调整。建议先核对平台 × 类目目标矩阵；已锁定资源的批次不允许整体重新推荐。</p>`;footer=cancelBtn+okBtn('确认重新推荐','do-recommend');
+ title='替换当前批次安排？';content=`<p class="modal-text">确认后，${m.manual?'将按每个平台一批重新生成安排':'将采用上方 AI 拆批建议'}，替换当前 ${state.editor.batches.length} 个批次及其人工调整。</p>`;footer=cancelBtn+okBtn('确认替换',m.manual?'do-distribute':'do-recommend');
  }else if(m.type==='end-plan'&&p.planReview){
  const gap=p.platforms.some(platform=>p.categories.some(category=>actualByCell(p,platform,category)<(p.goals[platform]?.[category]||0)));
  title='确认结束发布计划';
@@ -580,17 +629,40 @@ async function requestNewPlan(source=null){
  newEditor(source);
 }
 function editorConfirm(){const e=state.editor;if(!e)return;if(!runValidation(e))return;openModal('confirm-plan');}
-function commitPlan(){if(!state.editor||!runValidation(state.editor))return;const buffer=clone(state.editor),draft=state.recoveryEditor;const fresh=planFromEditor('ready');plans.unshift(fresh);state.recoveryEditor=null;state.modal=null;state.editor=null;state.page='detail';state.planId=fresh.id;if(!persistPrototype()){plans.shift();state.editor=buffer;state.recoveryEditor=draft;state.page='editor';setToast('创建失败，当前输入已保留','error');return;}setToast('发布计划已创建，批次规划已生成；尚未执行发布');window.scrollTo(0,0);}
+async function saveEditorPlan(record,message){
+ if(savingPlan)return;
+ savingPlan=true;
+ try{
+  if(adapters.commitPlan){
+   render();
+   await adapters.commitPlan(record);
+   plans=adapters.loadPlans();
+  }else{
+   const current=getPlan(record.id),previous=current&&clone(current);
+   if(current)Object.assign(current,record);else plans.unshift(record);
+   if(!persistPrototype()){
+    if(current)Object.assign(current,previous);else plans=plans.filter(plan=>plan.id!==record.id);
+    throw Error('本地保存失败');
+   }
+  }
+ }catch(error){
+  savingPlan=false;state.modal=null;setToast(`保存失败，当前输入已保留。${error.message}`,'error');return;
+ }
+ savingPlan=false;
+ if(state.editor?.mode==='create')state.recoveryEditor=null;
+ state.modal=null;state.editor=null;state.page='detail';state.planId=record.id;
+ setToast(message);window.scrollTo(0,0);
+}
+function commitPlan(){if(state.editor&&runValidation(state.editor))return saveEditorPlan(planFromEditor('ready'),'发布计划已创建，批次规划已生成；尚未执行发布');}
 function editorSaveEdit(){const e=state.editor,p=e&&getPlan(e.sourceId);if(!e||!p||!['draft','ready'].includes(p.status))return;if(ownerIssue(e))return openModal('validation',{issues:[ownerIssue(e)]});if(p.status!=='draft'&&!runValidation(e))return;
  const lockedOriginal=p.batches.filter(x=>x.locked||['running','ended','cancelled'].includes(x.phase));
  const changedLocked=lockedOriginal.some(x=>{const candidate=e.batches.find(b=>b.id===x.id);return !candidate||JSON.stringify(candidate)!==JSON.stringify(x)||e.batches.indexOf(candidate)!==p.batches.indexOf(x);});
  if(changedLocked)return openModal('validation',{issues:['已锁定或已执行批次不允许更换平台、类目数量或执行状态。请刷新并重试。']});
  if((p.status==='running'||p.batches.some(b=>b.locked))&&(e.target!==p.target||JSON.stringify(e.goals)!==JSON.stringify(p.goals)||JSON.stringify(e.platforms)!==JSON.stringify(p.platforms)||JSON.stringify(e.categories)!==JSON.stringify(p.categories)||e.dateStart!==p.dateStart||e.dateEnd!==p.dateEnd))return openModal('validation',{issues:['计划已开始执行，总目标与平台 × 类目目标矩阵不可修改。']});
- const original=clone(p);
- Object.assign(p,{name:e.name,note:e.note,owner:e.owner,ownerId:e.ownerId,dateStart:e.dateStart,dateEnd:e.dateEnd,target:e.target,platforms:clone(e.platforms),categories:clone(e.categories),goals:clone(e.goals),batches:clone(e.batches)});
- logPlan(p,'修改计划与未锁定批次配置');if(!persistPrototype()){Object.assign(p,original);setToast('保存失败，当前修改已保留','error');return;}state.editor=null;state.page='detail';state.planId=p.id;setToast('修改已保存，已锁定批次未被改变');window.scrollTo(0,0);
+ const updated={...clone(p),name:e.name,note:e.note,owner:e.owner,ownerId:e.ownerId,dateStart:e.dateStart,dateEnd:e.dateEnd,target:e.target,platforms:clone(e.platforms),categories:clone(e.categories),goals:clone(e.goals),batches:clone(e.batches)};
+ logPlan(updated,'修改计划与未锁定批次配置');return saveEditorPlan(updated,'修改已保存');
 }
-function commitDraft(){const e=state.editor,p=getPlan(e.sourceId);if(!e||!p||p.status!=='draft'||!runValidation(e))return;Object.assign(p,{name:e.name,note:e.note,dateStart:e.dateStart,dateEnd:e.dateEnd,owner:e.owner,ownerId:e.ownerId,target:e.target,platforms:clone(e.platforms),categories:clone(e.categories),goals:clone(e.goals),batches:clone(e.batches),status:'ready'});logPlan(p,'人工确认计划，批次规划已生成');state.editor=null;state.modal=null;state.page='detail';state.planId=p.id;setToast('计划已确认，进入待执行；批次不会自动启动');window.scrollTo(0,0);}
+function commitDraft(){const e=state.editor,p=e&&getPlan(e.sourceId);if(!p||p.status!=='draft'||!runValidation(e))return;const updated={...clone(p),name:e.name,note:e.note,dateStart:e.dateStart,dateEnd:e.dateEnd,owner:e.owner,ownerId:e.ownerId,target:e.target,platforms:clone(e.platforms),categories:clone(e.categories),goals:clone(e.goals),batches:clone(e.batches),status:'ready'};logPlan(updated,'人工确认计划，批次规划已生成');return saveEditorPlan(updated,'计划已确认，进入待执行');}
 function findTask(m){const p=getPlan(m.planId),b=p?.batches.find(x=>x.id===m.batchId),t=b?.tasks.find(x=>x.id===m.taskId);return {p,b,t};}
 function mustUrl(url){try{const u=new URL(url),h=u.hostname.toLowerCase();return u.protocol==='https:'&&!u.username&&!u.password&&h.includes('.')&&!/^\d+(\.\d+){3}$/.test(h)&&!h.endsWith('.local')&&!h.endsWith('.localhost')&&h!=='localhost'}catch{return false}}
 
@@ -610,6 +682,7 @@ function taskDone(m,st,extra={}){const {p,b,t}=findTask(m);
 }
 
 function onAction(act,el){const id=el.dataset.id,idx=Number(el.dataset.idx),p=id?getPlan(id):null;
+ if(savingPlan)return false;
  if(adapters.loadPlans){
   if(act==='batch-shortcut'){
    const batch=p?.batches.find(row=>row.id===el.dataset.batch),action=el.dataset.operation;
@@ -682,13 +755,23 @@ function onAction(act,el){const id=el.dataset.id,idx=Number(el.dataset.idx),p=id
   case 'generate-matrix':{
    const e=state.editor;if(isGoalLocked(e))break;allocateGoals(e);render();setToast('已根据当前资源容量生成初始目标矩阵，请人工校核');break;
   }
-  case 'recommend':{
-   const e=state.editor;if(!e||e.batches.some(x=>x.locked))break;const issues=recommendationIssues(e);if(issues.length){openModal('validation',{issues});break;}
-   if(e.editedBatches)openModal('overwrite-reco');else{e.batches=genBatchSplit(e,true);render();setToast('AI 推荐演示方案已生成');}
+  case 'recommend':
+  case 'distribute':
+  case 'do-distribute':{
+   const e=state.editor;if(!e||splitFixed(e))break;
+   const issues=recommendationIssues(e);if(issues.length){openModal('validation',{issues});break;}
+   if(act==='recommend'){clearTimeout(toastTimer);state.toast=null;splitSuggestion={editor:e,inputs:splitInputs(e),batches:genBatchSplit(e,true)};render();break;}
+   if(act==='distribute'&&e.batches.length){openModal('overwrite-reco',{manual:true});break;}
+   splitSuggestion=null;e.batches=genBatchSplit(e);e.editedBatches=true;state.modal=null;setToast('已按每个平台一批生成安排');
    break;
   }
+  case 'discard-recommend':splitSuggestion=null;render();break;
+  case 'adopt-recommend':
   case 'do-recommend':{
-   const e=state.editor;if(!e||e.batches.some(x=>x.locked))break;const issues=recommendationIssues(e);if(issues.length){openModal('validation',{issues});break;}e.batches=genBatchSplit(e,true);e.editedBatches=false;state.modal=null;setToast('已重新生成拆分方案，人工调整已重置');break;
+   const e=state.editor,rows=e&&currentSuggestion(e);
+   if(!rows){state.modal=null;setToast('计划条件已更新，请重新生成建议','error');break;}
+   if(act==='adopt-recommend'&&e.batches.length){openModal('overwrite-reco');break;}
+   e.batches=rows;e.editedBatches=true;splitSuggestion=null;state.modal=null;setToast('已采用建议，可继续调整批次和数量');break;
   }
   case 'add-batch':{
    const e=state.editor;if(!e.platforms.length){setToast('请先在 03 中选择目标平台','error');break;}
@@ -832,17 +915,15 @@ listen(host,'input',ev=>{const t=ev.target;if(t.dataset.filter){state.filterDraf
 listen(host,'change',ev=>{const t=ev.target;if(t.hasAttribute('data-page-size')){state.pageSize=Number(t.value);state.pageNo=1;render();return;}if(t.dataset.filter){state.filterDraft[t.dataset.filter]=t.value;return;}
  if(t.dataset.batchPlatform!==undefined){const e=state.editor,b=e?.batches[Number(t.dataset.batchPlatform)];if(!b||!batchEditable(e,b))return;b.platform=t.value;b.cats={};e.editedBatches=true;render();return;}
  if(t.dataset.modalField==='result'||t.dataset.splitCell){render();return;}
- if(t.dataset.editor||t.dataset.matrix||t.dataset.batchCell||t.dataset.batchName!==undefined){if(!pointerActionPending)setTimeout(render,0);return;}
 });
 
 listen(host,'keydown',ev=>{if(['Enter',' '].includes(ev.key)&&ev.target.matches('a[data-act],.tagcheck')){ev.preventDefault();ev.target.click();}});
 listen(host,'submit',ev=>{if(ev.target.id==='plan-filters'){ev.preventDefault();state.filters=clone(state.filterDraft);state.pageNo=1;render();}});
-let numericRefreshTimer=null;
 function scheduleNumericRefresh(){
  clearTimeout(numericRefreshTimer);
  numericRefreshTimer=setTimeout(()=>{if(batchDrag||pointerActionPending||dom.querySelector(':popover-open')){scheduleNumericRefresh();return;}render();},180);
 }
-listen(host,'input',ev=>{persistPrototype();const t=ev.target;if(t.dataset.matrix||t.dataset.batchCell||t.dataset.splitCell||t.dataset.editor==='target')scheduleNumericRefresh();});
+listen(host,'input',ev=>{persistPrototype();const t=ev.target;if(t.dataset.matrix||t.dataset.batchCell||t.dataset.splitCell||t.dataset.editor==='target'||t.dataset.batchName!==undefined)scheduleNumericRefresh();});
 listen(window,'pagehide',persistPrototype);
 listen(window,'beforeunload',event=>{if(state.editor?.mode==='edit'&&JSON.stringify(state.editor)!==editorBaseline){event.preventDefault();event.returnValue='';}});
 function readDetailURL(){
@@ -863,6 +944,7 @@ function readDetailURL(){
 function reviewURL(href){if(!adapters.planReview)return href;const next=new URL(href,location.origin);routes.preservePlanReview(next);return next.pathname+next.search;}
 function currentURL(){return reviewURL(routes.operationURL('plans',{editor:state.page==='editor',planId:state.page==='detail'?state.planId:state.editor?.mode==='edit'?state.editor.sourceId:null}));}
 function confirmLeave(){
+ if(savingPlan)return Promise.resolve(false);
  if(state.page==='detail'){state.detailScrolls||={};state.detailScrolls[state.planId]=window.scrollY;}
  if(state.editor?.mode==='edit'&&JSON.stringify(state.editor)!==editorBaseline){
   return new Promise(resolve=>{leaveResolve=resolve;openModal('leave-editor',{action:'external-leave'});});

@@ -1,4 +1,5 @@
 <script setup>
+import PublishCopyDialog from './PublishCopyDialog.vue';
 import { computed, nextTick, ref, watch } from "vue";
 import Overlay from "./PrototypeOverlay.vue";
 import { chooseDraft } from "./draftRecovery.js";
@@ -34,7 +35,6 @@ const visible = ref(false),
   unavailable = ref(false),
   assetPage = ref(1),
   busy = ref(false),
-  generating = ref(false),
   rendering = ref(false),
   error = ref(""),
   notice = ref(""),
@@ -142,14 +142,6 @@ const templateFields = computed(() =>
   coverTextFields(row.value?.templateDocument),
 );
 const manual = computed(() => row.value?.manualFields || []);
-const labels = {
-  title: "发布标题",
-  description: "正文 / 简介",
-  shortTitle: "封面主标题",
-  subTitle: "封面副标题",
-  topics: "话题",
-  tags: "标签",
-};
 function draft() {
   return {
     active: true,
@@ -357,17 +349,7 @@ function setField(field, value) {
   row.value.manualFields = [...new Set([...manual.value, field])];
   notice.value = "";
 }
-async function generate() {
-  if (generating.value || rendering.value || busy.value || !row.value) return;
-  generating.value = true;
-  try {
-    // 当前未接建议服务。短暂的操作反馈窗口防止连点和加载闪烁，不生成假内容。
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    feedback.toast.error({ content: "暂时无法获取 AI 建议，请手动填写或稍后重试。", duration: 3000 });
-  } finally {
-    generating.value = false;
-  }
-}
+const aiOpen = ref(false);
 async function renderCover() {
   const current = row.value;
   if (!current) return;
@@ -508,7 +490,7 @@ async function save() {
   busy.value = false;
 }
 async function close() {
-  if (generating.value || rendering.value || busy.value) return;
+  if (aiOpen.value || rendering.value || busy.value) return;
   if (editing.value) {
     if (JSON.stringify(row.value) !== editBaseline.value && !(await feedback.confirmWarning({
       title: "放弃未保存的内容？",
@@ -520,7 +502,6 @@ async function close() {
     editing.value = null;
     return;
   }
-  if (generating.value || rendering.value || busy.value) return;
   if (!platform.value && !row.value) {
     props.db.quickDraft = { active: false };
     visible.value = false;
@@ -690,7 +671,7 @@ defineExpose({ open, resume, edit, hasDraft });
     :back-label="sourceReturn ? '返回成片管理' : '返回发布任务列表'"
     kind="drawer"
     :width="1060"
-    :busy="busy || generating || rendering"
+    :busy="busy || aiOpen || rendering"
     @update:visible="close"
   >
     <div ref="form" class="quick-publish">
@@ -773,14 +754,14 @@ defineExpose({ open, resume, edit, hasDraft });
       <section v-if="row" class="quick-block resource-editor-section">
         <div class="quick-section-heading">
           <h3><span>02</span>发布内容</h3>
-          <t-button variant="outline" :loading="generating" :disabled="generating || rendering || busy" :aria-busy="generating" @click="generate()"
+          <t-button class="quick-ai-trigger" theme="default" variant="outline" :disabled="rendering || busy || !selectedAsset" @click="aiOpen = true"
             >AI 填写</t-button
           >
         </div>
         <div class="quick-content-grid">
           <div class="quick-copy-fields">
             <label v-if="platform === '百家号'" data-field="description"
-              ><RequiredLabel>发布标题</RequiredLabel
+              ><RequiredLabel>作品描述</RequiredLabel
               ><t-textarea
                 :value="row.description"
                 :autosize="{ minRows: 3, maxRows: 5 }"
@@ -799,6 +780,17 @@ defineExpose({ open, resume, edit, hasDraft });
                 placeholder="让用户一眼看懂这条内容"
                 @change="(v) => setField('title', v)"
             /></label>
+            <label v-if="platform !== '百家号'" data-field="description">
+              <RequiredLabel :required="false">{{ platform === "B站" ? "简介" : "正文" }}</RequiredLabel>
+              <t-textarea :value="row.description" :placeholder="platform === 'B站' ? '填写视频简介' : '填写正文'" :autosize="{ minRows: 2, maxRows: 5 }" @change="value => setField('description', value)" />
+            </label>
+            <label v-if="platform === 'B站'" data-field="platform">
+              <RequiredLabel>标签</RequiredLabel>
+              <t-input :value="row.tags" placeholder="多个标签用逗号分隔" @change="value => setField('tags', value)" />
+            </label>
+            <label v-else>话题
+              <t-input :value="platform === '百家号' ? row.tags : row.topics" placeholder="添加与内容相关的话题" @change="value => setField(platform === '百家号' ? 'tags' : 'topics', value)" />
+            </label>
             <div class="quick-cover-fields" data-field="cover" tabindex="-1">
               <h4 class="quick-field-heading"><RequiredLabel>发布封面</RequiredLabel><TaskFieldHelp label="发布封面" :content="platform === '百家号' ? '使用现成图片或选择模板添加文字。横竖封面规格待平台核验，当前按原图预览。' : '使用现成图片，或选择模板添加文字；文字字段由模板决定。'" /></h4>
               <div class="quick-cover-methods" role="radiogroup" aria-label="封面来源">
@@ -885,26 +877,6 @@ defineExpose({ open, resume, edit, hasDraft });
               </div>
               <p v-if="row.coverError" class="quick-warning" role="alert">{{ row.coverError }}</p>
             </div>
-            <label v-if="platform !== '百家号'" data-field="description"
-              ><RequiredLabel :required="platform === '百家号'">{{
-                platform === "B站" ? "简介" : "正文"
-              }}</RequiredLabel
-              ><t-textarea
-                :value="row.description"
-                :autosize="{ minRows: 3, maxRows: 5 }"
-                @change="(v) => setField('description', v)" /></label
-            ><label v-if="platform === 'B站'" data-field="platform"
-              ><RequiredLabel>标签</RequiredLabel
-              ><t-input
-                :value="row.tags"
-                placeholder="多个标签用逗号分隔"
-                @change="(v) => setField('tags', v)" /></label
-            ><label v-else
-              >话题<t-input
-                :value="platform === '百家号' ? row.tags : row.topics"
-                placeholder="添加与内容相关的话题"
-                @change="(v) => setField(platform === '百家号' ? 'tags' : 'topics', v)"
-            /></label>
             <div class="quick-resource-grid two">
               <label data-field="declaration"
                 ><RequiredLabel>创作声明</RequiredLabel
@@ -930,10 +902,10 @@ defineExpose({ open, resume, edit, hasDraft });
     </div>
     <template #footer
       ><span v-if="problems.length" class="quick-footer-note" role="status">还有 {{ problems.length }} 项待处理</span
-      ><t-button v-if="!editing" theme="default" variant="outline" :disabled="busy || generating || rendering" @click="save"
+      ><t-button v-if="!editing" theme="default" variant="outline" :disabled="busy || rendering" @click="save"
         >保存草稿</t-button
       ><t-button
-        :disabled="generating || rendering"
+        :disabled="rendering"
         :loading="busy"
         @click="create"
         >{{ editing ? "保存" : "创建任务" }}</t-button
@@ -1022,8 +994,10 @@ defineExpose({ open, resume, edit, hasDraft });
       ></template
     ></Overlay
   >
+  <PublishCopyDialog v-model:visible="aiOpen" :row="row" :asset="selectedAsset" @adopt="setField" />
 </template>
 <style scoped>
+.quick-section-heading .quick-ai-trigger.t-button { background:var(--wt-color-bg-container); color:var(--wt-color-primary); border-color:var(--wt-color-primary); min-height:32px; height:32px; }
 .quick-account-input :deep(input:not(:disabled)) { cursor:pointer; }
 .quick-cover-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .quick-cover-methods > label { display:flex; flex-direction:row; align-items:flex-start; gap:10px; padding:14px; border:1px solid var(--wt-color-border); border-radius:6px; cursor:pointer; }

@@ -60,6 +60,12 @@ class PackageReleaseLinuxTest(unittest.TestCase):
         (online / "credentials" / "douyin.toml.tpl").write_text("api_key = {{WT_DOUYIN_API_KEY}}\n", encoding="utf-8")
         (online / "credentials" / "object_storage.toml.tpl").write_text("access_key = {{WT_OBJECT_STORAGE_ACCESS_KEY}}\n", encoding="utf-8")
 
+        for config in (local, online):
+            for relative in ("sconf/sconf.toml", "ai_prompt/publish.toml", "ai_prompt/claw_content.toml"):
+                path = config / relative
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(f"# {config.name}/{relative}\n", encoding="utf-8")
+
         (self.root / "migrations").mkdir()
         (self.root / "migrations" / "001_identity.sql").write_text("CREATE TABLE users (id INT);\n", encoding="utf-8")
         deploy = self.root / "deploy"
@@ -116,6 +122,9 @@ class PackageReleaseLinuxTest(unittest.TestCase):
             self.assertIn(root + "deploy/config-variable-schema.toml", names)
             self.assertIn(root + "deploy/examples/online.toml.example", names)
             self.assertIn(root + "config/database/primary.toml.tpl", names)
+            for relative in ("sconf/sconf.toml", "ai_prompt/publish.toml", "ai_prompt/claw_content.toml"):
+                member = tar.extractfile(root + "config/" + relative)
+                self.assertEqual(member.read().decode(), f"# config_online/{relative}\n")
             self.assertFalse(any(name.endswith(".py") for name in names))
             self.assertFalse(any(name.endswith(".sh") for name in names))
             self.assertFalse(any("config_online" in name for name in names))

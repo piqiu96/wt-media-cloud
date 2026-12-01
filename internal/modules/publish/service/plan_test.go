@@ -42,7 +42,7 @@ func TestPlanRecommendationRejectsInventedOrPartialModelStructure(t *testing.T) 
 	}, PlanResourceCounts: func(context.Context, identity.PublicUser, string, int64) (BatchResource, error) {
 		return BatchResource{AccountCount: 1, AvailableOutputCount: 2}, nil
 	}, GenerateJSON: func(context.Context, string, string) (string, error) { return `{"batches":[]}`, nil }}
-	run, e := s.PreparePlanRecommendation(context.Background(), a, PlanRecommendationInput{Goals: []model.PlanGoal{{Platform: "baidu", CategoryID: 1, TargetCount: 1}}, Batches: []model.PlanStructureBatch{}, Instruction: "拆批"})
+	run, e := s.PreparePlanRecommendation(context.Background(), a, PlanRecommendationInput{Goals: []model.PlanGoal{{Platform: "baidu", CategoryID: 1, TargetCount: 1}}, Batches: []model.PlanStructureBatch{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -54,7 +54,7 @@ func TestPlanRecommendationRejectsInventedOrPartialModelStructure(t *testing.T) 
 func TestPlanRecommendationPromptIsBoundAndNeverAdoptsInvalidOutput(t *testing.T) {
 	team := identity.TeamID(7)
 	a := identity.PublicUser{ID: 9, TeamID: &team, Status: identity.UserStatusEnabled, Role: identity.RoleOperator, CategoryIDs: []identity.CategoryID{1}}
-	in := PlanRecommendationInput{Goals: []model.PlanGoal{{Platform: "baidu", CategoryID: 1, TargetCount: 2}}, Batches: []model.PlanStructureBatch{}, Instruction: "两批"}
+	in := PlanRecommendationInput{Goals: []model.PlanGoal{{Platform: "baidu", CategoryID: 1, TargetCount: 2}}, Batches: []model.PlanStructureBatch{}}
 	current := `{"batches":[{"row_key":"one","name":"一","platform":"baidu","group_order":1,"batch_order":1,"targets":[{"category_id":"1","target_count":2}]}]}`
 	var prompt string
 	calls := 0

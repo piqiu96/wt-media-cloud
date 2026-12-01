@@ -51,6 +51,7 @@ type Repository interface {
 	List(model.Scope, model.Directory, string, string, int, int) ([]model.File, int64, error)
 }
 type Service struct {
+	LocalPublicationCrop    bool
 	PrivatePrefixesVerified bool
 	PublicBaseURL           string
 	PublicOrigins           map[string]string
@@ -74,7 +75,7 @@ func Wired() (*Service, error) {
 	if !ok {
 		return nil, storage.ErrNotConfigured
 	}
-	return &Service{PrivatePrefixesVerified: cfg.Storage.ObjectStorage.FilesPrivatePrefixesVerified, Repo: repository.Store{DB: database.DB(), CheckReferences: referenceCheck}, Objects: objects, PublicBaseURL: cfg.Storage.ObjectStorage.FilesPublicBaseURL, PublicOrigins: cfg.Storage.ObjectStorage.FilesPublicOrigins, Bucket: cfg.Storage.ObjectStorage.Bucket, MaxBytes: cfg.Storage.ObjectStorage.UploadMaxBytes, GrantTTL: cfg.Storage.ObjectStorage.PresignTTL.Duration, Inspect: func(ctx context.Context, p, ext string) (string, string, media.Info, error) {
+	return &Service{LocalPublicationCrop: cfg.Storage.ObjectStorage.LocalPublicationCrop, PrivatePrefixesVerified: cfg.Storage.ObjectStorage.FilesPrivatePrefixesVerified, Repo: repository.Store{DB: database.DB(), CheckReferences: referenceCheck}, Objects: objects, PublicBaseURL: cfg.Storage.ObjectStorage.FilesPublicBaseURL, PublicOrigins: cfg.Storage.ObjectStorage.FilesPublicOrigins, Bucket: cfg.Storage.ObjectStorage.Bucket, MaxBytes: cfg.Storage.ObjectStorage.UploadMaxBytes, GrantTTL: cfg.Storage.ObjectStorage.PresignTTL.Duration, Inspect: func(ctx context.Context, p, ext string) (string, string, media.Info, error) {
 		info, err := media.ProbeFile(ctx, cfg.Media.FFmpeg.FFprobePath, p)
 		if err != nil {
 			return "", "", media.Info{}, fmt.Errorf("%w: 文件无法读取", ErrInvalid)

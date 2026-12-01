@@ -11,7 +11,7 @@ import (
 
 type SourceInput struct {
 	TeamID            *sharedidentity.TeamID
-	CategoryID            *sharedidentity.CategoryID
+	CategoryID        *sharedidentity.CategoryID
 	Platform          string
 	PlatformContentID string
 	Title             string
@@ -40,7 +40,7 @@ type SourceInput struct {
 type Filter struct {
 	ID            *int64
 	TeamID        *sharedidentity.TeamID
-	CategoryIDs       []sharedidentity.CategoryID
+	CategoryIDs   []sharedidentity.CategoryID
 	Platform      string
 	Status        model.Status
 	SourceType    string
@@ -68,11 +68,22 @@ type CrawlerResult struct {
 }
 
 type SearchInput struct {
-	Platform string
-	Keyword  string
-	Query    string
-	Limit    int
-	Offset   int
+	Platform     string
+	Keyword      string
+	Query        string
+	Limit        int
+	Offset       int
+	PublishDays  int
+	DurationBand string
+}
+
+type KeywordRecommendationInput struct {
+	Platform      string   `json:"platform"`
+	CategoryID    string   `json:"category_id"`
+	Goal          string   `json:"goal"`
+	ActiveKeyword string   `json:"active_keyword"`
+	Keywords      []string `json:"keywords"`
+	Refinement    string   `json:"refinement"`
 }
 
 type AuthorSearchInput struct {
@@ -111,11 +122,11 @@ type SearchResponse struct {
 }
 
 type ImportResultsRequest struct {
-	TeamID     *sharedidentity.TeamID `json:"team_id,omitempty"`
-	CategoryID     *sharedidentity.CategoryID                `json:"category_id,omitempty"`
-	Platform   string                 `json:"platform"`
-	SourceType string                 `json:"source_type,omitempty"`
-	Items      []SearchResult         `json:"items"`
+	TeamID     *sharedidentity.TeamID     `json:"team_id,omitempty"`
+	CategoryID *sharedidentity.CategoryID `json:"category_id,omitempty"`
+	Platform   string                     `json:"platform"`
+	SourceType string                     `json:"source_type,omitempty"`
+	Items      []SearchResult             `json:"items"`
 }
 
 type ImportItemResult struct {

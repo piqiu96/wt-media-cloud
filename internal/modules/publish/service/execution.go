@@ -36,9 +36,8 @@ type ExecutionRepository interface {
 	Complete(model.Task, int64, model.Completion, time.Time) (model.ExecutionFeedback, error)
 }
 type ExecutionService struct {
-	PlatformSettings config.PublicationPlatformsConfig
-	Repo             ExecutionRepository
-	Grant            func(context.Context, model.Claim) (FileGrants, error)
+	Repo  ExecutionRepository
+	Grant func(context.Context, model.Claim) (FileGrants, error)
 }
 type FileGrant struct {
 	URL    string `json:"url"`
@@ -58,7 +57,7 @@ type GrantedClaim struct {
 
 func ExecutionStore() repository.ExecutionStore {
 	store := NewExecutionStore(database.DB())
-	settings := config.Get().App.PublicationExecution.WithDefaults()
+	settings := config.Get().SConf.PublicationExecution.WithDefaults()
 	store.Capacity = model.ExecutionCapacity{AutomaticSlots: settings.AutomaticSlots, WindowSlots: settings.WindowSlots}
 	store.RequireAdmission = true
 	return store
@@ -79,7 +78,7 @@ func NewExecutionStore(db *gorm.DB) repository.ExecutionStore {
 	}}
 }
 func WiredExecution() *ExecutionService {
-	return &ExecutionService{PlatformSettings: config.Get().App.PublicationPlatforms, Repo: ExecutionStore(), Grant: grantExecutionFiles}
+	return &ExecutionService{Repo: ExecutionStore(), Grant: grantExecutionFiles}
 }
 func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error) {
 	var snap struct {
@@ -238,7 +237,7 @@ func (s *ExecutionService) Start(a identity.PublicUser, id, revision uint64) (mo
 	if !ownsPublication(a, v) {
 		return model.Task{}, ErrNotFound
 	}
-	if !enabledPlatform(v.Platform, s.PlatformSettings) {
+	if !platformEnabled(v.Platform) {
 		return model.Task{}, ErrClosed
 	}
 	if revision == 0 {

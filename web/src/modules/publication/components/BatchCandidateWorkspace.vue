@@ -353,12 +353,12 @@ function applyBulk(key, patch, covers) {
 
   <BatchCandidateEditor v-if="active && !resourceOnly" :key="`${active.row_key}:${active.input_revision}`" :row="active"
     :output="outputFor(active) && { ...outputFor(active), id: active.composite_output_id }" :platform="form.platform"
-    :output-name="outputName(active)" :account-name="accountName(active)" :recipes="recipes[active.row_key] || {}"
+    :output-name="outputName(active)" :category-name="categoryName(active.category_id)" :account-name="accountName(active)" :recipes="recipes[active.row_key] || {}"
     :covers="activeCovers(active)" :draft-key="coverDraftKey(active)" :disabled="disabled"
     @edit="edit(active.row_key, $event)" @recipe="(key, config) => storeRecipe(active.row_key, key, config)"
     @cover="(profile, file, render) => applyCover(active.row_key, profile, file, render)"
     @close="activeKey = ''" />
-  <BatchSelectedPreparation v-if="bulk && !resourceOnly && !reviewOnly" :rows="selected" :platform="form.platform" :output-for="outputFor" :label-for="rowLabel" :cover-draft-key="coverDraftKey"
+  <BatchSelectedPreparation v-if="bulk && !resourceOnly && !reviewOnly" :rows="selected" :platform="form.platform" :output-for="outputFor" :label-for="rowLabel" :category-name="categoryName" :cover-draft-key="coverDraftKey"
     @apply="applyBulk" @work="emit('work', $event)" @close="bulk = false" />
 
   <ResourceOverlay v-if="pairing && !reviewOnly" form-actions :visible="true" :title="pairing.row_key ? '调整候选配对' : '添加候选'"

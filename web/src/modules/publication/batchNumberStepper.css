@@ -1,6 +1,6 @@
-/* Prototype numeric stepper, scoped to batch preparation. TDesign retains
+/* Prototype numeric stepper, shared by plan and batch preparation. TDesign retains
    keyboard handling, min/max, clearable and disabled behavior. */
-:where(.batch-editor) .t-input-number--row.t-size-m {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m {
   display: inline-flex;
   align-items: stretch;
   justify-content: flex-start;
@@ -17,13 +17,13 @@
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m:hover { border-color: #a8b9d0; }
-:where(.batch-editor) .t-input-number--row.t-size-m:focus-within {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m:hover { border-color: #a8b9d0; }
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m:focus-within {
   border-color: var(--wt-primary);
   box-shadow: 0 0 0 2px rgba(38, 107, 213, .14);
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m > .t-button {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m > .t-button {
   position: static;
   flex: 0 0 34px;
   width: 34px;
@@ -37,19 +37,19 @@
   box-shadow: none;
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m > .t-button:not(.t-is-disabled):hover {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m > .t-button:not(.t-is-disabled):hover {
   background: #edf4ff;
   color: var(--wt-primary);
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m > .t-button.t-is-disabled {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m > .t-button.t-is-disabled {
   background: #f5f7fa;
   color: #b5bfcc;
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m > .t-button .t-icon { font-size: 15px; }
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m > .t-button .t-icon { font-size: 15px; }
 
-:where(.batch-editor) .t-input-number--row.t-size-m > .t-input__wrap {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m > .t-input__wrap {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
@@ -59,7 +59,7 @@
   border-left: 1px solid var(--wt-border);
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m > .t-input__wrap .t-input {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m > .t-input__wrap .t-input {
   width: 100%;
   min-height: 34px;
   height: 34px;
@@ -68,7 +68,7 @@
   box-shadow: none;
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m .t-input__inner {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m .t-input__inner {
   min-width: 0;
   padding: 0 4px;
   color: var(--wt-text-primary);
@@ -78,6 +78,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-:where(.batch-editor) .t-input-number--row.t-size-m .t-input__inner:disabled {
+:where(.batch-editor, .plan-workbench-stack) .t-input-number--row.t-size-m .t-input__inner:disabled {
   color: var(--td-text-color-disabled);
 }

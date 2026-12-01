@@ -3,16 +3,14 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 
-	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 )
 
-// DecorateCoverHistory runs after the publication scope check. It adds current
+// decorateCoverHistory runs after the publication scope check. It adds current
 // storage availability without changing the frozen resource snapshot.
-func DecorateCoverHistory(task *model.Task) error {
+func (s *Service) decorateCoverHistory(task *model.Task) error {
 	secondaryID, _, _, _, name := secondaryCover(task.Platform, task.Content)
 	var snapshot map[string]any
 	if err := json.Unmarshal(task.ResourceSnapshot, &snapshot); err != nil {
@@ -23,10 +21,10 @@ func DecorateCoverHistory(task *model.Task) error {
 	}
 	for key, id := range map[string]int64{"cover": task.CoverFileID, name: secondaryID} {
 		path, _ := snapshot[key+"_resource_path"].(string)
-		if id == 0 || !strings.HasPrefix(path, "/api/v1/file-access/") {
+		if id == 0 || path == "" {
 			continue
 		}
-		f, err := files.ReadSavedReference(database.DB(), id)
+		f, err := s.FindCover(id)
 		if errors.Is(err, files.ErrNotFound) {
 			delete(snapshot, key+"_resource_path")
 			continue

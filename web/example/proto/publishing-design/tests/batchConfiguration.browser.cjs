@@ -40,7 +40,11 @@ test('one batch configuration combines common settings and AI, preserves titles 
  assert.equal(await p.getByRole('button',{name:'AI 生成',exact:true}).count(),0);assert.equal(await p.getByRole('button',{name:'批量编辑',exact:true}).count(),0);
  let d=await openConfig(p);assert.equal(await d.getByRole('checkbox',{checked:true}).count(),0);assert.equal(await d.getByRole('button',{name:'预览配置',exact:true}).isDisabled(),true);await shot(p,'01-batch-config-default');
  await d.getByText('公共设置',{exact:true}).click();await d.getByText('创作声明',{exact:true}).first().click();await pick(p,d,'批量创作声明','内容无需标注');
- await d.getByText('AI 文案',{exact:true}).click();await d.getByText('简介 / 正文',{exact:true}).click();await shot(p,'02-common-and-copy');
+ await d.getByText('AI 文案',{exact:true}).click();
+ const instruction=d.locator('.copy-prompt-editor textarea');assert.match(await instruction.inputValue(),/日常口语/);
+ await instruction.fill('优先写清这次配合');await pick(p,d,'文案风格','实战复盘');assert.equal(await instruction.inputValue(),'优先写清这次配合');
+ await d.getByRole('button',{name:'重置'}).click();assert.match(await instruction.inputValue(),/关键操作/);
+ await d.getByText('简介',{exact:true}).click();await shot(p,'02-common-and-copy');
  await d.getByRole('button',{name:'生成并审阅',exact:true}).click();await d.locator('.bulk-config-result').first().waitFor({timeout:15000});assert.equal(await d.locator('.bulk-config-result').count(),2);
  assert.match(await table(p).locator('tbody tr').first().innerText(),/待完善/);await shot(p,'03-combined-preview');
  await d.getByRole('button',{name:'应用配置',exact:true}).click();await d.waitFor({state:'hidden'});
@@ -59,6 +63,47 @@ test('one batch configuration combines common settings and AI, preserves titles 
  assert.match(await table(p).locator('tbody tr').first().innerText(),/待确认/);await p.getByRole('button',{name:'保存草稿',exact:true}).click();const second=writes.at(-1).publishDraft.rows;
  for(let i=0;i<2;i++){assert.equal(second[i].title,first[i].title);assert.equal(second[i].description,first[i].description);assert.equal(second[i].tags,first[i].tags);assert.equal(second[i].cover,image.src);assert.equal(second[i].contentApproved,false);}assert.deepEqual(second[2],first[2]);
  await confirm(p);await shot(p,'07-cover-updated-ready');
+});
+
+test('narrow Baijia candidate exposes its actual fields and invalidates obsolete results',async t=>{
+ const {p}=await setup(t,{count:1,platform:'百家号'});await p.setViewportSize({width:390,height:844});
+ const parent=await editFirst(p);await parent.getByRole('button',{name:'AI 填写',exact:true}).click();
+ const dialog=p.getByRole('dialog',{name:'AI 填写发布文案',exact:true});
+ const fields=dialog.getByRole('group',{name:'生成字段'});assert.deepEqual(await fields.locator('label').allTextContents(),['作品描述','话题']);
+ await fields.getByText('作品描述',{exact:true}).click();
+ const generate=dialog.getByRole('button',{name:'生成文案',exact:true});assert.equal(await generate.isDisabled(),true);
+ await fields.getByText('话题',{exact:true}).click();
+ const guide=dialog.getByLabel('文案要求');await guide.fill('  ');assert.equal(await generate.isDisabled(),true);
+ await dialog.getByRole('button',{name:'重置'}).click();await generate.click();
+ assert.equal(await dialog.locator('.copy-result').count(),1);
+ await shot(p,'20-mobile-copy-fields');const bounds=await dialog.boundingBox();assert.ok(bounds.x>=0 && bounds.x+bounds.width<=390);
+ await fields.getByText('作品描述',{exact:true}).click();assert.equal(await dialog.locator('.copy-result').count(),0);
+ await dialog.getByRole('button',{name:'关闭',exact:true}).click();await parent.getByRole('button',{name:'取消',exact:true}).click();
+ await parent.waitFor({state:'hidden'});
+});
+
+test('single candidate generator closes without leaking previews and saves only adopted copy',async t=>{
+ const {p,writes}=await setup(t,{count:2,mutate:db=>db.publishDraft.rows.forEach(row=>row.declaration='内容无需标注')});
+ let parent=await editFirst(p);
+ const original=await parent.getByLabel('发布标题',{exact:true}).inputValue();
+ const open=async()=>{
+   await parent.getByRole('button',{name:'AI 填写',exact:true}).click();
+   const dialog=p.getByRole('dialog',{name:'AI 填写发布文案',exact:true});await dialog.waitFor();
+   await dialog.getByRole('button',{name:'生成文案',exact:true}).click();return dialog;
+ };
+ let dialog=await open();await p.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+ assert.equal(await parent.getByLabel('发布标题',{exact:true}).inputValue(),original);
+ await parent.getByRole('button',{name:'取消',exact:true}).click();await parent.waitFor({state:'hidden'});
+ parent=await editFirst(p);dialog=await open();
+ await shot(p,'19-single-copy-results');
+ const adopted=await dialog.locator('.copy-result p').first().innerText();
+ await dialog.getByRole('button',{name:'采用',exact:true}).first().click();
+ await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+ assert.equal(await parent.getByLabel('发布标题',{exact:true}).inputValue(),adopted);
+ assert.equal(await parent.getByLabel('简介 / 正文',{exact:true}).inputValue(),'');
+ await parent.getByRole('button',{name:'保存',exact:true}).click();await parent.waitFor({state:'hidden'});
+ await p.getByRole('button',{name:'保存草稿',exact:true}).click();
+ const rows=writes.at(-1).publishDraft.rows;assert.equal(rows[0].title,adopted);assert.equal(rows[0].description,'');assert.notEqual(rows[1].title,adopted);
 });
 
 test('template previews show actual outputs without changing copy, including narrow layout',async t=>{
@@ -89,8 +134,8 @@ test('plan selectors share one row, AI recommendation has one entry and owner st
  async function scope(label,value){await labels.filter({hasText:label}).locator('.t-input').click();await p.locator('.t-select-option:visible').filter({hasText:new RegExp('^'+value+'$')}).click();if(!(await p.locator('.t-dialog').filter({hasText:'调整发布范围？'}).isVisible().catch(()=>false)))await p.keyboard.press('Escape');}
  await scope('发布平台','B站');await scope('发布平台','小红书');await scope('发布类目','三角洲行动');await scope('发布类目','火影忍者');
  await p.locator('[data-editor="target"]').fill('12');await p.locator('[data-editor="target"]').press('Tab');await p.locator('[data-act="generate-matrix"]').click();
- assert.equal(await p.getByRole('button',{name:'规则推荐',exact:true}).count(),0);assert.equal(await p.getByRole('button',{name:'重新推荐',exact:true}).count(),0);assert.equal(await p.getByRole('button',{name:'AI 推荐',exact:true}).count(),1);
- await p.getByRole('button',{name:'AI 推荐',exact:true}).click();if(await p.locator('[data-act="do-recommend"]').isVisible().catch(()=>false))await p.locator('[data-act="do-recommend"]').click();await p.locator('.batches-table tbody tr').first().waitFor();await p.locator('#plan-goal-scope').scrollIntoViewIfNeeded();await shot(p,'13-plan-scope-and-recommendation');await p.locator('.batches-table').scrollIntoViewIfNeeded();await shot(p,'16-plan-ai-recommendation');
+ assert.equal(await p.getByRole('button',{name:'规则推荐',exact:true}).count(),0);assert.equal(await p.getByRole('button',{name:'重新推荐',exact:true}).count(),0);assert.equal(await p.getByRole('button',{name:'AI 推荐拆批',exact:true}).count(),1);
+ await p.getByRole('button',{name:'AI 推荐拆批',exact:true}).click();await p.getByRole('region',{name:'AI 拆批建议'}).scrollIntoViewIfNeeded();await shot(p,'16-plan-ai-recommendation');await p.getByRole('button',{name:'采用建议',exact:true}).click();await p.locator('.batches-table tbody tr').first().waitFor();await p.locator('#plan-goal-scope').scrollIntoViewIfNeeded();await shot(p,'13-plan-scope-and-recommendation');
  const stored=JSON.parse(await p.evaluate(()=>localStorage.getItem('wt-publishing-plan-v1')));assert.equal(stored.ui.editor.owner,'陈小雨');
  await scope('发布平台','小红书');const guard=p.locator('.t-dialog').filter({hasText:'调整发布范围？'});await guard.getByRole('button',{name:'确认调整',exact:true}).click();await p.locator('#plan-goal-scope').waitFor();assert.doesNotMatch(await p.locator('[data-matrix]').first().locator('xpath=ancestor::table').innerText(),/小红书/);await shot(p,'14-plan-range-change');
  await p.setViewportSize({width:390,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await shot(p,'15-plan-mobile');

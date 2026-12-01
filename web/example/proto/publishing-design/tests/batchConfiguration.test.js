@@ -139,6 +139,19 @@ it('generates copy and template short title once, keeps unselected manual copy, 
  expect(first[0].row.shortTitle).toBe('一次生成的短标题');expect(calls).toBe(1);expect(first[0].row.description).toBe('保留人工正文');
  const same=await prepareBatchConfiguration(rows,[rows[0].candidateId],config,db,{generate,render,previous:first});expect(calls).toBe(1);expect(renders).toBe(1);expect(same[0].row.shortTitle).toBe(first[0].row.shortTitle);
 });
+it('keeps failed generation isolated and retries just that candidate',async()=>{
+ const {db,rows}=fixture();
+ const config={sections:['copy'],copy:{fields:['description'],overwrite:true}};
+ const results=await prepareBatchConfiguration(rows,rows.map(row=>row.candidateId),config,db,{generate:async row=>{
+   if(row.candidateId===rows[0].candidateId)throw Error('生成失败，请重试');
+   return {description:'第二条简介'};
+ }});
+ expect(results[0].error).toBe('生成失败，请重试');expect(results[1].error).toBe('');
+ expect(applyBatchConfiguration(rows,results)).toEqual({changed:1,unchanged:0,failed:1});
+ const [retry]=await prepareBatchConfiguration(rows,[rows[0].candidateId],config,db,{previous:results});
+ expect(retry.error).toBe('');expect(rows[1].description).toBe('第二条简介');
+});
+
 it('does not write an obsolete cover response when the text changes during rendering',async()=>{
  const {db,rows}=fixture();db.templates=[{id:9001,enabled:true,document:defaultDocument()},{id:9002,enabled:true,document:defaultDocument(1600,900)}];
  const [item]=await prepareBatchConfiguration(rows,[rows[0].candidateId],{sections:['copy','cover'],copy:{fields:['shortTitle'],overwrite:true},cover:{mode:'template',templateIds:{'4:3':9001,'16:9':9002}}},db,{render:async row=>{row.coverVariants={'4:3':'initial','16:9':'initial'};row.coverSignature=coverSignature(row);}});

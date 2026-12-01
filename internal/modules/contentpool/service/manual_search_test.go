@@ -30,7 +30,7 @@ func (s *searchClientStub) Search(_ context.Context, request douyinclient.Search
 	s.searchReq = request
 	return map[string]any{"data": map[string]any{
 		"datalist": []any{map[string]any{"aweme_info": map[string]any{
-			"aweme_id": "keyword-1", "desc": "关键词结果",
+			"aweme_id": "keyword-1", "aweme_type": 0, "duration": 45000, "desc": "关键词结果",
 			"author": map[string]any{"uid": "author-uid", "sec_uid": "author-sec-uid", "nickname": "关键词作者"},
 			"statistics": map[string]any{
 				"digg_count": 101, "collect_count": 102, "play_count": 103,
@@ -75,6 +75,41 @@ func (s *searchClientStub) FindAuthor(_ context.Context, request douyinclient.Fi
 		"aweme_list": []any{map[string]any{"aweme_id": "author-1", "desc": "博主结果"}},
 		"max_cursor": float64(456), "has_more": true,
 	}}, nil
+}
+
+type keywordResponseClient struct {
+	searchClientStub
+	data map[string]any
+}
+
+func (c *keywordResponseClient) Search(context.Context, douyinclient.SearchRequest) (map[string]any, error) {
+	return map[string]any{"result": 1, "data": c.data}, nil
+}
+
+func TestKeywordPageDistinguishesUpstreamErrorsAndKeepsAdvancingCursors(t *testing.T) {
+	cases := []struct {
+		name        string
+		data        map[string]any
+		more        bool
+		unavailable bool
+	}{
+		{"valid empty page", map[string]any{"data": []any{}, "has_more": 1, "cursor": 40}, true, false},
+		{"repeated cursor", map[string]any{"data": []any{}, "has_more": 1, "cursor": 30}, false, false},
+		{"missing rows", map[string]any{"cursor": 40}, false, true},
+		{"invalid rows", map[string]any{"data": map[string]any{}}, false, true},
+		{"provider rejected", map[string]any{"status_code": 4, "logid": "provider-42"}, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := searchKeywordPage(context.Background(), dto.SearchInput{Keyword: "test", Offset: 30}, &keywordResponseClient{data: tc.data})
+			if errors.Is(err, ErrDiscoveryUpstreamUnavailable) != tc.unavailable || (!tc.unavailable && err != nil) || page.more != tc.more || len(page.items) != 0 {
+				t.Fatalf("page=%+v error=%v", page, err)
+			}
+			if logID, _ := tc.data["logid"].(string); page.logID != logID {
+				t.Fatalf("log ID = %q, want %q", page.logID, logID)
+			}
+		})
+	}
 }
 
 func TestKeywordSearchReturnsItemsWithoutCreatingTask(t *testing.T) {

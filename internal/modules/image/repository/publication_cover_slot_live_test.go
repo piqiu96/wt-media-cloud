@@ -84,7 +84,7 @@ func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
 	if _, err := save(firstJPEG); !errors.Is(err, files.ErrPrivateStorageUnavailable) || len(objects.objects) != 0 {
 		t.Fatalf("unverified storage accepted a cover: %v", err)
 	}
-	svc.PrivatePrefixesVerified = true
+	svc.LocalPublicationCrop = true
 	first, err := save(firstJPEG)
 	if err != nil || first.ID == 0 || first.PublicURL != "" {
 		t.Fatalf("save returned an invalid private file: %+v %v", first, err)

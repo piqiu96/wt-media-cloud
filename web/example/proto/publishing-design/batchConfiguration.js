@@ -84,8 +84,11 @@ export function editConfigurationField(item,key,value) {
 export function regenerateConfigurationField(item,key,{replaceManual=false}={}) {
   if(item.applied || !(item.editableFields || []).includes(key))return false;
   if(item.manualFields?.includes(key) && !replaceManual)return false;
-  const values={...demoValues(item.row,item.config.copy?.style || item.config.cover?.style),subTitle:'实战记录 · 进阶思路'};
+  item.regenerations ||= {};
+  const version = (item.regenerations[key] || 0) + 1;
+  const values=demoValues(item.row,item.config.copy?.style || item.config.cover?.style,item.config.copy?.instruction,item.assetTitle,version);
   editConfigurationField(item,key,values[key]);
+  item.regenerations[key] = version;
   item.manualFields=(item.manualFields || []).filter(field=>field!==key);
   return true;
 }
@@ -123,9 +126,16 @@ export async function prepareBatchConfiguration(rows,ids,config,db,{render=ensur
     const prior=saved;
     if(prior && !conflict && !prior.error && JSON.stringify(prior.config)===JSON.stringify(config)){results.push(clone(prior));continue;}
     const row=clone(current), item={id:row.candidateId,before:snapshot(current),row,error:'',errorStage:'config',changedFields:[],applied:false,config:clone(config),editableFields:[],manualFields:[],coverNeedsUpdate:false};
-    const generated=new Set(),values={...generate(row,config.copy?.style || config.cover?.style),subTitle:'实战记录 · 进阶思路'};
+    const generated=new Set();
     try {
       if(!sections.size) throw Error('请选择本次修改项');
+      let values={};
+      if(sections.has('copy') || (sections.has('cover') && config.cover?.textPolicy==='ai')){
+        const asset=db.assets.find(asset=>asset.id===row.assetId);
+        if(!asset)throw Error('所选成片已不可用，请重新选择成片。');
+        item.assetTitle=asset.title;
+        values=await generate(row,config.copy?.style || config.cover?.style,config.copy?.instruction,item.assetTitle);
+      }
       if(sections.has('common')) {
         const changes=config.common || {};
         if(Object.keys(changes).some(key=>!['declaration','visibility'].includes(key))) throw Error('请选择可批量编辑的公共字段');
@@ -137,8 +147,9 @@ export async function prepareBatchConfiguration(rows,ids,config,db,{render=ensur
         const allowed=configurationCopyFields(row,config,db);
         for(const key of (options.fields || []).filter(key=>allowed.includes(key))) {
           item.editableFields.push(key);
-          if(prior?.editableFields?.includes(key) && (prior.manualFields?.includes(key) || (prior.config.copy?.style===options.style && prior.config.copy?.overwrite===options.overwrite))) {
+          if(prior?.editableFields?.includes(key) && (prior.manualFields?.includes(key) || (prior.config.copy?.style===options.style && prior.config.copy?.instruction===options.instruction && prior.config.copy?.overwrite===options.overwrite))) {
             change(row,key,prior.row[key]);
+            if(prior.regenerations?.[key]){item.regenerations ||= {};item.regenerations[key]=prior.regenerations[key];}
             if(prior.manualFields?.includes(key))item.manualFields.push(key);
           } else if(options.overwrite || !String(row[key] || '').trim()) change(row,key,values[key]);
           generated.add(key);

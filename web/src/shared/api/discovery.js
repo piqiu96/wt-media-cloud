@@ -15,6 +15,8 @@ export function createDiscoveryClient({ base = '/api/v1', fetch = globalThis.fet
     confirmResults(id, ids) { return api.post(`/crawl-tasks/${id}/confirm`, { ids }) },
     retryFailed(id) { return api.post(`/crawl-tasks/${id}/retry-failed`, {}) },
     search(data) { return api.post('/content-pool/search', data) },
+    guides() { return api.get('/content-pool/discovery-guides') },
+    recommendKeywords(data) { return api.post('/content-pool/keyword-suggestions', data) },
     authorSearch(data) { return api.post('/content-pool/author-search', data) },
     importResults(data) { return api.post('/content-pool/import-results', data) },
     importUrl(data) { return api.post('/content-pool/import-url', data) },

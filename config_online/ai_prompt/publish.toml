@@ -1,0 +1,23 @@
+[publish_batch_split]
+prompt = "根据目标、资源和已有安排提出有序拆批建议，保持各平台和类目的目标总量。"
+
+[publish_copywriting]
+prompt = "根据运营最终提交的文案要求和素材中有依据的看点，为当前发布平台生成勾选的文案字段。"
+default_style = "concise"
+
+[[publish_copywriting.styles]]
+key = "concise"
+label = "简洁直述"
+guide = "先写素材中的具体看点，用短句表达。"
+
+[[publish_copywriting.styles]]
+key = "conversational"
+label = "自然口语"
+guide = "用日常口语描述素材中的看点，语气自然。"
+platforms = ["bilibili"]
+
+[[publish_copywriting.styles]]
+key = "match_recap"
+label = "实战复盘"
+guide = "围绕素材中能确认的一次关键操作，按发生顺序写清看点。"
+platforms = ["bilibili"]

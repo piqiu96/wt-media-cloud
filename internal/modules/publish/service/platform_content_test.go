@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/wt-media/wt-media-cloud/internal/config"
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
@@ -19,10 +18,6 @@ func TestBilibiliCreateUsesItsOwnCoversAndFrozenContent(t *testing.T) {
 	s, actor, input := fixture()
 	input.Platform = "bilibili"
 	input.Content = biliContentFixture()
-	if _, err := s.Create(context.Background(), actor, input); !errors.Is(err, ErrClosed) {
-		t.Fatalf("default deployment must be closed: %v", err)
-	}
-	s.PlatformSettings = config.PublicationPlatformsConfig{BilibiliEnabled: true}
 	oldAccount, oldOutput, oldFile := s.Account, s.Output, s.File
 	s.Account = func(a identity.PublicUser, id string) (accounts.Account, error) {
 		v, e := oldAccount(a, id)

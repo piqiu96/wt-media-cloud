@@ -37,6 +37,7 @@ import {
   emptyPlan,
   clone,
   planProblem,
+  planSplitProblem,
   planStates,
   planLabels,
   planRecordLabels,
@@ -78,6 +79,8 @@ const drawerBounds = ref({}),
   startPreview = ref([]),
   ack = ref(false),
   recommendation = ref(null),
+  recommending = ref(false),
+  recommendationError = ref(""),
   pending = ref(null),
   draft = ref(null),
   baseline = ref(""),
@@ -139,6 +142,9 @@ const batchFacts = computed(() =>
           {
             configured: r.configured,
             fixed:
+              !!r.batch.plan_configuration_frozen ||
+              !!r.frozen_confirmation ||
+              !!r.handed_off_at ||
               !!r.batch.execution?.first_started_at ||
               r.batch.execution_status !== "not_started",
           },
@@ -147,6 +153,12 @@ const batchFacts = computed(() =>
     : {},
 );
 const pendingBatchCount = batchPendingCount;
+const splitLocked = computed(()=>Object.values(batchFacts.value).some(fact=>fact.fixed));
+const splitBasis = computed(()=>form.value && JSON.stringify([form.value.goals,form.value.batches]));
+watch([splitBasis,splitLocked],()=>{
+  recommendation.value=null;
+  recommendationError.value="";
+});
 const endedLabel = (p) =>
   ({
     achieved: "目标达成",
@@ -546,50 +558,54 @@ async function validate() {
     busy.value = false;
   }
 }
-async function recommend(instruction) {
-  if (busy.value) return;
+async function recommend() {
+  if (busy.value || splitLocked.value || !form.value?.goals.length) return;
   busy.value = true;
+  recommending.value = true;
   error.value = "";
+  recommendationError.value = "";
   recommendation.value = null;
   stream = new AbortController();
-  const basis = JSON.stringify(form.value);
+  const basis = splitBasis.value, run = seq;
   try {
     await identity();
     const result = await api.recommend(
       {
         goals: clone(form.value.goals),
         batches: clone(form.value.batches.map(({ batch_id, ...r }) => r)),
-        instruction,
       },
       { signal: stream.signal },
     );
-    if (disposed || JSON.stringify(form.value) !== basis) return;
+    if (disposed || run !== seq || splitLocked.value || splitBasis.value !== basis) return;
     const events = Array.isArray(result) ? result : result?.events;
     const item = events?.find(
       (e) => e.event === "item_result" || e.type === "item_result",
     );
-    recommendation.value =
-      item?.data?.result || item?.data || result?.result || result;
-    if (!Array.isArray(recommendation.value?.batches))
+    const proposal = item?.data?.result || item?.data || result?.result || result;
+    if (!Array.isArray(proposal?.batches))
       throw Error("未收到完整拆批建议");
-    recommendation.value = { ...recommendation.value, basis };
+    const problem = planSplitProblem({goals:form.value.goals,batches:proposal.batches});
+    if (problem || proposal.batches.some(b=>b.batch_id != null)) throw Error(problem || "建议中包含无效的批次标识");
+    recommendation.value = { batches:proposal.batches, basis };
   } catch (e) {
-    if (!disposed) error.value = humanError(e);
+    if (!disposed && run === seq) recommendationError.value = humanError(e);
   } finally {
+    recommending.value = false;
     busy.value = false;
   }
 }
 async function adopt() {
-  if (recommendation.value?.basis !== JSON.stringify(form.value)) {
-    error.value = "输入已变化，请重新生成建议";
+  const proposal = recommendation.value;
+  if (busy.value || !proposal) return;
+  if (proposal.basis !== splitBasis.value) {
+    recommendationError.value = "输入已变化，请重新生成建议";
     return;
   }
-  if (Object.values(batchFacts.value).some((f) => f.fixed)) {
-    error.value = "存在已终止固定批次，不能整体替换拆批安排";
+  if (splitLocked.value) {
+    recommendationError.value = "已有固定批次，不能整体替换拆批安排";
     return;
   }
   if (form.value.batches.length) {
-    const basis = JSON.stringify(form.value);
     const accepted = await feedback.confirmWarning({
       title: "替换批次安排？",
       message:
@@ -597,12 +613,12 @@ async function adopt() {
       confirmText: "采用并替换",
     });
     if (!accepted) return;
-    if (basis !== JSON.stringify(form.value)) {
-      error.value = "输入已变化，请重新生成建议";
+    if (splitLocked.value || proposal !== recommendation.value || proposal.basis !== splitBasis.value) {
+      recommendationError.value = "输入已变化，请重新生成建议";
       return;
     }
   }
-  form.value.batches = clone(recommendation.value.batches);
+  form.value.batches = clone(proposal.batches);
   recommendation.value = null;
 }
 function batchRoute(row, view = "detail") {
@@ -898,22 +914,13 @@ onBeforeUnmount(() => {
         :categories="categories"
         :batch-facts="batchFacts"
         :disabled="busy || !!pendingCreate"
+        :suggestion="recommendation?.batches"
+        :recommending="recommending"
+        :recommendation-error="recommendationError"
         @recommend="recommend"
-      /><ResourceCard v-if="recommendation"
-        ><ResourceSection title="拆批建议"
-          ><div v-for="b in recommendation.batches" :key="b.row_key">
-            {{ b.name }} ·
-            {{
-              b.targets
-                .map((t) => categoryName(t.category_id) + " " + t.target_count)
-                .join("，")
-            }}
-          </div>
-          <t-button variant="outline" @click="adopt"
-            >采用建议</t-button
-          ></ResourceSection
-        ></ResourceCard
-      ><template #footer
+        @discard="recommendation=null"
+        @adopt="adopt"
+      /><template #footer
         ><span class="resource-footer-status plan-muted">{{
           form.goals.length && form.batches.length && !planProblem(form)
             ? "目标与批次分配已匹配"

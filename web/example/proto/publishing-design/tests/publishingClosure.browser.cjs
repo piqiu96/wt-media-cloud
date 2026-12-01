@@ -66,10 +66,9 @@ test('plan, batch and task navigation preserves context and new plan data', {tim
   await page.locator('#plan-goal-scope .t-select').nth(1).click();await page.locator('.t-select-option:visible').filter({hasText:/^三角洲行动$/}).click();await page.mouse.click(1400,400);
   await page.locator('[data-editor="target"]').fill('1');await page.locator('[data-editor="target"]').press('Tab');
   await page.locator('[data-act="generate-matrix"]').click();await page.locator('[data-act="recommend"]').click();
-  if(await page.locator('[data-act="do-recommend"]').isVisible())await page.locator('[data-act="do-recommend"]').click();
+  await page.getByRole('button',{name:'采用建议',exact:true}).click();
   await page.locator('[data-act="confirm-plan"]').click();await page.locator('[data-act="do-confirm-plan"]').click();
   await page.getByRole('heading',{name:'发布计划详情',exact:true}).waitFor();
-  await page.waitForTimeout(400);
   const final=await store.get();const created=final.data.plans.find(p=>p.name==='新建验收计划');assert(created);assert(created.items.length);assert.equal(final.data.tasks.filter(t=>created.items.some(i=>i.id===t.batchId)).length,0);
   await page.reload();await page.getByText('新建验收计划',{exact:true}).waitFor();
   await page.goto(base+'/example/operations/tools/images');

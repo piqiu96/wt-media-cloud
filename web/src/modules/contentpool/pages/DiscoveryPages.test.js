@@ -76,6 +76,16 @@ describe('discovery strategy and task pages', () => {
     expect(source).not.toContain('执行记录')
   })
 
+  it('switches legacy keyword drafts to a reactive goal field and reads the original category and rules from the task', () => {
+    const strategies = read('DiscoveryStrategiesPage.vue')
+    const tasks = read('CrawlTasksPage.vue')
+    expect(strategies).toContain(`v-if="'goal' in form.config"`)
+    expect(strategies).toContain(`@click="applyGoalGuide('restore')"`)
+    expect(tasks).toContain('detail.snapshot?.category_name || categoryName(detail.snapshot?.category_id)')
+    expect(tasks).toContain('materialRulesSummary(detail.snapshot)')
+    expect(tasks).toContain('detail.snapshot.keywords?.join')
+  })
+
   it('keeps the strategy switch in the list and readonly status in details', () => {
     const source = read('DiscoveryStrategiesPage.vue')
     const status = source.slice(source.indexOf('<template #status='), source.indexOf('<template #op='))

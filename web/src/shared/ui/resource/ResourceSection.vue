@@ -5,7 +5,7 @@ defineProps({ title: { type: String, required: true }, description: { type: Stri
 
 <template>
   <section class="resource-section" :class="`resource-section--${variant}`" :aria-label="title">
-    <header class="resource-section__header"><h3>{{ title }}<ResourceFieldHelp v-if="description" :label="title" :content="description" /><slot name="title-extra" /></h3></header>
+    <header class="resource-section__header" :class="{'resource-section__header--actions':$slots.actions}"><h3>{{ title }}<ResourceFieldHelp v-if="description" :label="title" :content="description" /><slot name="title-extra" /></h3><slot name="actions" /></header>
     <div class="resource-section__body"><slot /></div>
   </section>
 </template>
@@ -15,6 +15,7 @@ defineProps({ title: { type: String, required: true }, description: { type: Stri
 .resource-section__header { margin-bottom: 16px; }
 .resource-section--detail .resource-section__header h3::before { content: ""; width: var(--wt-section-mark-width, 3px); height: var(--wt-section-mark-height, 14px); flex: 0 0 var(--wt-section-mark-width, 3px); border-radius: 1px; background: var(--wt-primary); }
 .resource-section--form .resource-section__header { display:flex; align-items:center; gap:16px; }
+.resource-section .resource-section__header--actions { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 
 .resource-section__header h3 { display:flex;align-items:center;gap:8px; margin: 0; color: var(--wt-text-primary); font-size: var(--wt-font-size-section, 16px); font-weight: 500; line-height: var(--wt-line-height-section, 24px); }
 .resource-section__header p { margin: 4px 0 0; color: var(--wt-text-tertiary); font-size: 12px; line-height: 1.6; }

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -43,7 +42,6 @@ type Repository interface {
 	Edit(model.Task, uint64) (model.Task, error)
 }
 type Service struct {
-	PlatformSettings   config.PublicationPlatformsConfig
 	PlanExecutionRepo  PlanExecutionRepository
 	PlanRepo           PlanRepository
 	PlanResourceCounts func(context.Context, identity.PublicUser, string, int64) (BatchResource, error)
@@ -52,9 +50,11 @@ type Service struct {
 	BatchCategory      func(identity.CategoryID) (identity.Category, bool, error)
 	BatchAccounts      batchAccountPage
 	BatchLimits        config.PublicationBatchConfig
+	Prompts            config.PublishPrompts
 
 	GenerateJSON func(context.Context, string, string) (string, error)
 	OutputPage   func(context.Context, identity.PublicUser, production.ListComposeOutputsInput) (OutputPage, error)
+	FindCover    func(int64) (filemodel.File, error)
 	SavedFile    func(context.Context, int64) (filemodel.File, error)
 	Repo         Repository
 	Account      func(identity.PublicUser, string) (accounts.Account, error)
@@ -63,16 +63,17 @@ type Service struct {
 }
 
 func Wired() *Service {
+	cfg := config.Get()
 	store := repository.Store{
 		DB: database.DB(), LockFiles: files.LockAvailable, ReplaceCover: files.ReplaceSavedPublicationCover,
 	}
-	return &Service{PlatformSettings: config.Get().App.PublicationPlatforms, PlanExecutionRepo: ExecutionStore(), PlanRepo: store, BatchRepo: store, BatchExecutionRepo: ExecutionStore(), BatchCategory: identity.ResolveCategory, BatchAccounts: accounts.ListAccountPage,
-		BatchLimits: config.Get().App.PublicationBatch, GenerateJSON: func(ctx context.Context, system, user string) (string, error) {
+	return &Service{PlanExecutionRepo: ExecutionStore(), PlanRepo: store, BatchRepo: store, BatchExecutionRepo: ExecutionStore(), BatchCategory: identity.ResolveCategory, BatchAccounts: accounts.ListAccountPage,
+		BatchLimits: cfg.SConf.PublicationBatch, Prompts: cfg.AIPrompt.Publish, GenerateJSON: func(ctx context.Context, system, user string) (string, error) {
 			return deepseek.Get().CompleteJSON(ctx, system, user)
 		}, OutputPage: func(ctx context.Context, a identity.PublicUser, in production.ListComposeOutputsInput) (OutputPage, error) {
 			page, err := production.ListComposeOutputPage(ctx, a, in)
 			return OutputPage{Items: page.Items, Total: page.Total, Page: page.Page, PageSize: page.PageSize}, err
-		}, SavedFile: func(ctx context.Context, id int64) (filemodel.File, error) {
+		}, FindCover: func(id int64) (filemodel.File, error) { return files.ReadSavedReference(store.DB, id) }, SavedFile: func(ctx context.Context, id int64) (filemodel.File, error) {
 			s, e := files.Wired()
 			if e != nil {
 				return filemodel.File{}, e
@@ -179,8 +180,8 @@ func (s *Service) decorateTaskParents(a identity.PublicUser, tasks []model.Task)
 	parents := map[uint64]model.Batch{}
 	for i := range tasks {
 		task := &tasks[i]
-		if bytes.Contains(task.ResourceSnapshot, []byte("/api/v1/file-access/")) {
-			if err := DecorateCoverHistory(task); err != nil {
+		if s.FindCover != nil && len(task.ResourceSnapshot) > 0 {
+			if err := s.decorateCoverHistory(task); err != nil {
 				return err
 			}
 		}
@@ -244,7 +245,7 @@ func (s *Service) prepareTask(ctx context.Context, a identity.PublicUser, in Cre
 	if s.Account == nil || s.Output == nil || s.File == nil {
 		return model.Task{}, errors.New("publication resource provider unavailable")
 	}
-	if !s.platformEnabled(in.Platform) {
+	if !platformEnabled(in.Platform) {
 		return model.Task{}, ErrClosed
 	}
 	account, err := s.Account(a, fmt.Sprint(in.MediaAccountID))
@@ -301,7 +302,7 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	if err != nil {
 		return v, err
 	}
-	if !s.platformEnabled(v.Platform) {
+	if !platformEnabled(v.Platform) {
 		return model.Task{}, ErrClosed
 	}
 	pending := v.Status == model.StatusPending && v.CurrentAttemptID == nil && v.AuthorizedAt == nil && v.CancelRequestedAt == nil

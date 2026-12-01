@@ -8,6 +8,13 @@ function fixture(generate, getIdentity = async () => '9') {
  return {scope,context,values,adopt,state};
 }
 function result(input){return {content:{description:'模型建议',topics:'#实战'},field_revisions:input.field_revisions}}
+it('discards obsolete guidance and results for unchecked fields',async()=>{
+ const {state,values,scope}=fixture(async input=>result(input));
+ await state.start();state.instruction.value='请按新要求生成';
+ expect(state.suggestion.value).toBe(null);expect(state.canAdopt('description')).toBe(false);
+ await state.start();state.selected.value=['topics'];expect(state.suggestion.value).toBe(null);
+ expect(values.description).toBe('人工标题');scope.stop();
+});
 it('generates separate Bilibili fields and rejects stale or invalid tag adoption',async()=>{
  const scope=effectScope(),context=ref({rowKey:'bili',platform:'bilibili',categoryId:'1',outputId:'141'});
  const values=reactive({title:'人工标题',description:'独立简介',tags:'游戏',cover_title:''});

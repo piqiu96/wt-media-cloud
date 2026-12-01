@@ -50,16 +50,14 @@ func searchWithClient(ctx context.Context, input dto.SearchInput, client manualS
 	if input.Query != "" {
 		return searchDirectWithClient(ctx, input.Query, client)
 	}
-	input.Limit = normalizedSearchLimit(input.Limit)
-	payload, err := client.Search(ctx, douyinclient.SearchRequest{Keyword: input.Keyword, Count: input.Limit, Offset: input.Offset})
+	page, err := searchKeywordPage(ctx, input, client)
 	if err != nil {
 		return dto.SearchResponse{}, err
 	}
-	data := payloadData(payload)
 	return dto.SearchResponse{
-		Items:      typedSearchResults(normalizeDouyinList(data)),
-		NextOffset: intValue64(data["cursor"], data["next_page"]),
-		HasMore:    boolValue(data["has_more"]),
+		Items:      typedSearchResults(page.items),
+		NextOffset: page.cursor,
+		HasMore:    page.more,
 	}, nil
 }
 
@@ -175,7 +173,7 @@ func findAuthorWithClient(ctx context.Context, input dto.AuthorSearchInput, _ ma
 
 func normalizedSearchLimit(value int) int {
 	if value <= 0 {
-		return 20
+		return 30
 	}
 	if value > 30 {
 		return 30

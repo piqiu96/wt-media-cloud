@@ -58,7 +58,7 @@ func (s *Service) SavePublicationCrop(ctx context.Context, actor identity.Public
 	if slot != "baidu-portrait" && slot != "bilibili-space" {
 		return model.FileView{}, ErrInvalid
 	}
-	if !s.PrivatePrefixesVerified {
+	if !s.LocalPublicationCrop && !s.PrivatePrefixesVerified {
 		return model.FileView{}, ErrPrivateStorageUnavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(body, PublicationCoverMaxBytes+1))
@@ -73,6 +73,9 @@ func (s *Service) SavePublicationArtwork(ctx context.Context, actor identity.Pub
 	if metadata.RenderInputHash == "" || metadata.RenderVersion == "" || !json.Valid(metadata.RenderInput) || metadata.Preview {
 		return model.FileView{}, ErrInvalid
 	}
+	if !s.PrivatePrefixesVerified {
+		return model.FileView{}, ErrPrivateStorageUnavailable
+	}
 	metadata.Format, metadata.Source, metadata.OriginType = "png", "render", "publication_template"
 	return s.savePublicationCover(ctx, actor, draftKey, slot, data, metadata)
 }
@@ -80,9 +83,6 @@ func (s *Service) SavePublicationArtwork(ctx context.Context, actor identity.Pub
 func (s *Service) savePublicationCover(ctx context.Context, actor identity.PublicUser, draftKey, slot string, data []byte, metadata model.ImageMetadata) (model.FileView, error) {
 	if _, err := scope(actor); err != nil {
 		return model.FileView{}, err
-	}
-	if !s.PrivatePrefixesVerified {
-		return model.FileView{}, ErrPrivateStorageUnavailable
 	}
 	if !coverDraftKey.MatchString(draftKey) {
 		return model.FileView{}, ErrInvalid

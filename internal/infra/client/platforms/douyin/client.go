@@ -24,9 +24,11 @@ import (
 var ErrUnavailable = errors.New("douyin upstream unavailable")
 
 type SearchRequest struct {
-	Keyword string
-	Count   int
-	Offset  int
+	Keyword      string
+	Count        int
+	Offset       int
+	PublishDays  int
+	DurationBand string
 }
 
 type FindAuthorRequest struct {
@@ -122,15 +124,22 @@ func (c *Client) Configured() bool {
 // Search requests keyword video results from the public Douyin data API.
 func (c *Client) Search(ctx context.Context, request SearchRequest) (map[string]any, error) {
 	values := map[string]string{
-		"keywords": request.Keyword,
-		"count":    strconv.Itoa(clamp(request.Count, 1, 30)),
-		"offset":   strconv.Itoa(max(request.Offset, 0)),
+		"keywords":     request.Keyword,
+		"limit":        strconv.Itoa(clamp(request.Count, 1, 30)),
+		"offset":       strconv.Itoa(max(request.Offset, 0)),
+		"publish_time": strconv.Itoa(request.PublishDays),
+		"content_type": "1",
+		"sort_type":    "0",
+		"props":        "status_code,has_more,cursor,logid,log_pb,impr_id,extra,data,type,doc_type,aweme_info,aweme_id,desc,item_title,preview_title,create_time,author,uid,sec_uid,nickname,aweme_type,duration,images,image_list,image_post_info,video,origin_cover,cover,url_list,statistics,play_count,digg_count,collect_count,comment_count,share_count",
+	}
+	if request.DurationBand != "" {
+		values["filter_duration"] = request.DurationBand
 	}
 	if c.cookie != "" {
 		values["ck"] = c.cookie
 	}
 	var payload map[string]any
-	err := c.postForm(ctx, "/v2dysearchvideo", values, &payload)
+	err := c.postForm(ctx, "/dyRank", values, &payload)
 	return payload, err
 }
 
@@ -250,6 +259,9 @@ func (c *Client) postForm(ctx context.Context, path string, fields map[string]st
 	}
 	if !successValue((*target)["result"]) {
 		return fail("provider_rejected", response.StatusCode(), fmt.Errorf("%w: API rejected request", ErrUnavailable))
+	}
+	if path == "/dyRank" {
+		hlog.CtxInfof(ctx, "module=douyin path=%s status=%d duration=%s", path, response.StatusCode(), time.Since(started))
 	}
 	return nil
 }

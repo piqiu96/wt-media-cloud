@@ -22,12 +22,12 @@ import (
 
 func TestDouyinSearchBuildsTypedRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assertDouyinRequest(t, r, "/v2dysearchvideo", "search-secret", "search-cookie")
+		assertDouyinRequest(t, r, "/dyRank", "search-secret", "search-cookie")
 		if err := r.ParseForm(); err != nil {
 			t.Errorf("parse form: %v", err)
 		}
 		want := map[string]string{
-			"keywords": "王者荣耀", "count": "20", "offset": "10", "ck": "search-cookie",
+			"keywords": "王者荣耀", "limit": "20", "offset": "10", "ck": "search-cookie", "publish_time": "7", "filter_duration": "0-1", "content_type": "1", "sort_type": "0",
 		}
 		for key, value := range want {
 			if got := r.PostForm.Get(key); got != value {
@@ -43,7 +43,7 @@ func TestDouyinSearchBuildsTypedRequest(t *testing.T) {
 		config.DouyinCredentialConfig{APIKey: "search-secret", Cookie: "search-cookie", Headers: map[string]string{"X-Client": "wt-media-cloud"}},
 		newTransport(1),
 	)
-	payload, err := client.Search(context.Background(), SearchRequest{Keyword: "王者荣耀", Count: 20, Offset: 10})
+	payload, err := client.Search(context.Background(), SearchRequest{Keyword: "王者荣耀", Count: 20, Offset: 10, PublishDays: 7, DurationBand: "0-1"})
 	if err != nil {
 		t.Fatalf("Search() error = %v", err)
 	}
@@ -237,7 +237,7 @@ func TestSearchFailureLogsCorrelateWithoutLeakingProviderData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"path=/v2dysearchvideo", "failure=provider_rejected", "status=200", "tr-search-failure", "rq-search-failure"} {
+	for _, want := range []string{"path=/dyRank", "failure=provider_rejected", "status=200", "tr-search-failure", "rq-search-failure"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("missing %s in log: %s", want, data)
 		}

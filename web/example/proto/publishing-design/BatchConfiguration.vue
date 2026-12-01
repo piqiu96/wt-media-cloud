@@ -1,4 +1,6 @@
 <script setup>
+import CopyPromptEditor from './CopyPromptEditor.vue';
+import { copyDraft, copyFieldLabel } from './copyPrompt.js';
 import { computed, ref, watch } from 'vue';
 import ResourceOverlay from './PrototypeOverlay.vue';
 import ResourceFieldHelp from '../../../src/shared/ui/resource/ResourceFieldHelp.vue';
@@ -11,26 +13,27 @@ import { coverTextFieldsForRow, coverSpecs, isTemplateCover } from './covers.js'
 const props=defineProps({visible:Boolean,rows:Array,ids:Array,db:Object});
 const emit=defineEmits(['update:visible','working','preview']);
 const sections=ref([]),commonFields=ref([]),declaration=ref(''),visibility=ref('公开');
-const fields=ref([]),style=ref('实战攻略'),overwrite=ref(false);
+const fields=ref([]),prompt=ref(copyDraft()),overwrite=ref(false);
 const coverMode=ref('source'),imageId=ref(null),templateId=ref(null);
 const templateIds=ref({});
 const templateSpecs=computed(()=>coverSpecs(platform.value));
 const templatesFor=spec=>templates.value.filter(template=>Math.abs(template.document.width/template.document.height-spec.width/spec.height)<0.01);
 const results=ref(null),busy=ref(false),error=ref(''),capturedIds=ref([]),preparedConfig=ref(null);
-const labels={title:'发布标题',shortTitle:'封面短标题',subTitle:'封面副标题',description:'简介 / 正文',topics:'话题',tags:'平台标签'};
 const review=ref(false),expanded=ref(null);
 const fieldConfig=computed(()=>({sections:sections.value,cover:{mode:coverMode.value,templateId:templateId.value,templateIds:templateIds.value}}));
 const selectedRows=computed(()=>props.rows.filter(row=>capturedIds.value.includes(row.candidateId)));
 const requiredTextFields=computed(()=>sections.value.includes('cover') ? [...new Set(selectedRows.value.flatMap(row=>configurationTextFields(row,fieldConfig.value,props.db)))] : []);
 const availableFields=computed(()=>[...new Set(selectedRows.value.flatMap(row=>configurationCopyFields(row,fieldConfig.value,props.db)))]);
 const platform=computed(()=>props.rows.find(row=>capturedIds.value.includes(row.candidateId))?.platform);
+const labels=computed(()=>Object.fromEntries(availableFields.value.map(field=>[field,copyFieldLabel(platform.value,field)])));
+const selectedCategories=computed(()=>[...new Set(selectedRows.value.map(row=>row.category))].join('、'));
 const images=computed(()=>props.db.images.filter(image=>image.enabled && image.uses?.includes(coverMode.value==='template'?'底图':'现成封面')));
 const templates=computed(()=>props.db.templates.filter(template=>template.enabled && template.document));
 const failures=computed(()=>results.value?.filter(item=>!item.applied&&configurationIssues(item).length) || []);
 const retryable=computed(()=>failures.value.filter(item=>item.error));
 const pending=computed(()=>results.value?.filter(item=>!item.applied&&!configurationIssues(item).length) || []);
 const aiUsed=computed(()=>sections.value.includes('copy'));
-const currentConfigKey=()=>JSON.stringify({sections:[...sections.value],commonFields:[...commonFields.value],declaration:declaration.value,visibility:visibility.value,fields:[...fields.value],style:style.value,overwrite:overwrite.value,coverMode:coverMode.value,imageId:imageId.value,templateId:templateId.value,templateIds:{...templateIds.value}});
+const currentConfigKey=()=>JSON.stringify({sections:[...sections.value],commonFields:[...commonFields.value],declaration:declaration.value,visibility:visibility.value,fields:[...fields.value],...prompt.value,overwrite:overwrite.value,coverMode:coverMode.value,imageId:imageId.value,templateId:templateId.value,templateIds:{...templateIds.value}});
 const reviewedKey=ref('');
 const configChanged=computed(()=>Boolean(results.value)&&currentConfigKey()!==reviewedKey.value);
 watch(requiredTextFields,(next,previous)=>{
@@ -47,7 +50,7 @@ const account=row=>props.db.accounts.find(account=>account.id===row.accountId);
 watch(()=>props.visible,visible=>{
   if(!visible)return;
   capturedIds.value=[...props.ids];sections.value=[];commonFields.value=[];fields.value=[];declaration.value='';visibility.value='公开';
-  style.value='实战攻略';overwrite.value=false;coverMode.value='source';imageId.value=null;templateId.value=null;templateIds.value={};
+  prompt.value=copyDraft(platform.value);overwrite.value=false;coverMode.value='source';imageId.value=null;templateId.value=null;templateIds.value={};
   results.value=null;preparedConfig.value=null;error.value='';review.value=false;expanded.value=null;reviewedKey.value='';
 });
 watch(busy,value=>emit('working',value));
@@ -61,6 +64,7 @@ function config() {
   }
   const selectedFields=fields.value.filter(key=>availableFields.value.includes(key));
   if(sections.value.includes('copy')&&!selectedFields.length)throw Error('请选择本次生成的文案字段');
+  if(sections.value.includes('copy')&&!prompt.value.instruction.trim())throw Error('请填写文案要求');
   if(sections.value.includes('cover')) {
     if(coverMode.value==='image'&&!imageId.value)throw Error('请选择封面图片');
     if(coverMode.value==='template') {
@@ -68,7 +72,7 @@ function config() {
       else if(!templateId.value)throw Error('请选择封面模板');
     }
   }
-  return {sections:[...sections.value],common,copy:{fields:selectedFields,style:style.value,overwrite:overwrite.value},cover:{mode:coverMode.value,imageId:imageId.value,templateId:templateId.value,templateIds:{...templateIds.value},textPolicy:'keep',style:style.value}};
+  return {sections:[...sections.value],common,copy:{fields:selectedFields,...prompt.value,overwrite:overwrite.value},cover:{mode:coverMode.value,imageId:imageId.value,templateId:templateId.value,templateIds:{...templateIds.value},textPolicy:'keep',style:prompt.value.style}};
 }
 async function preview() {
   error.value='';
@@ -106,7 +110,7 @@ const bodyFields=item=>item.editableFields.filter(key=>!['shortTitle','subTitle'
 function fieldSource(item,key){return item.manualFields?.includes(key)?'已人工修改':item.row[key]===JSON.parse(item.before || '{}')[key]?'沿用原内容':'AI 生成';}
 function changeField(item,key,value){editConfigurationField(item,key,value);}
 async function regenerate(item,key){
-  if(item.manualFields?.includes(key) && !(await feedback.confirmWarning({title:`重新生成${labels[key]}？`,message:'将替换这项人工修改，其他内容保持原样。',confirmText:'重新生成'})))return;
+  if(item.manualFields?.includes(key) && !(await feedback.confirmWarning({title:`重新生成${labels.value[key]}？`,message:'将替换这项人工修改，其他内容保持原样。',confirmText:'重新生成'})))return;
   regenerateConfigurationField(item,key,{replaceManual:true});
 }
 async function updateCover(item){busy.value=true;try{if(await updateConfigurationCover(item))feedback.toast.success('封面已更新');}finally{busy.value=false;}}
@@ -120,7 +124,7 @@ function resultStatus(item){return item.applied?'已应用':configurationIssues(
 <template>
   <ResourceOverlay :visible="visible" title="批量配置" :width="960" :busy="busy" @update:visible="value=>emit('update:visible',value)">
     <div class="bulk-config">
-      <div class="bulk-config-summary"><span>已选 <b>{{capturedIds.length}}</b> 条</span><t-tag v-if="aiUsed" theme="primary" variant="light" size="small">AI 本地演示</t-tag></div>
+      <div class="bulk-config-summary"><span>已选 <b>{{capturedIds.length}}</b> 条</span></div>
       <t-alert v-if="error" theme="warning" :message="error" />
       <template v-if="!review">
         <p class="bulk-config-hint">{{results?.some(item=>item.applied)?'仅调整尚未应用的内容，已应用项保持原样。':'选择本次修改项，未勾选的内容保持原样。'}}</p>
@@ -136,8 +140,15 @@ function resultStatus(item){return item.applied?'已应用':configurationIssues(
           <section>
             <t-checkbox :checked="sections.includes('copy')" @change="checked=>sections=checked?[...sections,'copy']:sections.filter(key=>key!=='copy')">AI 文案</t-checkbox>
             <div v-if="sections.includes('copy')" class="bulk-config-fields">
-              <div class="bulk-config-control is-wide"><span>生成字段 <em>*</em><ResourceFieldHelp label="生成字段" content="仅合成模板需要文字时显示封面短标题等字段。选择模板后自动勾选；取消勾选可沿用已有文字。" /></span><t-checkbox-group v-model="fields"><t-checkbox v-for="field in availableFields" :key="field" :value="field">{{labels[field]}}</t-checkbox></t-checkbox-group></div>
-              <label><span>文案风格</span><t-select v-model="style" aria-label="批量文案风格" :options="['实战攻略','简洁'].map(value=>({value,label:value}))" /></label>
+              <CopyPromptEditor v-model="prompt" :platform="platform" :category="selectedCategories" class="is-wide">
+                <template #source>
+                  <strong v-if="selectedRows.length===1">{{asset(selectedRows[0])?.title || '成片不可用'}}</strong>
+                  <details v-else class="bulk-copy-sources"><summary>已选 {{selectedRows.length}} 条成片</summary><ul><li v-for="row in selectedRows" :key="row.candidateId">{{asset(row)?.title || '成片不可用'}} · {{row.category}}</li></ul></details>
+                </template>
+                <template #fields>
+                  <div class="bulk-config-control"><span>生成字段 <em>*</em><ResourceFieldHelp label="生成字段" content="仅合成模板需要文字时显示封面短标题等字段。选择模板后自动勾选；取消勾选可沿用已有文字。" /></span><t-checkbox-group v-model="fields"><t-checkbox v-for="field in availableFields" :key="field" :value="field">{{labels[field]}}</t-checkbox></t-checkbox-group></div>
+                </template>
+              </CopyPromptEditor>
               <div class="is-wide"><t-checkbox v-model="overwrite">替换已有文案</t-checkbox><ResourceFieldHelp label="替换已有文案" content="不勾选只补空白；勾选后可替换所选字段的已有文案。审阅时的人工修改会保留，单项重新生成需确认。" /></div>
             </div>
           </section>
@@ -194,11 +205,13 @@ function resultStatus(item){return item.applied?'已应用':configurationIssues(
       <t-button v-if="review" theme="default" :disabled="busy" @click="back">调整批量配置</t-button>
       <t-button v-if="!review && results && !configChanged" theme="default" :disabled="busy" @click="review=true">返回审阅结果</t-button>
       <t-button v-if="review && retryable.length" theme="default" :loading="busy" @click="retry">重试未成功项</t-button>
-      <t-button v-if="!review" :disabled="!sections.length" :loading="busy" @click="preview">{{results && configChanged?'更新审阅结果':aiUsed?'生成并审阅':'预览配置'}}</t-button>
+      <t-button v-if="!review" :disabled="!sections.length || (aiUsed && (!fields.length || !prompt.instruction.trim()))" :loading="busy" @click="preview">{{results && configChanged?'更新审阅结果':aiUsed?'生成并审阅':'预览配置'}}</t-button>
       <t-button v-else :disabled="!pending.length || busy || configChanged" @click="apply">应用配置</t-button>
     </template>
   </ResourceOverlay>
 </template>
 <style scoped>
+.bulk-copy-sources summary { cursor:pointer; font-weight:600; }
+.bulk-copy-sources ul { margin:4px 0; max-height:110px; overflow:auto; padding-left:20px; }
 .bulk-config{display:flex;flex-direction:column;gap:16px;color:var(--wt-color-text-primary)}.bulk-config-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;color:var(--wt-color-text-secondary);font-size:13px}.bulk-config-summary b{font-weight:500;color:var(--wt-color-primary)}.bulk-config-hint,.bulk-config small{color:var(--wt-color-text-secondary);font-size:12px;margin:0}.bulk-config-sections{display:flex;flex-direction:column;gap:16px;width:100%}.bulk-config-sections>section{border-bottom:1px solid var(--wt-color-border);padding-bottom:20px}.bulk-config-sections>section:last-child{border-bottom:0;padding-bottom:0}.bulk-config-sections>section>.t-checkbox{font-weight:500}.bulk-config-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px;margin-top:16px}.bulk-config-fields>.is-wide{grid-column:1 / -1}.bulk-config-fields>.bulk-config-control,.bulk-config-fields>label:not(.t-checkbox){display:flex;flex-direction:column;gap:8px;min-width:0}.bulk-config-fields>.bulk-config-control>span,.bulk-config-fields>label:not(.t-checkbox)>span{display:flex;align-items:center;gap:4px;font-size:14px}.bulk-config-fields .t-select__wrap{max-width:100%}.bulk-config em{color:var(--td-error-color);font-style:normal}.bulk-config-results{border:1px solid var(--wt-color-border);border-radius:6px;overflow:hidden}.bulk-config-result+.bulk-config-result{border-top:1px solid var(--wt-color-border)}.bulk-config-result-heading{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;text-align:left;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}.bulk-config-result-heading:hover{background:var(--wt-color-bg-subtle)}.bulk-config-result-heading:focus-visible{outline:2px solid var(--wt-color-primary);outline-offset:-2px}.bulk-config-result-heading>.t-icon,.bulk-config-result-heading>.t-tag{flex-shrink:0}.bulk-config-result-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.bulk-config-result-heading strong{font-weight:500;overflow-wrap:anywhere}.bulk-config-result-body{border-top:1px solid var(--wt-color-border);padding:20px;display:flex;flex-direction:column;gap:20px}.bulk-config-common{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px 16px;margin:0;font-size:13px}.bulk-config-result dt{color:var(--wt-color-text-secondary)}.bulk-config-result dd{margin:0;overflow-wrap:anywhere}.bulk-config-review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px}.bulk-config-review-grid:empty{display:none}.bulk-config-cover-review{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}.bulk-config-cover-fields{display:flex;flex-direction:column;gap:16px;min-width:0}.bulk-config-cover-fields:empty{display:none}.bulk-config-cover-fields dl{margin:0;font-size:13px;display:flex;gap:12px}.bulk-config-covers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;min-width:0}.bulk-config-cover-fields:empty+.bulk-config-covers{grid-column:1 / -1;max-width:480px}.bulk-config-covers figure{margin:0;min-width:0}.bulk-cover-preview{display:block;width:100%;border:0;padding:0;background:none;cursor:zoom-in}.bulk-cover-preview:disabled{cursor:default}.bulk-config-covers img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--wt-color-bg-subtle);border:1px solid var(--wt-color-border);border-radius:4px}.bulk-config-covers figcaption{margin-top:6px;font-size:12px;color:var(--wt-color-text-secondary)}.bulk-config-cover-update{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--td-warning-color);font-size:13px}.bulk-config-error{font-size:13px;color:var(--td-error-color);margin:0}.bulk-config-covers.is-stale img{opacity:.65}@media(max-width:680px){.bulk-config-fields,.bulk-config-review-grid,.bulk-config-cover-review{grid-template-columns:1fr;gap:16px}.bulk-config-common{grid-template-columns:auto minmax(0,1fr)}.bulk-config-result-body{padding:16px}.bulk-config-covers{max-width:100%}}
 </style>

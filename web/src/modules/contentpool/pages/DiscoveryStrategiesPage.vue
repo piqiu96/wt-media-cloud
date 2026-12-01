@@ -49,6 +49,13 @@ const saving = ref(false)
 const statusPendingID = ref(null)
 const editingID = ref(null)
 const form = ref(defaultForm())
+const editorError = ref('')
+const goalError = ref('')
+const goalLength = computed(() => Array.from(form.value.config.goal || '').length)
+const goalInput = computed({ get: () => form.value.config.goal, set: updateGoal })
+let goalRevision = 0
+const planGuide = ref('')
+let guideRequest
 const scheduleMode = ref('manual')
 const scheduleTime = ref('09:00')
 const detailVisible = ref(false)
@@ -229,9 +236,42 @@ function resetFilters() {
 function openCreate() {
   editingID.value = null
   form.value = defaultForm()
+  form.value.config.goal = ''
   scheduleMode.value = 'manual'
   scheduleTime.value = '09:00'
-  visible.value = true
+  showEditor()
+  applyGoalGuide('new')
+}
+
+async function applyGoalGuide(mode) {
+  const draft = form.value
+  const revision = ++goalRevision
+  try {
+    if (!planGuide.value) {
+      guideRequest ||= client.guides().then(result => {
+        if (!result?.plan?.trim()) throw new Error('未读取到挖掘目标模板')
+        planGuide.value = result.plan.trimEnd()
+      }).finally(() => { guideRequest = undefined })
+      await guideRequest
+    }
+    if (!visible.value || form.value !== draft || revision !== goalRevision) return
+    const existing = mode === 'legacy' ? keywordList(draft.config).join('、') : ''
+    draft.config.goal = existing ? planGuide.value.replace(/^想找[^\n]*/, () => `想找　${existing}`) : planGuide.value
+    goalError.value = ''
+    if (mode === 'new') {
+      const baseline = JSON.parse(editorBaseline)
+      baseline[0].config.goal = draft.config.goal
+      editorBaseline = JSON.stringify(baseline)
+    }
+  } catch (e) {
+    if (visible.value && form.value === draft && revision === goalRevision) feedback.toast.error(e.message || '无法读取挖掘目标模板')
+  }
+}
+
+function updateGoal(value) {
+  goalRevision++
+  form.value.config.goal = value
+  goalError.value = goalLength.value > 2000 ? '目标描述最多可填写 2000 字' : ''
 }
 
 // 历史配置把转素材设置摊在 config 顶层；编辑器只认 material_rules，
@@ -260,7 +300,8 @@ function fillForm(row) {
     timezone: row.timezone || 'Asia/Shanghai',
     status: row.status || 'disabled',
   }
-  if (!Array.isArray(form.value.config.keywords)) form.value.config.keywords = []
+  form.value.config.keywords = [...keywordList(config)]
+  delete form.value.config.keyword
   if (!Array.isArray(form.value.config.authors)) form.value.config.authors = []
   const schedule = form.value.schedule || 'manual'
   if (schedule === 'manual') {
@@ -269,7 +310,7 @@ function fillForm(row) {
     scheduleMode.value = 'scheduled'
     scheduleTime.value = String(schedule).slice(6)
   } else {
-    scheduleMode.value = 'scheduled'
+    scheduleMode.value = 'existing'
     scheduleTime.value = '09:00'
   }
 }
@@ -277,7 +318,7 @@ function fillForm(row) {
 function openEdit(row) {
   editingID.value = row.id
   fillForm(row)
-  visible.value = true
+  showEditor()
 }
 
 function openDetail(row) {
@@ -289,12 +330,17 @@ function openCopy(row) {
   editingID.value = null
   fillForm(row)
   form.value.name = `${row.name} 副本`
-  visible.value = true
+  showEditor()
 }
 
 let editorBaseline = ''
 function editorDraft() { return JSON.stringify([form.value, scheduleMode.value, scheduleTime.value]) }
-watch(visible, opened => { if (opened) editorBaseline = editorDraft() })
+function showEditor() {
+  editorBaseline = editorDraft()
+  editorError.value = ''
+  goalError.value = ''
+  visible.value = true
+}
 function requestCloseEditor() {
   if (saving.value) return
   if (editorDraft() === editorBaseline) { visible.value = false; return }
@@ -329,6 +375,8 @@ function materialRulesError(rules) {
 }
 
 async function save() {
+  if (saving.value || !canManage.value) return
+  editorError.value = ''
   if (!String(form.value.name || '').trim()) {
     feedback.toast.error('请输入策略名称')
     return
@@ -357,10 +405,27 @@ async function save() {
       feedback.toast.error('请选择平台')
       return
     }
-    form.value.schedule = scheduleMode.value === 'manual' ? 'manual' : `daily ${scheduleTime.value}`
+    if (scheduleMode.value === 'scheduled' && !scheduleTime.value) {
+      feedback.toast.error('请选择执行时间')
+      return
+    }
     config.keywords = Array.isArray(config.keywords) ? config.keywords.map((item) => String(item).trim()).filter(Boolean) : []
+    if (form.value.strategy_type === 'keyword' && Object.hasOwn(config, 'goal')) {
+      config.goal = String(config.goal || '').trim()
+      if (!config.goal || goalLength.value > 2000) {
+        goalError.value = config.goal ? '目标描述最多可填写 2000 字' : '请填写目标描述'
+        document.getElementById('strategy-goal')?.focus()
+        return
+      }
+      delete config.keyword
+      delete config.keywords
+    } else if (form.value.strategy_type === 'keyword' && !config.keywords.length) {
+      feedback.toast.error('请至少添加一个关键词')
+      return
+    }
     config.authors = Array.isArray(config.authors) ? config.authors.map((item) => String(item).trim()).filter(Boolean) : []
-    const payload = { ...form.value, config }
+    const schedule = scheduleMode.value === 'existing' ? form.value.schedule : scheduleMode.value === 'manual' ? 'manual' : `daily ${scheduleTime.value}`
+    const payload = { ...form.value, schedule, config }
     // team_id 只用于管理员新建时指定目标团队；空串会被后端按整数解码失败，更新也不改团队。
     if (!payload.team_id || editingID.value) delete payload.team_id
     if (editingID.value) await client.updateStrategy(editingID.value, payload)
@@ -369,7 +434,7 @@ async function save() {
     await load()
     feedback.toast.success(editingID.value ? '策略已更新' : '策略已保存')
   } catch (e) {
-    error.value = e.message || '策略保存失败'
+    editorError.value = e.message || '策略保存失败，请重试'
   } finally {
     saving.value = false
   }
@@ -480,7 +545,7 @@ function authorCount(config) {
 
 function ruleLabel(row) {
   const config = row.config || {}
-  return row.strategy_type === 'author' ? `作者 ${authorCount(config)}个` : `关键词 ${keywordCount(config)}个`
+  return row.strategy_type === 'author' ? `作者 ${authorCount(config)}个` : config.goal ? '按目标挖掘' : `关键词 ${keywordCount(config)}个`
 }
 
 function openKeywords(row) {
@@ -549,7 +614,7 @@ function latestStats(row) {
             <template #category="{ row }">{{ categoryName(row.category_id) }}</template>
             <template #type="{ row }">{{ typeLabel(row.strategy_type) }}</template>
             <template #rule="{ row }">
-              <t-link theme="primary" class="strategy-rule-link" @click="row.strategy_type === 'author' ? openAuthors(row) : openKeywords(row)">{{ ruleLabel(row) }}</t-link>
+              <t-link theme="primary" class="strategy-rule-link" @click="row.config?.goal ? openDetail(row) : row.strategy_type === 'author' ? openAuthors(row) : openKeywords(row)">{{ ruleLabel(row) }}</t-link>
             </template>
             <template #schedule="{ row }">{{ scheduleLabel(row.schedule) }}</template>
             <template #material="{ row }"><span class="material-summary" :title="materialLabel(row)">{{ materialLabel(row) }}</span></template>
@@ -580,30 +645,40 @@ function latestStats(row) {
       </ResourceCard>
 
       <ResourceOverlay :visible="visible" @update:visible="value => { if (!value) requestCloseEditor() }" :title="editingID ? '编辑挖掘策略' : '新增挖掘策略'" kind="drawer" :width="960" :busy="saving">
-        <ResourceForm>
+        <ResourceForm class="strategy-form">
           <ResourceSection title="基本信息" variant="form">
             <div class="resource-form-grid">
-              <t-form-item label="策略名称" required-mark class="resource-form-full"><t-input v-model="form.name" placeholder="输入策略名称" /></t-form-item>
+              <t-form-item label="策略名称" required-mark><t-input v-model="form.name" placeholder="输入策略名称" /></t-form-item>
               <t-form-item v-if="isAdmin && !editingID" label="运营团队" required-mark><BusinessSelect kind="team" v-model="form.team_id"><t-option v-for="team in teams" :key="team.id" :value="team.id" :label="team.name" /></BusinessSelect></t-form-item>
               <t-form-item v-else label="运营团队"><t-input :value="teamName(form.team_id || currentUser?.team_id)" disabled /></t-form-item>
               <t-form-item label="所属类目" required-mark><BusinessSelect kind="category" v-model="form.category_id" clearable><t-option v-for="category in formCategoryOptions" :key="category.id" :value="category.id" :label="category.label" :disabled="category.disabled" /></BusinessSelect></t-form-item>
               <t-form-item label="平台" required-mark><t-select v-model="form.platform"><t-option v-for="option in MINING_PLATFORM_OPTIONS" :key="option.value" :value="option.value" :label="option.label" /></t-select></t-form-item>
-              <t-form-item label="策略类型"><t-radio-group v-model="form.strategy_type"><t-radio value="keyword">关键词</t-radio><t-radio value="author" disabled>作者（维护中）</t-radio></t-radio-group></t-form-item>
+              <t-form-item label="策略类型" class="strategy-inline resource-form-full"><t-radio-group v-model="form.strategy_type"><t-radio value="keyword">关键词</t-radio><t-radio value="author" disabled>作者（维护中）</t-radio></t-radio-group></t-form-item>
             </div>
           </ResourceSection>
-          <ResourceSection title="挖掘对象" variant="form">
-            <KeywordTags v-if="form.strategy_type === 'keyword'" v-model="form.config.keywords" placeholder="输入关键词后按回车添加" />
+          <ResourceSection title="挖掘目标" variant="form">
+            <template #title-extra><span class="goal-context"><t-tag v-if="form.platform" variant="outline">{{ platformLabel(form.platform) }}</t-tag><t-tag v-if="form.category_id" variant="outline">{{ categoryName(form.category_id) }}</t-tag></span></template>
+            <template v-if="form.strategy_type === 'keyword'">
+              <t-form-item v-if="'goal' in form.config" required-mark>
+                <template #label>目标描述<ResourceFieldHelp label="目标描述" content="描述想找的内容、优先和排除条件，以及期望新增入池的数量。" /></template>
+                <textarea id="strategy-goal" v-model="goalInput" rows="4" class="t-textarea__inner strategy-goal" aria-label="挖掘目标" aria-describedby="strategy-goal-help" :aria-invalid="Boolean(goalError)" required />
+                <div class="goal-footer"><span id="strategy-goal-help">{{ goalError || '运行时根据目标拆解搜索词，并按目标数量采集。' }}</span><t-button v-if="!planGuide || form.config.goal !== planGuide" size="small" variant="text" @click="applyGoalGuide('restore')">恢复默认</t-button><span class="goal-count">{{ goalLength }}/2000</span></div>
+              </t-form-item>
+              <template v-else>
+                <KeywordTags v-model="form.config.keywords" placeholder="输入关键词后按回车添加" />
+                <t-button variant="outline" size="small" @click="applyGoalGuide('legacy')">改用目标挖掘</t-button>
+              </template>
+            </template>
             <KeywordTags v-else v-model="form.config.authors" subject="作者" placeholder="输入作者昵称或 ID 后按回车添加" />
           </ResourceSection>
           <ResourceSection title="执行计划" variant="form">
             <div class="resource-form-grid">
-              <t-form-item required-mark><template #label>执行方式<ResourceFieldHelp content="手动执行由列表发起；定时执行按配置时间自动运行。" /></template><t-radio-group v-model="scheduleMode"><t-radio value="manual">手动执行</t-radio><t-radio value="scheduled">定时执行</t-radio></t-radio-group></t-form-item>
+              <t-form-item class="strategy-inline" required-mark><template #label>执行方式<ResourceFieldHelp label="执行方式" content="手动执行由列表发起；定时执行按配置时间自动运行。" /></template><t-radio-group v-model="scheduleMode"><t-radio value="manual">手动执行</t-radio><t-radio value="scheduled">定时执行</t-radio><t-radio v-if="form.schedule.startsWith('interval:')" value="existing">{{ scheduleLabel(form.schedule) }}</t-radio></t-radio-group></t-form-item>
               <t-form-item v-if="scheduleMode === 'scheduled'" label="执行周期" required-mark><div class="mining-time-field"><span>每天</span><t-time-picker v-model="scheduleTime" format="HH:mm" value-type="HH:mm" clearable /></div></t-form-item>
             </div>
           </ResourceSection>
           <ResourceSection title="转素材规则" variant="form">
-            <template #title-extra><ResourceFieldHelp content="按优先级依次匹配，首条命中决定是否转素材。没有规则时，仅采集内容。" /></template>
-            <ResourceNotice v-if="!form.config.material_rules.length">尚未配置规则，发现的内容需人工审核。</ResourceNotice>
+            <template #title-extra><ResourceFieldHelp label="转素材规则" content="按优先级依次匹配，首条命中决定是否转素材。没有规则时，仅采集内容。" /></template>
             <div v-for="(rule, index) in form.config.material_rules" :key="rule.priority" class="mining-rule">
               <ResourceReorderActions :item-key="String(rule.priority)" scope="mining-material-rules" :index="index" :count="form.config.material_rules.length" :draggable="false" @move="moveRule(index, $event)" @remove="removeRule(index)">优先级 {{ rule.priority }}</ResourceReorderActions>
               <div class="resource-form-grid">
@@ -620,10 +695,10 @@ function latestStats(row) {
                 <t-button size="small" variant="text" style="justify-self:start" @click="rule.conditions.push(defaultCondition())">添加条件</t-button>
               </div>
             </div>
-            <t-button variant="outline" @click="addRule">添加优先级</t-button>
+            <div class="rule-footer"><span v-if="!form.config.material_rules.length">未配置规则时，发现的内容仅加入内容池。</span><t-button variant="outline" @click="addRule">添加优先级</t-button></div>
           </ResourceSection>
         </ResourceForm>
-        <template #footer><t-button variant="outline" :disabled="saving" @click="requestCloseEditor">取消</t-button><t-button theme="primary" :loading="saving" @click="save">保存</t-button></template>
+        <template #footer><span v-if="editorError" class="editor-error" role="alert">{{ editorError }}</span><t-button variant="outline" :disabled="saving" @click="requestCloseEditor">取消</t-button><t-button theme="primary" :loading="saving" @click="save">保存</t-button></template>
       </ResourceOverlay>
 
       <ResourceOverlay v-model:visible="keywordVisible" title="关键词配置" :width="640" :footer="false">
@@ -639,7 +714,7 @@ function latestStats(row) {
             <t-descriptions-item label="策略 ID">{{ detailRow.id }}</t-descriptions-item><t-descriptions-item label="状态"><ResourceStatusBadge :tone="detailRow.status === 'enabled' ? 'success' : 'neutral'" :label="detailRow.status === 'enabled' ? '启用' : '停用'" /></t-descriptions-item>
             <t-descriptions-item label="所属类目">{{ categoryName(detailRow.category_id) }}</t-descriptions-item><t-descriptions-item label="平台">{{ platformLabel(detailRow.platform) }}</t-descriptions-item><t-descriptions-item label="运营团队">{{ teamName(detailRow.team_id) }}</t-descriptions-item>
           </ResourceDescriptions></ResourceSection>
-          <ResourceSection title="挖掘配置"><ResourceDescriptions><t-descriptions-item label="类型">{{ typeLabel(detailRow.strategy_type) }}</t-descriptions-item><t-descriptions-item :label="detailRow.strategy_type === 'author' ? '作者' : '关键词'" full>{{ detailRow.strategy_type === 'author' ? detailRow.config?.author || '—' : keywordList(detailRow.config).join('、') || '—' }}</t-descriptions-item></ResourceDescriptions></ResourceSection>
+          <ResourceSection title="挖掘配置"><ResourceDescriptions><t-descriptions-item label="类型">{{ detailRow.config?.goal ? '按目标挖掘' : typeLabel(detailRow.strategy_type) }}</t-descriptions-item><t-descriptions-item :label="detailRow.config?.goal ? '挖掘目标' : detailRow.strategy_type === 'author' ? '作者' : '关键词'" full><span style="white-space: pre-line">{{ detailRow.config?.goal || (detailRow.strategy_type === 'author' ? detailRow.config?.author || '—' : keywordList(detailRow.config).join('、') || '—') }}</span></t-descriptions-item></ResourceDescriptions></ResourceSection>
           <ResourceSection title="执行配置"><ResourceDescriptions><t-descriptions-item label="执行周期">{{ scheduleLabel(detailRow.schedule) }}</t-descriptions-item></ResourceDescriptions></ResourceSection>
           <ResourceSection title="转素材规则"><ResourceNotice v-if="!resolveMaterialRules(detailRow.config).length">不自动转素材</ResourceNotice><ol v-else class="mining-readonly-rules"><li v-for="rule in [...resolveMaterialRules(detailRow.config)].sort((a,b) => a.priority-b.priority)" :key="rule.priority"><strong>优先级 {{ rule.priority }}</strong><p>{{ materialRulesSummary({ material_rules: [rule] }) }}</p></li></ol></ResourceSection>
           <ResourceSection title="操作记录"><ResourceDescriptions><t-descriptions-item label="创建时间">{{ formatDateTime(detailRow.created_at) }}</t-descriptions-item><t-descriptions-item label="创建人">{{ detailRow.created_by_name || '—' }}</t-descriptions-item><t-descriptions-item label="修改时间">{{ formatDateTime(detailRow.updated_at) }}</t-descriptions-item><t-descriptions-item label="修改人">{{ detailRow.updated_by_name || '—' }}</t-descriptions-item></ResourceDescriptions></ResourceSection>
@@ -650,6 +725,20 @@ function latestStats(row) {
 </template>
 
 <style scoped>
+.strategy-form { counter-reset: strategy-section; }
+.strategy-form :deep(.resource-section--form) { counter-increment: strategy-section; }
+.strategy-form :deep(.resource-section--form + .resource-section--form) { border-top:1px solid var(--wt-border); padding-top:16px; }
+.strategy-form :deep(.resource-section__header h3) { width:100%; }
+.strategy-form :deep(.resource-section__header h3::before) { content:counter(strategy-section, decimal-leading-zero); display:grid; place-items:center; width:24px; height:24px; border-radius:4px; background:var(--td-brand-color-light); color:var(--wt-primary); font-size:12px; }
+.strategy-inline { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
+.strategy-form :deep(.strategy-inline .t-form__label) { padding:0; width:auto; }
+.goal-context,.goal-footer,.rule-footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.goal-context,.goal-count,.rule-footer .t-button { margin-inline-start:auto; }
+.goal-footer,.rule-footer { width:100%; color:var(--wt-text-tertiary); font-size:12px; }
+.goal-count { font-variant-numeric:tabular-nums; }
+.strategy-goal { width:100%; min-height:112px; resize:vertical; }
+.strategy-goal[aria-invalid="true"] { border-color:var(--wt-danger); }
+.editor-error { margin-inline-end:auto; align-self:center; color:var(--wt-danger); font-size:13px; }
 .material-summary { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mining-time-field { display:flex; gap:12px; align-items:center; }
 .mining-time-field :deep(.t-time-picker) { flex:1; min-width:0; }

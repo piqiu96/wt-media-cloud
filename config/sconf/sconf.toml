@@ -1,0 +1,11 @@
+[bitbrowser]
+observation_fresh_for = "2m"
+
+[publication_batch]
+max_candidates = 1000
+max_concurrency = 20
+max_group_interval_seconds = 86400
+
+[publication_execution]
+automatic_slots = 5
+window_slots = 10

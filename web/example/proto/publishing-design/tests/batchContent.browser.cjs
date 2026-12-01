@@ -37,7 +37,7 @@ test('content list separates account and asset, applies filters, and requires ex
  await p.getByRole('button',{name:'重置',exact:true}).click();assert.equal(await table(p).locator('tbody tr').count(),7);
  await table(p).locator('tbody tr').first().locator('.t-checkbox').click();
  await p.getByRole('button',{name:'批量配置',exact:true}).click();const ai=p.getByRole('dialog',{name:'批量配置',exact:true});assert.match(await ai.innerText(),/已选 1 条/);
- await ai.getByText('AI 文案',{exact:true}).click();await ai.getByText('简介 / 正文',{exact:true}).click();await ai.getByRole('button',{name:'生成并审阅',exact:true}).click();await ai.locator('.bulk-config-result').waitFor();await shot(p,'09-ai-preview-dialog');
+ await ai.getByText('AI 文案',{exact:true}).click();await ai.getByText('简介',{exact:true}).click();await ai.getByRole('button',{name:'生成并审阅',exact:true}).click();await ai.locator('.bulk-config-result').waitFor();await shot(p,'09-ai-preview-dialog');
  assert.equal(await ai.isVisible(),true);await ai.getByRole('button',{name:'应用配置',exact:true}).click();await ai.waitFor({state:'hidden'});
  const rows=table(p).locator('tbody tr');assert.match(await rows.first().innerText(),/待完善/);assert.doesNotMatch(await rows.nth(1).innerText(),/AI 建议/);
 

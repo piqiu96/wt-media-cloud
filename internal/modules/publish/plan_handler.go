@@ -62,7 +62,7 @@ func decodePlan(c *app.RequestContext, out any) error {
 	case *service.ValidatePlanInput:
 		required = []string{"name", "date_start", "date_end", "note", "goals", "batches"}
 	case *service.PlanRecommendationInput:
-		required = []string{"goals", "batches", "instruction"}
+		required = []string{"goals", "batches"}
 	}
 	for _, key := range required {
 		v, ok := fields[key]

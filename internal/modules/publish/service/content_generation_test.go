@@ -165,7 +165,6 @@ func TestGenerationUsesDistinctPlatformStyleAndRejectsInventedGameContext(t *tes
 	for _, platform := range []string{"baidu", "bilibili"} {
 		t.Run(platform, func(t *testing.T) {
 			s, a, _ := fixture()
-			s.PlatformSettings.BilibiliEnabled = true
 			in := generationInput()
 			in.Platform = platform
 			in.Fields = []string{"description"}

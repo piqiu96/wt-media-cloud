@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wt-media/wt-media-cloud/internal/config"
 )
 
 const sampleVariables = `WT_PRIMARY_DB_HOST = "127.0.0.1"
@@ -81,6 +83,9 @@ func TestRenderConfig(t *testing.T) {
 	digest, err := RenderConfig(configDir, variables, "online", schema)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := config.LoadFromDir(configDir); err != nil {
+		t.Fatalf("rendered online config did not load: %v", err)
 	}
 	if len(digest) != 64 {
 		t.Fatalf("digest = %q", digest)
@@ -187,7 +192,7 @@ func makePackageFixture(t *testing.T) string {
 		write("bin/"+binary, "#!/bin/sh\n", 0o755)
 	}
 	write("web/index.cloud.html", "<html></html>\n", 0o644)
-	for _, fixed := range []string{"config/app.toml", "config/clients/http/agent.toml", "config/clients/http/douyin.toml", "deploy/DEPLOYMENT.md", "deploy/config-variable-schema.toml", "deploy/prepare-database.sql.example", "deploy/examples/online.toml.example", "deploy/examples/online-deploy.toml.example"} {
+	for _, fixed := range []string{"config/app.toml", "config/sconf/sconf.toml", "config/ai_prompt/publish.toml", "config/ai_prompt/claw_content.toml", "config/clients/http/agent.toml", "config/clients/http/douyin.toml", "deploy/DEPLOYMENT.md", "deploy/config-variable-schema.toml", "deploy/prepare-database.sql.example", "deploy/examples/online.toml.example", "deploy/examples/online-deploy.toml.example"} {
 		write(fixed, "# test\n", 0o644)
 	}
 	write("config/database/primary.toml.tpl", "password = {{WT_PRIMARY_DB_PASSWORD}}\n", 0o644)

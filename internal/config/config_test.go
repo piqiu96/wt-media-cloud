@@ -640,6 +640,13 @@ func TestConfigValidateRejectsPartialInitialAdmin(t *testing.T) {
 func writeValidConfig(t *testing.T, root string) {
 	t.Helper()
 	writeConfigFile(t, root, "app.toml", validAppTOML("wt-media-cloud"))
+	for _, path := range []string{"sconf/sconf.toml", "ai_prompt/publish.toml", "ai_prompt/claw_content.toml"} {
+		data, err := os.ReadFile(filepath.Join("../../config", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeConfigFile(t, root, path, string(data))
+	}
 	writeDatabaseConfig(t, root, "primary.toml", "primary")
 	for _, category := range []string{"app", "access", "job", "external", "audit", "panic"} {
 		writeConfigFile(t, root, "logger/"+category+".toml", "path = \""+category+".log\"\nlevel = \"info\"\nformat = \"json\"\n\n[rotation]\nmax_size = 500\nmax_age = 30\nmax_backups = 10\ncompress = true\nlocal_time = true\n")
@@ -731,25 +738,20 @@ func writeConfigFile(t *testing.T, root, name, contents string) {
 	}
 }
 
-func TestDeepSeekCredentialIsOptionalPrivateAndRequiresValidModelConnection(t *testing.T) {
+func TestDeepSeekCredentialIsOptionalAndValidatedIndependently(t *testing.T) {
 	dir := t.TempDir()
 	writeValidConfig(t, dir)
 	cfg, err := LoadFromDir(dir)
 	if err != nil || cfg.Credentials.DeepSeek.APIKey != "" {
 		t.Fatal("missing optional AI credential must remain loadable")
 	}
-	app, err := os.ReadFile(filepath.Join(dir, "app.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeConfigFile(t, dir, "app.toml", string(app)+"\n[publication_generation]\nmodel='deepseek-flash'\nbase_url='https://api.deepseek.com'\ntimeout='170s'\n")
 	writeConfigFile(t, dir, "credentials/deepseek.toml", "api_key='test-model-key'\n")
 	cfg, err = LoadFromDir(dir)
-	if err != nil || cfg.Credentials.DeepSeek.APIKey != "test-model-key" || cfg.App.PublicationGeneration.Model != "deepseek-flash" {
-		t.Fatal("configured AI credential or model not loaded")
+	if err != nil || cfg.Credentials.DeepSeek.APIKey != "test-model-key" {
+		t.Fatal("configured AI credential not loaded")
 	}
-	cfg.App.PublicationGeneration.BaseURL = "http://api.deepseek.com"
+	cfg.Credentials.DeepSeek.APIKey = " test-model-key"
 	if cfg.Validate() == nil {
-		t.Fatal("cleartext credential destination allowed")
+		t.Fatal("credential whitespace allowed")
 	}
 }

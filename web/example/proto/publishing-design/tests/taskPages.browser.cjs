@@ -173,30 +173,50 @@ test('batch pages retain their existing shared header and navigation', async t =
   assert.equal(await page.getByRole('button', { name: '返回', exact: true }).isVisible(), true);
 });
 
-for (const mode of ['new', 'edit']) test(`AI fill in ${mode} has pending protection and a transient toast without overwriting manual content`, async t => {
-  const { page } = await setup(t, undefined, draft);
-  if (mode === 'new') await openDraft(page);
+for (const mode of ['new', 'draft', 'edit']) test(`AI fill in ${mode} lets the operator edit requirements and explicitly adopt a suggestion`, async t => {
+  const { page, writes } = await setup(t, { width: 1500, height: 1000 }, mode === 'new' ? undefined : draft);
+  if (mode === 'new') {
+    await page.getByRole('button', { name: '快速发布', exact: true }).click();
+    const resources=page.locator('[data-field="resources"]');
+    for (const [label, value] of [['发布平台', 'B站'], ['发布类目', '火影忍者']]) {
+      await resources.locator('label').filter({hasText:label}).locator('.t-select').click();
+      await page.locator('.t-select-option:visible').filter({hasText:value}).click();
+    }
+  } else if (mode === 'draft') await openDraft(page);
   else await page.getByRole('row').filter({ hasText: '1001' }).getByRole('button', { name: '编辑', exact: true }).click();
   const panel = page.locator('.publishing-task-page:visible');
   const input = panel.locator('[data-field="title"] input');
   await input.fill('人工确认的发布标题');
-  const heightBefore = (await panel.boundingBox()).height;
-  const ai = panel.getByRole('button', { name: 'AI 填写', exact: true });
-  await ai.evaluate(button => { for (let i = 0; i < 8; i++) button.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-  assert.equal(await ai.getAttribute('aria-busy'), 'true');
-  assert.equal(await ai.isEnabled(), false);
-  assert.equal(await panel.locator('.quick-publish .t-alert').count(), 0);
-  await shot(page, `06-ai-${mode}-loading.png`);
-  const message = page.locator('.t-message').filter({ hasText: '暂时无法获取 AI 建议' });
-  await message.waitFor({ state: 'visible' });
-  assert.equal(await message.count(), 1, 'rapid clicks must produce one feedback message');
+  await panel.getByRole('button', { name: 'AI 填写', exact: true }).click();
+  const dialog = page.getByRole('dialog', {name:'AI 填写发布文案', exact:true});
+  const guide = dialog.getByLabel('文案要求');
+  const sourceName=await panel.locator('.quick-selected-asset strong').innerText();
+  assert.equal(await dialog.locator('.copy-source strong').innerText(),sourceName);
+  assert.ok((await guide.inputValue()).length > 0);
+  assert.equal(await dialog.getByRole('checkbox',{checked:true}).count(),2);
+  await guide.fill('请使用短句');
+  await dialog.getByRole('button', { name: '生成文案', exact: true }).click();
   assert.equal(await input.inputValue(), '人工确认的发布标题');
-  assert.equal(await panel.locator('.quick-publish .t-alert').count(), 0);
-  assert.ok(Math.abs((await panel.boundingBox()).height - heightBefore) <= 1, 'feedback must not shift form content');
-  await shot(page, `07-ai-${mode}-toast.png`);
-  await message.waitFor({ state: 'hidden', timeout: 5000 });
-  assert.equal(await ai.isEnabled(), true);
-  assert.equal(await ai.getAttribute('aria-busy'), 'false');
+  const first = await dialog.locator('.copy-result p').first().innerText();
+  await dialog.getByRole('button', { name: '重新生成', exact: true }).click();
+  assert.notEqual(await dialog.locator('.copy-result p').first().innerText(), first);
+  await guide.fill('按顺序描述本条素材的重点');
+  assert.equal(await dialog.locator('.copy-result').count(),0);
+  await dialog.getByRole('button', { name:'生成文案', exact:true }).click();
+  await shot(page, `12-copy-${mode}.png`);
+  const adopted=await dialog.locator('.copy-result p').first().innerText();
+  await dialog.getByRole('button', { name:'采用', exact:true }).first().click();
+  assert.equal(await dialog.getByRole('button', { name:'已采用', exact:true }).isDisabled(),true);
+  await dialog.getByRole('button', { name:'关闭', exact:true }).click();
+  assert.equal(await input.inputValue(),adopted);
+  if (mode === 'edit') await panel.locator('footer').getByRole('button',{name:'保存',exact:true}).click();
+  else {
+    await panel.locator('footer').getByRole('button',{name:'保存草稿',exact:true}).click();
+    await panel.locator('footer').getByRole('button',{name:'返回',exact:true}).click();
+  }
+  await page.getByRole('heading',{name:'发布任务',exact:true}).waitFor();
+  const saved=writes.at(-1);
+  assert.equal(mode === 'edit' ? saved.tasks.find(task=>task.id===1001).title : saved.quickDraft.row.title,adopted);
 });
 
 test('four task views share spacing and type hierarchy while the table header has a distinct surface', async t => {

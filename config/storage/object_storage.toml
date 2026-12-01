@@ -10,5 +10,5 @@ legacy_bucket = 'data'
 legacy_prefix = 'wt_media/dev/'
 files_public_base_url = 'https://wt-media.bucket.oss.longyanyue.cn'
 
-# Enable only after anonymous reads of generated and thumbnail prefixes are denied.
-files_private_prefixes_verified = false
+# Local development permits foreground crops with Cloud authorization.
+local_publication_crop = true

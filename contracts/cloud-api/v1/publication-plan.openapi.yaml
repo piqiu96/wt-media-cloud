@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Plan
-  version: 2026.11.26.2
+  version: 2026.12.01.1
   description: Session-owned orchestration of prepared batches. No public automatic
     advance, makeup, cross-user authorization or parallel workflow engine. IDs/revisions
     decimal strings and timestamps RFC3339. All mutations audit; transaction locks
@@ -937,9 +937,9 @@ paths:
     post:
       operationId: recommendPublicationPlan
       description: Real configured DeepSeek after self/category authorization; server
-        derives authorized resource counts. Send goals, counts, existing arrangement
-        and instruction only, no credentials/account/Profile identifiers/video/resource
-        snapshots. No deterministic fake AI or autosave/adoption. Complete output
+        derives authorized resource counts and uses the configured batch split prompt.
+        Sends goals, counts and existing arrangement. Excludes credentials, account
+        and browser profile identifiers, video data and resource snapshots. No deterministic fake AI or autosave/adoption. Complete output
         must pass conservation/group/order validation. Deadline180s; disconnect cancels;
         model unavailable explicit failure; manual editing remains usable.
       responses:
@@ -1827,14 +1827,9 @@ components:
             $ref: '#/components/schemas/Skeleton'
           minItems: 0
           maxItems: 1000
-        instruction:
-          type: string
-          maxLength: 500
-          minLength: 0
       required:
       - goals
       - batches
-      - instruction
     RecommendationResult:
       type: object
       additionalProperties: false

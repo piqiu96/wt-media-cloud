@@ -106,7 +106,7 @@ func TestLiveDeepSeekCompleteJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	close, err := Initialize(cfg.App.PublicationGeneration, cfg.Credentials.DeepSeek)
+	close, err := Initialize(cfg.Credentials.DeepSeek)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,5 +125,5 @@ func TestLiveDeepSeekCompleteJSON(t *testing.T) {
 		}
 		t.Fatalf("invalid live JSON fields=%v, bytes=%d", keys, len(content))
 	}
-	t.Logf("live model=%s complete_fields=%d", cfg.App.PublicationGeneration.Model, len(got))
+	t.Logf("live model=%s complete_fields=%d", defaultModel, len(got))
 }

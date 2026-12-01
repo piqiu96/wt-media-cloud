@@ -1,12 +1,12 @@
 <script setup>
 // Structure adapted from PlanBasicForm, PlanGoalScope and plan/app.js; all data use the formal clients.
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import "../batchNumberStepper.css";
 import { platformLabel } from '../../../shared/utils/platforms.js';
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDateRange from "../../../shared/ui/resource/ResourceDateRange.vue";
-import ResourceReorderActions from "../../../shared/ui/resource/ResourceReorderActions.vue";
 import ResourceNotice from "../../../shared/ui/resource/ResourceNotice.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import PlanResourceInventory from "./PlanResourceInventory.vue";
@@ -17,17 +17,20 @@ const props = defineProps({
   categories: Array,
   disabled: Boolean,
   batchFacts: { type: Object, default: () => ({}) },
+  suggestion: { type: Array, default: null },
+  recommending: Boolean,
+  recommendationError: String,
 });
-const emit = defineEmits(["recommend"]);
+const emit = defineEmits(["recommend", "discard", "adopt"]);
 const platforms = usePublicationPlatforms();
+const publicationPlatformName = code => platforms.ruleFor(code)?.name || platformLabel(code);
 const selectedPlatforms = ref([...new Set(props.form.goals.map(g => g.platform))]);
 if (!selectedPlatforms.value.length) selectedPlatforms.value = ['baidu'];
 watch(() => props.form, value => {
   const names = [...new Set(value.goals.map(g => g.platform))];
   selectedPlatforms.value = names.length ? names : ['baidu'];
 });
-const instruction = ref(""),
-  error = ref(""),
+const error = ref(""),
   confirming = ref(false);
 const fixed = computed(() => props.disabled || confirming.value);
 const categoryName = (id) =>
@@ -218,39 +221,30 @@ async function batchPlatform(b, value) {
     confirmText: '确认切换',
   } : null);
 }
-function move(i, d) {
-  const j = i + d;
-  if (j < 0 || j >= props.form.batches.length) return;
-  const from = Math.min(i, j),
-    to = Math.max(i, j);
-  if (props.form.batches.slice(from, to + 1).some(immutable)) return;
-  mutate(() => {
-    const [b] = props.form.batches.splice(i, 1);
-    props.form.batches.splice(j, 0, b);
+const batchDragType = "application/x-wt-plan-batch";
+function moveBatch(from, to) {
+  const rows = props.form.batches;
+  if (fixed.value || from === to || from < 0 || to < 0 || to >= rows.length) return;
+  if (rows.slice(Math.min(from, to), Math.max(from, to) + 1).some(immutable)) return;
+  return mutate(() => {
+    const [batch] = rows.splice(from, 1);
+    rows.splice(to, 0, batch);
     reorder(props.form);
   });
 }
-function drop(event, i) {
-  if (fixed.value) return;
-  try {
-    const data = JSON.parse(
-      event.dataTransfer.getData("application/x-wt-resource-reorder"),
-    );
-    if (data.scope !== "plan-batches") return;
-    const from = props.form.batches.findIndex((b) => b.row_key === data.key);
-    if (
-      from < 0 ||
-      props.form.batches
-        .slice(Math.min(from, i), Math.max(from, i) + 1)
-        .some(immutable)
-    )
-      return;
-    mutate(() => {
-      const [b] = props.form.batches.splice(from, 1);
-      props.form.batches.splice(i, 0, b);
-      reorder(props.form);
-    });
-  } catch {}
+async function moveWithKeyboard(event, from, direction) {
+  const handle = event.currentTarget;
+  await moveBatch(from, from + direction);
+  await nextTick();
+  handle.focus();
+}
+function startDrag(event, rowKey) {
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData(batchDragType, rowKey);
+}
+function drop(event, index) {
+  const rowKey = event.dataTransfer.getData(batchDragType);
+  if (rowKey) moveBatch(props.form.batches.findIndex(batch => batch.row_key === rowKey), index);
 }
 function split(i) {
   if (hasFixedFrom(i)) return;
@@ -379,7 +373,7 @@ function remove(i) {
           </thead>
           <tbody>
             <tr v-for="platform in selectedPlatforms" :key="platform">
-              <td>{{platformLabel(platform)}}</td>
+              <td>{{ publicationPlatformName(platform) }}</td>
               <td
                 v-for="g in goalColumns"
                 :key="g.category_id"
@@ -421,38 +415,36 @@ function remove(i) {
       description="每批只发布一个平台，批次严格顺序执行。创建计划只生成待配置骨架，不创建发布任务。"
     >
       <template #title-extra><span class="plan-section-number" aria-hidden="true">04</span></template>
+      <template #actions>
+        <div class="plan-split-actions">
+          <t-button variant="outline" :disabled="fixed || !form.goals.length || hasFixedFrom(0)" @click="distribute">按目标生成一批</t-button>
+          <t-button variant="outline" :disabled="fixed || !form.goals.length" @click="add">新增批次</t-button>
+          <t-button theme="primary" variant="outline" :loading="recommending" :disabled="fixed || !form.goals.length || hasFixedFrom(0)" @click="emit('recommend')">AI 推荐拆批</t-button>
+        </div>
+      </template>
+      <ResourceNotice v-if="hasFixedFrom(0)">已有固定批次，无法整体替换安排。仍可调整未固定的批次。</ResourceNotice>
+      <ResourceNotice v-if="recommendationError" tone="warning" role="alert">{{ recommendationError }}</ResourceNotice>
+      <section v-if="suggestion" class="plan-split-suggestion" aria-label="AI 拆批建议">
+        <div class="plan-split-suggestion-header">
+          <div><strong>AI 拆批建议</strong><span class="plan-muted">{{ suggestion.length }} 批 · 共 {{ suggestion.reduce((n,b)=>n+sum(b),0) }} 条</span></div>
+          <div class="plan-split-actions">
+            <t-button variant="text" theme="primary" :disabled="fixed" @click="emit('discard')">放弃建议</t-button>
+            <t-button theme="primary" :disabled="fixed || hasFixedFrom(0)" @click="emit('adopt')">采用建议</t-button>
+          </div>
+        </div>
+        <div class="plan-detail-table resource-data-table resource-embedded-table is-summary" tabindex="0" role="region" aria-label="拆批建议表，可横向滚动">
+          <table>
+            <thead><tr><th>顺序</th><th>批次名称</th><th>平台</th><th v-for="g in goalColumns" :key="g.category_id" class="resource-table-number">{{ categoryName(g.category_id) }}</th><th class="resource-table-number">批次合计</th></tr></thead>
+            <tbody><tr v-for="(batch,index) in suggestion" :key="batch.row_key">
+              <td>{{ String(index+1).padStart(2,'0') }}</td><td>{{ batch.name }}</td><td>{{ publicationPlatformName(batch.platform) }}</td>
+              <td v-for="g in goalColumns" :key="g.category_id" class="resource-table-number">{{ cell(batch,g.category_id) }}</td><td class="resource-table-number">{{ sum(batch) }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p class="plan-muted">采用后替换下方当前安排，仍可调整批次和数量。</p>
+      </section>
       <div class="plan-section-split">
-        <strong
-          >批次规划表
-          <span class="plan-muted"
-            >共 {{ form.batches.length }} 批 · 严格串行</span
-          ></strong
-        ><ResourceRowActions
-          ><t-button
-            variant="outline"
-            :disabled="fixed || !form.goals.length || hasFixedFrom(0)"
-            @click="distribute"
-            >按目标生成一批</t-button
-          ><t-button
-            variant="outline"
-            :disabled="fixed || !form.goals.length"
-            @click="add"
-            >新增批次</t-button
-          ></ResourceRowActions
-        >
-      </div>
-      <div class="plan-inline">
-        <t-input
-          v-model="instruction"
-          :disabled="fixed"
-          placeholder="本次拆批要求"
-          aria-label="AI拆批要求"
-        /><t-button
-          :disabled="fixed || !form.goals.length || hasFixedFrom(0)"
-          variant="outline"
-          @click="emit('recommend', instruction)"
-          >AI 推荐拆批</t-button
-        >
+        <strong>当前批次安排</strong><span class="plan-muted">{{ form.batches.length }} 批 · 共 {{ form.batches.reduce((n,b)=>n+sum(b),0) }} 条 · 按顺序执行</span>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <div
@@ -487,29 +479,16 @@ function remove(i) {
               @drop.prevent="drop($event, i)"
             >
               <td>
-                <div class="plan-inline">
-                  <span>{{
-                    String(i + 1).padStart(2, "0")
-                  }}</span><ResourceReorderActions
-                    class="plan-order-actions"
-                    :index="i"
-                    :count="form.batches.length"
-                    :item-key="b.row_key"
-                    scope="plan-batches"
-                    :draggable="!fixed && !immutable(b)"
-                    :move-up-disabled="
-                      fixed ||
-                      immutable(b) ||
-                      immutable(form.batches[i - 1] || {})
-                    "
-                    :move-down-disabled="
-                      fixed ||
-                      immutable(b) ||
-                      immutable(form.batches[i + 1] || {})
-                    "
-                    :remove-disabled="true"
-                    @move="move(i, $event)"
-                  />
+                <div class="plan-order-cell">
+                  <button type="button" class="plan-order-handle"
+                    :disabled="fixed || immutable(b)" :draggable="!fixed && !immutable(b)"
+                    :aria-label="'调整' + b.name + '顺序'" aria-keyshortcuts="ArrowUp ArrowDown"
+                    title="拖拽排序，或使用上下方向键"
+                    @dragstart="startDrag($event, b.row_key)"
+                    @keydown.up.prevent="moveWithKeyboard($event, i, -1)"
+                    @keydown.down.prevent="moveWithKeyboard($event, i, 1)"
+                  ><span aria-hidden="true">⠿</span></button>
+                  <span>{{ String(i + 1).padStart(2, "0") }}</span>
                 </div>
               </td>
               <td>
@@ -539,7 +518,7 @@ function remove(i) {
               <td>
                 {{
                   immutable(b)
-                    ? "已终止 · 固定"
+                    ? "已固定"
                     : fact(b).configured
                       ? "已配置 · 调整后需复核"
                       : "待配置"
@@ -608,22 +587,26 @@ function remove(i) {
 .plan-workbench-stack { gap:18px; padding:0; min-width:0; }
 .plan-workbench-stack > :deep(.resource-card) { margin:0; }
 
-.plan-order-actions {
-  margin: 0;
+.plan-order-cell { display: inline-flex; align-items: center; gap: 6px; }
+.plan-order-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wt-text-secondary);
+  font-size: 20px;
+  cursor: grab;
 }
-.plan-order-actions :deep(.resource-reorder__heading) {
-  display: none;
+.plan-order-handle:hover:not(:disabled), .plan-order-handle:focus-visible {
+  color: var(--wt-primary);
+  background: var(--wt-color-primary-light);
 }
-.plan-order-actions :deep(.resource-reorder__handle > span) {
-  display: none;
-}
-.plan-order-actions :deep(.resource-reorder__actions) {
-  gap: 4px;
-  flex-wrap: nowrap;
-}
-.plan-order-actions :deep(.resource-reorder__actions > .t-button:last-child) {
-  display: none;
-}
+.plan-order-handle:active:not(:disabled) { cursor: grabbing; }
+.plan-order-handle:disabled { opacity: .35; cursor: default; }
 
 .plan-basic-grid,
 .plan-goal-scope {
@@ -658,9 +641,6 @@ function remove(i) {
 .plan-batch-name {
   min-width: 210px;
 }
-.plan-detail-table .t-input-number {
-  width: 108px;
-}
 .plan-section-split {
   display: flex;
   justify-content: space-between;
@@ -673,6 +653,13 @@ function remove(i) {
   font-size: 14px;
   font-weight: 500;
 }
+.plan-split-actions,.plan-split-suggestion-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plan-split-suggestion{overflow:hidden;border:1px solid var(--td-brand-color-light);border-radius:6px}
+.plan-split-suggestion-header{justify-content:space-between;padding:8px 14px;background:var(--td-brand-color-light)}
+.plan-split-suggestion-header strong{font-size:14px;font-weight:600;margin-right:10px}
+.plan-split-suggestion .plan-detail-table{margin:0;border:0;border-radius:0}
+.plan-split-suggestion .plan-detail-table :is(th,td){height:36px;padding:6px 12px}
+.plan-split-suggestion p{margin:0;padding:10px 14px;font-size:12px}
 .plan-batch-summary {
   display: flex;
   justify-content: space-between;

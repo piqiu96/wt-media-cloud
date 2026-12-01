@@ -7,6 +7,8 @@ export function usePublicationGeneration({ context, values, fields, disabled, ge
   const revisions = Object.fromEntries(Object.keys(limits).map(field => [field, 0])), latest = {};
   let inputRevision = 1, sequence = 0, controller, disposed = false, knownIdentity = '';
   function cancel() { sequence++; controller?.abort(); controller = null; busy.value = false; stage.value = ''; }
+  function invalidate() { cancel(); suggestion.value = null; error.value = ''; }
+  watch([instruction, () => selected.value.join(','), () => fields.value.join(',')], invalidate, { flush: 'sync' });
   watch(() => JSON.stringify(context.value), () => { inputRevision++; cancel(); suggestion.value = null; error.value = ''; }, { flush: 'sync' });
   for (const field of Object.keys(limits)) watch(() => values.value[field] || '', () => { revisions[field]++; }, { flush: 'sync' });
   watch(visible, show => { if (!show) { cancel(); suggestion.value = null; error.value = ''; } }, { flush: 'sync' });
@@ -44,7 +46,7 @@ export function usePublicationGeneration({ context, values, fields, disabled, ge
       const limit = field => basis.platform === 'bilibili' && field === 'description' ? 2000 : limits[field];
       if (!result?.content || !result.field_revisions || Object.keys(result.content).length !== chosen.length || Object.keys(result.field_revisions).length !== chosen.length || chosen.some(field => typeof result.content[field] !== 'string' || length(field,result.content[field]) > limit(field) || field !== 'topics' && !(basis.platform === 'bilibili' && field === 'description') && !result.content[field].trim() || result.field_revisions[field] !== fieldRevisions[field])) throw new Error('生成结果不完整，请重新生成');
       if (basis.platform === 'bilibili' && chosen.includes('tags')) parseBilibiliTags(result.content.tags);
-      const next = { ...suggestion.value };
+      const next = {};
       for (const field of chosen) next[field] = { value: result.content[field], fieldRevision: fieldRevisions[field], request, revision, identityId, adopted: false };
       suggestion.value = next; stage.value = '请审阅后逐项采用';
     } catch (failure) {
@@ -74,5 +76,5 @@ export function usePublicationGeneration({ context, values, fields, disabled, ge
     }
   }
 
-  return { visible, selected, instruction, busy, error, suggestion, stage, start, cancel, canAdopt, apply };
+  return { visible, selected, instruction, busy, error, suggestion, stage, start, cancel, invalidate, canAdopt, apply };
 }

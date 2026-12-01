@@ -29,8 +29,8 @@ func TestPlanRoutesRequireSession(t *testing.T) {
 	}
 }
 func TestPlanDecoderRejectsClientResourceFactsAndOwner(t *testing.T) {
-	valid := `{"goals":[{"platform":"baidu","category_id":"1","target_count":1}],"batches":[],"instruction":"拆批"}`
-	for _, extra := range []string{`,"owner_id":"99"`, `,"resource_counts":{"available":99}`, `,"plan_id":"8"`} {
+	valid := `{"goals":[{"platform":"baidu","category_id":"1","target_count":1}],"batches":[]}`
+	for _, extra := range []string{`,"owner_id":"99"`, `,"resource_counts":{"available":99}`, `,"plan_id":"8"`, `,"instruction":"拆批"`} {
 		c := app.NewContext(0)
 		c.Request.SetBodyString(strings.TrimSuffix(valid, "}") + extra + "}")
 		var in service.PlanRecommendationInput

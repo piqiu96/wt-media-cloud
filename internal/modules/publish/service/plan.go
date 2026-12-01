@@ -114,7 +114,7 @@ func (s *Service) validatePlan(a identity.PublicUser, in PlanInput) error {
 		return ErrInvalid
 	}
 	for _, g := range in.Goals {
-		if !s.platformEnabled(g.Platform) {
+		if !platformEnabled(g.Platform) {
 			return ErrClosed
 		}
 		if g.TargetCount > maxSafeTarget {

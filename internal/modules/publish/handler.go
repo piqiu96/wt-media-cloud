@@ -8,6 +8,7 @@ import (
 	app "github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	images "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
@@ -30,6 +31,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/publication/output", OutputCandidates)
 	h.GET("/api/v1/publication/request", FindByRequest)
 	h.GET("/api/v1/publication/platform-rules", PlatformRules)
+	h.GET("/api/v1/publication/copy-styles", CopyStyles)
 	h.POST("/api/v1/publication", Create)
 	h.POST("/api/v1/publication/generate", GeneratePublicationContent)
 	h.GET("/api/v1/publication/:id", Get)
@@ -58,6 +60,14 @@ func PlatformRules(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	api.Success(c, service.GetPlatformRules())
+}
+
+func CopyStyles(_ context.Context, c *app.RequestContext) {
+	if _, ok := middleware.AuthenticateRequest(c); !ok {
+		return
+	}
+	styles, defaultStyle := config.Get().AIPrompt.Publish.Copywriting.ForPlatform(string(c.QueryArgs().Peek("platform")))
+	api.Success(c, map[string]any{"styles": styles, "default_style": defaultStyle})
 }
 func fail(c *app.RequestContext, err error) {
 	if failBatchControl(c, err) {

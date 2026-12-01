@@ -2,13 +2,17 @@ import { createSSRApp, reactive } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { expect, it, vi } from 'vitest';
 const { renderCover } = vi.hoisted(() => ({ renderCover: vi.fn() }));
+const { confirmWarning } = vi.hoisted(() => ({ confirmWarning: vi.fn() }));
+vi.mock('../../../shared/ui/feedback/index.js', () => ({feedback:{confirmWarning}}));
 vi.mock('../../../shared/api/image.js', () => ({ createImageClient: () => ({ renderCover }) }));
 vi.mock('../../../shared/api/files.js',()=>({createFilesClient:()=>({})}));
-vi.mock('../../../shared/api/publication.js',()=>({createPublicationBatchClient:()=>({generate:async(input,options)=>{
- for(const item of input.items) options.onEvent({event:'item_result',data:{...item,result:{content:{description:''},field_revisions:item.field_revisions}}});
-}})}));
+const { generate } = vi.hoisted(() => ({ generate: vi.fn() }));
+vi.mock('../../../shared/api/publication.js', () => ({ createPublicationBatchClient: () => ({ generate }) }));
 import BatchSelectedPreparation from './BatchSelectedPreparation.vue';
 it('reviews and explicitly applies empty Bilibili descriptions but rejects empty Baidu titles',async()=>{
+ generate.mockImplementation(async (input, options) => {
+   for (const item of input.items) options.onEvent({ event: 'item_result', data: { ...item, result: { content: { description: '' }, field_revisions: item.field_revisions } } });
+ });
  for(const platform of ['bilibili','baidu']) {
   const row={row_key:'r',input_revision:'1',field_revisions:{description:'1'},category_id:'1',media_account_id:'18',composite_output_id:'153',content:{title:'原标题',description:'原简介'}};
   const emit=vi.fn();let state;
@@ -18,7 +22,10 @@ it('reviews and explicitly applies empty Bilibili descriptions but rejects empty
   const info=state.rowsReviewed.value.r;
   if(platform==='bilibili') {
    expect(info.errors).toEqual([]);expect(info.values.description).toBe('');expect(state.canApply.value).toBe(true);
-   expect(row.content.description).toBe('原简介');await state.applyRows([{ row, info }]);
+   expect(row.content.description).toBe('原简介');
+   confirmWarning.mockResolvedValueOnce(false);
+   await state.applyRows([{row,info}]);expect(emit.mock.calls.some(([name])=>name==='apply')).toBe(false);
+   confirmWarning.mockResolvedValueOnce(true);await state.applyRows([{ row, info }]);
    expect(emit).toHaveBeenCalledWith('apply','r',{description:''},[]);
   } else {expect(info.errors.length).toBe(1);expect(state.canApply.value).toBe(false);}
  }
@@ -74,4 +81,38 @@ it('saves a generated cover only when its batch preview is applied', async () =>
   expect(emit).toHaveBeenCalledWith('apply', row.row_key, {}, [expect.objectContaining({
     file: expect.objectContaining({ id: '91' }), render: expect.objectContaining({ render_input_hash: hash }),
   })]);
+});
+
+it('keeps the successful suggestion while retrying only the failed candidate', async () => {
+  const rows = ['one', 'two'].map((key, index) => ({ row_key: key, input_revision: '1', field_revisions: {},
+    category_id: '1', media_account_id: '18', composite_output_id: String(index + 1), content: {} }));
+  const requested = [];
+  generate.mockImplementation(async ({ items }, { onEvent }) => {
+    requested.push(items.map(item => item.row_key));
+    for (const item of items) {
+      if (item.row_key === 'two' && requested.length === 1) {
+        onEvent({ event: 'item_error', data: { ...item, message: '请重试' } });
+      } else {
+        onEvent({ event: 'item_result', data: { ...item, result: {
+          content: { description: `简介 ${item.row_key}` }, field_revisions: item.field_revisions,
+        } } });
+      }
+    }
+  });
+  let state;
+  const props = reactive({ platform: 'bilibili', rows, outputFor: () => ({}), labelFor: row => row.row_key });
+  await renderToString(createSSRApp({ setup() {
+    state = BatchSelectedPreparation.setup(props, { emit: vi.fn(), expose: () => {} });
+    return () => null;
+  } }));
+  state.chosen.value = ['ai'];
+  state.fields.value = ['description'];
+  await state.prepare();
+  expect(state.rowsReviewed.value.two.errors).toEqual(['请重试']);
+  state.rowsReviewed.value.one.values.description = '人工审阅后的简介';
+  await state.prepare(['two']);
+  expect(requested).toEqual([['one', 'two'], ['two']]);
+  expect(state.rowsReviewed.value.one.values.description).toBe('人工审阅后的简介');
+  expect(state.rowsReviewed.value.two.values.description).toBe('简介 two');
+  expect(state.rowsReviewed.value.two.errors).toEqual([]);
 });

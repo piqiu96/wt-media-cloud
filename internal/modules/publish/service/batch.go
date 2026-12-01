@@ -227,7 +227,7 @@ func (s *Service) batchTargets(a identity.PublicUser, platform string, targets [
 	if !canPrepareBatch(a) {
 		return nil, ErrNotFound
 	}
-	if !s.platformEnabled(platform) {
+	if !platformEnabled(platform) {
 		return nil, ErrClosed
 	}
 	if len(targets) == 0 || len(targets) > 100 {

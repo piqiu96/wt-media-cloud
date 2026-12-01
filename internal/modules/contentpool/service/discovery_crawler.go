@@ -47,14 +47,14 @@ func (c *douyinCrawler) Discover(ctx context.Context, request dto.CrawlerRequest
 	case "keyword":
 		keywords := stringValues(config["keywords"])
 		if len(keywords) == 0 {
-			keywords = []string{strings.TrimSpace(fmt.Sprint(config["keyword"]))}
+			keywords = []string{cleanString(config["keyword"])}
 		}
 		result := dto.CrawlerResult{}
 		for _, keyword := range keywords {
 			if keyword == "" {
 				continue
 			}
-			items, err := c.search(ctx, keyword, intValue(config["limit"], 20), intValue(config["offset"], 0))
+			items, err := c.search(ctx, keyword, intValue(config["limit"], 30), intValue(config["offset"], 0))
 			if err != nil {
 				result.Failed++
 				result.Failures = append(result.Failures, map[string]any{"failure_key": keyword, "operation": "keyword", "failure_reason": err.Error()})
@@ -144,11 +144,15 @@ func (c *douyinCrawler) fetchByIDs(ctx context.Context, ids []string) ([]map[str
 }
 
 func (c *douyinCrawler) search(ctx context.Context, keyword string, limit, offset int) ([]map[string]any, error) {
-	payload, err := c.client.Search(ctx, douyinclient.SearchRequest{Keyword: keyword, Count: limit, Offset: offset})
-	if err != nil {
-		return nil, err
+	page, err := c.searchPage(ctx, dto.SearchInput{Keyword: keyword, Limit: limit, Offset: offset})
+	return page.items, err
+}
+
+func (c *douyinCrawler) searchPage(ctx context.Context, input dto.SearchInput) (keywordPage, error) {
+	if c == nil || c.client == nil || !c.client.Configured() {
+		return keywordPage{}, ErrCrawlerUnavailable
 	}
-	return normalizeDouyinPayload(payload), nil
+	return searchKeywordPage(ctx, input, c.client)
 }
 func (c *douyinCrawler) authorPosts(ctx context.Context, author string, limit int, maxCursor int64) ([]map[string]any, error) {
 	if author == "" {
@@ -174,15 +178,18 @@ func normalizeDouyinPayload(payload map[string]any) []map[string]any {
 }
 
 func normalizeDouyinList(data map[string]any) []map[string]any {
-	values := []any{}
+	return normalizeDouyinValues(douyinListValues(data))
+}
+
+func douyinListValues(data map[string]any) []any {
 	if raw, ok := data["datalist"].([]any); ok {
-		values = raw
-	} else if raw, ok := data["data"].([]any); ok {
-		values = raw
-	} else if raw, ok := data["aweme_list"].([]any); ok {
-		values = raw
+		return raw
 	}
-	return normalizeDouyinValues(values)
+	if raw, ok := data["data"].([]any); ok {
+		return raw
+	}
+	raw, _ := data["aweme_list"].([]any)
+	return raw
 }
 
 func normalizeDouyinValues(values []any) []map[string]any {

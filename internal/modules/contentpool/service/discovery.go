@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/contentpool/dto"
 	"github.com/wt-media/wt-media-cloud/internal/modules/contentpool/model"
@@ -120,7 +121,11 @@ func validStrategy(input model.DiscoveryStrategy) bool {
 		return false
 	}
 	if input.StrategyType == "keyword" {
-		return strings.TrimSpace(fmt.Sprint(input.Config["keyword"])) != "" || len(anyStringSlice(input.Config["keywords"])) > 0
+		if goal, exists := input.Config["goal"]; exists {
+			text := cleanString(goal)
+			return text != "" && utf8.RuneCountInString(text) <= maxDiscoveryGoal
+		}
+		return cleanString(input.Config["keyword"]) != "" || len(anyStringSlice(input.Config["keywords"])) > 0
 	}
 	return strings.TrimSpace(fmt.Sprint(input.Config["author"])) != "" || strings.TrimSpace(fmt.Sprint(input.Config["author_id"])) != ""
 }
@@ -183,6 +188,9 @@ func (s *discoveryService) createStrategy(actor identityservice.PublicUser, inpu
 	}
 	if !validStrategy(input) || !normalizeMaterialConfig(input.Config) {
 		return model.DiscoveryStrategy{}, ErrDiscoveryInvalid
+	}
+	if cleanString(input.Config["goal"]) != "" && !actor.CanAccess(actor.ID, team, *input.CategoryID) {
+		return model.DiscoveryStrategy{}, ErrDiscoveryForbidden
 	}
 	if input.Timezone == "" {
 		input.Timezone = "Asia/Shanghai"
@@ -254,6 +262,9 @@ func (s *discoveryService) updateStrategy(actor identityservice.PublicUser, id i
 	if input.Schedule == "" {
 		input.Schedule = "manual"
 	}
+	if cleanString(input.Config["goal"]) != "" && !actor.CanAccess(actor.ID, &current.TeamID, *input.CategoryID) {
+		return model.DiscoveryStrategy{}, ErrDiscoveryForbidden
+	}
 	if input.Timezone == "" {
 		input.Timezone = current.Timezone
 	}
@@ -313,6 +324,19 @@ func (s *discoveryService) createRun(actor identityservice.PublicUser, strategyI
 	snapshot["schedule"] = strategy.Schedule
 	snapshot["operation"] = strategy.StrategyType
 	snapshot["category_id"] = strategy.CategoryID
+	if cleanString(snapshot["goal"]) != "" {
+		if actor.Role != identityservice.RoleAdmin && !actor.CanAccess(actor.ID, &strategy.TeamID, *strategy.CategoryID) {
+			return model.CrawlTask{}, ErrDiscoveryForbidden
+		}
+		category, found, categoryErr := identityservice.ResolveCategory(*strategy.CategoryID)
+		if categoryErr != nil {
+			return model.CrawlTask{}, categoryErr
+		}
+		if !found || !category.Enabled {
+			return model.CrawlTask{}, ErrDiscoveryInvalid
+		}
+		snapshot["category_name"] = category.Name
+	}
 	return s.store.CreateCrawlTask(model.CrawlTask{TeamID: strategy.TeamID, StrategyID: &strategy.ID, ScheduleKey: scheduleKey, TaskType: "discovery_task", Platform: strategy.Platform, Status: model.CrawlPending, Snapshot: snapshot, CreatedBy: actor.ID, CreatedAt: now, UpdatedAt: now})
 }
 
@@ -356,6 +380,9 @@ func (s *discoveryService) runNext(ctx context.Context) (bool, error) {
 	}
 	if task.TaskType == "retry_failed_task" {
 		return true, s.executeRetryClaimed(ctx, task, operation)
+	}
+	if operation == "keyword" && cleanString(task.Snapshot["goal"]) != "" {
+		return true, s.executeGoal(ctx, task)
 	}
 	return true, s.executeClaimed(ctx, task, operation, task.Snapshot, task.TaskType == "manual_discovery_task")
 }
@@ -512,6 +539,9 @@ func (s *discoveryService) executeRetryClaimed(ctx context.Context, task model.C
 	task.Results = make([]map[string]any, 0, len(retryItems))
 	for _, input := range retryItems {
 		item := cloneMap(input)
+		if item["operation"] == "keyword" && cleanString(task.Snapshot["goal"]) != "" && task.Stats.Added >= goalRetryShortfall(task.Snapshot) {
+			continue
+		}
 		sourceID := int64Value(item["source_content_id"])
 		if sourceID > 0 && fmt.Sprint(item["processing_status"]) == "material_failed" {
 			source, found, sourceErr := s.content.get(actorForTask(task), sourceID)
@@ -559,7 +589,13 @@ func (s *discoveryService) executeRetryClaimed(ctx context.Context, task model.C
 		if operation == "keyword" {
 			config = map[string]any{"keyword": key, "limit": intValue(task.Snapshot["limit"], 20)}
 		}
-		retryResult, retryErr := s.crawler.Discover(ctx, dto.CrawlerRequest{Platform: task.Platform, Operation: operation, Config: config})
+		var retryResult dto.CrawlerResult
+		var retryErr error
+		if operation == "keyword" && cleanString(task.Snapshot["goal"]) != "" {
+			retryResult, retryErr = s.retryGoalPage(ctx, &task, item, key)
+		} else {
+			retryResult, retryErr = s.crawler.Discover(ctx, dto.CrawlerRequest{Platform: task.Platform, Operation: operation, Config: config})
+		}
 		if retryErr != nil || len(retryResult.Items) == 0 {
 			if retryErr != nil {
 				item["failure_reason"] = retryErr.Error()
@@ -578,6 +614,9 @@ func (s *discoveryService) executeRetryClaimed(ctx context.Context, task model.C
 			retried := cloneMap(rawItem)
 			task.Results = append(task.Results, retried)
 			s.projectDiscoveredItem(&task, retried, sourceType)
+			if cleanString(task.Snapshot["goal"]) != "" && task.Stats.Added >= goalRetryShortfall(task.Snapshot) {
+				break
+			}
 		}
 	}
 	task.Stats.Found = len(task.Results)
