@@ -66,3 +66,37 @@ it('opens the clicked historical snapshot, closes it and opens another without c
   expect(text(nodes(root,'dialog')[0])).toContain('新执行标题');
   expect(attempts[0].id).toBe('a');
 });
+
+it('updates only the matching attempt and its open detail after publication is confirmed', async () => {
+  vi.stubGlobal('document', { getElementById: () => null });
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+  const finishedAt = '2026-12-01T00:04:18+08:00';
+  const attempts = [
+    { id: '91', attempt_no: 1, status: 'completed', result_status: 'reviewing', finished_at: finishedAt },
+    { id: '92', attempt_no: 2, status: 'completed', result_status: 'reviewing', finished_at: finishedAt },
+  ];
+  const task = Vue.ref({ id: '36', status: 'reviewing', current_attempt_id: '92' });
+  const root = { children: [] };
+  app = renderer.createApp({ setup: () => () => h(History, { task: task.value, attempts }) });
+  app.mount(root);
+  await nextTick();
+  const [currentRow, olderRow] = nodes(nodes(root, 'tbody')[0], 'tr');
+  expect(text(currentRow)).toContain('平台审核中');
+  nodes(currentRow, 'button')[0].props.onClick();
+  await nextTick();
+
+  const checkedAt = '2026-12-01T00:12:49+08:00';
+  task.value = { ...task.value, status: 'published', last_checked_at: checkedAt };
+  await nextTick();
+  expect(text(currentRow)).toContain('已发布');
+  expect(text(currentRow)).toContain('已确认发布成功。');
+  expect(text(currentRow)).not.toContain('平台审核中');
+  expect(text(olderRow)).toContain('平台审核中');
+  const detail = nodes(root, 'dialog')[0];
+  expect(text(detail)).toContain('已发布');
+  expect(nodes(detail, 'li').map(text)).toEqual([
+    `${dateTime.formatPublicationTime(finishedAt)}平台已接收，正在审核；尚未确认公开。`,
+    `${dateTime.formatPublicationTime(checkedAt)}已确认发布成功。`,
+  ]);
+  expect(attempts[1].result_status).toBe('reviewing');
+});

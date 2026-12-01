@@ -42,7 +42,7 @@ watch(() => props.task.id, () => { selectedKey.value = null; });
       <thead><tr><th scope="col">执行记录</th><th scope="col">执行结果</th><th scope="col">操作</th></tr></thead>
       <tbody><tr v-for="attempt in ordered" :key="key(attempt)">
         <td><span class="history-number">第 {{ attempt.attempt_no }} 次</span><time>开始 {{ date(attempt.started_at) }}</time><time>{{ attempt.finished_at ? '结束' : '最近反馈' }} {{ date(attempt.finished_at || attempt.heartbeat_at) }}</time></td>
-        <td><ResourceStatusBadge :label="result(attempt).label" :tone="result(attempt).tone" /><p class="history-summary">{{ summary(attempt) }}</p></td>
+        <td><ResourceStatusBadge :label="result(attempt, task).label" :tone="result(attempt, task).tone" /><p class="history-summary">{{ summary(attempt, task) }}</p></td>
         <td><ResourceRowActions><Button variant="text" :aria-label="`查看第 ${attempt.attempt_no} 次执行详情`" @click="selectedKey = key(attempt)">查看执行详情</Button></ResourceRowActions></td>
       </tr></tbody>
     </table>

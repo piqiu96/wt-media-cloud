@@ -38,12 +38,18 @@ export function currentPublicationProgress(task, attempt) {
 export function executionVerification(attempt) {
   try { const value = JSON.parse(attempt.resolution_note || 'null'); return value && typeof value === 'object' ? value : null; } catch { return null; }
 }
-export function executionResult(attempt) {
+function isConfirmedPublishedAttempt(attempt, task) {
+  return task?.status === PublicationStatus.Published && task.current_attempt_id != null &&
+    attempt.id != null && String(task.current_attempt_id) === String(attempt.id);
+}
+export function executionResult(attempt, task) {
+  if (isConfirmedPublishedAttempt(attempt, task)) return { label: publicationStatuses[PublicationStatus.Published], tone: 'success' };
   if (attempt.resolved_at && executionVerification(attempt)?.conclusion === 'failed') return { label: '已核实未发布', tone: 'danger' };
   const status = attempt.result_status || (attempt.status === 'interrupted' ? 'uncertain' : attempt.stage === 'awaiting_human' ? 'awaiting_human' : attempt.status === 'running' ? 'running' : 'uncertain');
   return { label: publicationStatuses[status] || '结果待确认', tone: { reviewing: 'warning', failed: 'danger', uncertain: 'warning', awaiting_human: 'warning', running: 'info', published: 'success' }[status] || 'warning' };
 }
-export function executionSummary(attempt) {
+export function executionSummary(attempt, task) {
+  if (isConfirmedPublishedAttempt(attempt, task)) return '已确认发布成功。';
   if (attempt.resolved_at && executionVerification(attempt)?.conclusion === 'failed') return executionVerification(attempt)?.evidence?.reason || '人工已核实未发布。';
   if (attempt.error_code === 'PREPARATION_ONLY_NOT_SUBMITTED') return '执行结束，未上传、未投稿';
   if (attempt.error_message) return attempt.error_message;
@@ -53,12 +59,15 @@ export function executionSummary(attempt) {
   if (result === '结果待确认') return '结果尚未确认，请先核实，避免重复发布。';
   return executionPhase(attempt.stage);
 }
-export function executionTimeline(attempt) {
+export function executionTimeline(attempt, task) {
   const steps = (Array.isArray(attempt.steps) ? [...attempt.steps] : []).sort((a, b) => Number(a.seq) - Number(b.seq));
   const events = steps.filter(step => !step.report?.activity && step.report?.stage !== 'finished').map(step => ({ key: `step-${step.seq}`, at: step.at, label: step.label || executionPhase(step.report?.stage), tone: ['awaiting_human', 'connection_lost'].includes(step.report?.stage) ? 'warning' : 'success' }));
   // A completed attempt is not itself proof of submission or publication.
   if (attempt.finished_at || attempt.error_message) events.push({ key: 'result', at: attempt.finished_at || attempt.heartbeat_at, label: executionSummary({ ...attempt, resolved_at: null, resolution_note: null }), tone: executionResult({ ...attempt, resolved_at: null, resolution_note: null }).tone });
   else if (events.length) events.at(-1).tone = executionResult(attempt).tone;
+  if (task?.last_checked_at && attempt.result_status !== PublicationStatus.Published && isConfirmedPublishedAttempt(attempt, task)) {
+    events.push({ key: 'publication-confirmed', at: task.last_checked_at, label: executionSummary(attempt, task), tone: 'success' });
+  }
   return events;
 }
 export function executionCoverName(attempt, task) {

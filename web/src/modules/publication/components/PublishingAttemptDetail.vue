@@ -8,8 +8,8 @@ import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge
 import { formatPublicationTime as date } from '../dateTime.js';
 import { executionResult, executionTimeline, executionVerification, executionCoverName } from '../executionPresentation.js';
 const props = defineProps({ attempt: { type: Object, required: true }, task: { type: Object, required: true } });
-const result = computed(() => executionResult(props.attempt));
-const timeline = computed(() => executionTimeline(props.attempt));
+const result = computed(() => executionResult(props.attempt, props.task));
+const timeline = computed(() => executionTimeline(props.attempt, props.task));
 const verification = computed(() => executionVerification(props.attempt));
 const content = computed(() => props.attempt.input_snapshot?.content);
 const receipt = computed(() => props.attempt.evidence?.evidence?.receipt_id || props.attempt.evidence?.platform_work_id);
