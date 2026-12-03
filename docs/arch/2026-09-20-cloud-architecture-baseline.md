@@ -1,4 +1,6 @@
-# WT Media Cloud 架构阶段基线（2026-09-20）
+# WT Media Cloud 架构阶段基线（2026-09-20，历史快照）
+
+> 历史审计快照，仅记录该日期的架构状态与待处理发现，不作为当前架构规范或活动任务清单。当前架构基线见 [wt-media-cloud-arch.md](wt-media-cloud-arch.md)；后续交付状态以 Workspace CHG、当前代码和测试为准。
 
 - 基线时间：2026-09-20 22:12:09 CST
 - 基线提交：`856482a`（`merge: infrastructure bootstrap convergence`）
