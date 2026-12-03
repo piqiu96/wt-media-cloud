@@ -1,6 +1,6 @@
 # 公共视觉与交互参考
 
-> 本目录已迁入 Cloud。新原型参考 `common/ComponentDemo.vue`，直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计工作稿只维护在 Workspace `docs/design/`。
+> 本目录已迁入 Cloud。新原型参考 `common/ComponentDemo.vue`，直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计讨论稿只放本机临时工作区，确认后删除。业务规则由 Workspace PRD 维护，最终页面体验由 Cloud `web/example/proto/` 维护。
 
 通用设计协同方法见 [AI Product Design Workflow Skill](https://github.com/piqiu96/wt-media-workspace/blob/main/skills/common/ai-product-design-workflow/SKILL.md)。本目录仍是公共视觉/交互参考，不是该 Skill 的替代品，也不是运行时组件库。
 
