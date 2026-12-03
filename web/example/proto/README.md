@@ -31,4 +31,4 @@ example/
 
 [社媒账号完整原型](social-accounts/index.html)为已确认 V7，重构与走查统一引用此入口。
 
-[内容挖掘原型](content-mining/index.html)展示内容池、关键词发现和挖掘任务的交互参考。业务范围以 [Workspace PRD 第四章：内容挖掘](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/product/prd/详细文档/第四章_内容挖掘.md) 为准；原型不构成对 AI 推荐、自动补词或自然语言目标挖掘的产品批准。
+[内容挖掘历史评审原型](content-mining/index.html)仅供追溯既有交互讨论，不是当前已确认的产品或视觉基线，也不作为新需求的实现依据。当前业务范围以 [Workspace PRD 第四章：内容挖掘](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/product/prd/详细文档/第四章_内容挖掘.md) 为准；其中 AI 推荐、自动补词和自然语言目标挖掘尚未获得产品批准。
