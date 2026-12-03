@@ -12,7 +12,7 @@
 
 ## 设计与引用
 
-设计工作稿只维护在 [Workspace docs/design](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/design/README.md)。PRD、规范、工程设计及 Delivery 仍由原 Owner 维护。同仓使用相对链接，跨仓使用 GitHub 完整链接；本地预览只将已知仓库 main 分支链接解析为本地文档或原型。具体提交和其他分支链接保留原版本语义。
+设计讨论稿只放本机临时工作区，完成后删除。产品业务规则由 Workspace PRD 维护；最终页面结构、视觉与交互由本目录可操作原型表达。PRD、规范、工程设计及 Delivery 仍由各自 Owner 维护。同仓使用相对链接，跨仓使用 GitHub 完整链接；本地预览只将已知仓库 main 分支链接解析为本地文档或原型。具体提交和其他分支链接保留原版本语义。
 
 本地文档只读，保存后刷新即可读取未提交修改。普通 GitHub 页面仍显示已推送版本。缺失本地文件会明确报错，不静默显示另一版本。原型不得发起真实上传、删除、合成或发布，也不接入正式登录和 API 代理。
 
