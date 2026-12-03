@@ -1,9 +1,6 @@
 # WT Media Cloud 工程架构规范 V2
 
-本规范是日常开发摘要，完整设计见：
-
-- `docs/superpowers/specs/2026-09-18-cloud-foundation-convergence-design.md`
-- `docs/superpowers/plans/2026-09-18-cloud-foundation-convergence.md`
+本文件是 Cloud 当前工程架构的维护基线，覆盖目录边界、进程生命周期、资源初始化、配置、数据访问、模块依赖、任务执行与验证要求。历史迁移设计和实施计划已完成并退出日常文档树；当前行为以本规范、现行代码和测试为准，不再依赖历史方案文件。
 
 ## 1. 项目定位
 
