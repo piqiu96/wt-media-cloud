@@ -75,7 +75,7 @@ onUnmounted(() => clearTimeout(restoreTimer));
 
 <style>
 .publishing-workspace-overlay .t-drawer__content-wrapper {
-  width: calc(100vw - 216px) !important;
+  width: calc(100vw - var(--operations-sidebar-width)) !important;
   max-width: 1280px !important;
   box-shadow: var(--wt-shadow-popup) !important;
 }

@@ -265,15 +265,8 @@ input,select,textarea{accent-color:var(--brand)}
 .tagcheck.selected,.seg-btn.active,.tabpair button.active{color:var(--brand);background:var(--brand2);border-color:var(--wt-color-primary-border)}.input:disabled{background:var(--wt-color-bg-subtle);color:var(--wt-color-text-assist)}
 html:has(dialog[open]){overflow:hidden}.hint.orange,.attention:not(.blue):not(.green){background:var(--wt-color-warning-bg);border-color:var(--wt-color-warning-border);color:var(--wt-color-warning-text)}.hint.green,.attention.green{background:var(--wt-color-success-bg);border-color:var(--wt-color-success-border);color:var(--wt-color-success-text)}.attention.blue{background:var(--wt-color-info-bg);border-color:var(--wt-color-info-border)}.attention.blue .att-title{color:var(--wt-color-info-text)}
 
-/* Independent detail uses the shared Vue shell; surrounding legacy screens keep their own layout. */
-#plan-detail { --resource-detail-sidebar-width: 216px; }
-@media(max-width:900px) { #plan-detail { --resource-detail-sidebar-width: 184px; } }
-@media(max-width:680px) { #plan-detail { --resource-detail-sidebar-width: 0px; } }
-
 /* Numbers align without changing the width of ordinary text. */
 .stat-number,.detail-stat .num,.matrix input,.batch-count { font-variant-numeric: tabular-nums; }
-
-@media(max-width:900px) and (min-width:681px){.editor-footer{left:184px}}
 
 /* Keep the list action available while dense columns scroll horizontally. */
 .ex-list-pattern .resource-table-operation { position: sticky; right: 0; z-index: 2; background: var(--wt-bg-card); box-shadow: -1px 0 0 var(--wt-border); min-width: 144px; }
@@ -317,7 +310,7 @@ html:has(dialog[open]){overflow:hidden}.hint.orange,.attention:not(.blue):not(.g
 /* Module content inherits its container, breadcrumb and sidebar offsets from the workbench. */
 .plan-content{min-width:0}.plan-content.is-editor{padding-bottom:96px}
 .plan-content .breadcrumbs{color:var(--wt-color-text-primary)}
-.editor-footer{position:fixed;left:var(--resource-detail-sidebar-width,216px);right:0;bottom:0;z-index:90;margin:0;padding:16px 28px;background:var(--wt-color-bg-container);border-top:1px solid var(--wt-color-border)}
+.editor-footer{position:fixed;left:var(--operations-sidebar-width,0px);right:0;bottom:0;z-index:90;margin:0;padding:16px 28px;background:var(--wt-color-bg-container);border-top:1px solid var(--wt-color-border)}
 .btn,.btn-link,.table td,.table a.name{font-weight:400}
 @media(max-width:680px){.editor-footer{left:0;padding:12px 16px;flex-wrap:wrap}}
 

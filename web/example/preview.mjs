@@ -51,6 +51,7 @@ export function createDocumentationMiddleware({ workspaceRoot, cloudRoot }) {
     try {
       const parts = decodeURIComponent(url.pathname.slice('/__docs/'.length)).split('/')
       repo = parts.shift(); file = parts.join('/')
+      if (repo === 'workspace' && /^docs\/design(?:\/|$)/.test(file)) throw new Error('retired directory')
       const root = repo === 'workspace' ? workspaceRoot : repo === 'cloud' ? cloudRoot : null
       const prefix = repo === 'workspace' ? 'docs/' : 'web/example/'
       if (!['workspace', 'cloud'].includes(repo) || !file.startsWith(prefix) || file.includes('\\') || file.split('/').some(p => p === '..' || p.startsWith('.'))) throw new Error('invalid path')
@@ -96,7 +97,7 @@ export function examplePreviewPlugin({ webRoot, workspaceRoot }) {
           const full = path.join(directory, entry.name)
           if (entry.isDirectory()) { await walk(full); continue }
           const relative = path.relative(root, full).split(path.sep).join('/')
-          if (relative === 'index.html' || relative === 'proto/publishing-design/plan/index.html' || !/\.(html|css|js|png|svg)$/.test(relative) && !relative.endsWith('LICENSE')) continue
+          if (relative === 'index.html' || !/\.(html|css|js|png|svg)$/.test(relative) && !relative.endsWith('LICENSE')) continue
           let source = await readFile(full)
           if (relative.endsWith('.html')) source = injectNavigation(source.toString('utf8'))
           this.emitFile({ type: 'asset', fileName: `example/${relative}`, source })

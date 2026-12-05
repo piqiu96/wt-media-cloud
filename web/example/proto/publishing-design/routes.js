@@ -1,13 +1,18 @@
+import { sceneBooks, miningPages, miningPageForScene } from './scene-books.js';
 export const operationsBase = '/example/operations';
 export const navigationGroups = [
-  {label:'内容生产',pages:[['materials','素材库','image'],['mine','我的素材','folder'],['strategies','合成策略','settings'],['production-tasks','合成任务','video'],['outputs','成片管理','video']].map(([id,label,icon])=>({id,label,icon}))},
-  {label:'发布管理',pages:[['tasks','发布任务','send'],['batches','发布批次','list'],['plans','发布计划','calendar']].map(([id,label,icon])=>({id,label,icon}))},
-  {label:'作品管理',pages:[{id:'works',label:'作品列表',icon:'video'},{id:'replications',label:'复刻任务',icon:'list'}]},
-  {label:'互动管理',pages:[{id:'interaction-tasks',label:'互动任务',icon:'send'},{id:'comments',label:'评论管理',icon:'list'}]},
-  {label:'运营工具',pages:[['images','图片库','image'],['templates','封面模板','template']].map(([id,label,icon])=>({id,label,icon}))},
+  {id:'discovery',label:'内容挖掘',icon:'browse',pages:miningPages},
+  {id:'production',label:'内容生产',icon:'browse-gallery',pages:[['materials','素材库','image'],['mine','我的素材','folder'],['strategies','合成策略','settings'],['production-tasks','合成任务','video'],['outputs','成片管理','video']].map(([id,label,icon])=>({id,label,icon}))},
+  {id:'publishing',label:'发布管理',icon:'send',pages:[['tasks','发布任务','send'],['batches','发布批次','list'],['plans','发布计划','calendar']].map(([id,label,icon])=>({id,label,icon}))},
+  {id:'work-management',label:'作品管理',icon:'video',pages:[{id:'works',label:'作品列表',icon:'video'},{id:'replications',label:'复刻任务',icon:'list'}]},
+  {id:'interaction',label:'互动管理',icon:'chat',pages:[{id:'interaction-tasks',label:'互动任务',icon:'send'},{id:'comments',label:'评论管理',icon:'list'}]},
+  {id:'operation-tools',label:'运营工具',icon:'tools',pages:[['images','图片库','image'],['templates','封面模板','template']].map(([id,label,icon])=>({id,label,icon}))},
+  {id:'operation-resources',label:'运营资源',icon:'folder',pages:sceneBooks.filter(book=>!book.scene)},
 ];
 const paths={materials:'production/materials',mine:'production/mine',strategies:'production/strategies','production-tasks':'production/tasks',outputs:'production/outputs',tasks:'publishing/tasks',batches:'publishing/batches',plans:'publishing/plans',images:'tools/images',templates:'tools/templates',personal:'account/profile',settings:'desktop/settings',works:'works/list',replications:'works/replications','interaction-tasks':'interaction/tasks',comments:'interaction/comments'};
 export const productionPages=['materials','mine','strategies','production-tasks','outputs'];
+for (const book of sceneBooks) paths[book.id] = book.path;
+const detailPages = new Set(['tasks', 'plans', 'batches', 'templates', 'replications', 'interaction-tasks']);
 function operationPath(page='materials',{taskId,batchId,templateId,pending=false,planId,editor=false,replicationId,interactionTaskId}={}) {
   const path=operationsBase+'/'+(paths[page]||paths.materials);
   if(page==='replications' && replicationId) return path+'/'+encodeURIComponent(replicationId);
@@ -28,25 +33,34 @@ function positiveId(value) {
   const number = /^\d+$/.test(value) ? Number(value) : 0;
   return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
+function matchOperationPage(url, validateDetail = false) {
+  const path=url.pathname.replace(/\/$/,'');
+  return Object.keys(paths).find(key => {
+    const base = operationURL(key);
+    if (path === base) return true;
+    if (!detailPages.has(key) || !path.startsWith(base + '/')) return false;
+    if (!validateDetail) return true;
+    const detail = path.slice(base.length + 1);
+    if (key === 'plans') return /^[^/]+(?:\/edit)?$/.test(detail);
+    if (key === 'templates') return /^\d+\/edit$/.test(detail);
+    return /^[^/]+$/.test(detail);
+  });
+}
+export function isOperationRoute(url) {
+  return Boolean(matchOperationPage(url, true));
+}
 export function readOperationRoute(url) {
   const path=url.pathname.replace(/\/$/,'');
-  const page=Object.keys(paths).find(key=>path===operationURL(key)||(['tasks','plans','batches','templates','replications','interaction-tasks'].includes(key)&&path.startsWith(operationURL(key)+'/')))||'materials';
+  const page=matchOperationPage(url)||'materials';
   const tail=path.slice(operationURL(page).length+1);
   const detailId=positiveId(tail);
-  return {page,replicationId:page==='replications'?detailId:null,interactionTaskId:page==='interaction-tasks'?detailId:null,
+  return {page,miningScene:url.searchParams.get('scene'),replicationId:page==='replications'?detailId:null,interactionTaskId:page==='interaction-tasks'?detailId:null,
     invalidDetail:['replications','interaction-tasks'].includes(page)&&!!tail&&!detailId,
     workId:url.searchParams.get('workId'),accountId:url.searchParams.get('accountId'),replyStatus:url.searchParams.get('replyStatus'),fromReplicationId:positiveId(url.searchParams.get('fromReplicationId')),batchId:page==='batches'&&tail?(Number(tail)||decodeURIComponent(tail)):null,templateId:page==='templates'?Number(tail.split('/')[0])||null:null,taskId:page==='tasks'&&/^\d+$/.test(tail)?Number(tail):null,planId:page==='plans'&&tail&&tail!=='new'?decodeURIComponent(tail.split('/')[0]):null,editor:page==='plans'&&(tail==='new'||tail.endsWith('/edit'))};
 }
 export function legacyOperationURL(url) {
-  const [hash,query]=url.hash.slice(1).split('?'),params=new URLSearchParams(query);
-  if(url.pathname.startsWith(operationsBase))return null;
-  if(url.searchParams.get('view')==='publishing')return operationURL(['tasks','batches','plans','images','templates'].includes(hash)?hash:'tasks',{taskId:params.get('task'),batchId:params.get('batch'),templateId:params.get('edit'),pending:params.get('pending')==='1'});
-  if(url.pathname.includes('/publishing-design/plan/'))return operationURL('plans',{planId:params.get('plan'),editor:hash==='editor'});
-  if(url.pathname.includes('/personal-settings/')) {
-    const params=new URLSearchParams(url.search);
-    const page=params.get('page')==='personal'?'personal':'settings';params.delete('page');params.delete('review');
-    if(url.pathname.endsWith('/review.html'))params.set('review','account');
-    return operationURL(page)+(params.size?'?'+params:'');
+  if (url.pathname.replace(/\/$/, '') === operationsBase + '/review/content-mining') {
+    return operationURL(miningPageForScene(url.searchParams.get('scene')).id) + url.search + url.hash;
   }
   return null;
 }

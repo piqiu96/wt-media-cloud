@@ -19,7 +19,7 @@ async function setup(t, viewport = { width: 1440, height: 1000 }, mutate = () =>
   t.after(() => assert.deepEqual(errors, []));
   const data = seed(); mutate(data);
   const writes = [];await attachStore(page,data,saved=>writes.push(saved));
-  await page.goto(base + '/example/?view=publishing#tasks');
+  await page.goto(base + '/example/operations/publishing/tasks');
   await page.getByRole('heading', { name: '发布任务', exact: true }).waitFor();
   return { page, writes, data };
 }
@@ -167,7 +167,7 @@ test('narrow new, edit and detail keep footer visible and reserve final content 
 
 test('batch pages retain their existing shared header and navigation', async t => {
   const { page } = await setup(t);
-  await page.goto(base + '/example/?view=publishing#batches?batch=201');
+  await page.goto(base + '/example/operations/publishing/batches/201');
   await page.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor();
   assert.equal(await page.locator('.publishing-task-page').count(), 0);
   assert.equal(await page.getByRole('button', { name: '返回', exact: true }).isVisible(), true);

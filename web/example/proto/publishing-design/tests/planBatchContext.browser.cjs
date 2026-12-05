@@ -35,7 +35,9 @@ for(const [planId,label]of [['PL-202611-002','unconfigured'],['PL-202611-004','r
   assert.match(await dialog.innerText(),label==='unconfigured'?/待配置/:label==='ready'?/待执行/:/待处理/);
   assert.equal(await dialog.locator('input:not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled])').count(),label==='unconfigured'?0:1,'only started task lists expose search');
   for(const title of label==='unconfigured'?['批次信息','候选配置','操作记录']:['批次信息','执行情况','批次任务','执行记录'])assert.ok(await dialog.getByRole('heading',{name:new RegExp('^'+title)}).isVisible(),title+' should be visible');
-  await p.waitForTimeout(250);const box=await dialog.boundingBox();assert.ok(Math.abs(box.x-216)<=1&&Math.abs(box.y-72)<=1&&Math.abs(box.width-1224)<=1&&Math.abs(box.height-928)<=1,'drawer only fills the content area below the header and beside the menu');
+  const box=await dialog.boundingBox();
+  const sidebar=await p.locator('.operations-nav').boundingBox();
+  assert.ok(Math.abs(box.x-sidebar.width)<=1&&Math.abs(box.y-72)<=1&&Math.abs(box.x+box.width-1440)<=1&&Math.abs(box.height-928)<=1,'drawer only fills the content area below the header and beside the menu');
   assert.equal(await dialog.getByRole('button',{name:/^(去配置|执行|编辑|前往批次详情)$/}).count(),0);
   const afterData=(await store.get()).data;
   assert.deepEqual(afterData.batches,beforeData.batches,'reading does not mutate batches');
@@ -107,7 +109,8 @@ test('shared upper area stays fixed across publishing, tools and production page
   await p.evaluate(()=>{document.body.style.minHeight='2400px';window.scrollTo(0,0)});
   const before=await header.boundingBox();await p.evaluate(()=>window.scrollTo(0,400));const after=await header.boundingBox();
   assert.ok(Math.abs(before.y)<=1&&Math.abs(after.y)<=1,route+' upper area must remain fixed');
-  assert.ok(Math.abs(after.x-216)<=1&&Math.abs(after.height-72)<=1,route+' uses the shared region boundary '+JSON.stringify(after));
+  const sidebar=await p.locator('.operations-nav').boundingBox();
+  assert.ok(Math.abs(after.x-sidebar.width)<=1&&Math.abs(after.height-72)<=1,route+' uses the shared region boundary '+JSON.stringify(after));
  }
  await screenshot(p,'operations-fixed-header');
  await p.setViewportSize({width:390,height:844});await p.evaluate(()=>window.scrollTo(0,500));

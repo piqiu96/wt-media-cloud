@@ -1,6 +1,6 @@
 /* Batch creation uses the shared theme and controls; all layout rules stay in the prototype. */
 .batch-v2-overlay .t-drawer__content-wrapper {
-  width: calc(100vw - 216px) !important;
+  width: calc(100vw - var(--operations-sidebar-width)) !important;
   max-width: none !important;
 }
 .publishing-workspace-overlay.batch-v2-overlay .t-drawer__body {

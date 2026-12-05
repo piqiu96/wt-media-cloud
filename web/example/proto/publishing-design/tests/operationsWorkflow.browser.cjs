@@ -1,7 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { attachStore, requestBody } = require('./previewFixture.cjs');
+const { attachStore, requestBody, openMenuPage } = require('./previewFixture.cjs');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const base = process.env.EXAMPLE_URL || 'http://127.0.0.1:8768';
@@ -24,6 +24,99 @@ async function setup(t, route, viewport = { width: 1280, height: 900 }) {
 }
 
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+
+test('顶部内容挖掘菜单恢复三个页面，兼容场景链接并保留列表筛选', async t => {
+  const page = await setup(t, '/example/operations/review/content-mining?scene=S01');
+  const nav = page.getByRole('navigation', { name: '功能菜单' });
+  const group = nav.locator('.t-menu > .t-submenu').first();
+  const toggle = group.getByRole('button', { name: '内容挖掘', exact: true });
+  await toggle.press('Enter');
+  await group.getByRole('link', { name: '内容池' }).waitFor({ state: 'hidden' });
+  await toggle.press('Space');
+  await group.getByRole('link', { name: '内容池' }).waitFor();
+  assert.deepEqual(await group.getByRole('link').allTextContents(), ['内容池', '挖掘策略', '挖掘任务']);
+  const book = page.frameLocator('.scene-book-frame');
+  const product = book.frameLocator('#product-frame');
+  await product.getByRole('heading', { name: '挖掘策略', exact: true }).waitFor();
+  const input = product.locator('#filters [name="search"]');
+  await input.fill('测试筛选');
+  await click(product, '查询');
+  for (const [label,path] of [['挖掘任务','tasks'], ['内容池','pool'], ['挖掘策略','strategies']]) {
+    await group.getByRole('link', {name:label}).press('Enter');
+    await product.getByRole('heading', {name:label,exact:true}).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/example/operations/mining/'+path);
+  }
+  assert.equal(await input.inputValue(), '测试筛选');
+  await page.goBack();
+  await product.getByRole('heading', {name:'内容池',exact:true}).waitFor();
+  await page.reload();
+  await product.getByRole('button', {name:'发现内容',exact:true}).waitFor();
+});
+
+test('嵌入的内容挖掘和运营资源使用可用画布，推荐词可加入搜索', async t => {
+  const page = await setup(t, '/example/operations/review/content-mining?scene=P05');
+  const book = page.frameLocator('.scene-book-frame');
+  const product = book.frameLocator('#product-frame');
+  await product.locator('.discovery-page').waitFor();
+  for (const width of [1440, 1024, 680]) {
+    await page.setViewportSize({ width, height: 900 });
+    await product.locator('.ex-main').evaluate(element => new Promise(resolve => requestAnimationFrame(() => {
+      resolve(element.clientWidth);
+    })));
+    const ratio = await product.locator('.ex-main').evaluate(element =>
+      element.getBoundingClientRect().width / document.documentElement.clientWidth);
+    assert.ok(ratio > 0.95, `内容挖掘宽度比例 ${ratio}，视口 ${width}`);
+  }
+  await click(product, '生成');
+  await product.locator('[data-suggestion]').first().check();
+  await click(product, '加入搜索词');
+  await product.locator('[data-action="search-word"]').first().click();
+  await product.locator('[data-pick]').first().waitFor();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  for (const name of ['社媒账号', '浏览器窗口', '代理管理']) {
+    await openMenuPage(page, name);
+    await book.locator('#stage .app').waitFor();
+    const ratio = await book.locator('#stage').evaluate(stage =>
+      stage.getBoundingClientRect().width / document.querySelector('#stage-wrap').clientWidth);
+    assert.ok(ratio > 0.98 && ratio < 1.02, `${name}画布宽度比例 ${ratio}`);
+  }
+});
+
+test('三个运营资源入口使用独立场景目录和统一评审栏', async t => {
+  const page = await setup(t, '/example/proto/browser-proxy/index.html?scene=p-web');
+  const frame = page.frameLocator('.scene-book-frame');
+  const bar = frame.locator('.resource-review');
+  const trigger = bar.locator('summary');
+  await bar.getByText('代理管理', { exact: true }).first().waitFor();
+  assert.equal(new URL(page.url()).pathname, '/example/operations/resources/proxies');
+  assert.match(await trigger.textContent(), /代理管理 · 网页版/);
+  for (const [name, first, second, excluded] of [
+    ['浏览器窗口', '[data-go="w-list"]', '[data-go="w-web"]', '[data-go="p-list"]'],
+    ['代理管理', '[data-go="p-list"]', '[data-go="p-web"]', '[data-go="w-list"]'],
+    ['社媒账号', '[data-scene="list"]', '[data-scene="cloud"]', ''],
+  ]) {
+    await openMenuPage(page, name);
+    await bar.locator('.review-brand b').getByText(name, {exact:true}).waitFor();
+    await bar.locator(`#catalog ${first}.active`).waitFor({state:'attached'});
+    const previous = await trigger.textContent();
+    await trigger.click();
+    if (excluded) assert.equal(await bar.locator(excluded).isVisible(), false);
+    await bar.locator(`#catalog ${second}`).click();
+    await bar.locator(`#catalog ${second}.active`).waitFor({state:'attached'});
+    assert.notEqual(await trigger.textContent(), previous);
+    assert.equal(await bar.locator('details').getAttribute('open'), null);
+    await page.setViewportSize({width: 680, height: 900});
+    await trigger.click();
+    const fits = await bar.locator('.resource-catalog').evaluate(panel => {
+      const bounds = panel.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth;
+    });
+    assert.ok(fits, `${name}场景目录应在画布内`);
+    await page.keyboard.press('Escape');
+    assert.equal(await bar.locator('details').getAttribute('open'), null);
+    await page.setViewportSize({width: 1280, height: 900});
+  }
+});
 const heading = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
 
 test('外部作品 → 补素材 → 降量发布 → 单条公开触发互动 → 现有发布批次与回链', async t => {
@@ -249,7 +342,7 @@ test('查询和重置控制筛选状态，列表统一使用公共表格、分�
   await advanced.click();
   assert.equal(await advanced.getAttribute('aria-expanded'), 'true');
   for (const name of ['复刻任务', '互动任务', '评论管理']) {
-    await page.getByRole('link', { name, exact: true }).click();
+    await openMenuPage(page, name);
     await heading(page, name);
     await panel.locator('.resource-data-table').waitFor();
     await panel.locator('.operations-pagination').waitFor();
@@ -273,7 +366,7 @@ test('数字 ID 倒序、按平台展示观察指标，评论可停用定时并�
   assert.equal(await detail.getByText('投币量', { exact: true }).count(), 0);
   assert.equal(await detail.getByText('播放量', { exact: true }).count(), 0);
   await page.keyboard.press('Escape');
-  await page.getByRole('link', { name: '评论管理', exact: true }).click();
+  await openMenuPage(page, '评论管理');
   await click(page, '定时同步设置');
   const schedule = page.getByRole('dialog', { name: '定时同步设置' });
   await schedule.getByText('开启每日定时同步').click();

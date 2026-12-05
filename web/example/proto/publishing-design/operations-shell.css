@@ -1,5 +1,7 @@
+body:has(.publish-shell) {
+  --operations-sidebar-width: 248px;
+}
 .publish-shell {
-  --operations-sidebar-width: 216px;
   --operations-header-height: 72px;
   --operations-content-gap: 28px;
 }
@@ -39,11 +41,12 @@
   pointer-events: none;
 }
 @media(max-width:900px) {
-  .publish-shell { --operations-sidebar-width: 184px; --operations-content-gap: 20px; }
+  .publish-shell { --operations-content-gap: 20px; }
   .publish-shell .publish-main .breadcrumbs, .publish-shell .production-page .production-context { padding-inline: 20px; }
 }
 @media(max-width:680px) {
-  .publish-shell { --operations-sidebar-width: 0px; --operations-header-height: 56px; }
+  body:has(.publish-shell) { --operations-sidebar-width: 0px; }
+  .publish-shell { --operations-header-height: 56px; }
   .publish-shell .publish-main .breadcrumbs, .publish-shell .production-page .production-context { padding-inline: 56px 16px; }
 }
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(new URL('./AppLayout.vue', import.meta.url), 'utf8')
+const menu = readFileSync(new URL('../shared/ui/SidebarMenu.vue', import.meta.url), 'utf8')
 
 describe('application navigation', () => {
   it('hides account opening while retaining the resource navigation entries', () => {
@@ -13,13 +14,15 @@ describe('application navigation', () => {
   })
 
   it('renders functional menu groups as collapsible submenus', () => {
-    expect(source).toContain('<t-submenu')
-    expect(source).toContain('v-model:expanded="expandedGroups"')
+    expect(source).toContain('<SidebarMenu')
+    expect(menu).toContain('<t-submenu')
+    expect(menu).toContain('v-model:expanded="expandedGroups"')
   })
 
   it('keeps expanded groups in browser storage', () => {
     expect(source).toContain("const SIDEBAR_EXPANDED_GROUPS_KEY = 'wt-media:sidebar-expanded-groups'")
-    expect(source).toContain('localStorage.setItem(SIDEBAR_EXPANDED_GROUPS_KEY')
+    expect(source).toContain(':storage-key="SIDEBAR_EXPANDED_GROUPS_KEY"')
+    expect(menu).toContain('localStorage.setItem(props.storageKey')
   })
 
   it('renders resource pages with their navigation hierarchy instead of internal route names', () => {
@@ -42,8 +45,8 @@ describe('application navigation', () => {
 
   it('uses the modern oriental sidebar visual language', () => {
     expect(source).toContain('background: #FAFAF8')
-    expect(source).toContain('background: #EDF1F8')
-    expect(source).toContain('border-left: 3px solid #2563EB')
+    expect(menu).toContain('background: #EDF1F8')
+    expect(menu).toContain('border-left: 3px solid #2563EB')
     expect(source).toContain('font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif')
   })
 })

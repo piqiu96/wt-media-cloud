@@ -32,7 +32,7 @@ test('failed initialization shows a retry without saving seed data, and reload r
     await route.fulfill({ status: fail ? 422 : 200, contentType: 'application/json', body: JSON.stringify(fail ? { error: '本地任务记录暂时不可读' } : { revision: 7, data: saved }) });
   });
   try {
-    await page.goto(base + '/example/?view=publishing');
+    await page.goto(base + '/example/operations/publishing/tasks');
     await page.getByRole('heading', { name: '发布管理加载失败' }).waitFor({ timeout: 3000 });
     assert.match(await page.getByRole('alert').innerText(), /本地任务记录暂时不可读/);
     assert.equal(await page.getByText('正在加载任务…').count(), 0);
@@ -50,7 +50,7 @@ test('failed initialization shows a retry without saving seed data, and reload r
 test('an unresponsive snapshot stops loading and leaves existing data untouched', { timeout: 25000 }, async () => {
   const { context, page, writes } = await isolatedPage(() => new Promise(() => {}));
   try {
-    await page.goto(base + '/example/?view=publishing');
+    await page.goto(base + '/example/operations/publishing/tasks');
     await page.getByRole('heading', { name: '发布管理加载失败' }).waitFor({ timeout: 18000 });
     assert.match(await page.getByRole('alert').innerText(), /超时/);
     assert.equal(writes.length, 0);
@@ -64,7 +64,7 @@ test('browser storage failures are visible and do not overwrite existing records
     await page.addInitScript(() => {
       Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('浏览器禁止读取本地记录'); } } });
     });
-    await page.goto(base + '/example/?view=publishing');
+    await page.goto(base + '/example/operations/publishing/tasks');
     await page.getByRole('heading', { name: '发布管理加载失败' }).waitFor({ timeout: 3000 });
     assert.match(await page.getByRole('alert').innerText(), /浏览器禁止读取本地记录/);
     assert.equal(writes.length, 0);

@@ -38,7 +38,7 @@ async function overflow(page) {
 }
 test('three detail pages share readable regions and keep business operations in the footer', async t => {
   const page = await pageFor(t);
-  await page.goto(base + '/example/?view=publishing#tasks?task=1001');
+  await page.goto(base + '/example/operations/publishing/tasks/1001');
   const detail = page.locator('.resource-detail-page, .publishing-task-page');
   await detail.getByRole('heading', { name: '发布任务详情', exact: true }).waitFor({ timeout: 5000 });
   const info = detail.getByRole('region', { name: '任务信息', exact: true });
@@ -49,7 +49,7 @@ test('three detail pages share readable regions and keep business operations in 
   const widths = await info.locator('.t-descriptions__label').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().width));
   assert.ok(widths.every(width => width <= 130), 'a full first row must not stretch subsequent labels');
   await shot(page, '01-task.png');
-  await page.goto(base + '/example/?view=publishing#batches?batch=201');
+  await page.goto(base + '/example/operations/publishing/batches/201');
   await detail.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor();
   for (const name of ['批次信息', '批次任务', '执行记录']) await detail.getByRole('region', { name, exact: true }).waitFor();
   const stats = detail.locator('[aria-label="执行情况"]');
@@ -57,7 +57,7 @@ test('three detail pages share readable regions and keep business operations in 
   await detail.locator('footer').getByRole('button', { name: '停止发布', exact: true }).waitFor();
   assert.equal(await detail.getByRole('region', { name: '批次快照', exact: true }).count(), 0, 'snapshot is not exposed as a separate detail section');
   await shot(page, '02-batch.png');
-  await page.goto(base + '/example/proto/publishing-design/plan/');
+  await page.goto(base + '/example/operations/publishing/plans');
   await page.locator('[data-act="detail"]').first().click();
   await detail.getByRole('heading', { name: '发布计划详情', exact: true }).waitFor();
   await detail.getByRole('region', { name: '目标完成情况', exact: true }).waitFor();
@@ -77,13 +77,13 @@ test('pending, failed, ended and long-content details stay readable at 390px', a
     db.tasks[0].topics = '#长话题 '.repeat(25);
   });
   for (const [id, name] of [[1001, '04-task-long-mobile.png'], [1004, '05-task-pending-mobile.png'], [1008, '06-task-failed-mobile.png']]) {
-    await page.goto(base + '/example/?view=publishing#tasks?task=' + id);
+    await page.goto(base + '/example/operations/publishing/tasks/' + id);
     await page.getByRole('heading', { name: '发布任务详情', exact: true }).waitFor();
     if (id !== 1001) await page.locator('.task-detail > .resource-notice').waitFor();
     await overflow(page); await shot(page, name);
   }
   for (const id of [201, 202, 203]) {
-    await page.goto(base + '/example/?view=publishing#batches?batch=' + id);
+    await page.goto(base + '/example/operations/publishing/batches/' + id);
     await page.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor();
     await overflow(page);
     const footer = page.locator('.resource-detail-page > footer');
@@ -97,7 +97,7 @@ test('pending, failed, ended and long-content details stay readable at 390px', a
     await shot(page, `07-batch-${id}-mobile.png`);
   }
   for (const [id, name] of [['PL-202611-005', '08-plan-pending-mobile.png'], ['PL-202610-018', '09-plan-ended-mobile.png']]) {
-    await page.goto(base + '/example/proto/publishing-design/plan/#plans?plan=' + id);
+    await page.goto(base + '/example/operations/publishing/plans/' + id);
     await page.getByRole('heading', { name: '发布计划详情', exact: true }).waitFor();
     await overflow(page); await shot(page, name);
   }
@@ -150,30 +150,28 @@ test('plan footer keeps decisions while the list owns cancellation and pre-start
   await page.getByRole('button',{name:'返回',exact:true}).click();await page.locator('[data-act="new"]').waitFor();
 });
 
-test('common example exercises the real shared detail and responsive descriptions', async t => {
-  const page = await pageFor(t, { width: 1000, height: 900 });
-  await page.goto(base + '/example/#components');
-  await page.getByRole('button', { name: '独立详情', exact: true }).last().click();
-  const detail = page.locator('.resource-detail-page');
-  await detail.getByRole('heading', { name: '资源详情示例', exact: true }).waitFor();
-  await detail.locator('.resource-descriptions[data-columns="2"]').waitFor();
-  await shot(page, '13-common-detail.png');
+test('workbench task detail exercises the shared responsive descriptions and return action', async t => {
+  const page = await pageFor(t);
+  await page.goto(base + '/example/operations/publishing/tasks/1001');
+  const info = page.getByRole('region', { name: '任务信息', exact: true });
+  await info.locator('.resource-descriptions[data-columns="2"]').waitFor();
+  await shot(page, '13-task-detail.png');
   await page.setViewportSize({ width: 390, height: 844 });
-  await detail.locator('.resource-descriptions[data-columns="1"]').waitFor();
+  await info.locator('.resource-descriptions[data-columns="1"]').waitFor();
   await overflow(page);
-  await detail.getByRole('button', { name: '返回', exact: true }).click();
-  await page.getByRole('button', { name: '独立详情', exact: true }).first().waitFor();
+  await page.locator('.publishing-task-page footer').getByRole('button', { name: '返回', exact: true }).click();
+  await page.getByRole('heading', { name: '发布任务', exact: true }).waitFor();
 });
 
 test('desktop states retain task outcomes and one success rate over the original batch target', async t => {
   const page = await pageFor(t);
   for (const [id, name] of [[1004, '14-task-pending.png'], [1008, '15-task-failed.png'], [1007, '16-task-published.png']]) {
-    await page.goto(base + '/example/?view=publishing#tasks?task=' + id);
+    await page.goto(base + '/example/operations/publishing/tasks/' + id);
     await page.getByRole('heading', { name: '发布任务详情', exact: true }).waitFor();
     assert.deepEqual(await page.locator('.publishing-task-page footer').getByRole('button').allTextContents(), ['返回']);
     await shot(page, name);
   }
-  await page.goto(base + '/example/?view=publishing#batches?batch=203');
+  await page.goto(base + '/example/operations/publishing/batches/203');
   await page.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor();
   const stats=page.locator('[aria-label="执行情况"]');
   const progress=(await stats.innerText()).replace(/\s+/g,' ');
@@ -183,7 +181,7 @@ test('desktop states retain task outcomes and one success rate over the original
   await page.getByRole('region', { name: '执行记录', exact: true }).scrollIntoViewIfNeeded();
   await shot(page, '18-batch-history.png');
   for (const [id, name] of [['PL-202611-004', '19-plan-ready-next.png'], ['PL-202611-003', '20-plan-gap.png'], ['PL-202610-018', '21-plan-ended.png']]) {
-    await page.goto(base + '/example/proto/publishing-design/plan/#plans?plan=' + id);
+    await page.goto(base + '/example/operations/publishing/plans/' + id);
     await page.getByRole('heading', { name: '发布计划详情', exact: true }).waitFor();
     await overflow(page); await shot(page, name);
   }

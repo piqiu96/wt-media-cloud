@@ -8,9 +8,9 @@
 
 沿用生产存储键和评审意见；发布资源按来源成片 ID 稳定映射，历史任务快照不改写。原平台“百度”在新版入口映射为“百家号”。旧发布数据不自动导入。新增任务仍按新版的待执行及占用规则处理。
 
-开发/构建预览均支持路径刷新；旧 `?view=publishing`、旧工作台和计划地址兼容跳转。全部能力均为原型演示，不连接正式业务 API 或执行真实平台操作。
+开发与构建预览均支持现行路径刷新。发布任务、发布批次和发布计划使用 `/example/operations/publishing/` 下的页面地址。全部能力均为原型演示。
 
-发布计划通过 `PlanPage.vue` / `mountPlan(host, adapters)` 在相同外壳内挂载；事件限定在模块内，窗口监听、定时器与嵌入组件在离开时清理。统一菜单由 `OperationsNavigation.vue` 维护，演示身份由 `prototypeSession.js` 共用。正式计划、批次和任务使用同一预览存储；计划页本地存储仅保留筛选偏好和新建续编输入。旧计划按兼容入口只读展示，不自动改写为当前执行记录。
+发布计划通过 `PlanPage.vue` / `mountPlan(host, adapters)` 在相同外壳内挂载；事件限定在模块内，窗口监听、定时器与嵌入组件在离开时清理。`OperationsNavigation.vue` 用正式端的 `SidebarMenu.vue` 渲染菜单，原型自己的 `routes.js` 提供导航项，`prototypeSession.js` 提供演示身份。计划、批次和任务使用同一预览存储；计划页本地存储仅保留筛选偏好和新建续编输入。
 
 列表名称入口复用 `ResourceNameLink`（默认蓝色、400、悬停加深），主体 ID 复用 `ResourceId` 并独立成列，更新时间统一调用 `formatDateTime` 至分钟。计划基础表单复用 `ResourceDateRange`；负责人不单独展示表单，新建默认当前操作者，编辑保留原值并遵循通用权限。
 

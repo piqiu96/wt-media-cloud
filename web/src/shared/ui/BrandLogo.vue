@@ -1,13 +1,16 @@
 <script setup>
 import { computed } from 'vue'
 import { desktopEnvironment, desktopBrand } from './desktopBrand.js'
-defineProps({ compact: { type: Boolean, default: false } })
+defineProps({
+  compact: { type: Boolean, default: false },
+  image: { type: String, default: '/images/brand/logo.png' },
+})
 const brand = computed(() => desktopBrand(desktopEnvironment.value))
 </script>
 
 <template>
   <span class="brand-logo" :class="{ compact }" :aria-label="brand.name">
-    <span class="brand-logo__mark" aria-hidden="true"><img src="/images/brand/logo.png" alt="" /><b v-if="brand.badge" class="brand-logo__badge">{{ brand.badge }}</b></span>
+    <span class="brand-logo__mark" aria-hidden="true"><img :src="image" alt="" /><b v-if="brand.badge" class="brand-logo__badge">{{ brand.badge }}</b></span>
     <span v-if="!compact" class="brand-logo__copy">
       <strong>{{ brand.name }}</strong><small>内容运营平台</small>
     </span>

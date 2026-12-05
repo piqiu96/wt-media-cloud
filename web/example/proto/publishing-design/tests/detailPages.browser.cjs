@@ -39,7 +39,7 @@ async function noDetailOverlay(page) {
 
 test('task details use a standalone page, survive refresh and return to the filtered task list', async t => {
   const page = await isolatedPage(t);
-  await page.goto(base + '/example/?view=publishing#tasks');
+  await page.goto(base + '/example/operations/publishing/tasks');
   await page.getByPlaceholder('搜索任务名称或 ID').fill('三角洲');
   await page.getByRole('button', { name: '查询', exact: true }).click();
   await page.getByRole('row').filter({ hasText: '1001' }).getByRole('button', { name: '详情', exact: true }).click();
@@ -51,14 +51,14 @@ test('task details use a standalone page, survive refresh and return to the filt
   assert.equal(await page.getByPlaceholder('搜索任务名称或 ID').inputValue(), '三角洲');
   assert.equal(new URL(page.url()).pathname, '/example/operations/publishing/tasks');
   await screenshot(page, '02-task-list-return.png');
-  await page.goto(base + '/example/?view=publishing#tasks?task=1001');
+  await page.goto(base + '/example/operations/publishing/tasks/1001');
   await page.reload();
   await page.getByRole('heading', { name: '发布任务详情', exact: true }).waitFor();
 });
 
 test('batch details use the same return control and retain list search', async t => {
   const page = await isolatedPage(t);
-  await page.goto(base + '/example/?view=publishing#batches');
+  await page.goto(base + '/example/operations/publishing/batches');
   await page.getByPlaceholder('批次名称或编号').fill('首轮');
   await page.getByRole('button', { name: '查询', exact: true }).click();
   await page.getByRole('button', { name: '小红书 · 首轮内容', exact: true }).click();
@@ -89,7 +89,7 @@ test('batch details use the same return control and retain list search', async t
 
 test('cross-object details support browser history and return preserves the source context', async t => {
   const page = await isolatedPage(t);
-  await page.goto(base + '/example/?view=publishing#batches?batch=201');
+  await page.goto(base + '/example/operations/publishing/batches/201');
   await page.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor({ timeout: 3000 });
   await page.getByRole('row').filter({ hasText: 'T-1001' }).getByRole('button', { name: '详情', exact: true }).click();
   await page.getByRole('heading', { name: '发布任务详情', exact: true }).waitFor();
@@ -100,7 +100,7 @@ test('cross-object details support browser history and return preserves the sour
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/example/operations/publishing/batches/201');
-  await page.goto(base + '/example/?view=publishing#tasks?task=1001');
+  await page.goto(base + '/example/operations/publishing/tasks/1001');
   await page.getByRole('button', { name: '小红书 · 首轮内容', exact: true }).click();
   await page.getByRole('dialog',{name:'关联批次',exact:true}).waitFor();
   assert.match(page.url(), /tasks\/1001/);
@@ -112,11 +112,11 @@ test('cross-object details support browser history and return preserves the sour
 
 test('both detail pages keep the return button visible on a narrow viewport', async t => {
   const page = await isolatedPage(t, { width: 390, height: 844 });
-  for (const [hash, title, back, shot] of [
-    ['tasks?task=1001', '发布任务详情', '返回', '05-task-mobile.png'],
-    ['batches?batch=201', '发布批次详情', '返回', '06-batch-mobile.png'],
+  for (const [route, title, back, shot] of [
+    ['tasks/1001', '发布任务详情', '返回', '05-task-mobile.png'],
+    ['batches/201', '发布批次详情', '返回', '06-batch-mobile.png'],
   ]) {
-    await page.goto(base + '/example/?view=publishing#' + hash);
+    await page.goto(base + '/example/operations/publishing/' + route);
     await page.getByRole('heading', { name: title, exact: true }).waitFor({ timeout: 3000 });
     const box = await page.getByRole('button', { name: back, exact: true }).boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y > 700 && box.y + box.height <= 844);

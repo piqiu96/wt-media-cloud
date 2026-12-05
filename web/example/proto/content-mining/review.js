@@ -15,7 +15,21 @@ function paintBook(){
  document.title=`${s.id} ${s.title} · 内容挖掘设计评审`;
 }
 function panel(name,open){const el=document.querySelector(name==='catalog'?'#catalog':'#review-notes');el.hidden=open===undefined?!el.hidden:!open;document.querySelector(`[data-book="${name}"]`).setAttribute('aria-expanded',String(!el.hidden));}
-function choose(id){activeId=id;history.replaceState(null,'',`?scene=${id}`);paintBook();frame.style.width='100%';frame.style.minWidth='';send('scene',{id});panel('catalog',false);panel('notes',false);}
+function showScene(id){
+ activeId=id;history.replaceState(null,'',`?scene=${id}`);paintBook();frame.style.width='100%';frame.style.minWidth='';
+ panel('catalog',false);panel('notes',false);
+ if(parent!==window)parent.postMessage({kind:'mining-selected',scene:id},location.origin);
+}
+function choose(id){showScene(id);send('scene',{id});}
+window.addEventListener('message',event=>{
+ if(event.origin!==location.origin)return;
+ const message=event.data;
+ if(event.source===parent && message?.kind==='mining-menu' && reviewScenes.some(item=>item.id===message.scene)){
+   if(message.list)send('list',{id:message.scene,previous:activeId});
+   else choose(message.scene);
+ }
+ if(event.source===frame.contentWindow && message?.kind==='mining-list' && reviewScenes.some(item=>item.id===message.scene))showScene(message.scene);
+});
 document.querySelector('#scene-nav').innerHTML=[...new Set(reviewScenes.map(s=>s.group))].map(g=>`<div class="group-label">${g}</div>${reviewScenes.filter(s=>s.group===g).map(s=>`<button class="catalog-item" data-scene-id="${s.id}"><span>${s.id}</span>${s.title}</button>`).join('')}`).join('');
 document.addEventListener('click',e=>{
  const item=e.target.closest('[data-scene-id]');if(item)choose(item.dataset.sceneId);

@@ -1,6 +1,6 @@
 # 公共视觉与交互参考
 
-> 本目录已迁入 Cloud。新原型参考 `common/ComponentDemo.vue`，直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计讨论稿只放本机临时工作区，确认后删除。业务规则由 Workspace PRD 维护，最终页面体验由 Cloud `web/example/proto/` 维护。
+> 本目录已迁入 Cloud。新原型直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计讨论稿只放本机临时工作区，确认后删除。业务规则由 Workspace PRD 维护，最终页面体验由 Cloud `web/example/proto/` 维护。
 
 通用设计协同方法见 [AI Product Design Workflow Skill](https://github.com/piqiu96/wt-media-workspace/blob/main/skills/common/ai-product-design-workflow/SKILL.md)。本目录仍是公共视觉/交互参考，不是该 Skill 的替代品，也不是运行时组件库。
 
@@ -75,7 +75,7 @@
 
 当前操作层级：主要任务用浅底表达层级，其余可执行动作保持明确点击识别。复用时给该行的主要动作增加 `ex-row-primary`，不要通过按钮文案自动猜测业务优先级；每行至多一个主要轻按钮。
 
-“打开”按钮使用纯文字，不保留前置图标；浅底与32px热区保留。完整业务原型见[窗口与代理](../proto/browser-proxy/index.html)。本目录只保留当前稿，存储边界见[example约定](../README.md#当前稿保留)。
+“打开”按钮使用纯文字，保留浅底与 32px 热区。完整业务原型见[浏览器窗口](/example/operations/resources/browser-proxy)和[代理管理](/example/operations/resources/proxies)。
 
 
 ## 下方展开式筛选（2026-11-04）
@@ -110,16 +110,16 @@
 
 `src/shared/ui/media/ImageEditor.vue` 提供与业务无关的图层编辑、背景图片填充／定位、画布规格、文字排版、坐标和拖动缩放、显隐／锁定、图层排序、撤销重做与 PNG 导出。通过 `v-model` 接收与返回设计文档；`ready` 返回初始化后的文档，便于建立未保存修改基线。`export` 返回用户主动导出的 PNG；`exportPng(false)` 可生成图片而不触发下载，`setBackground(src)` 支持资源选择器填充底图，`showPreview()` 打开成品预览，`hasOverflow` 暴露溢出状态。业务已确定输出比例时可传 `fixedSize` 固定规格。
 
-排版规则在同目录 `textLayout.js`，预览与导出共用测量结果，溢出时阻止导出。默认使用系统字体，本地图片支持 PNG／JPEG／WebP；不包含业务素材查询、发布 API 或在线图片代理。可在[发布新版原型](/example/?view=publishing#templates)中实际操作。
+排版规则在同目录 `textLayout.js`，预览与导出共用测量结果，溢出时阻止导出。默认使用系统字体，本地图片支持 PNG／JPEG／WebP；不包含业务素材查询、发布 API 或在线图片代理。可在[封面模板原型](/example/operations/tools/templates)中实际操作。
 
 
 `src/shared/ui/media/MediaPreview.vue` 提供共享图片预览：通过 `v-model:visible` 控制显示，`images` 接收 `{ src, label, note }` 列表，支持适应窗口、小图效果和实际尺寸；可用 `details` 插槽展示当前业务摘要。预览通过公共浮层关闭并返回上层编辑器，不要求先保存或下载。编辑器生成的 PNG 在该组件中直接检查，不用带选中框的画布替代成品。
 
 `imageOutput.js` 提供无业务含义的图片适配输出，默认完整保留源图；平台比例由调用方提供。`ResourceWizardSteps.vue` 在宽屏使用公共步骤，在窄屏显示当前步骤、进度和下一步，避免步骤标题挤成逐字换行。二者不包含发布平台字段、资源占用或任务语义。
 
-独立详情组合在 `/example/#components` 的“独立详情”入口演示：直接使用 `ResourceDetailPage`、`ResourceCard`、`ResourceSection` 和 `ResourceDescriptions`，未添加专属外层白卡。返回由公共外壳在底部统一提供，业务操作由页面提供；没有业务动作时仍保留“返回”，调用方用 `returnButton=false` 显式关闭才省略。字段布局支持名称在首行满行、短字段双列及窄容器单列。规则分别见 Workspace AdminUI §7、交互 §9.3–9.4、架构视觉 §4.1–4.2。发布任务、批次、计划是本轮业务接入样例，指标和执行逻辑均留在原模块。
+在统一工作台的[发布任务详情](/example/operations/publishing/tasks/1001)可以查看 `ResourceDetailPage`、`ResourceCard`、`ResourceSection` 和 `ResourceDescriptions` 的组合。公共外壳在底部提供返回，业务操作由页面提供。字段布局支持名称在首行满行、短字段双列及窄容器单列。规则分别见 Workspace AdminUI §7、交互 §9.3–9.4、架构视觉 §4.1–4.2。发布批次和计划也复用这组组件，各模块维护自己的业务指标和执行逻辑。
 
-`ResourceProgress` 统一标签、分子/分母、百分比和细轨道，仅展示调用方提供的值；多个指标的排列由页面组织。`src/shared/styles/resource-data-table.css` 通过显式的 `resource-data-table` 容器统一 TDesign 与既有原生表格的表头、边距、行高、边界和悬停；`resource-table-number` 标识右对齐数值，原生编辑页可使用 `resource-table-scope`。不接管排序、分页、输入、权限和保存逻辑，不影响未接入表格。公共组件示例可查看实际进度与表格样式。
+`ResourceProgress` 统一标签、分子/分母、百分比和细轨道，调用方提供数值并安排多个指标的布局。`src/shared/styles/resource-data-table.css` 通过 `resource-data-table` 容器统一 TDesign 与既有原生表格的表头、边距、行高、边界和悬停。`resource-table-number` 标识右对齐数值，原生编辑页可使用 `resource-table-scope`。排序、分页、输入、权限和保存由业务页面管理。在[发布批次详情](/example/operations/publishing/batches/201)可以查看实际进度与表格样式。
 
 
 ## 公共字体与阅读节奏
@@ -139,7 +139,7 @@
 | 短确认／资源选择 | ResourceOverlay | 18px标题、36px控件、标准560／640／960档位；只完成当前子任务；关闭回原位置，保留输入 |
 | 流程步骤 | ResourceWizardSteps | 真正分阶段才用步骤条；整页分区跳转用锚点；不能把静态分区编号做成可点击假步骤 |
 
-发布原型的 PrototypeOverlay 仅负责把既有业务表单放到页面宿主，业务保存、离开保护、资源锁定和权限函数保持原归属。完整新增／编辑使用 `page` 显式接入；候选选择与短确认仍使用弹窗；批次候选的局部内容精修按已确认设计使用 960px ResourceOverlay 弹窗，文案、封面与平台设置纵向排列，主体滚动且底部固定取消／保存；保留未保存保护及原列表筛选、勾选、分页。完整发布任务新增／编辑继续使用整页。计划保留现有原生页面与业务存储，通过公共 Token、表格适配及同一几何规范对齐，不复制一份计划逻辑。Vue 公共示例“页面编辑示例”直接引用同一组件。
+发布原型的 PrototypeOverlay 仅负责把既有业务表单放到页面宿主，业务保存、离开保护、资源锁定和权限函数保持原归属。完整新增／编辑使用 `page` 显式接入；候选选择与短确认仍使用弹窗；批次候选的局部内容精修按已确认设计使用 960px ResourceOverlay 弹窗，文案、封面与平台设置纵向排列，主体滚动且底部固定取消／保存；保留未保存保护及原列表筛选、勾选、分页。完整发布任务新增／编辑继续使用整页。计划保留现有原生页面与业务存储，通过公共 Token、表格适配及同一几何规范对齐，不复制一份计划逻辑。
 
 每次回归覆盖：三类列表 → 创建／继续草稿 → 编辑内容 → 详情 → 对应确认；有异常、只读、无结果、长文案与窄屏时也要核验。检查主操作唯一、按钮层级、无重复标题、表格内滚动、footer 不遮内容、资源弹窗返回和未保存保护。截图与测试记录是验证证据，不代替用户验收。
 
@@ -182,7 +182,7 @@
 | 独立列表页 | 既有 resource-list-page / resource-list-panel | 筛选、表格和分页共用外层面板；表格本身不重复加圆角与外框。本轮保留设计，仅回归。 |
 | 详情、表单和选择弹窗内嵌表格 | resource-data-table resource-embedded-table | 浅灰表头、白色数据行，无阴影、无竖向网格线。与外层保持留白的独立小表格保留8px圆角细边框；贴边工作区及弹窗主体加 is-flush，取消表格外围边框与圆角，由外层提供边界。 |
 
-内嵌表格表头44px，普通行48px，双行摘要加 is-summary、编辑配置加 is-editable 后以64px为基准，内容可自然增高。字号沿用公共13px/22px，辅助12px/20px。名称列弹性伸展，数量、状态、操作列按内容收紧；数量列显式加 resource-table-number。编辑控件36px，数字控件默认128px。固定列保持轻边界，横向滚动发生在表格内，浮层正常挂载，不被圆角裁切。同一工作区仅保留一层主要外边界，不能同时出现贴边卡片框与表格框。Tabs与独立有框表格之间保留16px间距，避免Tabs基线与表格圆角相碰形成突出短线。ComponentDemo 的详情“关联资源”展示 is-flush 衔接方式；详情目标矩阵展示有留白的独立小表格。横向滚动、固定操作列和分页的边界必须连续，不裁掉实际内容或浮层。
+内嵌表格表头44px，普通行48px，双行摘要加 is-summary、编辑配置加 is-editable 后以64px为基准，内容可自然增高。字号沿用公共13px/22px，辅助12px/20px。名称列弹性伸展，数量、状态、操作列按内容收紧；数量列显式加 resource-table-number。编辑控件36px，数字控件默认128px。固定列保持轻边界，横向滚动发生在表格内，浮层正常挂载，不被圆角裁切。同一工作区仅保留一层主要外边界，不能同时出现贴边卡片框与表格框。Tabs与独立有框表格之间保留16px间距，避免Tabs基线与表格圆角相碰形成突出短线。横向滚动、固定操作列和分页的边界必须连续，不裁掉实际内容或浮层。
 
 表格内资源数量和名称等查看入口使用蓝色文字，无默认底色；普通数据不做按钮块，只有可编辑字段显示控件。行操作继续使用 ResourceRowActions，不能被外层表单实底按钮规则覆盖。
 

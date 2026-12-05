@@ -8,6 +8,7 @@ import { createSessionClient } from '../shared/api/session.js'
 import DownloadCentreDrawer from '../modules/transfer/DownloadCentreDrawer.vue'
 import { useDownloadCentre } from '../modules/transfer/downloadCentre.js'
 import BrandLogo from '../shared/ui/BrandLogo.vue'
+import SidebarMenu, { findMenuTrail } from '../shared/ui/SidebarMenu.vue'
 import SystemAvatar from '../shared/ui/SystemAvatar.vue'
 import WorkEnvPill from '../apps/desktop/features/local-agent/WorkEnvPill.vue'
 
@@ -20,7 +21,6 @@ function syncNavigationSize(event) { collapsed.value = event.matches }
 narrowViewport.addEventListener('change', syncNavigationSize)
 watch(() => route.path, () => { if (narrowViewport.matches) collapsed.value = true })
 const SIDEBAR_EXPANDED_GROUPS_KEY = 'wt-media:sidebar-expanded-groups'
-const expandedGroups = ref(readExpandedGroups())
 const sessionClient = createSessionClient()
 const currentUser = ref(null)
 const appVersion = ref('')
@@ -113,42 +113,10 @@ const allItems = computed(() => {
     .filter(Boolean)
 })
 
-function findMenuTrail(items, path) {
-  for (const item of items) {
-    if (item.path === path) return [item]
-    const children = item.children ? findMenuTrail(item.children, path) : []
-    if (children.length) return [item, ...children]
-  }
-  return []
-}
-
 const activeMenuTrail = computed(() => findMenuTrail(allItems.value, route.path))
 const breadcrumbItems = computed(() => activeMenuTrail.value.length
   ? activeMenuTrail.value.map((item) => item.title)
   : [route.meta?.title || String(route.name || '')])
-
-watch(activeMenuTrail, (trail) => {
-  const activeGroups = trail.filter((item) => item.children).map((item) => item.value)
-  const missingGroups = activeGroups.filter((value) => !expandedGroups.value.includes(value))
-  if (missingGroups.length) expandedGroups.value = [...expandedGroups.value, ...missingGroups]
-}, { immediate: true })
-
-watch(expandedGroups, (groups) => {
-  try {
-    localStorage.setItem(SIDEBAR_EXPANDED_GROUPS_KEY, JSON.stringify(groups))
-  } catch {
-    // Keep navigation usable if browser storage is unavailable.
-  }
-}, { deep: true })
-
-function readExpandedGroups() {
-  try {
-    const storedGroups = JSON.parse(localStorage.getItem(SIDEBAR_EXPANDED_GROUPS_KEY) || '[]')
-    return Array.isArray(storedGroups) ? storedGroups.filter((group) => typeof group === 'string') : []
-  } catch {
-    return []
-  }
-}
 
 function navigate(path) {
   if (path) router.push(path)
@@ -174,39 +142,13 @@ async function logout() {
           <span v-if="isDesktop() && appVersion" class="sidebar-version">v{{ appVersion }}</span>
         </div>
       </div>
-      <div class="business-navigation">
-      <t-menu
-        :value="route.path"
+      <SidebarMenu
+        :items="allItems"
+        :active-path="route.path"
         :collapsed="collapsed"
-        theme="light"
-        v-model:expanded="expandedGroups"
-        @change="navigate"
-      >
-        <template v-for="item in allItems" :key="item.path || item.value">
-          <t-submenu v-if="item.children" :value="item.value" :title="item.title">
-            <template #icon>
-              <t-icon :name="item.icon" />
-            </template>
-            <template v-for="child in item.children" :key="child.path || child.value">
-              <t-submenu v-if="child.children" :value="child.value" :title="child.title">
-                <t-menu-item v-for="page in child.children" :key="page.path" :value="page.path">
-                  {{ page.title }}
-                </t-menu-item>
-              </t-submenu>
-              <t-menu-item v-else :value="child.path">
-                {{ child.title }}
-              </t-menu-item>
-            </template>
-          </t-submenu>
-          <t-menu-item v-else :value="item.path">
-            <template #icon>
-              <t-icon :name="item.icon" />
-            </template>
-            {{ item.title }}
-          </t-menu-item>
-        </template>
-      </t-menu>
-      </div>
+        :storage-key="SIDEBAR_EXPANDED_GROUPS_KEY"
+        @navigate="navigate"
+      />
       <div v-if="isDesktop() && desktopEnvAllowed" class="desktop-utility">
         <button type="button" class="desktop-settings-link" :class="{ 'is-active': route.path === '/settings' }" :aria-current="route.path === '/settings' ? 'page' : undefined" :title="collapsed ? '桌面设置' : undefined" aria-label="桌面设置" @click="router.push('/settings')">
           <t-icon name="setting" /><span v-if="!collapsed">桌面设置</span>
@@ -274,7 +216,6 @@ async function logout() {
 /* Only content-area scrolls. Hidden overflow lets focusing a table action
    scroll this shell sideways and move the footer across the sidebar. */
 .app-main { height: 100%; min-width: 0; overflow: clip; }
-.business-navigation { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .desktop-utility { flex: none; padding: 12px 16px; border-top: 1px solid var(--wt-border); }
 .desktop-settings-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; border: 0; border-radius: 6px; padding: 8px; background: transparent; color: var(--wt-text-secondary); font: inherit; cursor: pointer; white-space: nowrap; }
 .desktop-settings-link:hover { background: var(--wt-bg-hover); }
@@ -297,78 +238,6 @@ async function logout() {
 .profile-trigger:hover, .profile-trigger:focus-visible { background: #eff6ff; outline: none; }
 .profile-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
-/* Shared Cloud/Desktop navigation: icons identify top-level sections only. */
-:deep(.t-default-menu) {
-  width: 100%;
-  padding: 4px 0 24px;
-  background: transparent;
-  font-family: inherit;
-  transition: width 0.2s ease;
-}
-:deep(.t-default-menu .t-menu__item) {
-  box-sizing: border-box;
-  height: 42px;
-  margin: 0 12px;
-  padding: 0 12px;
-  border-radius: 7px;
-  color: #414957;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 42px;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-:deep(.t-default-menu .t-menu > .t-submenu + .t-submenu) { margin-top: 10px; }
-:deep(.t-default-menu .t-menu__item .t-icon) {
-  width: 18px;
-  height: 18px;
-  margin-right: 10px;
-  color: #77808D;
-  font-size: 18px;
-}
-:deep(.t-default-menu .t-menu__item:hover:not(.t-is-active):not(.t-is-disabled)),
-:deep(.t-default-menu .t-submenu > .t-menu__item:hover) {
-  background: #F0F1EE;
-}
-:deep(.t-default-menu .t-submenu > .t-menu__item.t-is-opened),
-:deep(.t-default-menu .t-submenu.t-is-active > .t-menu__item) {
-  color: #414957;
-  background: transparent;
-}
-:deep(.t-default-menu .t-submenu.t-is-active > .t-menu__item .t-icon) { color: #77808D; }
-:deep(.t-default-menu .t-menu__sub) {
-  margin: 2px 12px 0 40px;
-  padding: 0;
-  overflow: hidden;
-  transition: height 0.2s ease;
-}
-/* One 16px step for level three; do not accumulate the outer gutter. */
-:deep(.t-default-menu:not(.t-is-collapsed) .t-menu__sub .t-menu__sub) {
-  margin: 2px 0 2px 16px;
-}
-:deep(.t-default-menu .t-menu__sub .t-menu__item) {
-  margin: 0;
-  padding: 0 12px;
-  color: #566171;
-  font-weight: 400;
-}
-:deep(.t-default-menu .t-menu__sub .t-submenu > .t-menu__item) { color: #566171; }
-:deep(.t-default-menu .t-menu__sub .t-menu__item.t-is-active:not(.t-is-opened)) {
-  padding-left: 9px;
-  border-left: 3px solid #2563EB;
-  border-radius: 7px;
-  color: #2563EB;
-  background: #EDF1F8;
-  font-weight: 500;
-}
-:deep(.t-default-menu .t-menu__item .t-fake-arrow) {
-  width: 13px;
-  height: 13px;
-  color: #77808D;
-  opacity: 1;
-  transition: transform 0.2s ease;
-}
-:deep(.t-default-menu.t-is-collapsed .t-menu .t-menu__item) { margin: 1px 10px; padding: 0; }
-:deep(.t-default-menu.t-is-collapsed .t-menu__item .t-icon) { margin-right: 0; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 24px; background: #FFFDFC;

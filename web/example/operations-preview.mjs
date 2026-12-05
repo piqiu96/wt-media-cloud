@@ -1,11 +1,19 @@
-export function createOperationsMiddleware(){
- return (req,res,next)=>{
-   const url=new URL(req.url,'http://localhost');
-   if(req.method==='GET'||req.method==='HEAD'){
-     if(/^\/example\/operations(?:\/|$)/.test(url.pathname)){
-       req.url='/example/index.html';
-     }
-   }
-   next();
- };
+import { isOperationRoute, legacyOperationURL, operationsBase } from './proto/publishing-design/routes.js'
+
+export function createOperationsMiddleware() {
+  return (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    const url = new URL(req.url, 'http://localhost')
+    const path = url.pathname.replace(/\/$/, '')
+    const isWorkbench = path.startsWith(operationsBase + '/') || path === operationsBase
+    const isHome = path === '' || path === '/index.html' || path === '/example' || path === '/example/index.html'
+    const retiredHome = isHome && url.searchParams.get('view') === 'publishing'
+    if (retiredHome || (isWorkbench && !isOperationRoute(url) && !legacyOperationURL(url))) {
+      res.statusCode = 404
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+      return res.end(req.method === 'HEAD' ? undefined : '原型页面不存在')
+    }
+    if (isWorkbench) req.url = '/example/index.html'
+    next()
+  }
 }

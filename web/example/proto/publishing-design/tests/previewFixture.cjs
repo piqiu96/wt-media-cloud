@@ -1,6 +1,13 @@
 const {pathToFileURL}=require('node:url');
 const path=require('node:path');
 const {unpackSnapshot}=require('../snapshotTransport.js');
+exports.openMenuPage = async function(page, name) {
+  const entry = page.locator('.operations-nav a').filter({ hasText: new RegExp(`^${name}$`) });
+  const trigger = entry.locator('xpath=ancestor::li[contains(concat(" ", normalize-space(@class), " "), " t-submenu ")][1]')
+    .locator(':scope > .t-menu__item button[aria-expanded="false"]');
+  if (await trigger.count()) await trigger.click();
+  await entry.click();
+};
 exports.requestBody=request=>unpackSnapshot(request.headers()['content-encoding']==='gzip'?JSON.parse(require('node:zlib').gunzipSync(request.postDataBuffer()).toString()):request.postDataJSON());
 exports.attachStore=async function(page,data,onWrite=()=>{}){
   const {migrateRelationships}=await import(pathToFileURL(path.resolve(__dirname,'../relationships.js')));

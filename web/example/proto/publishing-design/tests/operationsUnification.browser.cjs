@@ -1,7 +1,7 @@
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const {attachStore}=require('./previewFixture.cjs');
+const {attachStore,openMenuPage:menu}=require('./previewFixture.cjs');
 const {planFixture}=require('./planFixtures.cjs');
 const {pathToFileURL}=require('node:url');
 const path=require('node:path');
@@ -9,15 +9,15 @@ const base=process.env.EXAMPLE_URL||'http://127.0.0.1:8768';
 let browser;
 before(async()=>{browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE});});
 after(async()=>browser?.close());
-async function setup(t,path='/publishing/plans',viewport={width:1440,height:1000}){
+async function setup(t,path='/publishing/plans',viewport={width:1440,height:1000},clockTime){
  const context=await browser.newContext({viewport});t.after(()=>context.close());
  const page=await context.newPage(),errors=[];page.setDefaultTimeout(15000);
+ if(clockTime)await page.clock.install({time:clockTime});
  page.on('pageerror',error=>errors.push(error.message));t.after(()=>assert.deepEqual(errors,[]));
  const {seed}=await import(pathToFileURL(require('node:path').join(__dirname,'../model.js')));const db=seed();await planFixture(db);page.store=await attachStore(page,db);
  await page.goto(base+'/example/operations'+path);await page.locator('.operations-nav').waitFor({state:'attached'});
  return page;
 }
-async function menu(page,name){await page.locator('.operations-nav-link').filter({hasText:name}).click();}
 const planRows=page=>page.locator('.plan-list-panel .t-table__body tr');
 
 test('same document shell covers plans, batches, templates and production without duplicate action handlers',async t=>{
@@ -26,7 +26,7 @@ test('same document shell covers plans, batches, templates and production withou
  for(const name of ['发布批次','封面模板','素材库','我的素材','合成策略','合成任务','成片管理','图片库','发布任务','发布计划','发布任务','发布计划']){
   await menu(page,name);await page.getByRole('heading',{name,exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.__workbenchToken),'same-document');assert.equal(await page.locator('.operations-nav').count(),1);
-  assert.equal(await page.locator('.operations-nav-link[aria-current="page"]').innerText(),name);
+  assert.equal(await page.locator('.operations-nav a[aria-current="page"]').innerText(),name);
  }
  await page.locator('.plan-list-name').first().click();await page.getByRole('heading',{name:'发布计划详情',exact:true}).waitFor();
  const url=page.url();await page.reload();await page.getByRole('heading',{name:'发布计划详情',exact:true}).waitFor();assert.equal(page.url(),url);
@@ -49,11 +49,10 @@ test('independent raw IDs, default blue regular name links, deeper hover and min
 });
 
 test('new plan uses current user, date range occupies one field and recovery retains input',async t=>{
- const page=await setup(t);await page.getByRole('button',{name:'新建发布计划',exact:true}).click();await page.locator('#plan-basics').waitFor();
+ const page=await setup(t,undefined,undefined,new Date('2026-11-17T12:00:00+08:00'));await page.getByRole('button',{name:'新建发布计划',exact:true}).click();await page.locator('#plan-basics').waitFor();
  assert.equal(await page.getByText('计划负责人',{exact:true}).count(),0);
  await page.locator('.plan-basic-name input').fill('统一表单回归');
  const inputs=page.locator('.plan-basic-period input');assert.equal(await inputs.count(),2);
- await page.clock.setFixedTime(new Date('2026-11-17T12:00:00+08:00'));
  await inputs.first().click();
  const month=page.locator('.t-date-picker__panel-content').first();
  await month.locator('td[type="current-month"]').filter({hasText:/^18$/}).click();
@@ -61,7 +60,8 @@ test('new plan uses current user, date range occupies one field and recovery ret
  await page.getByRole('heading',{name:'新建发布计划',exact:true}).click();
  const saved=JSON.parse(await page.evaluate(()=>localStorage.getItem('wt-publishing-plan-v1')));
  assert.equal(saved.ui.editor.ownerId,'chen');assert.equal(saved.ui.editor.createdBy,'chen');assert.equal(saved.ui.editor.dateStart,'2026-11-18');assert.equal(saved.ui.editor.dateEnd,'2026-11-30');
- await menu(page,'发布任务');await menu(page,'发布计划');await page.getByRole('button',{name:'新建发布计划',exact:true}).click();
+ await menu(page,'发布任务');await page.getByRole('heading',{name:'发布任务',exact:true}).waitFor();
+ await menu(page,'发布计划');await page.getByRole('button',{name:'新建发布计划',exact:true}).click();
  await page.getByRole('button',{name:'继续编辑',exact:true}).click();await page.locator('#plan-basics').waitFor();assert.equal(await page.locator('.plan-basic-name input').inputValue(),'统一表单回归');
  await page.reload();await page.locator('#plan-basics').waitFor();assert.equal(await page.locator('.plan-basic-name input').inputValue(),'统一表单回归');
 });

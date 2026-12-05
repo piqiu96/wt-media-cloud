@@ -20,7 +20,7 @@ async function setup(t,{count=7,platform='B站',openDraft=true,mutate=()=>{}}={}
  rows.forEach(row=>{row.coverSignature=coverSignature(row);row.coverVariants={source:row.cover};});
  mutate(data);const writes=[];
  await p.route('**/__example/publishing/**',r=>{if(r.request().method()!=='GET'){const body=requestBody(r.request());if(r.request().url().endsWith('/command'))runBatchCommand(data,data.batches.find(b=>b.id===body.batchId),body.action,body.input);else data=body.data;revision++;writes.push(structuredClone(data));}return r.fulfill({json:{revision,data}});});
- await p.goto(base+'/example/?view=publishing#batches');if(openDraft){await p.getByRole('button',{name:'批量发布',exact:true}).click();await p.getByRole('button',{name:'继续编辑',exact:true}).click();await p.locator('.batch-content-workspace').waitFor();}return {p,writes};
+ await p.goto(base+'/example/operations/publishing/batches');if(openDraft){await p.getByRole('button',{name:'批量发布',exact:true}).click();await p.getByRole('button',{name:'继续编辑',exact:true}).click();await p.locator('.batch-content-workspace').waitFor();}return {p,writes};
 }
 const table=p=>p.locator('.batch-content-table');
 const editor=p=>p.getByRole('dialog',{name:'编辑发布内容',exact:true});

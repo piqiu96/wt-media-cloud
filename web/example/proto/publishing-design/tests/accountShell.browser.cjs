@@ -1,7 +1,7 @@
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const {attachStore}=require('./previewFixture.cjs');
+const {attachStore,openMenuPage:menu}=require('./previewFixture.cjs');
 const {pathToFileURL}=require('node:url');const path=require('node:path');
 const base=process.env.EXAMPLE_URL||'http://127.0.0.1:8768';let browser;
 before(async()=>browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE}));
@@ -14,7 +14,6 @@ async function setup(t,url='/example/operations/production/materials'){
  await page.goto(base+url);await page.locator('.operations-nav').waitFor({state:'attached'});return page;
 }
 const heading=(p,name)=>p.getByRole('heading',{name,exact:true});
-const menu=(p,name)=>p.locator('.operations-nav-link').filter({hasText:name}).click();
 async function account(p){await p.getByRole('button',{name:'我的账号',exact:true}).click();await p.getByText('我的账号',{exact:true}).last().click();await heading(p,'我的账号').waitFor();}
 
 test('account and local settings reuse the production/publishing document and one navigation',async t=>{
@@ -42,11 +41,11 @@ test('unsaved profile protects shared menu and browser Back',async t=>{
  await menu(p,'发布任务');await p.getByRole('dialog').getByRole('button',{name:'放弃修改',exact:true}).click();await heading(p,'发布任务').waitFor();
 });
 
-test('old review links redirect to one workbench and fixture control remains outside the business menu',async t=>{
- const p=await setup(t,'/example/proto/personal-settings/review.html#avatar');await p.locator('.avatar-list').waitFor();assert.match(p.url(),/\/account\/profile\?review=account/);assert.equal(await p.locator('iframe').count(),0);assert.equal(await p.locator('.operations-nav').count(),1);
+test('account review deep links open one workbench and fixture control remains outside the business menu',async t=>{
+ const p=await setup(t,'/example/operations/account/profile?review=account&edit=profile&avatar=open');await p.locator('.avatar-list').waitFor();assert.equal(await p.locator('iframe').count(),0);assert.equal(await p.locator('.operations-nav').count(),1);
  await p.getByLabel('原型状态',{exact:true}).click();await p.getByText('访问范围 · 管理员',{exact:true}).click();await p.locator('.browser-card').waitFor({state:'detached'});
  await p.getByLabel('原型状态',{exact:true}).click();await p.getByText('资料 · 默认只读',{exact:true}).click();await p.locator('.browser-card').waitFor();
- await p.goto(base+'/example/proto/personal-settings/?tab=log');await p.locator('.log-reader').waitFor();assert.match(p.url(),/\/desktop\/settings\?tab=log$/);assert.equal(await p.locator('.operations-nav').count(),1);
+ await p.goto(base+'/example/operations/desktop/settings?tab=log');await p.locator('.log-reader').waitFor();assert.equal(await p.locator('.operations-nav').count(),1);
 });
 
 

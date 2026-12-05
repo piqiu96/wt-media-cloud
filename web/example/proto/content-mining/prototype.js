@@ -44,6 +44,7 @@ function setPage(){
  }
  saveView();page=pages[hash]?hash:'pool';const v=viewStates[page];filters=v?.filters||{};selection=new Set(v?.selection||[]);routeStrategy=v?.routeStrategy||null;currentPage=v?.currentPage||1;render()}
 function render(){
+ document.dispatchEvent(new Event('mining-list-change'));
  $('#title').textContent=$('#crumb').textContent=pages[page][0];$('#description').textContent=pages[page][1];
  document.querySelectorAll('[data-page]').forEach(a=>a.setAttribute('aria-current',a.dataset.page===page?'page':'false'));
  $('#identity').textContent=({senior:'高级运营 · 林然',operator:'普通运营 · 林然',admin:'管理员 · 林然'})[role];

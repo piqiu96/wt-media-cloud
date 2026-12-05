@@ -1,4 +1,4 @@
-const {requestBody}=require('./previewFixture.cjs');
+const {requestBody,openMenuPage}=require('./previewFixture.cjs');
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -87,7 +87,7 @@ fs.mkdirSync(evidence, { recursive: true });
     await page.waitForTimeout(250);
   }
   try {
-    await page.goto((process.env.EXAMPLE_URL || "http://127.0.0.1:8768") + "/example/?view=publishing#templates");
+    await page.goto((process.env.EXAMPLE_URL || "http://127.0.0.1:8768") + "/example/operations/tools/templates");
     const broken = await page.evaluate(async () => {
       const m = await import("/example/proto/publishing-design/coverTemplates.js");
       const d = m.contentOf(m.createTemplate({ id: 5, name: "broken" }));
@@ -318,11 +318,11 @@ fs.mkdirSync(evidence, { recursive: true });
     await page.locator(".cover-preview-stage img").waitFor();
     await shot("08-business-background");
     await footer().getByRole("button", { name: "返回编辑", exact: true }).click();
-    await page.getByRole("link", {name:"图片库",exact:true}).click();
+    await openMenuPage(page, "图片库");
     await btn("放弃修改").click();
     await page.getByRole("heading", { name: "图片库", exact: true }).waitFor();
     pass("业务底图预览及侧栏离开后到达原目标");
-    await page.getByRole("link", {name:"封面模板",exact:true}).click();
+    await openMenuPage(page, "封面模板");
     const legacy = page.getByRole("row").filter({ has: page.getByText("通用动态短标题 1200×900", { exact: true }) });
     await legacy.getByRole("button", { name: "编辑", exact: true }).click();
     await layer().click();

@@ -1,8 +1,6 @@
-/* 评审工具收起，不占产品工作区。 */
+@import url("../../common/review-bar.css");
 body{overflow:hidden;background:var(--wt-color-bg-page)}
 #book-header{height:48px;display:flex;align-items:center;gap:28px;padding:0 24px;background:var(--wt-color-bg-container);border-bottom:1px solid var(--wt-color-border);position:relative;z-index:20}
-.review-brand{font-size:13px;font-weight:600;white-space:nowrap;display:flex;gap:10px;align-items:center}.review-brand>span{font-size:12px;font-weight:400;color:var(--wt-color-text-secondary);border-left:1px solid var(--wt-color-border);padding-left:10px}
-.scene-switch{display:flex;align-items:center;gap:10px;border:0;border-radius:4px;background:var(--wt-color-bg-subtle);padding:5px 12px;font-size:12px;min-width:240px;text-align:left}.scene-switch>span:first-child{color:var(--wt-color-primary);font-variant-numeric:tabular-nums}.scene-switch strong{font-weight:500;flex:1}.scene-switch>span:last-child{color:var(--wt-color-text-secondary)}
 .book-tools{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:12px;color:var(--wt-color-text-secondary)}.book-tools .ex-text-button{font-size:12px;color:var(--wt-color-text-secondary)}.book-tools .ex-text-button:hover{color:var(--wt-color-primary)}.book-tools i{height:16px;border-left:1px solid var(--wt-color-border)}#scene-position{font-variant-numeric:tabular-nums}
 #stage-wrap{height:calc(100dvh - 48px);overflow:auto}iframe{display:block;width:100%;height:100%;border:0;min-width:360px;background:var(--wt-color-bg-page)}
 #catalog,#review-notes{position:fixed;z-index:30;top:56px;background:var(--wt-color-bg-container);border:1px solid var(--wt-color-border);border-radius:8px;box-shadow:var(--wt-shadow-popup);max-height:calc(100dvh - 72px);overflow:auto}#catalog{left:230px;width:420px;padding:20px}#review-notes{right:16px;width:360px;padding:20px;font-size:13px;line-height:1.8}

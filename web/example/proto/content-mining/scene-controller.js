@@ -120,6 +120,30 @@ function sceneControl(action){
  if(action==='refresh-success'){$('#notice').innerHTML='';message('列表已恢复读取，筛选与页码保持不变');return}
 }
 window.addEventListener('message',e=>{if(e.source!==parent||e.data?.kind!=='mining-review')return;if(e.data.action==='scene')selectScene(e.data.id);if(e.data.action==='control')sceneControl(e.data.control)});
+const listScenes = {pool:'P01',strategies:'S01',tasks:'T01'};
+window.addEventListener('message',event=>{
+ const command=event.data;
+ if(event.origin!==location.origin || event.source!==parent || command?.kind!=='mining-review' || command.action!=='list')return;
+ const target=Object.keys(listScenes).find(key=>listScenes[key]===command.id);
+ if(!target)return;
+ const busy=document.querySelector('dialog[open][data-processing="true"]');
+ const dirty=document.querySelector('dialog[open][data-dirty="true"]');
+ if(busy || (dirty && !window.confirm('放弃未保存的修改并切换页面？'))){
+   parent.postMessage({kind:'mining-list',scene:command.previous},location.origin);
+   return;
+ }
+ clearLayers();
+ history.replaceState(null,'',`?scene=${command.id}#${target}`);
+ setPage();
+ miningSceneId=command.id;
+ parent.postMessage({kind:'mining-list',scene:command.id},location.origin);
+});
+document.addEventListener('mining-list-change',()=>{
+ const section=miningSceneId.startsWith('S')?'strategies':miningSceneId.startsWith('T')?'tasks':'pool';
+ if(section===page)return;
+ miningSceneId=listScenes[page];
+ parent.postMessage({kind:'mining-list',scene:miningSceneId},location.origin);
+});
 const initialHash=location.hash;
 selectScene(new URLSearchParams(location.search).get('scene')||'P01');
 if(initialHash && initialHash!==location.hash){history.replaceState(null,'',initialHash);setPage()}

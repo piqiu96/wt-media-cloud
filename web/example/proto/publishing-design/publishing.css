@@ -648,8 +648,8 @@ a:focus-visible {
 
 /* 与内容生产保持同一导航、顶栏和列表密度，仅作用于此原型。 */
 .publish-main {
-  --resource-detail-sidebar-width: 216px;
-  margin-left: 216px;
+  --resource-detail-sidebar-width: var(--operations-sidebar-width);
+  margin-left: var(--operations-sidebar-width);
   padding: 0 28px 32px;
 }
 .breadcrumbs {
@@ -727,8 +727,6 @@ a:focus-visible {
 }
 @media (max-width: 900px) {
   .publish-main {
-    --resource-detail-sidebar-width: 184px;
-    margin-left: 184px;
     padding-inline: 20px;
   }
   .breadcrumbs {
@@ -738,8 +736,6 @@ a:focus-visible {
   }
 @media (max-width: 680px) {
   .publish-main {
-    --resource-detail-sidebar-width: 0px;
-    margin-left: 0;
     padding-inline: 16px;
   }
   .breadcrumbs {

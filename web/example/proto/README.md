@@ -1,6 +1,6 @@
 # 业务原型
 
-> 本目录已迁入 Cloud。新原型参考 `common/ComponentDemo.vue`，直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计讨论稿只放临时工作区，不作为长期文档。最终业务规则由 Workspace PRD 维护，最终体验由本目录原型表达。
+> 本目录已迁入 Cloud。新原型直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计讨论稿只放临时工作区，不作为长期文档。最终业务规则由 Workspace PRD 维护，最终体验由本目录原型表达。
 
 此目录保存具体业务流程的可操作HTML原型。公共视觉与交互统一参考 [common](../common/README.md)，规则引用 [frontend正式规范](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/standards/frontend/README.md)。
 
@@ -23,4 +23,4 @@ example/
 
 不在本目录或业务子目录长期维护 Design 工作稿。脑爆、需求拷问、设计讨论和中间稿放本机临时目录；确认后，业务规则写回 Workspace PRD，最终视觉与交互保留在本目录的可操作原型，临时稿删除。
 
-评审从[原型场景导航](../README.md)进入。演示使用虚构数据，仅在本地模拟操作；产品验收按对应交付记录执行。
+评审从[原型场景导航](../README.md#场景导航)进入。演示使用虚构数据，仅在本地模拟操作；产品验收按对应交付记录执行。
