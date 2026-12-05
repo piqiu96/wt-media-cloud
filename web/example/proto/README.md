@@ -23,12 +23,4 @@ example/
 
 不在本目录或业务子目录长期维护 Design 工作稿。脑爆、需求拷问、设计讨论和中间稿放本机临时目录；确认后，业务规则写回 Workspace PRD，最终视觉与交互保留在本目录的可操作原型，临时稿删除。
 
-所有演示数据明确标识，不填真实凭据，不连接业务服务，不将模拟结果当验收证据。starter只是起始模板；完整业务原型以对应主题的index.html为唯一当前入口。原型不等于真实业务已经完成落地。
-
-[浏览器窗口与代理完整原型](browser-proxy/index.html)包含75个有效场景，按当前公共规范适配。只保留最终稿与必要资源，遵循[example约定](../README.md#当前稿保留)。
-
-[统一内容运营原型](/example/operations/production/materials)包含内容生产、发布管理、作品管理、互动管理和运营工具。源码及走查见[统一原型说明](publishing-design/README.md)。[历史逐页评审](content-operations/review.html#page-review)提供既有人工评审记录和导出入口。
-
-[社媒账号完整原型](social-accounts/index.html)为已确认 V7，重构与走查统一引用此入口。
-
-[内容挖掘历史评审原型](content-mining/index.html)仅供追溯既有交互讨论，不是当前已确认的产品或视觉基线，也不作为新需求的实现依据。当前业务范围以 [Workspace PRD 第四章：内容挖掘](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/product/prd/详细文档/第四章_内容挖掘.md) 为准；其中 AI 推荐、自动补词和自然语言目标挖掘尚未获得产品批准。
+评审从[原型场景导航](../README.md)进入。演示使用虚构数据，仅在本地模拟操作；产品验收按对应交付记录执行。

@@ -69,44 +69,13 @@ Startup writes the resolved paths and initialization failures to the process
 manager's stdout/stderr log. Once the app logger opens, authentication results
 and failures go to `<home>/logs/app.log` (or the configured log directory).
 
-### Prepare
+### Deploy a product release
 
-```bash
-cd /home/www/wt-media-cloud/output/wt-media-cloud_v0.1.0-rc.12_linux-amd64
-./bin/wtmctl artifact verify --profile /home/www/wt-media-cloud/output/online-deploy.toml
-./bin/wtmctl doctor --profile /home/www/wt-media-cloud/output/online-deploy.toml
-./bin/wtmctl deploy plan --profile /home/www/wt-media-cloud/output/online-deploy.toml
-```
-
-`deploy plan` pulls the remote TOML variables into a temporary file and checks
-the package, variable schema, required values, and rendered configuration
-without changing `current`.
-
-### One-command deploy
-
-Stop Server, Worker, and Scheduler in BaoTa first. Then run:
-
-```bash
-sudo ./bin/wtmctl deploy apply   --profile /home/www/wt-media-cloud/output/online-deploy.toml
-```
-
-This verifies the package, pulls `online.toml`, validates all required values,
-renders the private configuration, runs migrations, installs the release, and
-atomically switches `current`. Service restart remains a separate BaoTa action.
-
-### Verify
-
-```bash
-sudo /home/www/wt-media-cloud/current/bin/wtmctl deploy verify   --profile /home/www/wt-media-cloud/output/online-deploy.toml
-```
-
-### Roll back
-
-Stop all three BaoTa processes before switching `current`:
-
-```bash
-sudo /home/www/wt-media-cloud/current/bin/wtmctl release rollback   --profile /home/www/wt-media-cloud/output/online-deploy.toml   --to <old-tag>   --services-stopped
-```
+Select the Cloud artifact for the intended product Tag and check its
+`release-info.json`. Follow the [deployment guide](deploy/DEPLOYMENT.md)
+with the target environment's profile for preflight, migration, activation,
+service restart, verification and rollback. Check the installed version
+through `current` and test the public origin from the site's configuration.
 
 ### Process ownership
 
