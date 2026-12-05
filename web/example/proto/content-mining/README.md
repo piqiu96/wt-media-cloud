@@ -1,6 +1,6 @@
 # 内容挖掘历史评审原型
 
-[打开历史评审原型](index.html) · [当前正式业务基线：Workspace PRD 第四章](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/product/prd/详细文档/第四章_内容挖掘.md)
+[原型导航 · 内容池](../../README.md#内容池) · [当前正式业务基线：Workspace PRD 第四章](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/product/prd/详细文档/第四章_内容挖掘.md)
 
 本目录保留 2026-11-05 的离线交互评审材料，仅用于追溯当时讨论，不是当前已确认的产品或视觉基线，也不作为新需求的实现依据。原型未实施到正式产品。当前正式业务范围以 Workspace PRD 第四章为准：本期仅包含运营手动输入关键词、搜索/加载结果并选择入池；AI 推荐、自动补词和自然语言目标挖掘尚未获产品批准。直接打开 HTML，无需服务、联网或构建。引用 `../../common/example.css` 和 `controls.js`；不修改 common 或其他业务原型。
 
@@ -11,7 +11,7 @@
 - 顶部场景选择器切换场景，支持连续翻页或仅看产品；地址中的 `?scene=P10` 等支持直接定位。目录按需展开，不持续占用产品宽度。
 - “本屏说明”按需展开走查问题、关注点与必要的演示控制。评审控件在产品画面外，抽屉打开时仍可切换场景。
 - 场景切换重置样本；同一场景内可连续操作、跳转三页。产品页切换保留各自筛选、页码和选择。
-- `index.html` 是唯一当前评审入口；`product.html` 为其内部产品画面，不是另一版方案。
+- 历史场景由 `index.html` 加载，`product.html` 是其中的产品画面。
 - [P05 开始发现](index.html?scene=P05)从发现目标和初始关键词开始，[P06 连续选片](index.html?scene=P06)直接进入已加载结果。
 
 ## 历史方案内容

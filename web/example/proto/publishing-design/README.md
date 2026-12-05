@@ -1,10 +1,8 @@
 # 内容运营统一原型
 
-入口：`/example/operations/production/materials`。统一到本发布管理原型目录，不创建 CHG。
+[工作台场景导航](../../README.md#场景导航)维护各场景入口。本页记录专项评审条件与复现步骤。
 
-已确认范围：内容生产五页迁入现有发布管理（任务、批次、计划）与运营工具（图片库、封面模板）。作品管理包含作品列表和复刻任务，互动管理包含互动任务和评论管理。
-
-个人信息与桌面设置也挂入同一工作台：`/example/operations/account/profile` 从统一顶栏头像进入；`/example/operations/desktop/settings` 固定在侧栏左下常驻设置区，仅供桌面端运营；业务菜单单独滚动。账号页复用 `PersonalSettingsPage.vue`，无独立菜单或 iframe；统一用户与昵称/头像来自 `prototypeSession.js`，编辑后同步顶栏，切换业务菜单或身份前保护未保存修改。评审状态使用账号地址的 `?review=account` 选择器，不混入业务导航。旧个人信息与设置地址只跳转到上述路径。
+个人信息从顶栏头像进入，桌面运营从侧栏左下进入本机设置。账号页复用 `PersonalSettingsPage.vue`，用户与昵称、头像来自 `prototypeSession.js`；编辑后同步顶栏，切换菜单或身份前保护未保存修改。账号专项使用 `?review=account`。
 
 `routes.js` 维护所有菜单及路径；`production/` 保存唯一生产模型和已确认的 HTML 交互，通过 `ProductionPage.vue` 挂入同一 Vue 导航壳，无 iframe。公共 CSS 在生产区域和原生弹窗内隔离。业务函数不调用旧发布执行器。
 
@@ -30,13 +28,13 @@
 
 ## CHG107 批次准备预览
 
-打开 `/example/operations/publishing/batches?review=chg107`。追加 `&role=operator` 或 `&role=admin` 可查看普通运营和管理员场景，默认使用高级运营。该入口复用批次原型中的资源配置、内容准备和结果总览。保存允许保留待完善内容和目标缺口，批次详情显示候选配置、四项执行设置、正式任务为零及保存记录。编辑保存仍保留原目标，保存时不生成发布任务。
+进入[发布批次](../../README.md#发布批次)，在当前页面地址追加 `?review=chg107`。默认高级运营，`&role=operator` 或 `&role=admin` 可切换身份。检查资源配置、内容准备和结果总览。保存允许保留待完善内容和目标缺口，批次详情显示候选配置、四项执行设置、正式任务为零及保存记录。编辑保存仍保留原目标，保存时不生成发布任务。
 
 未带 `review=chg107` 的页面包含后续执行与计划流程演示。
 
 ## CHG108 批次执行预览
 
-运行 `npm run dev:example` 后打开 [批次执行走查](http://127.0.0.1:8768/example/operations/publishing/batches?review=chg108)。默认高级运营，追加 `&role=operator` 查看本人批次，或追加 `&role=admin` 查看只读批次。场景全部使用本地演示数据。
+进入[发布批次](../../README.md#发布批次)，在当前页面地址追加 `?review=chg108`。默认高级运营，追加 `&role=operator` 查看本人批次，或追加 `&role=admin` 查看只读批次。场景全部使用本地演示数据。
 
 | 原型页面／场景 | 走查内容 | 正式页面落点 |
 | --- | --- | --- |
@@ -52,7 +50,7 @@
 
 ### CHG109 · 发布计划评审
 
-在 example 服务访问 `/example/operations/publishing/plans?review=chg109`。评审使用同一计划及批次页面，浏览器与预览服务快照按评审模式隔离。示例任务、尝试和结果是合成数据。
+打开工作台的「发布计划」，在当前页面地址追加 `?review=chg109`。评审使用同一计划及批次页面，浏览器与预览服务快照按评审模式隔离。示例任务、尝试和结果是合成数据。
 
 | 计划详情 ID | 走查内容 |
 | --- | --- |
@@ -67,8 +65,7 @@
 
 ## 作品与互动走查
 
-- 作品列表 `/example/operations/works/list`，复刻任务 `/example/operations/works/replications`。
-- 互动任务 `/example/operations/interaction/tasks`，评论管理 `/example/operations/interaction/comments`。
+- 作品专项使用「作品列表」和「复刻任务」；互动专项使用「互动任务」和「评论管理」。互动原型保留供评审，等待重新设计及准入。
 - 从作品列表添加外部作品，选「爆款复刻」。配置单平台、目标 5 条、发布后互动，在详情依次用演示控制模拟抓取失败、补素材、四条合成及人工降量。复刻使用同一发布批次。首条核实公开后可进入对应的互动详情，批次与复刻双向回链。
 - 从「三角洲单人撤离实战」详情进入未回复评论，回复后核对数量。刷新评论深链仍打开同一作品和筛选。
 - 抓取、合成、指标、互动文案以及评论同步和发送均为原型演示。

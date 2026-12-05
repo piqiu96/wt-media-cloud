@@ -4,20 +4,7 @@
 
 ## 1. 目录约定
 
-```text
-/home/www/wt-media-cloud/
-├── output/
-│   ├── online.toml
-│   ├── online.url
-│   ├── online-deploy.toml
-│   └── wt-media-cloud_<product-tag>_linux-amd64/
-├── releases/
-│   ├── v0.1.0-rc.12/
-│   └── v0.1.0-rc.13/
-└── current -> releases/v0.1.0-rc.13
-```
-
-`<product-tag>` 是本产品 RC 的 Tag（例如 `v0.1.0-rc.13`）。
+先确定目标产品 Tag，从该版本 CI run 下载对应的 Cloud Linux 制品，上传到实际 profile 的 `deploy.output_dir` 并解压。包内 `release-info.json` 的 `product_tag` 应与目标 Tag 相同。现场以 `deploy.install_root` 下的 `releases/<产品Tag>` 保存已安装版本，`current` 指向当前版本。
 
 ## 2. TOML 变量
 
@@ -39,43 +26,17 @@ wt-media/vars/cloud/pre.toml
 deploy/examples/online.toml.example
 ```
 
-服务器只需保存预签名 URL 文件：
-
-```text
-/home/www/wt-media-cloud/output/online.url
-```
+服务器按实际 profile 的 `deploy.variables_url_file` 保存预签名 URL 文件，变量文件位置见 `deploy.variables_file`。
 
 `wtmctl deploy apply` 会自动远程拉取、校验和落地变量。
 
 ## 3. 部署 profile
 
-复制并修改：
+从[字段示例](examples/online-deploy.toml.example)准备目标环境的 profile，核对 `environment`、`install_root`、`output_dir`、`service_user`、`process_manager`、变量来源和 `health_url`。后文命令在同一个 shell 执行，先设置：
 
-```text
-deploy/examples/online-deploy.toml.example
-```
-
-到：
-
-```text
-/home/www/wt-media-cloud/output/online-deploy.toml
-```
-
-关键字段：
-
-```toml
-schema_version = 1
-
-[deploy]
-install_root = "/home/www/wt-media-cloud"
-output_dir = "/home/www/wt-media-cloud/output"
-environment = "online"
-service_user = "www"
-process_manager = "baota"
-variables_url_file = "/home/www/wt-media-cloud/output/online.url"
-variables_file = "/home/www/wt-media-cloud/output/online.toml"
-health_url = "http://127.0.0.1:8188"
-```
+- `PROFILE` 为本次有效 profile 的绝对路径，`INSTALL_ROOT` 为该文件的 `deploy.install_root`；
+- `PACKAGE_DIR` 为本次已核对产品 Tag 的解压目录；
+- `SITE_ORIGIN` 为现场 HTTPS 站点的公开 origin，无末尾斜线。另从 profile 取 `health_url`，用于核对服务内侧的健康应答。
 
 `package_root` 和 `release` **不用填**：在解压包内执行 `bin/wtmctl` 时，它会从 `release-info.json` 和自身所在的 `bin/` 目录推导。只有覆盖默认位置时才需要显式设置，且必须与包一致。
 
@@ -84,28 +45,28 @@ health_url = "http://127.0.0.1:8188"
 进入解压后的 Cloud 包：
 
 ```bash
-cd /home/www/wt-media-cloud/output/wt-media-cloud_<product-tag>_linux-amd64
+cd "${PACKAGE_DIR:?请先指定已核对的解压目录}"
 ```
 
 校验 Artifact：
 
 ```bash
 ./bin/wtmctl artifact verify \
-  --profile /home/www/wt-media-cloud/output/online-deploy.toml
+  --profile "${PROFILE:?请先指定目标环境的 profile}"
 ```
 
 检查部署环境：
 
 ```bash
 ./bin/wtmctl doctor \
-  --profile /home/www/wt-media-cloud/output/online-deploy.toml
+  --profile "$PROFILE"
 ```
 
 部署预演：
 
 ```bash
 ./bin/wtmctl deploy plan \
-  --profile /home/www/wt-media-cloud/output/online-deploy.toml
+  --profile "$PROFILE"
 ```
 
 预演会远程拉取变量到临时文件并完成完整性、配置和包检查，不修改 `current`。
@@ -118,7 +79,7 @@ cd /home/www/wt-media-cloud/output/wt-media-cloud_<product-tag>_linux-amd64
 
 ```bash
 sudo ./bin/wtmctl deploy apply \
-  --profile /home/www/wt-media-cloud/output/online-deploy.toml
+  --profile "$PROFILE"
 ```
 
 `deploy apply` 依次执行：
@@ -137,7 +98,7 @@ sudo ./bin/wtmctl deploy apply \
 
 ## 6. 宝塔进程配置
 
-五个进程的路径都指向 `current`，只需配置一次。
+五个进程的路径都指向 `current`，只需配置一次。以下 `<current>` 填现场 `deploy.install_root` 下 `current` 的绝对路径，运行用户按 profile 的 `service_user` 填写。
 
 ### 路径解析与环境变量
 
@@ -167,19 +128,19 @@ sudo ./bin/wtmctl deploy apply \
 
 ```text
 项目名称：wt-media-cloud-server
-项目目录：/home/www/wt-media-cloud/current
-启动文件：/home/www/wt-media-cloud/current/bin/wt-media-cloud
-运行用户：www
-监听地址：127.0.0.1:8188
+项目目录：<current>
+启动文件：<current>/bin/wt-media-cloud
+运行用户：<service_user>
+监听地址：核对版本配置 config/app.toml 的 server.http_addr 与进程实际监听
 ```
 
 ### Worker：宝塔进程管理器
 
 ```text
 名称：wt-media-cloud-worker
-工作目录：/home/www/wt-media-cloud/current
-启动文件：/home/www/wt-media-cloud/current/bin/discovery-worker
-运行用户：www
+工作目录：<current>
+启动文件：<current>/bin/discovery-worker
+运行用户：<service_user>
 端口：不填写
 ```
 
@@ -187,9 +148,9 @@ sudo ./bin/wtmctl deploy apply \
 
 ```text
 名称：wt-media-cloud-scheduler
-工作目录：/home/www/wt-media-cloud/current
-启动文件：/home/www/wt-media-cloud/current/bin/discovery-scheduler
-运行用户：www
+工作目录：<current>
+启动文件：<current>/bin/discovery-scheduler
+运行用户：<service_user>
 端口：不填写
 ```
 
@@ -197,9 +158,9 @@ sudo ./bin/wtmctl deploy apply \
 
 ```text
 名称：wt-media-cloud-compose-scheduler
-工作目录：/home/www/wt-media-cloud/current
-启动文件：/home/www/wt-media-cloud/current/bin/compose-scheduler
-运行用户：www
+工作目录：<current>
+启动文件：<current>/bin/compose-scheduler
+运行用户：<service_user>
 端口：不填写
 ```
 
@@ -207,9 +168,9 @@ sudo ./bin/wtmctl deploy apply \
 
 ```text
 名称：wt-media-cloud-compose-worker
-工作目录：/home/www/wt-media-cloud/current
-启动文件：/home/www/wt-media-cloud/current/bin/compose-worker
-运行用户：www
+工作目录：<current>
+启动文件：<current>/bin/compose-worker
+运行用户：<service_user>
 端口：不填写
 ```
 
@@ -224,8 +185,8 @@ Server -> Worker -> Scheduler -> Compose Scheduler -> Compose Worker
 ## 7. 部署后验收
 
 ```bash
-sudo /home/www/wt-media-cloud/current/bin/wtmctl deploy verify \
-  --profile /home/www/wt-media-cloud/output/online-deploy.toml
+readlink -f "${INSTALL_ROOT:?请先核对部署根目录}/current"
+sudo "$INSTALL_ROOT/current/bin/wtmctl" deploy verify --profile "$PROFILE"
 ```
 
 检查：
@@ -238,13 +199,16 @@ sudo /home/www/wt-media-cloud/current/bin/wtmctl deploy verify \
 - 未知 `/api/` 返回 404；
 - 宝塔五个进程正在运行。
 
-外部 HTTPS：
+先将 `current/release-info.json` 的 `product_tag` 与本次部署 Tag 比对，核对服务监听与 profile 的健康探针。然后从用户网络访问站点：
 
 ```bash
-curl -I https://wt.longyanyue.cn/
-curl -I https://wt.longyanyue.cn/login
-curl -i https://wt.longyanyue.cn/api/v1/health
+curl -I "${SITE_ORIGIN:?请先核对站点配置}/home"
+curl -I "$SITE_ORIGIN/login"
+curl -i "$SITE_ORIGIN/api/v1/health"
+curl -fsS "$SITE_ORIGIN/desktop-downloads.json"
 ```
+
+正式版核对清单版本和三项公开安装包 URL，并用获准的真实账号验证登录。内侧健康而外部入口失败时，检查站点的证书及反向代理目标。登录失败按「路径解析与环境变量」定位应用日志，按请求路径查 `module=identity action=login result=failed` 或 `module=auth result=denied` 的 `reason=`。
 
 ## 8. 回退
 
@@ -253,10 +217,11 @@ curl -i https://wt.longyanyue.cn/api/v1/health
 确认应用与数据库兼容后执行：
 
 ```bash
-sudo /home/www/wt-media-cloud/current/bin/wtmctl release rollback \
-  --profile /home/www/wt-media-cloud/output/online-deploy.toml \
-  --to <old-tag> \
+sudo "$INSTALL_ROOT/current/bin/wtmctl" release rollback \
+  --profile "$PROFILE" \
+  --to "${OLD_TAG:?请指定已核对兼容性的旧版本 Tag}" \
   --services-stopped
 ```
 
 迁移不兼容时不能只切换软链，必须恢复 MySQL 和对象存储的一致快照。
+回退后按第 6 节启动现场进程，重新执行第 7 节验收。
