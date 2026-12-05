@@ -59,7 +59,9 @@ test('platform file defaults are selected automatically and there is no configur
  await page.locator('[data-field="declaration"] .t-select').click();await page.locator('.t-select-option').filter({hasText:'内容无需标注'}).click();
  await page.getByRole('button',{name:'创建任务',exact:true}).click();await page.getByRole('heading',{name:'发布任务详情',exact:true}).waitFor();
  const task=writes.at(-1).tasks.at(-1);assert.equal(task.tags,'火影忍者');assert.equal(task.partition,'游戏');assert.equal(task.visibility,'公开');assert.equal(task.publishMethod,'local_assisted');assert.equal(task.publishingConfigVersion,1);assert.equal('publishingConfig' in writes.at(-1),false);
- await page.goto(base+'/example/operations/settings/publishing');await page.getByRole('heading',{name:'素材库',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'保存配置',exact:true}).count(),0);
+ const response=await page.goto(base+'/example/operations/settings/publishing');
+ assert.equal(response.status(),404);
+ assert.equal(await page.getByRole('button',{name:'保存配置',exact:true}).count(),0);
 });
 test('the final publication section uses a minute date-time picker and persists the chosen local time',async t=>{
  const{page,writes}=await setup(t,draft);await openDraft(page);
