@@ -276,7 +276,7 @@ func validBatchCandidate(row model.BatchCandidate) bool {
 			return false
 		}
 	}
-	return row.NotBefore == nil || row.NotBefore.Year() >= 1000 && row.NotBefore.Year() <= 9999
+	return validScheduleTime(row.ScheduledPublishAt) && (row.NotBefore == nil || row.NotBefore.Year() >= 1000 && row.NotBefore.Year() <= 9999)
 }
 func shortfalls(targets []model.BatchTarget, rows []model.BatchCandidate) []model.BatchShortfall {
 	counts := make(map[int64]int, len(targets))
@@ -554,6 +554,9 @@ func withBatchConfig(v model.Batch, name string, in BatchInput, readiness model.
 	v.Targets = in.Targets
 	v.Config = in.Config
 	v.Config.Candidates = slices.Clone(in.Config.Candidates)
+	for i := range v.Config.Candidates {
+		v.Config.Candidates[i].ScheduledPublishAt = normalizeScheduleTime(v.Config.Candidates[i].ScheduledPublishAt)
+	}
 	slices.SortFunc(v.Config.Candidates, func(a, b model.BatchCandidate) int { return a.Order - b.Order })
 	v.Readiness = readiness
 	v.CandidatesCount = len(in.Config.Candidates)
@@ -622,7 +625,8 @@ func reconcileBatchConfirmations(old []model.BatchCandidate, rows []model.BatchC
 		}
 		before, after := prior.Content, row.Content
 		before.Confirmed, after.Confirmed = false, false
-		if prior.BatchPair != row.BatchPair || prior.CoverTitle != row.CoverTitle || !reflect.DeepEqual(before, after) {
+		if prior.BatchPair != row.BatchPair || prior.CoverTitle != row.CoverTitle ||
+			!reflect.DeepEqual(normalizeScheduleTime(prior.ScheduledPublishAt), normalizeScheduleTime(row.ScheduledPublishAt)) || !reflect.DeepEqual(before, after) {
 			// Confirmation has its own field revision because changing an
 			// input or another field does not confirm the new content.
 			before, _ := strconv.ParseUint(prior.FieldRevisions["confirmed"], 10, 64)

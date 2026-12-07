@@ -128,7 +128,7 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 				preview.Issues = append(preview.Issues, batchIssue(row, "cover_title", "cover_outdated", "当前封面短标题与已采用封面不匹配"))
 				break
 			}
-			input := CreateInput{Platform: b.Platform, CategoryID: row.CategoryID, MediaAccountID: row.MediaAccountID, CompositeOutputID: row.CompositeOutputID, Content: row.Content, NotBefore: row.NotBefore}
+			input := CreateInput{Platform: b.Platform, CategoryID: row.CategoryID, MediaAccountID: row.MediaAccountID, CompositeOutputID: row.CompositeOutputID, Content: row.Content, NotBefore: row.NotBefore, ScheduledPublishAt: row.ScheduledPublishAt}
 			task, e := s.prepareTask(ctx, a, input, true)
 			if e == nil {
 				task.RowKey = &row.RowKey
@@ -292,6 +292,9 @@ func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
 	if v.CanCancel && !stopped && (v.Status != model.StatusRunning || owner) {
 		*v.AllowedActions = append(*v.AllowedActions, "cancel")
 	}
+	if owner && !stopped && (b.ExecutionStatus == model.BatchRunning || b.ExecutionStatus == model.BatchPaused) && canManualPublish(a, *v) {
+		*v.AllowedActions = append(*v.AllowedActions, "manual_publish")
+	}
 	switch v.Status {
 	case model.StatusPending:
 		if v.AuthorizedAt == nil && v.CurrentAttemptID == nil && !stopped {
@@ -310,10 +313,10 @@ func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
 			*v.AllowedActions = append(*v.AllowedActions, "resume")
 		}
 	case model.StatusUncertain:
-		if owner {
+		if owner && (!v.ManualAttempt || v.ManualResolveReady) {
 			*v.AllowedActions = append(*v.AllowedActions, "resolve")
 		}
-	case model.StatusReviewing:
+	case model.StatusReviewing, model.StatusScheduled:
 		*v.AllowedActions = append(*v.AllowedActions, "resolve")
 	}
 	if v.Status == model.StatusPending || v.Status == model.StatusQueued {

@@ -1,21 +1,47 @@
 openapi: 3.1.0
 info:
   title: WT Media Work Metrics
-  version: 2026.11.27.1
-  description: 本人已公开作品只读指标采集接口（不触碰浏览器、Cookie 或发布状态）。
+  version: 2026.12.08.2
+  description: 本人已公开作品的 B 站公开指标与百度创作者后台指标采集接口。
 paths:
   /api/v1/cloud-agent/work-metrics/claim:
     post:
       security: [{agentToken: []}]
-      description: 严格当前桌面会话鉴权；领取一条本人到期或待采集的 B 站作品（90 秒租约，无任务时返回 `null`）。
+      description: 严格当前桌面会话鉴权，领取一条本人到期作品（90 秒租约）。省略请求体或 supported_platforms 时沿用 B 站领取，显式空数组返回无任务。百度仅领取已保存原发布回执且仍持有对应 Profile 的作品。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                supported_platforms:
+                  type: array
+                  uniqueItems: true
+                  items: {$ref: '#/components/schemas/Platform'}
       responses:
-        '200': {description: 'Standard envelope data null or {work_id,platform_work_id,platform_account_uid,lease_token}; aid is canonical decimal, UID must match response owner.mid.'}
+        '200':
+          description: 标准响应 data 为领取结果或 null。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [errcode, message, data, logid]
+                properties:
+                  errcode: {type: integer}
+                  message: {type: string}
+                  logid: {type: string}
+                  data:
+                    oneOf:
+                      - {type: 'null'}
+                      - {$ref: '#/components/schemas/Claim'}
+        '400': {description: 领取参数非法。}
   /api/v1/cloud-agent/work-metrics/{id}/report:
     post:
       security: [{agentToken: []}]
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
-      description: ReportSafe 鉴权回报采集结果（成功须提交全部六项非负计数，失败保留上次成功值并按退避周期重试；租约过期返回 409）。
+      description: ReportSafe 鉴权回报采集结果（B 站成功须提交全部六项非负计数；百度须提交 view，不支持的其他指标省略或置 null。失败保留上次成功值并按退避周期重试；租约过期返回 409）。
       requestBody:
         required: true
         content:
@@ -28,24 +54,54 @@ paths:
                 lease_token: {type: string, pattern: '^[a-f0-9]{64}$'}
                 platform_work_id: {type: string}
                 platform_account_uid: {type: string}
-                counts: {$ref: '#/components/schemas/Counts'}
-                error: {type: string, enum: ['', unavailable, rate_limited, identity_mismatch, invalid_response]}
+                counts:
+                  oneOf:
+                    - {$ref: '#/components/schemas/Counts'}
+                    - {type: 'null'}
+                error:
+                  type: string
+                  enum: ['', unavailable, work_deleted, rate_limited, identity_mismatch, invalid_response, profile_unavailable]
+                  description: Use work_deleted only when the platform confirms the specific work is no longer accessible. Use unavailable for transport or generic service failures.
       responses:
         '200': {description: Standard envelope data Metrics.}
         '400': {description: Invalid counts or payload.}
-        '409': {description: Lease lost, expired or source identity mismatch.}
+        '409': {description: 'Lease lost, expired or source identity mismatch.'}
 components:
   securitySchemes:
     agentToken: {type: http, scheme: bearer}
   schemas:
+    Platform: {type: string, enum: [bilibili, baidu]}
+    ID: {type: string, pattern: '^[1-9][0-9]*$'}
+    LeaseToken: {type: string, pattern: '^[a-f0-9]{64}$'}
+    Claim:
+      type: object
+      required: [work_id, platform, platform_work_id, platform_account_uid, lease_token]
+      properties:
+        work_id: {$ref: '#/components/schemas/ID'}
+        platform: {$ref: '#/components/schemas/Platform'}
+        platform_work_id: {type: string}
+        platform_account_uid: {type: string}
+        lease_token: {$ref: '#/components/schemas/LeaseToken'}
+        media_account_id: {$ref: '#/components/schemas/ID'}
+        profile_id: {$ref: '#/components/schemas/ID'}
+        bit_profile_id: {type: string, minLength: 1}
+        bit_main_user_id: {type: string, minLength: 1}
+        platform_submission_id: {type: string, pattern: '^[1-9][0-9]*$', maxLength: 255}
+      if:
+        properties:
+          platform: {const: baidu}
+      then:
+        required: [media_account_id, profile_id, bit_profile_id, bit_main_user_id, platform_submission_id]
+    Count: {type: integer, minimum: 0, maximum: 9007199254740991}
+    OptionalCount: {type: [integer, 'null'], minimum: 0, maximum: 9007199254740991}
     Counts:
       type: object
       additionalProperties: false
-      required: [view, like, favorite, coin, reply, danmaku]
+      required: [view]
       properties:
-        view: {type: integer, minimum: 0, maximum: 9007199254740991}
-        like: {type: integer, minimum: 0, maximum: 9007199254740991}
-        favorite: {type: integer, minimum: 0, maximum: 9007199254740991}
-        coin: {type: integer, minimum: 0, maximum: 9007199254740991}
-        reply: {type: integer, minimum: 0, maximum: 9007199254740991}
-        danmaku: {type: integer, minimum: 0, maximum: 9007199254740991}
+        view: {$ref: '#/components/schemas/Count'}
+        like: {$ref: '#/components/schemas/OptionalCount'}
+        favorite: {$ref: '#/components/schemas/OptionalCount'}
+        coin: {$ref: '#/components/schemas/OptionalCount'}
+        reply: {$ref: '#/components/schemas/OptionalCount'}
+        danmaku: {$ref: '#/components/schemas/OptionalCount'}

@@ -34,7 +34,7 @@ import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createSessionClient } from "../../../shared/api/session.js";
 import { canRunLocalAgent } from "../../../utils.js";
 import { createImageClient } from "../../../shared/api/image.js";
-import { nativePublicationDesktop, handlePublicationHuman } from "../../../shared/api/publicationRun.js";
+import { nativePublicationDesktop, handlePublicationHuman, prepareManualPublication } from "../../../shared/api/publicationRun.js";
 import { createPublicationDraftClient } from "../../../shared/api/publicationDraft.js";
 import { choosePublicationDraft, capturePublicationDraft } from "../draftRecovery.js";
 import { recordedPublicationEvidence } from "../recordedEvidence.js";
@@ -88,6 +88,10 @@ async function publicationUser() {
 const ownsTask = task => canPublish.value && String(task?.operator_id) === String(currentUser.value?.id);
 const ownerReason = task => ownsTask(task) ? "" : "仅任务所属运营可操作，不能使用成员的浏览器现场";
 const humanReason = task => ownerReason(task) || (nativePublicationDesktop() ? "" : "请在原任务所属电脑的安装版中处理人工验证");
+const automaticScheduleReason = (task) => task.platform === "baidu" && task.scheduled_publish_at &&
+  [PublicationStatus.Pending, PublicationStatus.Queued, PublicationStatus.Failed].includes(task.status)
+    ? "百家号预约协议待核实，可使用手动发布" : "";
+const pendingManualResult = task => task.failure_code === "MANUAL_SUBMISSION_PENDING";
 const verificationReason = task => task.status === PublicationStatus.Uncertain ? ownerReason(task) : "";
 const cancelReason = task => task.current_attempt_id ? ownerReason(task) : "";
 function requireOwner(task) { if (!ownsTask(task)) throw new Error(ownerReason(task)); }
@@ -640,7 +644,7 @@ function taskActions(task, linkedDetail = false) {
   function add(key, label, show, { reason = "", primary = false, danger = false } = {}) {
     if (show) actions.push({ key, label, reason, primary, danger, disabled: busy.value || !!reason });
   }
-  add("start", "执行", canPublish.value && taskCan(task, "start", startable(task)), { reason: ownerReason(task), primary: true });
+  add("start", "执行", canPublish.value && taskCan(task, "start", startable(task)), { reason: ownerReason(task) || automaticScheduleReason(task), primary: true });
   add("resume", "去处理", canPublish.value && taskCan(task, "resume", task.status === PublicationStatus.AwaitingHuman), {
     reason: humanReason(task), primary: true,
   });
@@ -648,10 +652,11 @@ function taskActions(task, linkedDetail = false) {
   add("recheck", rechecking ? "检验中" : "人工检验",
     nativePublicationDesktop() && ownsTask(task) && (rechecking || checkRetryAvailable(task)),
     { reason: rechecking ? "正在核验原稿" : "", primary: true });
-  add("resolve", task.status === PublicationStatus.Reviewing ? "补录结果" : "核实结果",
+  add("resolve", task.status === PublicationStatus.Reviewing || pendingManualResult(task) ? "补录结果" : "核实结果",
     taskCan(task, "resolve", [PublicationStatus.Uncertain, PublicationStatus.Reviewing].includes(task.status)),
     { reason: verificationReason(task), primary: true });
-  const retryReason = ownerReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
+  add("manual_publish", "手动发布", nativePublicationDesktop() && ownsTask(task) && taskCan(task, "manual_publish", false));
+  const retryReason = ownerReason(task) || automaticScheduleReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
   add("retry", "重试", canPublish.value && taskCan(task, "retry", retryable(task)), { reason: retryReason, primary: true });
   add("edit", "编辑", taskCan(task, "edit", editable(task)));
   add("cancel", "终止", taskCan(task, "cancel", cancellable(task)), { reason: cancelReason(task), danger: true });
@@ -678,11 +683,11 @@ const taskOperationWidth = computed(() => {
 });
 
 function detailTaskActions(task) {
-  if (detailReturn.value !== "batch" && (task.status !== PublicationStatus.Failed || !editable(task))) return [];
   const actions = taskActions(task, true);
   const footerActions = detailReturn.value === "batch"
     ? actions
-    : actions.filter(action => action.key === "edit" || action.key === "retry");
+    : actions.filter(action => action.key === "manual_publish" || (action.key === "resolve" && pendingManualResult(task)) ||
+      (task.status === PublicationStatus.Failed && editable(task) && ["edit", "retry"].includes(action.key)));
   return footerActions.sort((left, right) => Number(left.primary) - Number(right.primary));
 }
 
@@ -690,6 +695,7 @@ function runTaskAction(key, task) {
   switch (key) {
     case "start": return startExecution(task);
     case "resume": return openHumanScene(task);
+    case "manual_publish": return startManualPublication(task);
     case "resolve": return openVerification(task);
     case "recheck": return requestManualCheck(task);
     case "retry": return retryExecution(task);
@@ -774,6 +780,7 @@ async function startExecution(row) {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
+    if (automaticScheduleReason(task)) throw new Error(automaticScheduleReason(task));
     if (!taskCan(task, "start", startable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
     if (!(await feedback.confirmWarning({title:"确认执行发布",message:`将使用账号「${task.resources.account_name}」自动发布此任务。请确认文案、封面和声明；执行后不能再编辑。`,confirmText:"确认执行"}))) return;
     await client.start(task.id, {expected_revision: task.revision});
@@ -785,6 +792,36 @@ async function startExecution(row) {
     await load();
     error.value = message;
   } finally { busy.value = false; }
+}
+async function startManualPublication(row) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    const [task, user] = await Promise.all([client.get(row.id), publicationUser()]);
+    if (disposed) return;
+    requireOwner(task);
+    if (task.revision !== row.revision || !taskCan(task, "manual_publish", false)) {
+      throw new Error("任务内容或状态已变化，请刷新后核对");
+    }
+    if (!(await feedback.confirmWarning({
+      title: "手动发布",
+      message: "桌面端将打开对应账号的浏览器窗口并上传、填表。请在平台窗口核对内容后手动提交，再回到任务补录结果。",
+      confirmText: "手动发布",
+    }))) return;
+    if (disposed) return;
+    await prepareManualPublication({ task, userId: String(user.id) });
+    if (disposed) return;
+    await refreshActionResult();
+    feedback.toast.success("已请求准备手动发布，请留意平台窗口和任务进度");
+  } catch (e) {
+    if (!disposed) {
+      await refreshActionResult();
+      error.value = e.message || "无法准备手动发布，请核对当前任务状态";
+    }
+  } finally {
+    busy.value = false;
+  }
 }
 async function openHumanScene(row) {
   if (busy.value) return;
@@ -864,6 +901,7 @@ async function retryExecution(row) {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
+    if (automaticScheduleReason(task)) throw new Error(automaticScheduleReason(task));
     if (!taskCan(task, "retry", retryable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
     if (!(await feedback.confirmWarning({title:"重试任务",message:"确认原尝试无可发布稿件、执行现场已结束。将复查原账号、成片、封面与内容，沿用本任务重新执行；历史尝试与占用保留。",confirmText:"确认重试"}))) return;
     await client.retry(task.id, {expected_revision: task.revision});
@@ -911,7 +949,7 @@ async function edit(row) {
       composite_output_id: v.composite_output_id,
       content: { ...v.content },
     };
-    schedule.value = publicationScheduleInput(v.not_before);
+    schedule.value = publicationScheduleInput(v.scheduled_publish_at);
     baseline.value = JSON.stringify({
       form: form.value,
       schedule: schedule.value,
@@ -1109,16 +1147,16 @@ async function submit() {
         return;
       }
     }
-    const not_before = publicationScheduleUTC(schedule.value);
+    const scheduled_publish_at = publicationScheduleUTC(schedule.value);
     const payload =
       pendingRequest.value ||
       (editing.value
         ? {
             expected_revision: editing.value.revision,
             content: publicationContentInput(form.value.platform,form.value.content),
-            ...(editing.value.status !== PublicationStatus.Failed && { not_before }),
+            ...(editing.value.status !== PublicationStatus.Failed && { scheduled_publish_at }),
           }
-        : { ...form.value, content: publicationContentInput(form.value.platform,form.value.content), not_before });
+        : { ...form.value, content: publicationContentInput(form.value.platform,form.value.content), scheduled_publish_at });
     pendingRequest.value = payload;
     if (!editing.value) await draftClient.save(draftPayload());
     sent = true;
@@ -1203,7 +1241,11 @@ async function back() {
 onBeforeRouteLeave(async () => !busy.value && (view.value !== "form" || (await canLeave())));
 const isExecuting = task => manualCheckRunning(task) || [PublicationStatus.Queued, PublicationStatus.Running].includes(task?.status);
 const observedTasks = computed(() => view.value === "list" ? rows.value : view.value === "detail" && detail.value ? [detail.value] : []);
-const needsExecutionRefresh = computed(() => observedTasks.value.some(task => isExecuting(task) || [PublicationStatus.AwaitingHuman,PublicationStatus.Reviewing].includes(task.status)));
+const needsExecutionRefresh = computed(() => observedTasks.value.some(task =>
+  isExecuting(task) ||
+  [PublicationStatus.AwaitingHuman, PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task.status) ||
+  (pendingManualResult(task) && !taskCan(task, "resolve", false)),
+));
 const executionRefreshInterval = computed(() => !needsExecutionRefresh.value ? 0 : observedTasks.value.some(isExecuting) ? 5000 : 30000);
 let executionTimer = null, disposed = false;
 async function refreshExecution({ manual = false } = {}) {
@@ -1521,7 +1563,7 @@ onMounted(async () => {
           <h3><span>03</span>发布设置</h3>
           <div class="quick-resource-grid two">
             <label>发布方式<t-input value="自动发布" disabled /></label>
-            <label><span class="quick-field-heading">最早执行时间<ResourceFieldHelp label="最早执行时间" content="留空表示确认执行后尽快发布；指定时间为最早开始执行时间。创建任务后仍需单独确认执行。" /></span><ResourceDateTime v-model:value="schedule" aria-label="最早执行时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
+            <label><span class="quick-field-heading">预约公开时间<ResourceFieldHelp label="预约公开时间" content="确认执行后即开始上传。留空时按平台流程尽快公开，填写时间时由平台按北京时间预约公开。" /></span><ResourceDateTime v-model:value="schedule" aria-label="预约公开时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
           </div>
           <t-checkbox v-model="form.content.confirmed" :disabled="frozen" :aria-describedby="validationField === 'confirmation' && formError ? 'publication-confirmation-error' : undefined" @change="formError = ''"
             >已核对当前文案、封面和声明，确认内容可用</t-checkbox
@@ -1590,7 +1632,8 @@ onMounted(async () => {
       <ResourceCard class="detail-card"><ResourceSection title="发布设置">
         <ResourceDescriptions>
           <t-descriptions-item label="发布方式">自动发布</t-descriptions-item>
-          <t-descriptions-item label="最早执行时间">{{ detail.not_before ? formatDateTime(detail.not_before) : detail.authorized_at ? "立即" : "立即（需单独确认执行）" }}</t-descriptions-item>
+          <t-descriptions-item label="预约公开时间">{{ detail.scheduled_publish_at ? formatDateTime(detail.scheduled_publish_at) : "立即公开" }}</t-descriptions-item>
+          <t-descriptions-item v-if="detail.not_before" label="最早执行时间">{{ formatDateTime(detail.not_before) }}</t-descriptions-item>
           <t-descriptions-item label="创建时间">{{ formatDateTime(detail.created_at) }}</t-descriptions-item>
           <t-descriptions-item label="修订">{{ detail.revision }}</t-descriptions-item>
         </ResourceDescriptions>
@@ -1600,7 +1643,7 @@ onMounted(async () => {
           <div><dt>当前阶段</dt><dd>{{ publicationProgress.label }}</dd></div>
           <div v-if="publicationProgress.at"><dt>{{ publicationProgress.timeLabel }}</dt><dd>{{ formatDateTime(publicationProgress.at) }}</dd></div>
         </dl>
-        <FeedbackAlert v-if="detail.execution_block?.message" theme="info" :message="detail.execution_block.message" />
+        <FeedbackAlert v-if="automaticScheduleReason(detail) || detail.execution_block?.message" theme="info" :message="automaticScheduleReason(detail) || detail.execution_block.message" />
         <FeedbackAlert v-if="executionHistoryError" theme="warning" :message="'执行记录更新失败：' + executionHistoryError" />
         <PublishingExecutionHistory v-if="!executionHistoryError || attempts.length" :task="detail" :attempts="attempts" />
       </ResourceSection></ResourceCard>

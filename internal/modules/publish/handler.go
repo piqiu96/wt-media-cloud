@@ -51,6 +51,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.POST("/api/v1/cloud-agent/publication-task/:id/check", localagent.RequireAgent(localagent.ReportSafeMode), ObservePublication)
 	h.POST("/api/v1/cloud-agent/publication-task/:id/check/progress", localagent.RequireAgent(localagent.StrictMode), ReportCheckProgress)
 	h.POST("/api/v1/cloud-agent/publication-task/claim", localagent.RequireAgent(localagent.StrictMode), Claim)
+	h.POST("/api/v1/cloud-agent/publication-task/:id/manual-claim", localagent.RequireAgent(localagent.StrictMode), ManualClaim)
 	h.POST("/api/v1/cloud-agent/publication-task/:id/report", localagent.RequireAgent(localagent.ReportSafeMode), Report)
 	h.POST("/api/v1/cloud-agent/publication-task/:id/complete", localagent.RequireAgent(localagent.ReportSafeMode), Complete)
 }

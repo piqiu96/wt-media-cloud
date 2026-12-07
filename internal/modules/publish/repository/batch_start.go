@@ -199,7 +199,8 @@ func (s ExecutionStore) startBatchTx(tx *gorm.DB, v model.Batch, actor int64, in
 			task := prepared[i]
 			if task.RowKey == nil || *task.RowKey != row.RowKey || task.TeamID != v.TeamID || task.OperatorID != actor || task.Platform != v.Platform ||
 				task.CategoryID != row.CategoryID || task.MediaAccountID != row.MediaAccountID || task.CompositeOutputID != row.CompositeOutputID ||
-				!reflect.DeepEqual(task.Content, row.Content) || !equalSchedule(task.NotBefore, row.NotBefore) {
+				!reflect.DeepEqual(task.Content, row.Content) || !equalSchedule(task.NotBefore, row.NotBefore) ||
+				!equalSchedule(task.ScheduledPublishAt, row.ScheduledPublishAt) {
 				return BatchConflict(v, ErrConflict)
 			}
 			hold = append(hold, taskCoverIDs(task)...)

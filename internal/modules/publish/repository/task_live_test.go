@@ -30,12 +30,13 @@ func isolated(t *testing.T) *gorm.DB {
 	applyFileMigration(t, db, "20261125_118_publication_plan.sql")
 	applyFileMigration(t, db, "20261130_127_publication_window_free_checks.sql")
 	applyFileMigration(t, db, "20261208_128_publication_batch_reservation.sql")
+	applyFileMigration(t, db, "20261208_132_publication_manual_claim.sql")
 	return db
 }
 
 func isolatedBeforeBatchExecution(t *testing.T) *gorm.DB {
 	db := isolatedDB(t, true)
-	for _, name := range []string{"20261118_103_operations_file_delete_state.sql", "20261119_106_operations_file_deleted_at.sql", "20261119_107_publication_attempt_revision.sql", "20261120_108_publication_task_profile_reference.sql", "20261120_109_publication_attempt_admission.sql", "20261121_112_public_work.sql", "20261121_113_publication_human.sql", "20261121_114_publication_observation.sql", "20261122_115_publication_check_policy.sql", "20261125_116_publication_batch.sql", "20261127_119_work_metrics.sql", "20261128_121_publication_check_recovery.sql", "20261129_122_file_locations.sql", "20261129_123_video_library.sql", "20261129_124_publication_cover_slot.sql", "20261129_125_publication_cover_retention.sql", "20261129_126_work_platform_cover.sql"} {
+	for _, name := range []string{"20261118_103_operations_file_delete_state.sql", "20261119_106_operations_file_deleted_at.sql", "20261119_107_publication_attempt_revision.sql", "20261120_108_publication_task_profile_reference.sql", "20261120_109_publication_attempt_admission.sql", "20261121_112_public_work.sql", "20261121_113_publication_human.sql", "20261121_114_publication_observation.sql", "20261122_115_publication_check_policy.sql", "20261125_116_publication_batch.sql", "20261127_119_work_metrics.sql", "20261128_121_publication_check_recovery.sql", "20261129_122_file_locations.sql", "20261129_123_video_library.sql", "20261129_124_publication_cover_slot.sql", "20261129_125_publication_cover_retention.sql", "20261129_126_work_platform_cover.sql", "20261208_133_work_metrics_decay.sql"} {
 		applyFileMigration(t, db, name)
 	}
 	return db
@@ -139,6 +140,7 @@ func isolatedDB(t *testing.T, fixtures bool) *gorm.DB {
 	if _, err = migration.Apply(context.Background(), db, []migration.Migration{{Version: "verification_note", Name: "verification_note", SQL: string(body)}}); err != nil {
 		t.Fatal(err)
 	}
+	applyFileMigration(t, db, "20261208_131_publication_scheduled_publish.sql")
 	exec("INSERT INTO media_accounts(id) VALUES(12)")
 	exec("INSERT INTO composite_outputs(id) VALUES(42),(43),(44)")
 	for id := 1; id <= 3; id++ {

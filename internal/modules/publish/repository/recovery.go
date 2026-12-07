@@ -34,8 +34,8 @@ func attemptDisposition(a model.Attempt, requireClosed bool) model.Status {
 	if r.Status == model.StatusFailed && ev.SceneClosed && ev.NotSubmitted && a.SubmitStartedAt == nil {
 		return model.StatusFailed
 	}
-	if r.Status == model.StatusReviewing && a.SubmitStartedAt != nil && r.PlatformWorkID != "" && ev.ReceiptID == r.PlatformWorkID {
-		return model.StatusReviewing
+	if r.Status.AwaitingPublicVerification() && a.SubmitStartedAt != nil && r.PlatformWorkID != "" && ev.ReceiptID == r.PlatformWorkID {
+		return r.Status
 	}
 	return ""
 }
@@ -73,22 +73,29 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 		if e != nil {
 			return e
 		}
-		if !sameCandidate(v, candidate) || v.Revision != in.ExpectedRevision || (v.Status != model.StatusUncertain && v.Status != model.StatusReviewing) || v.CurrentAttemptID == nil || *v.CurrentAttemptID != in.AttemptID {
+		if !sameCandidate(v, candidate) || v.Revision != in.ExpectedRevision || (v.Status != model.StatusUncertain && !v.Status.AwaitingPublicVerification()) || v.CurrentAttemptID == nil || *v.CurrentAttemptID != in.AttemptID {
 			return &ConflictError{TaskID: v.ID, Revision: v.Revision}
 		}
 		var a model.Attempt
 		if e := tx.First(&a, in.AttemptID).Error; e != nil {
 			return e
 		}
-		if actor != v.OperatorID && (v.Status != model.StatusReviewing || in.Conclusion != model.StatusPublished) {
+		if actor != v.OperatorID && (!v.Status.AwaitingPublicVerification() || in.Conclusion != model.StatusPublished) {
 			return ErrNotFound
+		}
+		if v.Status == model.StatusScheduled && in.Conclusion != model.StatusPublished {
+			return ErrConflict
 		}
 		original := a
 		original.ResolvedAt = nil
 		original.ResolutionNote = nil
-		originalReviewing := safeDisposition(original) == model.StatusReviewing
+		originalReviewing := safeDisposition(original) == model.StatusReviewing ||
+			!a.Input.AutomaticallySubmits() && a.SceneClosedAt != nil && safeDisposition(a) == model.StatusReviewing
 		manualUnknown := v.LatestManualVerification != nil && v.LatestManualVerification.AttemptID == a.ID && v.LatestManualVerification.Conclusion == model.StatusUncertain
-		if a.PublicationID != v.ID || a.ExecutorUserID != v.OperatorID || in.Evidence.PlatformUID != a.Input.PlatformUID || a.Input.PlatformUID != v.PlatformAccountUID || (v.Status == model.StatusUncertain && !originalReviewing && !manualUnknown && (a.ResolvedAt != nil || a.Status != model.AttemptStatusInterrupted)) || (v.Status == model.StatusReviewing && safeDisposition(a) != model.StatusReviewing) {
+		if a.PublicationID != v.ID || a.ExecutorUserID != v.OperatorID || in.Evidence.PlatformUID != a.Input.PlatformUID || a.Input.PlatformUID != v.PlatformAccountUID || (v.Status == model.StatusUncertain && !originalReviewing && !manualUnknown && (a.ResolvedAt != nil || a.Status != model.AttemptStatusInterrupted)) || (v.Status.AwaitingPublicVerification() && safeDisposition(a) != v.Status) {
+			return ErrConflict
+		}
+		if !a.Input.AutomaticallySubmits() && in.Conclusion != model.StatusUncertain && a.SceneClosedAt == nil {
 			return ErrConflict
 		}
 		if !in.ValidFor(v.Platform) || in.Conclusion == model.StatusPublished && a.Input.PublicationPlatform() == "bilibili" && (a.Input.Content.Bilibili == nil || a.Input.Content.Bilibili.Visibility != "public") {
@@ -125,11 +132,15 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 				updates["accepted_at"] = now
 			}
 		}
+		if !a.Input.AutomaticallySubmits() && v.Status == model.StatusUncertain && in.Conclusion == model.StatusReviewing {
+			updates["next_check_at"] = now
+			updates["check_stopped_at"] = nil
+		}
 		// Once the original automatic-check lifetime has expired, an explicit
 		// manual reviewing result owns that cutoff. Stop automatic checking in
 		// this same transaction so a later mechanical sweep cannot fabricate a
 		// newer unresolved observation and invalidate the manual evidence.
-		if in.Conclusion == model.StatusReviewing && v.AcceptedAt != nil && !now.Before(v.AcceptedAt.Add(publicCheckLifetime)) {
+		if in.Conclusion == model.StatusReviewing && v.AcceptedAt != nil && !now.Before(v.AcceptedAt.Add(model.PublicCheckLifetime)) {
 			updates["check_stopped_at"] = now
 			updates["next_check_at"] = nil
 			updates["last_check_message"] = in.Evidence.Reason

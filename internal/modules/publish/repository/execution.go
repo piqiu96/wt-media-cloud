@@ -8,6 +8,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"slices"
 	"strings"
 	"time"
 )
@@ -36,7 +37,12 @@ func (s ExecutionStore) readInput(tx *gorm.DB, v model.Task) (model.ExecutionInp
 	if s.ReadInput == nil {
 		return model.ExecutionInput{}, errors.New("publication input reader is unavailable")
 	}
-	return s.ReadInput(tx, v)
+	in, err := s.ReadInput(tx, v)
+	if v.ScheduledPublishAt != nil {
+		at := v.ScheduledPublishAt.UTC()
+		in.ScheduledPublishAt = &at
+	}
+	return in, err
 }
 
 func currentTransaction(db *gorm.DB, work func(*gorm.DB) error) error {
@@ -126,6 +132,21 @@ func (s ExecutionStore) prior(user int64, key string) (*model.Claim, error) {
 	}
 	return &model.Claim{Task: v, Attempt: a, Replayed: true, ExecutionGroupNo: a.ExecutionGroupNo}, nil
 }
+
+func (s ExecutionStore) automaticPrior(user int64, key string, scheduledPlatforms []string) (*model.Claim, error) {
+	claim, err := s.prior(user, key)
+	if err != nil || claim == nil {
+		return claim, err
+	}
+	if !claim.Attempt.Input.AutomaticallySubmits() {
+		return nil, ErrConflict
+	}
+	if claim.Attempt.Input.ScheduledPublishAt != nil && !slices.Contains(scheduledPlatforms, claim.Attempt.Input.PublicationPlatform()) {
+		return nil, ErrAgentUpgrade
+	}
+	return claim, nil
+}
+
 func (s ExecutionStore) Claim(user int64, key string, now time.Time) (*model.Claim, error) {
 	if s.RequireAdmission {
 		return s.ClaimWithCapacity(user, key, model.ExecutionCapacity{}, now)
@@ -138,11 +159,15 @@ func (s ExecutionStore) ClaimWithCapacity(user int64, key string, agent model.Ex
 }
 
 func (s ExecutionStore) ClaimWithPlatforms(user int64, key string, agent model.ExecutionCapacity, platforms []string, now time.Time) (*model.Claim, error) {
+	return s.ClaimWithCapabilities(user, key, agent, platforms, nil, now)
+}
+
+func (s ExecutionStore) ClaimWithCapabilities(user int64, key string, agent model.ExecutionCapacity, platforms []string, scheduledPlatforms []string, now time.Time) (*model.Claim, error) {
 	supported, valid := model.SupportedPublicationPlatforms(platforms)
 	if !valid {
 		return nil, ErrConflict
 	}
-	if prior, e := s.prior(user, key); e != nil || prior != nil {
+	if prior, e := s.automaticPrior(user, key, scheduledPlatforms); e != nil || prior != nil {
 		return prior, e
 	}
 	if !agent.Valid() {
@@ -152,16 +177,18 @@ func (s ExecutionStore) ClaimWithPlatforms(user int64, key string, agent model.E
 		return nil, e
 	}
 	cap := s.localCapacity(agent)
-	if e := s.prepareBatchGroups(user, cap, supported, now); e != nil {
+	if e := s.prepareBatchGroups(user, cap, supported, scheduledPlatforms, now); e != nil {
 		return nil, e
 	}
 	var after uint64
 	for {
 		var candidates []model.Task
-		if e := s.DB.Where(`operator_id=? AND status=? AND authorized_at IS NOT NULL AND cancel_requested_at IS NULL AND (not_before IS NULL OR not_before<=?)
+		query := s.DB.Where(`operator_id=? AND status=? AND authorized_at IS NOT NULL AND cancel_requested_at IS NULL AND (not_before IS NULL OR not_before<=?)
   AND (batch_id IS NULL OR EXISTS (SELECT 1 FROM publication_batch b WHERE b.id=publication_task.batch_id AND b.execution_status='running'
    AND b.stopped_at IS NULL AND b.group_ended_at IS NULL AND b.execution_group_no=publication_task.execution_group_no))`,
-			user, model.StatusQueued, now).Where("platform IN ?", supported).Where("id>?", after).Order("id").Limit(100).Find(&candidates).Error; e != nil {
+			user, model.StatusQueued, now).Where("platform IN ?", supported).Where("id>?", after)
+		query = query.Where("(scheduled_publish_at IS NULL OR platform IN ?)", scheduledPlatforms)
+		if e := query.Order("id").Limit(100).Find(&candidates).Error; e != nil {
 			return nil, e
 		}
 		for _, candidate := range candidates {
@@ -214,7 +241,8 @@ func (s ExecutionStore) ClaimWithPlatforms(user int64, key string, agent model.E
 					return e
 				}
 				if !sameCandidate(candidate, v) || v.OperatorID != user || v.Status != model.StatusQueued || v.AuthorizedAt == nil ||
-					v.CurrentAttemptID != nil || v.CancelRequestedAt != nil || v.NotBefore != nil && v.NotBefore.After(now) || !canDispatch(parent, v) {
+					v.CurrentAttemptID != nil || v.CancelRequestedAt != nil || v.NotBefore != nil && v.NotBefore.After(now) ||
+					v.ScheduledPublishAt != nil && !slices.Contains(scheduledPlatforms, v.Platform) || !equalSchedule(v.ScheduledPublishAt, input.ScheduledPublishAt) || !canDispatch(parent, v) {
 					return ErrConflict
 				}
 				a := model.Attempt{AdmissionSlot: use.WindowSlot, AutomaticSlot: &slot, AdmissionV2: true, ExecutionGroupNo: v.ExecutionGroupNo,
@@ -243,7 +271,7 @@ func (s ExecutionStore) ClaimWithPlatforms(user int64, key string, agent model.E
 			}
 			var duplicate *driver.MySQLError
 			if errors.As(e, &duplicate) && duplicate.Number == 1062 {
-				if prior, err := s.prior(user, key); err != nil || prior != nil {
+				if prior, err := s.automaticPrior(user, key, scheduledPlatforms); err != nil || prior != nil {
 					return prior, err
 				}
 				continue
@@ -251,7 +279,7 @@ func (s ExecutionStore) ClaimWithPlatforms(user int64, key string, agent model.E
 			if errors.Is(e, errOwnerCapacityFull) {
 				// Another claimant may have committed this request key while this
 				// transaction was waiting; return its immutable original attempt.
-				return s.prior(user, key)
+				return s.automaticPrior(user, key, scheduledPlatforms)
 			}
 			if errors.Is(e, ErrConflict) || errors.Is(e, ErrNotFound) || errors.Is(e, ErrProfileUse) || errors.Is(e, ErrCapacityWait) || errors.Is(e, ErrParentBlocked) {
 				continue
@@ -259,7 +287,7 @@ func (s ExecutionStore) ClaimWithPlatforms(user int64, key string, agent model.E
 			return nil, e
 		}
 		if len(candidates) < 100 {
-			return s.prior(user, key)
+			return s.automaticPrior(user, key, scheduledPlatforms)
 		}
 		// A Profile/input conflict does not change the queued row. Continue past
 		// this page so old blocked tasks cannot hide later independent work.
@@ -347,7 +375,7 @@ func ProfileReferenced(db *gorm.DB, profile string) (bool, error) {
 // ProfileExecutionBusy observes occupancy; unique constraints enforce admission.
 func ProfileExecutionBusy(tx *gorm.DB, profile string) error {
 	var n int64
-	if e := tx.Model(&model.Attempt{}).Where("browser_profile_id=? AND (status IN ? OR (status=? AND resolved_at IS NULL))", profile, []model.AttemptStatus{model.AttemptStatusRunning, model.AttemptStatusAwaitingHuman}, model.AttemptStatusInterrupted).Count(&n).Error; e != nil {
+	if e := tx.Model(&model.Attempt{}).Where("active_profile_id=?", profile).Count(&n).Error; e != nil {
 		return e
 	}
 	if n > 0 {

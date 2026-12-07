@@ -15,13 +15,14 @@ type BatchPair struct {
 
 type BatchCandidate struct {
 	BatchPair
-	RowKey         string            `json:"row_key"`
-	InputRevision  string            `json:"input_revision"`
-	FieldRevisions map[string]string `json:"field_revisions"`
-	Order          int               `json:"order"`
-	Content        Content           `json:"content"`
-	CoverTitle     string            `json:"cover_title,omitempty"`
-	NotBefore      *time.Time        `json:"not_before"`
+	RowKey             string            `json:"row_key"`
+	InputRevision      string            `json:"input_revision"`
+	FieldRevisions     map[string]string `json:"field_revisions"`
+	Order              int               `json:"order"`
+	Content            Content           `json:"content"`
+	CoverTitle         string            `json:"cover_title,omitempty"`
+	ScheduledPublishAt *time.Time        `json:"scheduled_publish_at,omitempty"`
+	NotBefore          *time.Time        `json:"not_before"`
 }
 
 type BatchAccountLimit struct {
@@ -37,7 +38,7 @@ type BatchAllocation struct {
 
 type BatchConfig struct {
 	BatchAllocation
-	Candidates []BatchCandidate `json:"candidates"`
+	Candidates   []BatchCandidate   `json:"candidates"`
 	PlanSchedule *PlanBatchSchedule `json:"plan_schedule,omitempty"`
 }
 

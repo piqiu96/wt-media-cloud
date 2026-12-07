@@ -186,6 +186,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		updates := map[string]any{"content_json": mustJSON(v.Content), "resource_snapshot_json": string(v.ResourceSnapshot), "cover_file_id": v.CoverFileID, "updated_at": time.Now().UTC()}
 		if old.Status == model.StatusPending {
 			updates["not_before"] = v.NotBefore
+			updates["scheduled_publish_at"] = v.ScheduledPublishAt
 		}
 		if err := updateTask(tx, old, updates); err != nil {
 			return err
@@ -311,7 +312,10 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 	for i := range tasks {
 		v := &tasks[i]
 		v.VerificationRequired = v.VerificationRequiredAt(now)
-		if failedEditCandidate(*v) {
+		if manualClaimStatus(v.Status) && v.CurrentAttemptID == nil {
+			v.ManualPublishReady = manualClaimTaskReady(*v, now)
+		}
+		if v.CurrentAttemptID != nil && (manualClaimStatus(v.Status) || v.Status == model.StatusUncertain) {
 			id := *v.CurrentAttemptID
 			ids = append(ids, id)
 			byAttempt[id] = v
@@ -321,14 +325,24 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 		return nil
 	}
 	var attempts []model.Attempt
-	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
+	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note", "scene_closed_at").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
 		return err
 	}
 	for _, attempt := range attempts {
 		v := byAttempt[attempt.ID]
-		v.CanEditFailed = safeFailedEditAttempt(*v, attempt)
+		safelyFailed := safeFailedEditAttempt(*v, attempt)
+		v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
+		v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
+		if v.Status == model.StatusUncertain && attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
+			v.ManualAttempt = !attempt.Input.AutomaticallySubmits()
+			v.ManualResolveReady = v.ManualAttempt && attempt.SceneClosedAt != nil && attempt.Status == model.AttemptStatusInterrupted
+		}
 	}
 	return nil
+}
+
+func manualClaimTaskReady(task model.Task, now time.Time) bool {
+	return manualClaimStatus(task.Status) && task.CancelRequestedAt == nil && (task.NotBefore == nil || !task.NotBefore.After(now))
 }
 
 func audit(tx *gorm.DB, actor int64, task uint64, action string, revision uint64) error {

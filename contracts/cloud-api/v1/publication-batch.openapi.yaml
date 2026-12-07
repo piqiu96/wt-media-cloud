@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Batch
-  version: 2026.12.08.1
+  version: 2026.12.08.2
   description: Session API for independently configured and started batches. Saving a draft reserves its outputs. Starting atomically replaces the batch reservations with formal task occupancy. Deleting an unstarted batch releases its reservations and preserves its history. Only the owning operator can execute a batch.
 security: [{sessionCookie: []}]
 paths:
@@ -491,7 +491,8 @@ components:
         composite_output_id: {$ref: '#/components/schemas/ID'}
         order: {type: integer, minimum: 0, maximum: 9007199254740991}
         cover_title: {type: string, maxLength: 2000}
-        not_before: {type: [string, 'null'], format: date-time}
+        not_before: {type: [string, 'null'], format: date-time, description: Earliest local execution.}
+        scheduled_publish_at: {type: [string, 'null'], format: date-time, description: Whole-minute platform appointment time. Null selects immediate publishing upon local submission.}
         content:
           type: object
           additionalProperties: false
@@ -860,18 +861,18 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Null until first start. Thereafter calculated from the frozen target and number of formal tasks.
-        published_count: {type: integer, minimum: 0, description: Distinct formal tasks with verified public work, excluding reviewing and attempts.}
+        published_count: {type: integer, minimum: 0, description: Distinct formal tasks with verified public work, Reviewing and scheduled tasks contribute after verified public work is linked.}
         target_shortfall: {type: integer, minimum: 0, description: The fixed target less the verified public count, floored at zero.}
         verification_required_count:
           type: integer
           minimum: 0
           readOnly: true
-          description: Count only reviewing tasks whose original facts require manual verification at the captured projection time. Normal reviewing and freshly valid manual reviewing count zero; uncertain stays in its own task_counts state and is never counted twice here. This projection does not change task states or the batch ExceptionLimit.
+          description: Count reviewing and scheduled tasks whose original facts require manual verification at the captured projection time. Normal reviewing and freshly valid manual reviewing count zero; uncertain stays in its own task_counts state and is never counted twice here. This projection does not change task states or the batch ExceptionLimit.
         task_counts:
           type: object
           propertyNames: {$ref: 'publication.openapi.yaml#/components/schemas/TaskStatus'}
           additionalProperties: {type: integer, minimum: 0}
-          description: Omitted task states have a count of zero.
+          description: Omitted task states have a count of zero. Scheduled counts platform appointments that have settled local execution and are awaiting public verification.
     BatchControlResult:
       type: object
       required: [batch_id, revision, execution_status, execution]

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"gorm.io/gorm"
-	"reflect"
 	"time"
 )
 
@@ -163,7 +162,7 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			if err != nil && !errors.Is(err, ErrInputChanged) {
 				return err
 			}
-			if errors.Is(err, ErrInputChanged) || !reflect.DeepEqual(input, a.Input) || (a.ErrorCode != nil && *a.ErrorCode == model.ExecutionInputChanged) {
+			if errors.Is(err, ErrInputChanged) || !sameExecutionInput(input, a.Input) || (a.ErrorCode != nil && *a.ErrorCode == model.ExecutionInputChanged) {
 				reason := model.ExecutionInputChanged
 				// Preserve the stage and submission barrier. Only the executor
 				// can prove no submission and a safely closed browser scene.
@@ -238,7 +237,8 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			}
 		}
 		out = parentFeedback(v, a, parent)
-		out.AllowSubmit = allowed
+		out.AllowSubmit = allowed && a.Input.AutomaticallySubmits()
+		out.AllowManualHandoff = allowed && !a.Input.AutomaticallySubmits()
 		return advanceBatch(tx, parent, now)
 	})
 	return out, e
@@ -265,12 +265,29 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		if e != nil {
 			return e
 		}
+		manual := !a.Input.AutomaticallySubmits()
+		manualClose := manual && result.Status == model.StatusUncertain && r.SceneClosed
+		if manual && !validManualResult(a, result, r.SceneClosed) {
+			return ErrConflict
+		}
 		if a.ResultHash != nil {
 			if *a.ResultHash != r.ResultHash || a.ReportSeq != r.Seq {
 				return ErrConflict
 			}
+			if manualClose {
+				if a.SceneClosedAt == nil {
+					if e = updateAttempt(tx, a, map[string]any{"scene_closed_at": now}); e != nil {
+						return e
+					}
+				}
+				if e = releasePublishUse(tx, a.ID, now); e != nil {
+					return e
+				}
+				out = parentFeedback(v, a, parent)
+				return nil
+			}
 			if r.SceneClosed {
-				if result.Status != model.StatusReviewing {
+				if !result.Status.AwaitingPublicVerification() {
 					return ErrConflict
 				}
 				if e = closeAcceptedScene(tx, a.ID, now); e != nil {
@@ -284,12 +301,16 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 			return ErrConflict
 		}
 		status := result.Status
-		if r.SceneClosed && status != model.StatusReviewing {
+		if r.SceneClosed && !manualClose && !status.AwaitingPublicVerification() {
 			return ErrConflict
 		}
 		attemptStatus := model.AttemptStatusCompleted
 		switch status {
-		case model.StatusReviewing:
+		case model.StatusReviewing, model.StatusScheduled:
+			scheduled := a.Input.ScheduledPublishAt != nil
+			if (status == model.StatusScheduled) != scheduled || scheduled && result.Evidence.NotSubmitted {
+				return ErrConflict
+			}
 			ev := result.Evidence
 			if a.SubmitStartedAt == nil || result.PlatformWorkID == "" || ev.ReceiptID != result.PlatformWorkID || ev.PlatformUID != a.Input.PlatformUID || ev.BitProfileID != a.Input.BitProfileID || ev.VideoSHA256 != a.Input.VideoSHA256 || ev.CoverSHA256 != a.Input.CoverSHA256 || ev.PortraitCoverSHA256 != a.Input.PortraitCoverSHA256 || ev.SpaceCoverSHA256 != a.Input.SpaceCoverSHA256 {
 				return ErrConflict
@@ -308,7 +329,13 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		// links may later be corrected by an explicit verification.
 		evidence := r.Result
 		updates := map[string]any{"status": attemptStatus, "stage": model.AttemptStageFinished, "report_seq": r.Seq, "heartbeat_at": now, "finished_at": now, "result_status": status, "result_hash": r.ResultHash, "evidence_json": string(evidence), "error_code": optional(result.ErrorCode), "error_message": optional(result.ErrorMessage)}
+		if manualClose {
+			updates["scene_closed_at"] = now
+		}
 		taskUpdates := map[string]any{"status": status, "updated_at": now, "platform_submission_id": optional(result.PlatformWorkID), "target_url": optional(result.WorkURL), "failure_code": optional(result.ErrorCode), "failure_message": optional(result.ErrorMessage)}
+		if manual && status == model.StatusUncertain && a.SubmitStartedAt != nil {
+			taskUpdates["failure_code"] = model.ManualSubmissionPending
+		}
 		taskStatus := status
 		if status == model.StatusFailed && v.CancelRequestedAt != nil {
 			// The failed branch above has verified the original, closed,
@@ -318,9 +345,13 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 			taskUpdates["failure_code"] = nil
 			taskUpdates["failure_message"] = nil
 		}
-		if status == model.StatusReviewing {
+		if status.AwaitingPublicVerification() {
 			taskUpdates["accepted_at"] = now
-			taskUpdates["next_check_at"] = now
+			if status == model.StatusReviewing {
+				taskUpdates["next_check_at"] = now
+			} else {
+				taskUpdates["next_check_at"] = nil
+			}
 		}
 		if e := updateTask(tx, v, taskUpdates); e != nil {
 			return e
@@ -331,11 +362,11 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		if e := audit(tx, user, v.ID, "publication.result", v.Revision+1); e != nil {
 			return e
 		}
-		if status == model.StatusReviewing && r.SceneClosed {
+		if status.AwaitingPublicVerification() && (r.SceneClosed || result.Evidence.SceneClosed) {
 			if e = closeAcceptedScene(tx, a.ID, now); e != nil {
 				return e
 			}
-		} else if attemptStatus == model.AttemptStatusCompleted && result.Evidence.SceneClosed {
+		} else if manualClose || attemptStatus == model.AttemptStatusCompleted && result.Evidence.SceneClosed {
 			if e = releasePublishUse(tx, a.ID, now); e != nil {
 				return e
 			}
@@ -349,6 +380,23 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		return advanceBatch(tx, parent, now)
 	})
 	return out, e
+}
+
+func validManualResult(a model.Attempt, result model.ExecutionResult, closeAck bool) bool {
+	if result.Status == model.StatusFailed {
+		return !closeAck
+	}
+	ev := result.Evidence
+	if result.Status != model.StatusUncertain || result.PlatformWorkID != "" || result.WorkURL != "" || ev.ReceiptID != "" ||
+		ev.SceneClosed || ev.NotSubmitted {
+		return false
+	}
+	if a.SubmitStartedAt == nil && !closeAck {
+		return true
+	}
+	return verified(a, model.ExecutionReport{PlatformUID: ev.PlatformUID, BitProfileID: ev.BitProfileID,
+		VideoSHA256: ev.VideoSHA256, CoverSHA256: ev.CoverSHA256, PortraitCoverSHA256: ev.PortraitCoverSHA256,
+		SpaceCoverSHA256: ev.SpaceCoverSHA256})
 }
 
 // The original receipt packet remains immutable. This later acknowledgement

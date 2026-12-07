@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"reflect"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
@@ -30,7 +29,7 @@ func (s ExecutionStore) humanScene(tx *gorm.DB, candidate model.Task, user int64
 	if err != nil {
 		return v, a, err
 	}
-	if !reflect.DeepEqual(input, a.Input) {
+	if !sameExecutionInput(input, a.Input) {
 		return v, a, ErrInputChanged
 	}
 	return v, a, nil

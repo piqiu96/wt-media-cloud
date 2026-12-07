@@ -44,6 +44,7 @@ const checkedCounts = computed(() => [
         <t-descriptions-item label="异常任务上限">{{batch.execution_setting.exception_task_limit}}</t-descriptions-item>
         <t-descriptions-item label="正式发布任务">{{ counts.created }} 条</t-descriptions-item>
         <t-descriptions-item v-if="counts.creationShortfall != null" label="创建缺口">{{ counts.creationShortfall }} 条</t-descriptions-item>
+        <t-descriptions-item label="已定时待公开">{{ batch.execution?.task_counts?.scheduled ?? 0 }} 条</t-descriptions-item>
         <t-descriptions-item label="待平台公开">{{ counts.reviewing }} 条</t-descriptions-item>
         <t-descriptions-item v-if="execution.ended_at" label="结束时间">{{ formatPublicationTime(execution.ended_at) }}</t-descriptions-item>
       </ResourceDescriptions>

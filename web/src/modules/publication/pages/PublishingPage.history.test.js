@@ -11,8 +11,9 @@ const services = vi.hoisted(() => ({
   compose: { getComposeOutput: vi.fn() },
   accounts: { get: vi.fn() },
   human: vi.fn(),
+  manual: vi.fn(),
 }));
-vi.mock('../../../shared/api/publicationRun.js',()=>({handlePublicationHuman:services.human,nativePublicationDesktop:()=>true}));
+vi.mock('../../../shared/api/publicationRun.js',()=>({handlePublicationHuman:services.human,prepareManualPublication:services.manual,nativePublicationDesktop:()=>true}));
 vi.mock('../../../shared/api/image.js', () => ({ createImageClient: () => services.images }));
 vi.mock('../../../shared/api/session.js', () => ({ createSessionClient: () => services.session }));
 vi.mock('../../../shared/api/publicationDraft.js', () => ({ createPublicationDraftClient: () => services.draft }));
@@ -782,4 +783,47 @@ it('shows the measured activity and its timestamp instead of the task update tim
   services.publication.get.mockResolvedValue({ ...row, status: 'reviewing', accepted_at: '2026-11-29T14:30:00+08:00' });
   await state.refreshExecution();
   expect(state.publicationProgress.value).toEqual({ label: '已收到投稿回执，等待平台审核', timeLabel: '开始等待', at: '2026-11-29T14:30:00+08:00' });
+});
+
+
+it('stores the Beijing appointment separately from the legacy local start restriction', async () => {
+  const existing = { ...task('12'), not_before: '2026-12-08T08:00:00Z' };
+  services.publication.get.mockResolvedValue(existing);
+  await state.edit(existing);
+  expect(state.schedule.value).toBe('');
+  state.schedule.value = '2026-12-10T12:00';
+  await state.submit();
+  const [, payload] = services.publication.edit.mock.calls[0];
+  expect(payload.scheduled_publish_at).toBe('2026-12-10T04:00:00.000Z');
+  expect(payload).not.toHaveProperty('not_before');
+});
+
+it('prepares an owned manual scene only after re-reading the exact eligible revision', async () => {
+  const original = { ...task('12'), allowed_actions: ['manual_publish'] };
+  services.publication.get.mockResolvedValue({ ...original, revision: '2' });
+  await state.runTaskAction('manual_publish', original);
+  expect(services.manual).not.toHaveBeenCalled();
+  services.publication.get.mockResolvedValue(original);
+  await state.runTaskAction('manual_publish', original);
+  expect(services.manual).toHaveBeenCalledExactlyOnceWith({ task: original, userId: '9' });
+  expect(services.publication.start).not.toHaveBeenCalled();
+});
+
+it('exposes manual result supplementation after the provider confirms closure', () => {
+  state.currentUser.value = { id: '9', role: 'operator' };
+  const parked = { ...task('12'), status: 'uncertain', failure_code: 'MANUAL_SUBMISSION_PENDING', allowed_actions: [] };
+  expect(state.detailTaskActions(parked)).toEqual([]);
+  const ready = state.detailTaskActions({ ...parked, allowed_actions: ['resolve'] });
+  expect(ready).toEqual([expect.objectContaining({ key: 'resolve', label: '补录结果' })]);
+});
+
+
+it('gives an operator a visible reason when Baidu automatic scheduling is unavailable', () => {
+  state.currentUser.value = { id: '9', role: 'operator' };
+  const appointed = { ...task('12'), scheduled_publish_at: '2026-12-10T04:00:00Z', allowed_actions: ['start', 'manual_publish'] };
+  const actions = state.taskActions(appointed);
+  expect(actions.find(action => action.key === 'start')).toEqual(expect.objectContaining({
+    disabled: true, reason: expect.stringContaining('预约协议待核实'),
+  }));
+  expect(actions.find(action => action.key === 'manual_publish')?.disabled).toBe(false);
 });

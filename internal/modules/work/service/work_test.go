@@ -2,10 +2,11 @@ package service
 
 import (
 	"errors"
-	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
-	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"testing"
 	"time"
+
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 )
 
 type fakeWork struct {
@@ -63,3 +64,8 @@ func TestWorkReadScopeAndActualBusinessDay(t *testing.T) {
 		t.Fatal("invalid query reached repository")
 	}
 }
+
+func (f *fakeWork) Snapshots(identity.PublicUser, uint64) ([]model.TrendPoint, error) {
+	return nil, nil
+}
+func (f *fakeWork) SetTags(identity.PublicUser, uint64, []model.Tag, time.Time) error { return nil }

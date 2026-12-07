@@ -22,6 +22,7 @@ const STATUS_MAP = {
   warning: { tone: 'warning', label: '警告' },
   pending_review: { tone: 'warning', label: '待审核' },
   reviewing: { tone: 'warning', label: '平台审核中' },
+  scheduled: { tone: 'info', label: '已定时待公开' },
   awaiting_human: { tone: 'warning', label: '等待人工' },
   uncertain: { tone: 'warning', label: '结果待确认' },
   partial_success: { tone: 'warning', label: '部分成功' },

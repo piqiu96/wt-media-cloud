@@ -39,8 +39,9 @@ class PublicationPlanContractTest(unittest.TestCase):
     def test_changed_openapi_documents_validate(self):
         versions = {
             "publication-plan.openapi.yaml": "2026.12.08.1",
-            "publication-batch.openapi.yaml": "2026.12.08.1",
-            "publication.openapi.yaml": "2026.12.08.1",
+            "publication-batch.openapi.yaml": "2026.12.08.2",
+            "publication.openapi.yaml": "2026.12.08.2",
+            "work.openapi.yaml": "2026.12.08.2",
             "cover-template.openapi.yaml": "2026.11.26.2",
         }
         for name, version in versions.items():
@@ -99,6 +100,37 @@ class PublicationPlanContractTest(unittest.TestCase):
                 self.assertTrue(validator.is_valid(["baidu", "bilibili"]))
                 for invalid in [[], ["bilibili", "bilibili"], ["xiaohongshu"]]:
                     self.assertFalse(validator.is_valid(invalid))
+
+    def test_manual_publication_claim_and_recovery_contract(self):
+        path = ROOT / "contracts/cloud-agent-api/v1/publications.openapi.yaml"
+        doc = yaml.safe_load(path.read_text())
+        registry = self.registry.with_resource(
+            path.as_uri(), Resource.from_contents(doc, default_specification=DRAFT202012)
+        )
+
+        def schema(name):
+            return Draft202012Validator(
+                {"$ref": f"{path.as_uri()}#/components/schemas/{name}"}, registry=registry
+            )
+
+        request = {"expected_revision": "9007199254740993", "request_key": "manual-key",
+                   "capacity": {"automatic_slots": 1, "window_slots": 1}}
+        validator = schema("ManualClaimRequest")
+        self.assertTrue(validator.is_valid(request))
+        self.assertTrue(validator.is_valid({**request, "recovery_only": True}))
+        self.assertFalse(validator.is_valid({**request, "expected_revision": 9007199254740993}))
+        self.assertFalse(validator.is_valid({**request, "recovery_only": "true"}))
+        self.assertFalse(validator.is_valid({"request_key": "manual-key", "expected_revision": "1"}))
+
+        validator = schema("ManualClaimEnvelope")
+        envelope = {"errcode": 0, "message": "success", "logid": "test", "data": None}
+        self.assertTrue(validator.is_valid(envelope))
+        claim = {"task": {}, "replayed": False, "attempt": {"input_snapshot": {"auto_submit": False}}}
+        self.assertTrue(validator.is_valid({**envelope, "data": claim}))
+        for invalid_snapshot in ({}, {"auto_submit": True}):
+            self.assertFalse(validator.is_valid({
+                **envelope, "data": {**claim, "attempt": {"input_snapshot": invalid_snapshot}}
+            }))
 
     def test_running_list_filter_includes_manual_paused_without_changing_stored_states(self):
         parameters = self.plan["paths"]["/api/v1/publication-plan"]["get"]["parameters"]

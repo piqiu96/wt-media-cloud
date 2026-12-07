@@ -70,8 +70,11 @@ func ParseResult(raw json.RawMessage) (ExecutionResult, error) {
 }
 
 const ExecutionInputChanged = "PUBLICATION_INPUT_CHANGED"
+const ManualSubmissionPending = "MANUAL_SUBMISSION_PENDING"
 
 type ExecutionFeedback struct {
+	AllowManualHandoff bool `json:"allow_manual_handoff,omitempty"`
+
 	SceneParked   bool          `json:"scene_parked"`
 	StopReason    string        `json:"stop_reason,omitempty"`
 	TaskStatus    Status        `json:"task_status"`

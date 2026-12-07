@@ -2,12 +2,16 @@ package repository
 
 import (
 	"errors"
+	"slices"
+	"strings"
+	"time"
+
 	"github.com/go-sql-driver/mysql"
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"gorm.io/gorm"
-	"strings"
-	"time"
+	"gorm.io/gorm/clause"
 )
 
 var ErrNotFound = errors.New("work not found")
@@ -17,6 +21,8 @@ type Filter struct {
 	Actor                          identity.PublicUser
 	Page, PageSize                 int
 	Search, Platform               string
+	WorkStatus, Tag, SortBy        string
+	HasPinnedComment               *bool
 	CategoryID                     int64
 	MediaAccountID                 uint64
 	PublishedFrom, PublishedBefore *time.Time
@@ -25,11 +31,27 @@ type Summary struct {
 	All   int64 `json:"all"`
 	Today int64 `json:"today"`
 }
-type Store struct{ DB *gorm.DB }
+type Store struct {
+	DB             *gorm.DB
+	ResolveProfile func(*gorm.DB, identity.PublicUser, model.Work, *model.MetricsClaim) (bool, error)
+	Thresholds     config.WorkConfig
+}
 
 // Insert once, then read under the same caller transaction. A duplicate cannot
 // replace the original source, title or timestamps.
-func (s Store) Record(v model.Work) (model.Work, error) {
+func (s Store) Record(v model.Work) (out model.Work, err error) {
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		var e error
+		out, e = (Store{DB: tx}).record(v)
+		if e != nil || !model.SupportsMetrics(out.Platform) {
+			return e
+		}
+		return queueMetric(tx, out, out.FirstObservedAt)
+	})
+	return
+}
+
+func (s Store) record(v model.Work) (model.Work, error) {
 	err := s.DB.Create(&v).Error
 	if err == nil {
 		return v, nil
@@ -45,6 +67,17 @@ func (s Store) Record(v model.Work) (model.Work, error) {
 	if prior.PlatformAccountUID != v.PlatformAccountUID || prior.MediaAccountID != v.MediaAccountID || prior.OperatorID != v.OperatorID || prior.TeamID != v.TeamID || prior.CategoryID != v.CategoryID || prior.CompositeOutputID != v.CompositeOutputID || prior.VideoSHA256 != v.VideoSHA256 || prior.WorkURL != v.WorkURL || !prior.PublishedAt.Equal(v.PublishedAt) {
 		return model.Work{}, ErrConflict
 	}
+	if v.PlatformSubmissionID != "" && prior.PublicationID == v.PublicationID && prior.AttemptID == v.AttemptID {
+		if prior.PlatformSubmissionID != "" && prior.PlatformSubmissionID != v.PlatformSubmissionID {
+			return model.Work{}, ErrConflict
+		}
+		if prior.PlatformSubmissionID == "" {
+			if err := s.DB.Model(&prior).Update("platform_submission_id", v.PlatformSubmissionID).Error; err != nil {
+				return model.Work{}, err
+			}
+			prior.PlatformSubmissionID = v.PlatformSubmissionID
+		}
+	}
 	return prior, nil
 }
 func (s Store) query(f Filter) *gorm.DB {
@@ -57,6 +90,15 @@ func (s Store) query(f Filter) *gorm.DB {
 			q = q.Where("operator_id=?", a.ID)
 		}
 		q = q.Where("category_id IN ?", a.CategoryIDs)
+	}
+	if f.WorkStatus != "" {
+		q = q.Where("work.work_status=?", f.WorkStatus)
+	}
+	if f.Tag != "" {
+		q = q.Where("? MEMBER OF (work.tags_json->'$[*].tag')", f.Tag)
+	}
+	if f.HasPinnedComment != nil {
+		q = q.Where("work.has_pinned_comment=?", *f.HasPinnedComment)
 	}
 	if f.Platform != "" {
 		q = q.Where("platform=?", f.Platform)
@@ -94,7 +136,15 @@ func (s Store) List(f Filter) ([]model.Work, int64, error) {
 		return nil, 0, err
 	}
 	out := []model.Work{}
-	err := q.Order("published_at DESC,id DESC").Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Preload("Metrics").Find(&out).Error
+	switch f.SortBy {
+	case "view":
+		q = q.Joins("LEFT JOIN work_metric m ON m.work_id=work.id").Select("work.*").Order("m.view DESC")
+	case "like":
+		q = q.Joins("LEFT JOIN work_metric m ON m.work_id=work.id").Select("work.*").Order("m.`like` DESC")
+	case "delta_view_24h":
+		q = q.Joins("LEFT JOIN work_metric m ON m.work_id=work.id").Select("work.*").Order("m.delta_view_24h DESC")
+	}
+	err := q.Order("work.published_at DESC,work.id DESC").Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Preload("Metrics").Find(&out).Error
 	return out, total, err
 }
 func (s Store) Summary(f Filter, from, before time.Time) (Summary, error) {
@@ -107,4 +157,51 @@ func FileReferenced(tx *gorm.DB, id int64) (bool, error) {
 	var n int64
 	err := tx.Model(&model.Work{}).Where("cover_file_id=?", id).Count(&n).Error
 	return n > 0, err
+}
+
+func (s Store) visibleWork(a identity.PublicUser, id uint64, lock bool) (model.Work, error) {
+	var w model.Work
+	q := s.query(Filter{Actor: a})
+	if lock {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := q.First(&w, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = ErrNotFound
+	}
+	return w, err
+}
+
+func (s Store) SetTags(a identity.PublicUser, id uint64, tags []model.Tag, now time.Time) error {
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		w, err := (Store{DB: tx}).visibleWork(a, id, true)
+		if err != nil {
+			return err
+		}
+		viralChanged := hasViral(w.Tags) != hasViral(tags)
+		w.Tags = tags
+		if err := tx.Model(&w).Select("Tags").Updates(&w).Error; err != nil {
+			return err
+		}
+		if !viralChanged {
+			return nil
+		}
+		var metric model.Metrics
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&metric, "work_id=?", id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil || metric.Status == "queued" || metric.Status == "refreshing" {
+			return err
+		}
+		_, stopped := collectionSchedule(w, now)
+		if metric.AutoCollectStopped == stopped {
+			return nil
+		}
+		return tx.Model(&metric).Updates(map[string]any{"auto_collect_stopped": stopped, "next_attempt_at": now}).Error
+	})
+}
+
+func hasViral(tags []model.Tag) bool {
+	return slices.ContainsFunc(tags, func(tag model.Tag) bool { return tag.Tag == model.TagViral })
 }

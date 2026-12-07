@@ -350,8 +350,10 @@ async function syncExecutionDetail(latest, background = false, reloadTasks = tru
       const updated = hasLatest ? latest : await api.get(id);
       if (!current() || updated.id !== id) return;
       const previouslyStarted = formalTasks.value;
-      const reviewsSettled = detail.value.execution?.task_counts?.reviewing > 0 &&
-        (updated.execution?.task_counts?.reviewing ?? 0) === 0;
+      const previousCounts = detail.value.execution?.task_counts;
+      const updatedCounts = updated.execution?.task_counts;
+      const reviewsSettled = ["scheduled", "reviewing"].some((status) =>
+        (previousCounts?.[status] ?? 0) !== (updatedCounts?.[status] ?? 0));
       detail.value = updated;
       if (!previouslyStarted && formalTasks.value) recordTab.value = "tasks";
       if (!background) loadRecords(id, recordPage.value);
@@ -652,7 +654,7 @@ async function guardNavigation(to, from) {
 }
 const executionPolling = computed(() => view.value === "detail" &&
   (["running", "paused", "stopping"].includes(detail.value?.execution_status) ||
-    detail.value?.execution?.task_counts?.reviewing > 0));
+    ["scheduled", "reviewing"].some((status) => detail.value?.execution?.task_counts?.[status] > 0)));
 watch(executionPolling, (enabled, _previous, onCleanup) => {
   if (!enabled) return;
   let timer;

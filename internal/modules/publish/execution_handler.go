@@ -58,15 +58,17 @@ func Claim(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	var in struct {
-		Key                string                  `json:"request_key"`
-		SupportedPlatforms []string                `json:"supported_platforms"`
-		Capacity           model.ExecutionCapacity `json:"capacity"`
+		Key                       string                  `json:"request_key"`
+		SupportedPlatforms        []string                `json:"supported_platforms"`
+		ScheduledPublishPlatforms []string                `json:"scheduled_publish_platforms"`
+		SupportsScheduledPublish  bool                    `json:"supports_scheduled_publish"`
+		Capacity                  model.ExecutionCapacity `json:"capacity"`
 	}
 	if e := decode(c, &in); e != nil {
 		fail(c, e)
 		return
 	}
-	v, e := service.WiredExecution().ClaimWithPlatforms(ctx, auth.Claims.UserID, in.Key, in.Capacity, in.SupportedPlatforms)
+	v, e := service.WiredExecution().ClaimWithCapabilities(ctx, auth.Claims.UserID, in.Key, in.Capacity, in.SupportedPlatforms, in.SupportsScheduledPublish, in.ScheduledPublishPlatforms)
 	if e != nil {
 		fail(c, e)
 		return
@@ -76,6 +78,31 @@ func Claim(ctx context.Context, c *app.RequestContext) {
 	}
 	api.Success(c, v)
 }
+
+func ManualClaim(ctx context.Context, c *app.RequestContext) {
+	auth, ok := localagent.AgentAuthFrom(c)
+	if !ok {
+		fail(c, service.ErrNotFound)
+		return
+	}
+	id, err := taskID(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var in model.ManualClaimRequest
+	if err := decode(c, &in); err != nil {
+		fail(c, err)
+		return
+	}
+	claim, err := service.WiredExecution().ManualClaim(ctx, auth.Claims.UserID, id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	api.Success(c, claim)
+}
+
 func Report(_ context.Context, c *app.RequestContext) {
 	auth, ok := localagent.AgentAuthFrom(c)
 	if !ok {

@@ -18,12 +18,11 @@ func (s ExecutionStore) RequestPublicCheck(id uint64, actor int64, revision uint
 		if v.OperatorID != actor {
 			return ErrNotFound
 		}
-		if v.Status == model.StatusReviewing && v.ManualCheckRequestedAt != nil && v.Revision == revision+1 {
+		if v.Status.AwaitingPublicVerification() && v.ManualCheckRequestedAt != nil && v.Revision == revision+1 {
 			return nil // An identical request already scheduled this read.
 		}
-		if v.Revision != revision || v.Status != model.StatusReviewing || !v.CheckRetryAvailable || v.CheckStoppedAt == nil ||
-			v.CurrentAttemptID == nil || v.PlatformSubmissionID == nil || *v.PlatformSubmissionID == "" ||
-			v.AcceptedAt == nil || !now.Before(v.AcceptedAt.Add(publicCheckLifetime)) {
+		if v.Revision != revision || !checkWindowOpen(v, now) || !v.CheckRetryAvailable || v.CheckStoppedAt == nil ||
+			v.CurrentAttemptID == nil || v.PlatformSubmissionID == nil || *v.PlatformSubmissionID == "" {
 			return ErrConflict
 		}
 		if err = updateTask(tx, v, map[string]any{
@@ -89,7 +88,7 @@ func (s ExecutionStore) ReportPublicCheckProgress(actor model.CheckActor, task u
 				}
 			}
 		}
-		result := tx.Model(&model.Task{}).Where("id=? AND revision=? AND check_generation=? AND status=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL)", task, *use.CheckRevision, in.Generation, model.StatusReviewing).
+		result := tx.Model(&model.Task{}).Where("id=? AND revision=? AND check_generation=? AND status IN ? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL)", task, *use.CheckRevision, in.Generation, []model.Status{model.StatusReviewing, model.StatusScheduled}).
 			UpdateColumns(map[string]any{"last_check_message": message, "updated_at": s.planNow(time.Now())})
 		if result.Error != nil {
 			return result.Error
@@ -102,7 +101,7 @@ func (s ExecutionStore) ReportPublicCheckProgress(actor model.CheckActor, task u
 }
 
 func stopUnclaimedManualChecks(db *gorm.DB, now time.Time) error {
-	return db.Model(&model.Task{}).Where("status=? AND manual_check_requested_at<=?", model.StatusReviewing, now.Add(-2*time.Minute)).
+	return db.Model(&model.Task{}).Where("status IN ? AND manual_check_requested_at<=?", []model.Status{model.StatusReviewing, model.StatusScheduled}, now.Add(-2*time.Minute)).
 		Where("NOT EXISTS (SELECT 1 FROM publication_profile_use p WHERE p.publication_id=publication_task.id AND p.kind='check' AND p.released_at IS NULL)").
 		UpdateColumns(map[string]any{"manual_check_requested_at": nil, "check_retry_available": true, "next_check_at": nil,
 			"last_check_message": "本机暂未领取核验，请检查起飞桌面端是否在线后重试"}).Error
@@ -112,8 +111,8 @@ func stopReleasedManualCheck(tx *gorm.DB, use model.ProfileUse) error {
 	if use.CheckRevision == nil || use.CheckGeneration == nil {
 		return ErrProfileUse
 	}
-	return tx.Model(&model.Task{}).Where("id=? AND status=? AND revision=? AND check_generation=? AND manual_check_requested_at IS NOT NULL",
-		use.PublicationID, model.StatusReviewing, *use.CheckRevision, *use.CheckGeneration).
+	return tx.Model(&model.Task{}).Where("id=? AND status IN ? AND revision=? AND check_generation=? AND manual_check_requested_at IS NOT NULL",
+		use.PublicationID, []model.Status{model.StatusReviewing, model.StatusScheduled}, *use.CheckRevision, *use.CheckGeneration).
 		UpdateColumns(map[string]any{"manual_check_requested_at": nil, "check_retry_available": true, "next_check_at": nil,
 			"last_check_message": "本轮核验未完成，请检查原账号和起飞桌面端后重试"}).Error
 }

@@ -40,6 +40,7 @@ type Config struct {
 	Storage     StorageConfig
 	Media       MediaConfig
 	Compose     ComposeConfig
+	Work        WorkConfig
 }
 
 // PublicationBatchConfig sets deployment input bounds, independently of execution capacity.
@@ -460,6 +461,9 @@ func LoadFromDir(root string) (Config, error) {
 	if err := optionalTOML(filepath.Join(root, "credentials", "object_storage.toml"), &cfg.Credentials.ObjectStorage); err != nil {
 		return Config{}, err
 	}
+	if err := optionalTOML(filepath.Join(root, "work", "metrics.toml"), &cfg.Work); err != nil {
+		return Config{}, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -467,6 +471,9 @@ func LoadFromDir(root string) (Config, error) {
 }
 
 func (c Config) Validate() error {
+	if err := c.Work.validate(); err != nil {
+		return err
+	}
 	if err := c.SConf.Validate(); err != nil {
 		return err
 	}
@@ -787,6 +794,8 @@ func loadCloudFile(path string) (pkgconfig.File, error) {
 
 func clone(source Config) Config {
 	cloned := source
+	cloned.Work.Baidu = source.Work.Baidu.clone()
+	cloned.Work.Bilibili = source.Work.Bilibili.clone()
 	cloned.AIPrompt.Publish.Copywriting.Styles = slices.Clone(source.AIPrompt.Publish.Copywriting.Styles)
 	for index := range cloned.AIPrompt.Publish.Copywriting.Styles {
 		style := &cloned.AIPrompt.Publish.Copywriting.Styles[index]

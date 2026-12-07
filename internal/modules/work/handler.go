@@ -3,6 +3,9 @@ package work
 import (
 	"context"
 	"errors"
+	"strconv"
+	"time"
+
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
@@ -13,12 +16,13 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/service"
 	api "github.com/wt-media/wt-media-cloud/internal/shared/api"
 	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
-	"strconv"
-	"time"
 )
 
 func RegisterRoutes(h *server.Hertz) {
 	h.POST("/api/v1/work/:id/metrics/refresh", RefreshMetrics)
+	h.POST("/api/v1/work/metrics/refresh", BulkRefreshMetrics)
+	h.GET("/api/v1/work/:id/metric-snapshots", MetricSnapshots)
+	h.PUT("/api/v1/work/:id/tags", SetTags)
 	h.POST("/api/v1/cloud-agent/work-metrics/claim", localagent.RequireAgent(localagent.StrictMode), ClaimMetrics)
 	h.POST("/api/v1/cloud-agent/work-metrics/:id/report", localagent.RequireAgent(localagent.ReportSafeMode), ReportMetrics)
 	h.GET("/api/v1/work", List)
@@ -37,7 +41,14 @@ func fail(c *app.RequestContext, err error) {
 	}
 }
 func filter(c *app.RequestContext) (service.Filter, error) {
-	f := service.Filter{Page: 1, PageSize: 20, Search: c.Query("search"), Platform: c.Query("platform")}
+	f := service.Filter{Page: 1, PageSize: 20, Search: c.Query("search"), Platform: c.Query("platform"), WorkStatus: c.Query("work_status"), Tag: c.Query("tag"), SortBy: c.Query("sort_by")}
+	if raw := c.Query("has_pinned_comment"); raw != "" {
+		if raw != "true" && raw != "false" {
+			return f, service.ErrInvalid
+		}
+		pinned := raw == "true"
+		f.HasPinnedComment = &pinned
+	}
 	for _, p := range []struct {
 		name  string
 		value *int
@@ -160,4 +171,25 @@ func Thumbnail(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	filehandler.ServeThumbnail(ctx, c, svc, file)
+}
+
+func SetTags(_ context.Context, c *app.RequestContext) {
+	a, ok := middleware.AuthenticateRequest(c)
+	if !ok {
+		return
+	}
+	id, err := metricID(c)
+	var in struct {
+		Tags []string `json:"tags"`
+	}
+	if err != nil || !decodeWorkBody(c.Request.Body(), &in) {
+		fail(c, service.ErrInvalid)
+		return
+	}
+	v, err := service.Wired().SetTags(a, id, in.Tags, time.Now().UTC())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	api.Success(c, v)
 }

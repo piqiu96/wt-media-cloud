@@ -210,7 +210,7 @@ func planProgress(tx *gorm.DB, p model.Plan, rows []model.Batch, now time.Time) 
 	reviewing := false
 	for _, t := range out.Tasks {
 		requires := t.VerificationRequiredAt(now)
-		reviewing = reviewing || t.Status == model.StatusReviewing
+		reviewing = reviewing || t.Status.AwaitingPublicVerification()
 		fingerprint = append(fingerprint, []any{t.ID, t.Revision, t.Status, t.CurrentAttemptID, t.CheckStoppedAt, t.AcceptedAt, t.LatestManualVerification, requires})
 		if planTaskUnresolved(t, now) {
 			unresolved = true
@@ -226,7 +226,7 @@ func planProgress(tx *gorm.DB, p model.Plan, rows []model.Batch, now time.Time) 
 					out.Basis.FailedCount++
 					out.Basis.ExplicitCount++
 				}
-			case model.StatusReviewing, model.StatusPublished:
+			case model.StatusReviewing, model.StatusScheduled, model.StatusPublished:
 				out.Basis.ExplicitCount++
 			}
 		}

@@ -3,18 +3,20 @@ package service
 import (
 	"encoding/hex"
 	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/repository"
 	"gorm.io/gorm"
-	"strings"
-	"time"
-	"unicode/utf8"
 )
 
-var ErrInvalid = errors.New("invalid work input")
+var ErrInvalid = repository.ErrMetricsInvalid
 var ErrNotFound = repository.ErrNotFound
 var ErrConflict = repository.ErrConflict
 
@@ -24,6 +26,8 @@ type Repository interface {
 	Get(uint64) (model.Work, error)
 	List(Filter) ([]model.Work, int64, error)
 	Summary(Filter, time.Time, time.Time) (Summary, error)
+	Snapshots(identity.PublicUser, uint64) ([]model.TrendPoint, error)
+	SetTags(identity.PublicUser, uint64, []model.Tag, time.Time) error
 }
 type Service struct{ Repo Repository }
 
@@ -58,15 +62,59 @@ func refreshCoverPath(v *model.Work) error {
 	v.CoverResourcePath = files.AccessPath(f)
 	return nil
 }
-func validate(a identity.PublicUser, f Filter) error {
+func validateActor(a identity.PublicUser) error {
 	if a.ID <= 0 || a.Status != identity.UserStatusEnabled || a.Role != identity.RoleAdmin && a.Role != identity.RoleSeniorOperator && a.Role != identity.RoleOperator || a.Role == identity.RoleSeniorOperator && a.TeamID == nil {
 		return ErrNotFound
+	}
+	return nil
+}
+
+func validate(a identity.PublicUser, f Filter) error {
+	if err := validateActor(a); err != nil {
+		return err
 	}
 	if f.Page < 1 || f.PageSize < 1 || f.PageSize > 100 || f.CategoryID < 0 || utf8.RuneCountInString(f.Search) > 100 || f.Platform != "" && f.Platform != "baidu" && f.Platform != "bilibili" && f.Platform != "xiaohongshu" || f.PublishedFrom != nil && f.PublishedBefore != nil && !f.PublishedFrom.Before(*f.PublishedBefore) {
 		return ErrInvalid
 	}
+	if !slices.Contains([]string{"", model.StatusNormal, model.StatusSuspectedAbnormal, model.StatusUnavailable}, f.WorkStatus) || f.Tag != "" && !validTag(f.Tag) || !slices.Contains([]string{"", "published_at", "view", "like", "delta_view_24h"}, f.SortBy) {
+		return ErrInvalid
+	}
 	return nil
 }
+
+func validTag(tag string) bool {
+	return tag == model.TagViral || tag == model.TagHighPotential || tag == model.TagWatch
+}
+
+func (s *Service) Snapshots(a identity.PublicUser, id uint64) ([]model.TrendPoint, error) {
+	if err := validateActor(a); err != nil {
+		return nil, err
+	}
+	return s.Repo.Snapshots(a, id)
+}
+
+func (s *Service) SetTags(a identity.PublicUser, id uint64, tags []string, now time.Time) (model.Work, error) {
+	if err := validateActor(a); err != nil {
+		return model.Work{}, err
+	}
+	if tags == nil || len(tags) > 3 {
+		return model.Work{}, ErrInvalid
+	}
+	out := make([]model.Tag, 0, len(tags))
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		if !validTag(tag) || seen[tag] {
+			return model.Work{}, ErrInvalid
+		}
+		seen[tag] = true
+		out = append(out, model.Tag{Tag: tag, Source: model.TagSourceManual})
+	}
+	if err := s.Repo.SetTags(a, id, out, now); err != nil {
+		return model.Work{}, err
+	}
+	return s.Get(a, id)
+}
+
 func (s *Service) List(a identity.PublicUser, f Filter) ([]model.Work, int64, error) {
 	if err := validate(a, f); err != nil {
 		return nil, 0, err

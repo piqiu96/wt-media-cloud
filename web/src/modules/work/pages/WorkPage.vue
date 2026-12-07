@@ -28,6 +28,10 @@ import ResourceAdvancedToggle from "../../../shared/ui/resource/ResourceAdvanced
 import ResourceDateRange from "../../../shared/ui/resource/ResourceDateRange.vue";
 import ResourceEmptyState from "../../../shared/ui/resource/ResourceEmptyState.vue";
 import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
+import ResourceSelectionToolbar from "../../../shared/ui/resource/ResourceSelectionToolbar.vue";
+import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
+import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
+import WorkMetricTrend from "../components/WorkMetricTrend.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import ResourceDetailPage from "../../../shared/ui/resource/ResourceDetailPage.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
@@ -49,6 +53,9 @@ const blank = () => ({
   category_id: "",
   media_account_id: "",
   published_range: [],
+  work_status: "",
+  tag: "",
+  sort_by: "published_at",
 });
 const filters = ref(blank()),
   applied = ref({}),
@@ -116,17 +123,76 @@ const metricColumns = [
   { colKey: "coin", title: "投币", width: 80 },
   { colKey: "reply", title: "评论", width: 80 },
   { colKey: "danmaku", title: "弹幕", width: 80 },
+  { colKey: "delta_view_24h", title: "24 小时播放增量", width: 140 },
 ];
+const detailMetricColumns = [
+  ...metricColumns.slice(0, -1),
+  { colKey: "delta_view_1h", title: "1 小时播放增量" },
+  { colKey: "delta_view_6h", title: "6 小时播放增量" },
+  metricColumns.at(-1),
+];
+const workStatuses = {
+  normal: { label: "正常", tone: "success" },
+  suspected_abnormal: { label: "疑似异常", tone: "warning" },
+  unavailable: { label: "已下架或不可访问", tone: "danger" },
+};
+const workTags = { viral: "爆款", high_potential: "高潜", watch: "重点关注" };
+const statusOptions = Object.entries(workStatuses).map(([value, { label }]) => ({ value, label }));
+const tagOptions = Object.entries(workTags).map(([value, label]) => ({ value, label }));
+const sortOptions = [
+  { value: "published_at", label: "发布时间" },
+  { value: "view", label: "播放量" },
+  { value: "like", label: "点赞" },
+  { value: "delta_view_24h", label: "24 小时播放增量" },
+];
+const statusOf = (row) => workStatuses[row.work_status] || workStatuses.normal;
+const tagKeys = (row) => [...new Set((row.tags || []).map(({ tag }) => tag))];
+const tagsOf = (row) => tagKeys(row).map((tag) => workTags[tag]).filter(Boolean);
+const tagsVisible = ref(false);
+const tagInput = ref([]);
+const tagError = ref("");
+const savingTags = ref(false);
+let editingWorkId;
+function editTags() {
+  editingWorkId = String(detail.value.id);
+  tagInput.value = tagKeys(detail.value);
+  tagError.value = "";
+  tagsVisible.value = true;
+}
+async function saveTags() {
+  if (savingTags.value || !editingWorkId) return;
+  const id = editingWorkId;
+  savingTags.value = true;
+  tagError.value = "";
+  try {
+    const saved = await client.setTags(id, tagInput.value);
+    if (disposed) return;
+    if (String(detail.value?.id) === id) detail.value = saved;
+    rows.value = rows.value.map((row) => String(row.id) === id ? saved : row);
+    tagsVisible.value = false;
+    feedback.toast.success("已保存作品标签");
+  } catch (e) {
+    if (!disposed) tagError.value = e.message;
+  } finally {
+    savingTags.value = false;
+  }
+}
+const metricsSupported = (row) => ["bilibili", "baidu"].includes(row.platform);
 const refreshing = ref([]);
+const selectedRows = ref([]);
+const refreshingSelection = ref(false);
+const metricSnapshots = ref([]);
+const trendError = ref("");
+const trendLoading = ref(false);
 let metricsTimer;
 function metricValue(row, key) {
-  const value = row.platform === "bilibili" ? row.metrics?.[key] : null;
+  const value = metricsSupported(row) ? row.metrics?.[key] : null;
   return Number.isSafeInteger(value) && value >= 0
     ? value.toLocaleString("zh-CN")
     : "—";
 }
 function metricStatus(row) {
-  if (row.platform !== "bilibili") return "暂不支持";
+  if (!metricsSupported(row)) return "暂不支持";
   const m = row.metrics;
   if (!m || m.status === "queued") return "等待更新（负责人需登录桌面端）";
   if (m.status === "refreshing")
@@ -138,10 +204,13 @@ function metricStatus(row) {
       {
         rate_limited: "平台请求受限，稍后自动重试",
         identity_mismatch: "作品或账号不匹配，更新失败",
+        unavailable: "平台暂时无法提供指标",
+        work_deleted: "平台作品已下架或不可访问",
+        profile_unavailable: "发布账号的浏览器窗口暂不可用",
         invalid_response: "平台数据不完整，更新失败",
       }[m.last_error] || "更新失败，稍后自动重试"
     );
-  return "";
+  return m.auto_collect_stopped ? "已停止自动采集" : "";
 }
 async function refreshMetrics(row) {
   const id = String(row.id);
@@ -163,6 +232,36 @@ async function refreshMetrics(row) {
     refreshing.value = refreshing.value.filter((key) => key !== id);
   }
 }
+async function refreshSelection() {
+  if (refreshingSelection.value || !selectedRows.value.length) return;
+  const ids = selectedRows.value.map(String);
+  refreshingSelection.value = true;
+  error.value = "";
+  try {
+    await client.refreshSelectedMetrics(ids);
+    if (disposed) return;
+    selectedRows.value = selectedRows.value.filter((id) => !ids.includes(String(id)));
+    feedback.toast.success("已请求更新，负责人登录桌面端后自动获取");
+    await load();
+  } catch (e) {
+    if (!disposed) error.value = e.message;
+  } finally {
+    refreshingSelection.value = false;
+  }
+}
+async function loadTrend(id, sequence = detailSequence) {
+  if (trendLoading.value) return;
+  trendLoading.value = true;
+  trendError.value = "";
+  try {
+    const data = await client.metricSnapshots(id);
+    if (!disposed && sequence === detailSequence) metricSnapshots.value = data.items;
+  } catch (e) {
+    if (!disposed && sequence === detailSequence) trendError.value = e.message;
+  } finally {
+    if (!disposed && sequence === detailSequence) trendLoading.value = false;
+  }
+}
 async function pollMetrics() {
   if (
     disposed ||
@@ -172,21 +271,24 @@ async function pollMetrics() {
   )
     return;
   if (detail.value) {
-    if (detail.value.platform !== "bilibili") return;
-    const id = String(detail.value.id),
-      sequence = detailSequence;
+    if (!metricsSupported(detail.value)) return;
+    const previous = detail.value;
+    const id = String(previous.id), sequence = detailSequence;
     try {
       const item = await client.get(id);
       if (
         !disposed &&
         sequence === detailSequence &&
-        String(detail.value?.id) === id
-      )
+        detail.value === previous
+      ) {
+        const changed = item.metrics?.collected_at !== detail.value.metrics?.collected_at;
         detail.value = item;
+        if (changed) await loadTrend(id, sequence);
+      }
     } catch {
       /* Keep the last successful page; explicit refresh still reports errors. */
     }
-  } else if (rows.value.some((r) => r.platform === "bilibili")) {
+  } else if (rows.value.some(metricsSupported)) {
     const sequence = ++listSequence;
     try {
       const data = await client.list(params());
@@ -200,9 +302,13 @@ async function pollMetrics() {
   }
 }
 const columns = [
+  { colKey: "row-select", type: "multiple", width: 44,
+    checkProps: ({ row }) => ({ disabled: !metricsSupported(row) || refreshingSelection.value }) },
   { colKey: "id", title: "作品 ID", width: 90 },
   { colKey: "title", title: "作品", width: 320 },
   { colKey: "platform", title: "平台", width: 100 },
+  { colKey: "work_status", title: "作品状态", width: 140 },
+  { colKey: "tags", title: "表现标签", width: 160 },
   { colKey: "metrics", title: "作品指标", width: 250 },
   { colKey: "account", title: "发布账号", width: 180 },
   { colKey: "category", title: "内容类目", width: 130 },
@@ -210,10 +316,7 @@ const columns = [
   {
     colKey: "op",
     title: "操作",
-    width: opColumnWidth(["详情", "刷新指标"], {
-      variant: "text",
-      loading: true,
-    }),
+    width: opColumnWidth(["详情"], { variant: "text" }),
     fixed: "right",
   },
 ];
@@ -250,12 +353,13 @@ async function load() {
   }
 }
 function query() {
+  selectedRows.value = [];
   applied.value = {
     ...filters.value,
     published_range: [...filters.value.published_range],
   };
   page.value = 1;
-  load();
+  return load();
 }
 function reset() {
   filters.value = blank();
@@ -289,12 +393,18 @@ async function searchAccount(search = "") {
 }
 async function openDetail(row) {
   const n = ++detailSequence;
+  trendLoading.value = false;
+  trendError.value = "";
+  metricSnapshots.value = [];
   detailLoading.value = true;
   requestedDetailId.value = String(row.id);
   detailError.value = "";
   try {
     const item = await client.get(String(row.id));
-    if (!disposed && n === detailSequence) detail.value = item;
+    if (!disposed && n === detailSequence) {
+      detail.value = item;
+      if (metricsSupported(item)) await loadTrend(String(row.id), n);
+    }
   } catch (e) {
     if (!disposed && n === detailSequence) detailError.value = e.message;
   } finally {
@@ -446,6 +556,18 @@ onMounted(() => {
               ></span
             ></label
           >
+          <label class="wt-filter-field">
+            <span class="wt-filter-field__label">作品状态</span>
+            <t-select v-model="filters.work_status" :options="statusOptions" clearable placeholder="全部" />
+          </label>
+          <label class="wt-filter-field">
+            <span class="wt-filter-field__label">表现标签</span>
+            <t-select v-model="filters.tag" :options="tagOptions" clearable placeholder="全部" />
+          </label>
+          <label class="wt-filter-field">
+            <span class="wt-filter-field__label">排序</span>
+            <t-select v-model="filters.sort_by" :options="sortOptions" placeholder="全部" />
+          </label>
           <div class="wt-filter-actions">
             <t-button @click="query">查询</t-button
             ><t-button theme="default" variant="outline" @click="reset"
@@ -469,7 +591,11 @@ onMounted(() => {
             /></label>
           </div>
         </ResourceFilterBar>
+        <ResourceSelectionToolbar :count="selectedRows.length" unit="条" @clear="selectedRows = []">
+          <t-button size="small" :loading="refreshingSelection" @click="refreshSelection">批量刷新指标</t-button>
+        </ResourceSelectionToolbar>
         <t-table
+          v-model:selected-row-keys="selectedRows"
           class="resource-data-table"
           row-key="id"
           :data="rows"
@@ -484,6 +610,7 @@ onMounted(() => {
           }"
           @page-change="
             (p) => {
+              selectedRows = [];
               page = p.current;
               pageSize = p.pageSize;
               load();
@@ -514,6 +641,8 @@ onMounted(() => {
           <template #platform="{ row }">{{
             platformLabel(row.platform)
           }}</template>
+          <template #work_status="{ row }"><ResourceStatusBadge v-bind="statusOf(row)" /></template>
+          <template #tags="{ row }">{{ tagsOf(row).join('、') || '—' }}</template>
           <template #account="{ row }"
             ><t-button
               variant="text"
@@ -528,7 +657,7 @@ onMounted(() => {
             categoryName(row.category_id)
           }}</template>
           <template #metrics="{ row }">
-            <template v-if="row.platform === 'bilibili'">
+            <template v-if="metricsSupported(row)">
               <div class="work-metrics-grid">
                 <span v-for="col in metricColumns" :key="col.colKey"
                   ><span class="work-metrics-label">{{ col.title }}</span>
@@ -561,13 +690,6 @@ onMounted(() => {
             ><ResourceRowActions
               ><t-button variant="text" size="small" @click="openDetail(row)"
                 >详情</t-button
-              ><t-button
-                v-if="row.platform === 'bilibili'"
-                variant="text"
-                size="small"
-                :loading="refreshing.includes(String(row.id))"
-                @click="refreshMetrics(row)"
-                >刷新指标</t-button
               ></ResourceRowActions
             ></template
           >
@@ -586,6 +708,7 @@ onMounted(() => {
       :busy="detailLoading"
       @back="back"
     >
+      <template #footer><t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button></template>
       <FeedbackAlert v-if="detailError" theme="error" :message="detailError"
         ><t-button variant="text" @click="retryDetail">重试打开作品</t-button
         ><t-button variant="text" @click="back"
@@ -602,6 +725,8 @@ onMounted(() => {
             <t-descriptions-item label="平台">{{
               platformLabel(detail.platform)
             }}</t-descriptions-item>
+            <t-descriptions-item label="作品状态"><ResourceStatusBadge v-bind="statusOf(detail)" /></t-descriptions-item>
+            <t-descriptions-item label="表现标签">{{ tagsOf(detail).join('、') || '—' }}</t-descriptions-item>
             <t-descriptions-item label="内容类目">{{
               categoryName(detail.category_id)
             }}</t-descriptions-item>
@@ -651,11 +776,11 @@ onMounted(() => {
           </ResourceDescriptions></ResourceSection
         ></ResourceCard
       >
-      <ResourceCard v-if="detail.platform === 'bilibili'" class="detail-card">
+      <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
         <ResourceSection title="作品指标">
           <ResourceStatGrid
             :items="
-              metricColumns.map((col) => ({
+              detailMetricColumns.map((col) => ({
                 key: col.colKey,
                 label: col.title,
                 value: metricValue(detail, col.colKey),
@@ -672,8 +797,8 @@ onMounted(() => {
               metricStatus(detail) || "已更新"
             }}</t-descriptions-item>
           </ResourceDescriptions>
-          <p class="work-metrics-status">
-            B站公开累计数据，可能有延迟；播放量不等于观看人数。
+          <p v-if="detail.platform === 'bilibili'" class="work-metrics-status">
+            B站公开累计数据可能有延迟。
           </p>
           <t-button
             theme="default"
@@ -682,6 +807,15 @@ onMounted(() => {
             @click="refreshMetrics(detail)"
             >刷新指标</t-button
           >
+        </ResourceSection>
+      </ResourceCard>
+      <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
+        <ResourceSection title="播放增量趋势">
+          <FeedbackAlert v-if="trendError" theme="error" :message="trendError">
+            <t-button variant="text" @click="loadTrend(String(detail.id))">重试</t-button>
+          </FeedbackAlert>
+          <t-loading v-else-if="trendLoading" text="正在加载趋势" />
+          <WorkMetricTrend v-else :snapshots="metricSnapshots" />
         </ResourceSection>
       </ResourceCard>
       <ResourceCard class="detail-card"
@@ -702,6 +836,17 @@ onMounted(() => {
         ></ResourceCard
       >
     </ResourceDetailPage>
+    <ResourceOverlay v-model:visible="tagsVisible" title="编辑标签" :busy="savingTags" form-actions>
+      <FeedbackAlert v-if="tagError" theme="error" :message="tagError" />
+      <label class="wt-filter-field">
+        <span class="wt-filter-field__label">表现标签</span>
+        <t-select v-model="tagInput" :options="tagOptions" :disabled="savingTags" multiple aria-label="表现标签" placeholder="选择标签" />
+      </label>
+      <template #footer>
+        <t-button theme="default" variant="outline" :disabled="savingTags" @click="tagsVisible = false">取消</t-button>
+        <t-button theme="primary" :loading="savingTags" @click="saveTags">保存</t-button>
+      </template>
+    </ResourceOverlay>
     <MediaPreview
       v-model:visible="preview"
       :images="previewImages"

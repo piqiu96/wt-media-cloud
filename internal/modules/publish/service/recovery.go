@@ -39,7 +39,7 @@ func (s *RecoveryService) Resolve(actor identity.PublicUser, id uint64, in model
 	if e != nil {
 		return v, e
 	}
-	if !ownsPublication(actor, v) && (v.Status != model.StatusReviewing || in.Conclusion != model.StatusPublished) {
+	if !ownsPublication(actor, v) && (!v.Status.AwaitingPublicVerification() || in.Conclusion != model.StatusPublished) {
 		return model.Task{}, ErrNotFound
 	}
 

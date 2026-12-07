@@ -94,18 +94,31 @@ func CheckFileReferences(tx *gorm.DB, id int64) error {
 }
 
 type CreateInput struct {
-	RequestKey        string        `json:"request_key"`
-	Platform          string        `json:"platform"`
-	CategoryID        int64         `json:"category_id,string"`
-	MediaAccountID    uint64        `json:"media_account_id,string"`
-	CompositeOutputID int64         `json:"composite_output_id,string"`
-	Content           model.Content `json:"content"`
-	NotBefore         *time.Time    `json:"not_before"`
+	RequestKey         string        `json:"request_key"`
+	Platform           string        `json:"platform"`
+	CategoryID         int64         `json:"category_id,string"`
+	MediaAccountID     uint64        `json:"media_account_id,string"`
+	CompositeOutputID  int64         `json:"composite_output_id,string"`
+	Content            model.Content `json:"content"`
+	ScheduledPublishAt *time.Time    `json:"scheduled_publish_at,omitempty"`
+	NotBefore          *time.Time    `json:"not_before"`
 }
 type EditInput struct {
-	ExpectedRevision uint64        `json:"expected_revision,string"`
-	Content          model.Content `json:"content"`
-	NotBefore        *time.Time    `json:"not_before"`
+	ExpectedRevision   uint64        `json:"expected_revision,string"`
+	Content            model.Content `json:"content"`
+	ScheduledPublishAt timeEdit      `json:"scheduled_publish_at"`
+	NotBefore          timeEdit      `json:"not_before"`
+}
+
+// timeEdit 区分保留已有时间和显式清空时间。
+type timeEdit struct {
+	present bool
+	value   *time.Time
+}
+
+func (e *timeEdit) UnmarshalJSON(data []byte) error {
+	e.present = true
+	return json.Unmarshal(data, &e.value)
 }
 
 func CanRead(a identity.PublicUser, v model.Task) bool {
@@ -186,6 +199,7 @@ func (s *Service) decorateTaskParents(a identity.PublicUser, tasks []model.Task)
 			}
 		}
 		if task.BatchID == nil {
+			decorateStandaloneManualActions(a, task)
 			continue
 		}
 		parent, ok := parents[*task.BatchID]
@@ -248,6 +262,9 @@ func (s *Service) prepareTask(ctx context.Context, a identity.PublicUser, in Cre
 	if !platformEnabled(in.Platform) {
 		return model.Task{}, ErrClosed
 	}
+	if !validScheduleTime(in.ScheduledPublishAt) {
+		return model.Task{}, ErrInvalid
+	}
 	account, err := s.Account(a, fmt.Sprint(in.MediaAccountID))
 	if err != nil {
 		return model.Task{}, err
@@ -294,7 +311,7 @@ func (s *Service) prepareTask(ctx context.Context, a identity.PublicUser, in Cre
 	setSecondaryCoverSnapshot(snapshotValues, in.Platform, portrait, portraitSnapshot)
 	snapshot, _ := json.Marshal(snapshotValues)
 	now := time.Now().UTC()
-	v := model.Task{TeamID: int64(*account.TeamID), OperatorID: int64(account.UserID), Platform: in.Platform, CategoryID: in.CategoryID, MediaAccountID: in.MediaAccountID, CompositeOutputID: in.CompositeOutputID, PlatformAccountUID: account.PlatformAccountID, CoverFileID: cover.ID, ResourceSnapshot: snapshot, Content: in.Content, Status: model.StatusPending, NotBefore: in.NotBefore, Revision: 1, CreatedBy: int64(a.ID), RequestKey: in.RequestKey, CreatedAt: now, UpdatedAt: now}
+	v := model.Task{TeamID: int64(*account.TeamID), OperatorID: int64(account.UserID), Platform: in.Platform, CategoryID: in.CategoryID, MediaAccountID: in.MediaAccountID, CompositeOutputID: in.CompositeOutputID, PlatformAccountUID: account.PlatformAccountID, CoverFileID: cover.ID, ResourceSnapshot: snapshot, Content: in.Content, Status: model.StatusPending, NotBefore: in.NotBefore, ScheduledPublishAt: normalizeScheduleTime(in.ScheduledPublishAt), Revision: 1, CreatedBy: int64(a.ID), RequestKey: in.RequestKey, CreatedAt: now, UpdatedAt: now}
 	return v, nil
 }
 func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in EditInput) (model.Task, error) {
@@ -309,7 +326,7 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	if v.Revision != in.ExpectedRevision || !pending && !v.CanEditFailed {
 		return model.Task{}, &ConflictError{TaskID: v.ID, Revision: v.Revision}
 	}
-	if !contentValidFor(v.Platform, in.Content) {
+	if !contentValidFor(v.Platform, in.Content) || pending && !validScheduleTime(in.ScheduledPublishAt.value) {
 		return model.Task{}, ErrInvalid
 	}
 	var cover filemodel.File
@@ -349,8 +366,11 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	v.ResourceSnapshot, _ = json.Marshal(snapshot)
 	v.Content = in.Content
 	v.CoverFileID = cover.ID
-	if pending {
-		v.NotBefore = in.NotBefore
+	if pending && in.NotBefore.present {
+		v.NotBefore = in.NotBefore.value
+	}
+	if pending && in.ScheduledPublishAt.present {
+		v.ScheduledPublishAt = normalizeScheduleTime(in.ScheduledPublishAt.value)
 	}
 	v.AuditActor = int64(a.ID)
 	saved, err := s.Repo.Edit(v, in.ExpectedRevision)
@@ -370,4 +390,16 @@ func ListFileReference(a identity.PublicUser, id int64) ([]repository.FileRefere
 func previewCover(f filemodel.File) bool {
 	var metadata filemodel.ImageMetadata
 	return len(f.MetadataJSON) > 0 && json.Unmarshal(f.MetadataJSON, &metadata) == nil && metadata.Preview
+}
+
+func validScheduleTime(at *time.Time) bool {
+	return at == nil || at.UTC().Year() >= 1000 && at.UTC().Year() <= 9999 && at.UTC().Equal(at.UTC().Truncate(time.Minute))
+}
+
+func normalizeScheduleTime(at *time.Time) *time.Time {
+	if at == nil {
+		return nil
+	}
+	utc := at.UTC()
+	return &utc
 }

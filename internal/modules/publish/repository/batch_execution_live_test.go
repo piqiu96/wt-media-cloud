@@ -81,6 +81,11 @@ func TestBatchFirstStartRollsBackEveryTaskAndReplaysOriginalReceipt(t *testing.T
 
 func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy string) (repo.ExecutionStore, model.Batch, time.Time) {
 	t.Helper()
+	return testExecutableBatchWithSchedule(t, n, exceptionLimit, policy, nil, time.Now().UTC().Truncate(time.Microsecond))
+}
+
+func testExecutableBatchWithSchedule(t *testing.T, n int, exceptionLimit uint32, policy string, firstSchedule *time.Time, now time.Time) (repo.ExecutionStore, model.Batch, time.Time) {
+	t.Helper()
 	s, _ := executionStore(t)
 	for i := 2; i < n; i++ {
 		if err := s.DB.Exec("INSERT INTO browser_profiles VALUES(?)", 37+i).Error; err != nil {
@@ -105,6 +110,7 @@ func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy stri
 		keys[i] = key
 		rows[i] = model.BatchCandidate{BatchPair: model.BatchPair{CategoryID: 1, MediaAccountID: 12, CompositeOutputID: int64(42 + i)}, RowKey: key, Order: i, Content: v.Content}
 	}
+	rows[0].ScheduledPublishAt, tasks[0].ScheduledPublishAt = firstSchedule, firstSchedule
 	saved, err := s.CreateBatch(model.Batch{TeamID: 7, OperatorID: 9, CreatedBy: 9, Name: "batch", Platform: "baidu", Revision: 1,
 		RequestKey: "save", RequestHash: "save", ConfigurationStatus: model.BatchReady, ExecutionStatus: model.BatchNotStarted,
 		Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: int64(n)}}, Config: model.BatchConfig{Candidates: rows},
@@ -113,7 +119,6 @@ func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
 	_, err = s.StartBatch(saved.ID, 9, model.BatchStartInput{RequestKey: "start", ExpectedRevision: 1, IncludedRowKeys: keys, ExcludedRowKeys: []string{},
 		ExpectedShortfalls: []model.ExpectedShortfall{{CategoryID: 1}}}, "body", tasks, now)
 	if err != nil {

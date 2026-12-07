@@ -70,7 +70,7 @@ func NewExecutionStore(db *gorm.DB) repository.ExecutionStore {
 		if err := json.Unmarshal(v.ResourceSnapshot, &snapshot); err != nil {
 			return 0, err
 		}
-		w, err := work.RecordPublication(tx, workmodel.Work{AccountName: snapshot.AccountName, Platform: v.Platform, PlatformWorkID: in.PlatformWorkID, WorkURL: in.WorkURL, PlatformAccountUID: a.Input.PlatformUID, MediaAccountID: v.MediaAccountID, OperatorID: v.OperatorID, TeamID: v.TeamID, CategoryID: v.CategoryID, PublicationID: v.ID, AttemptID: a.ID, CompositeOutputID: v.CompositeOutputID, Title: a.Input.Content.PublicationTitle(v.Platform), CoverFileID: a.Input.Content.CoverFileID, PlatformCoverURL: in.PlatformCoverURL, VideoSHA256: a.Input.VideoSHA256, PublishedAt: in.PublishedAt.UTC(), FirstObservedAt: now.UTC()})
+		w, err := work.RecordPublication(tx, workmodel.Work{AccountName: snapshot.AccountName, Platform: v.Platform, PlatformWorkID: in.PlatformWorkID, PlatformSubmissionID: in.PlatformSubmissionID, WorkURL: in.WorkURL, PlatformAccountUID: a.Input.PlatformUID, MediaAccountID: v.MediaAccountID, OperatorID: v.OperatorID, TeamID: v.TeamID, CategoryID: v.CategoryID, PublicationID: v.ID, AttemptID: a.ID, CompositeOutputID: v.CompositeOutputID, Title: a.Input.Content.PublicationTitle(v.Platform), CoverFileID: a.Input.Content.CoverFileID, PlatformCoverURL: in.PlatformCoverURL, VideoSHA256: a.Input.VideoSHA256, PublishedAt: in.PublishedAt.UTC(), FirstObservedAt: now.UTC()})
 		if errors.Is(err, work.ErrConflict) || errors.Is(err, work.ErrInvalid) {
 			err = repository.ErrConflict
 		}
@@ -287,7 +287,39 @@ func (s *ExecutionService) ClaimWithCapacity(ctx context.Context, user int64, ke
 	return s.ClaimWithPlatforms(ctx, user, key, capacity, nil)
 }
 
+func (s *ExecutionService) ManualClaim(ctx context.Context, user int64, id uint64, in model.ManualClaimRequest) (*GrantedClaim, error) {
+	if user <= 0 || id == 0 || in.ExpectedRevision == 0 || !validKey(in.RequestKey) {
+		return nil, ErrInvalid
+	}
+	repo, ok := s.Repo.(interface {
+		ManualClaim(uint64, int64, model.ManualClaimRequest, time.Time) (*model.Claim, error)
+	})
+	if !ok {
+		return nil, errors.New("manual publication admission provider unavailable")
+	}
+	claim, err := repo.ManualClaim(id, user, in, time.Now().UTC())
+	if err != nil || claim == nil {
+		return nil, err
+	}
+	out := &GrantedClaim{Claim: *claim}
+	if in.RecoveryOnly || claim.Task.Status != model.StatusRunning || claim.Task.CancelRequestedAt != nil ||
+		claim.Task.CurrentAttemptID == nil || *claim.Task.CurrentAttemptID != claim.Attempt.ID ||
+		claim.Attempt.Status != model.AttemptStatusRunning || claim.Attempt.Stage != model.AttemptStageClaimed {
+		return out, nil
+	}
+	grants, err := s.Grant(ctx, *claim)
+	if err != nil {
+		return nil, err
+	}
+	out.Files = &grants
+	return out, nil
+}
+
 func (s *ExecutionService) ClaimWithPlatforms(ctx context.Context, user int64, key string, capacity model.ExecutionCapacity, platforms []string) (*GrantedClaim, error) {
+	return s.ClaimWithCapabilities(ctx, user, key, capacity, platforms, false, nil)
+}
+
+func (s *ExecutionService) ClaimWithCapabilities(ctx context.Context, user int64, key string, capacity model.ExecutionCapacity, platforms []string, supportsScheduled bool, requestedSchedules []string) (*GrantedClaim, error) {
 	supported, valid := model.SupportedPublicationPlatforms(platforms)
 	if !valid {
 		return nil, ErrInvalid
@@ -295,15 +327,36 @@ func (s *ExecutionService) ClaimWithPlatforms(ctx context.Context, user int64, k
 	if user <= 0 || !validKey(key) {
 		return nil, ErrInvalid
 	}
+	var scheduledPlatforms []string
+	if supportsScheduled {
+		scheduledPlatforms = supported
+		if requestedSchedules != nil {
+			scheduledPlatforms, valid = model.SupportedPublicationPlatforms(requestedSchedules)
+			if !valid {
+				return nil, ErrInvalid
+			}
+			for _, platform := range scheduledPlatforms {
+				if !slices.Contains(supported, platform) {
+					return nil, ErrInvalid
+				}
+			}
+		}
+	} else if requestedSchedules != nil {
+		return nil, ErrInvalid
+	}
 	var c *model.Claim
 	var err error
 	if repo, ok := s.Repo.(interface {
-		ClaimWithPlatforms(int64, string, model.ExecutionCapacity, []string, time.Time) (*model.Claim, error)
+		ClaimWithCapabilities(int64, string, model.ExecutionCapacity, []string, []string, time.Time) (*model.Claim, error)
 	}); ok {
+		c, err = repo.ClaimWithCapabilities(user, key, capacity, supported, scheduledPlatforms, time.Now().UTC())
+	} else if repo, ok := s.Repo.(interface {
+		ClaimWithPlatforms(int64, string, model.ExecutionCapacity, []string, time.Time) (*model.Claim, error)
+	}); ok && !supportsScheduled {
 		c, err = repo.ClaimWithPlatforms(user, key, capacity, supported, time.Now().UTC())
 	} else if repo, ok := s.Repo.(interface {
 		ClaimWithCapacity(int64, string, model.ExecutionCapacity, time.Time) (*model.Claim, error)
-	}); ok && len(supported) == 1 && supported[0] == "baidu" {
+	}); ok && !supportsScheduled && len(supported) == 1 && supported[0] == "baidu" {
 		c, err = repo.ClaimWithCapacity(user, key, capacity, time.Now().UTC())
 	} else {
 		return nil, errors.New("publication platform admission provider unavailable")
@@ -374,7 +427,7 @@ func (s *ExecutionService) Complete(user int64, id uint64, in model.Completion) 
 		return model.ExecutionFeedback{}, e
 	}
 	if v.Platform == "bilibili" {
-		if result.WorkURL != "" && !model.ExactBilibiliWorkURL(result.PlatformWorkID, result.WorkURL) || result.Status == model.StatusReviewing && !model.ExactBilibiliWorkURL(result.PlatformWorkID, "https://www.bilibili.com/video/av"+result.PlatformWorkID) {
+		if result.WorkURL != "" && !model.ExactBilibiliWorkURL(result.PlatformWorkID, result.WorkURL) || result.Status.AwaitingPublicVerification() && !model.ExactBilibiliWorkURL(result.PlatformWorkID, "https://www.bilibili.com/video/av"+result.PlatformWorkID) {
 			return model.ExecutionFeedback{}, ErrInvalid
 		}
 	} else if v.Platform != "baidu" || !safePublicURL(result.WorkURL) {

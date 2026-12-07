@@ -10,6 +10,7 @@ const (
 	StatusAwaitingHuman Status = "awaiting_human"
 	StatusUncertain     Status = "uncertain"
 	StatusReviewing     Status = "reviewing"
+	StatusScheduled     Status = "scheduled"
 	StatusFailed        Status = "failed"
 	StatusPublished     Status = "published"
 	StatusCancelled     Status = "cancelled"
@@ -18,7 +19,7 @@ const (
 
 func (s Status) Valid() bool {
 	switch s {
-	case StatusPending, StatusQueued, StatusRunning, StatusAwaitingHuman, StatusUncertain, StatusReviewing, StatusFailed, StatusPublished, StatusCancelled, StatusAbandoned:
+	case StatusPending, StatusQueued, StatusRunning, StatusAwaitingHuman, StatusUncertain, StatusReviewing, StatusScheduled, StatusFailed, StatusPublished, StatusCancelled, StatusAbandoned:
 		return true
 	}
 	return false
@@ -46,3 +47,7 @@ const (
 	AttemptStageConnectionLost AttemptStage = "connection_lost"
 	AttemptStageFinished       AttemptStage = "finished"
 )
+
+func (s Status) AwaitingPublicVerification() bool {
+	return s == StatusReviewing || s == StatusScheduled
+}

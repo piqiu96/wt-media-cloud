@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Cloud-Agent Publication Execution
-  version: 2026.11.30.2
+  version: 2026.12.08.2
   description: >-
     Owner-scoped publication execution for standalone and batch tasks. New work requires a current
     Desktop session and Agent contract revision 2026.11.25.2 or newer. Original attempt keepalive,
@@ -30,6 +30,27 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}
         '401': {description: "Invalid bearer or Desktop session no longer current."}
         '409': {description: "Changed input, platform unavailable, publication_admission_closed during legacy cutover, or publication_agent_upgrade_required for an older Agent requesting new work."}
+  /api/v1/cloud-agent/publication-task/{id}/manual-claim:
+    post:
+      operationId: claimManualPublication
+      security: [{agentBearer: []}]
+      parameters: [{$ref: '#/components/parameters/TaskID'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ManualClaimRequest'}}}}
+      responses:
+        '200':
+          description: >-
+            A strict current Desktop session claims the exact owner task revision for headed fill.
+            Pending, failed or awaiting-human tasks require no live or unresolved previous attempt
+            or retained scene. Admission, batch control, UID, Profile and effective capacity are
+            checked in the claim transaction. The Claim carries attempt.input_snapshot.auto_submit=false.
+            An exact owner, task, revision and request-key replay returns the original attempt.
+            With recovery_only=true the request only looks up the original claim and returns null
+            if it never committed. Recovery does not admit new work or issue file grants.
+          content: {application/json: {schema: {$ref: '#/components/schemas/ManualClaimEnvelope'}}}
+        '400': {description: Invalid task identifier or request body.}
+        '401': {description: Invalid bearer or Desktop session no longer current.}
+        '404': {description: Task missing or owned by another operator.}
+        '409': {description: 'Stale revision, request-key conflict, unavailable input, ineligible task, or admission, capacity, UID or Profile conflict.'}
   /api/v1/cloud-agent/publication-task/{id}/report:
     post:
       operationId: reportPublication
@@ -45,6 +66,9 @@ paths:
             Only a fresh submitting report in a current session for an attempt admitted or continued under the current contract can grant one click. Legacy-only attempts retain settlement, including already issued permissions and the original result, without a new permission. A stopped batch prevents new
             submit permission even after claim. Explicit stop_requested=true with allow_submit=false and verified
             original scene closure can prove no submission. Missing or failed replies remain uncertain.
+            On a manual attempt allow_submit is always false. A fresh verified submitting report can
+            set allow_manual_handoff=true and records potential human submission. Persist and complete
+            an uncertain result before giving the operator control. Replays never grant handoff.
           content: {application/json: {schema: {$ref: '#/components/schemas/FeedbackEnvelope'}}}
         '409': {description: "Stale/conflicting report, invalid transition, changed input or unsafe scene."}
   /api/v1/cloud-agent/publication-task/{id}/complete:
@@ -55,7 +79,21 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Completion'}}}}
       responses:
         '200':
-          description: Exact result and sequence replay acknowledges the original completion. Reviewing requires the real matching receipt. The receipt can be recorded before closure. A replay with scene_closed=true releases only the original publishing scene. Completion may update original task facts and group progress without reopening a stopped or ended batch. Public success is verified separately.
+          description: >-
+            Exact result and sequence replay acknowledges the original completion. Reviewing and scheduled
+            require the real matching receipt. Scheduled requires a frozen platform appointment and confirms
+            platform acceptance. A receipt recorded before closure can be replayed with scene_closed=true
+            to release that accepted scene. A manual handoff uses an uncertain result with exact frozen
+            identity and digests, no receipt, and evidence.scene_closed omitted or false. Top-level
+            scene_closed=true on the initial delivery or an exact replay acknowledges verified
+            closure of the original manual scene, including after heartbeat expiry. If opening
+            returned an unknown endpoint, the Agent verifies closure of the entire original Profile.
+            This releases the Profile and window slot. The task and UID remain unresolved until
+            definitive resolve. With durable proof that the original manual attempt never opened
+            a scene or reached handoff, the Agent can complete it as failed with matching frozen
+            evidence, not_submitted=true and evidence.scene_closed=true, even after interruption.
+            Completion may update original task
+            facts and group progress without reopening a stopped or ended batch. Public success is verified separately.
           content: {application/json: {schema: {$ref: '#/components/schemas/FeedbackEnvelope'}}}
         '409': {description: "Foreign/non-current attempt, stale sequence, conflicting result, or an already resolved scene."}
   /api/v1/cloud-agent/publication-task/{id}/attempt/{attempt_id}:
@@ -80,7 +118,7 @@ paths:
                       attempt_id: {$ref: '#/components/schemas/ID'}
                       result_hash: {type: [string, 'null']}
                       scene_resolved: {type: boolean}
-                      resolved_status: {type: string, enum: [failed, reviewing, published, ''], description: 'Original attempt disposition, never authorization for the task currently occupying this id.'}
+                      resolved_status: {type: string, enum: [failed, reviewing, scheduled, published, ''], description: 'Original attempt disposition, never authorization for the task currently occupying this id.'}
                       task_log_cleanup_allowed: {type: boolean, description: The owner still owns a terminal task and its current scene/result is settled.}
         '404': {description: 'Original attempt missing, wrong publication or foreign owner.'}
   /api/v1/cloud-agent/publication-task/{id}/attempt/{attempt_id}/scene:
@@ -126,8 +164,10 @@ paths:
       operationId: claimPublicCheck
       security: [{agentBearer: []}]
       description: >-
-        Strict current Desktop session. Claim one due original submission check for this owner. Acquire its
-        a logical observation generation with window_free_check=true. The browser progress request must succeed
+        Strict current Desktop session. Claim one due original submission check for this owner. Scheduled tasks
+        require supports_scheduled_publish=true for new claims and active replays. Released acknowledgements
+        and settlement use the original reservation or request key. Acquire a logical observation generation
+        with window_free_check=true. The browser progress request must succeed
         before touching a browser; only then is actual Profile use and window capacity reserved. Legacy clients
         acquire window capacity at claim. Journal the exact request key and input before sending. Persist
         the returned reservation and original snapshot before any read or window activity. Persist a separate
@@ -260,7 +300,36 @@ components:
         request_key: {$ref: '#/components/schemas/RequestKey'}
         capacity: {$ref: '#/components/schemas/ExecutionCapacity'}
         supported_platforms: {$ref: '#/components/schemas/SupportedPlatforms'}
-      description: capacity is mandatory for new work. Legacy request-key-only packets may read an existing original claim without receiving new work or grants.
+        supports_scheduled_publish: {type: boolean, default: false, description: Opt in to work with a frozen platform appointment. Omission and false limit new claims to immediate platform publishing.}
+        scheduled_publish_platforms:
+          allOf: [{$ref: '#/components/schemas/SupportedPlatforms'}]
+          description: Optional subset of supported_platforms when supports_scheduled_publish is true. Omit to allow appointments for every supported platform.
+      description: capacity is mandatory for new work. Legacy request-key-only packets may read an existing original claim without receiving new work or grants. A scheduled attempt may be replayed through claim only with the same capability enabled.
+    ManualClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, request_key, capacity]
+      properties:
+        expected_revision: {$ref: '#/components/schemas/ID'}
+        request_key: {$ref: '#/components/schemas/RequestKey'}
+        capacity: {$ref: '#/components/schemas/ExecutionCapacity'}
+        recovery_only: {type: boolean, default: false, description: Look up only an already committed claim to reconcile a durable locally pending request key.}
+    ManualClaimEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/Success'}
+        - properties:
+            data:
+              oneOf:
+                - {type: 'null'}
+                - allOf:
+                    - {$ref: '#/components/schemas/Claim'}
+                    - properties:
+                        attempt:
+                          properties:
+                            input_snapshot:
+                              required: [auto_submit]
+                              properties:
+                                auto_submit: {const: false}
     PublicCheckClaimRequest:
       type: object
       additionalProperties: false
@@ -270,6 +339,7 @@ components:
         capacity: {$ref: '#/components/schemas/ExecutionCapacity'}
         supported_platforms: {$ref: '#/components/schemas/SupportedPlatforms'}
         window_free_check: {type: boolean, description: Claim a logical check without reserving a Profile or window.}
+        supports_scheduled_publish: {type: boolean, default: false, description: Enable original submission checks whose task status is scheduled. Omission and false allow reviewing tasks only.}
     SupportedPlatforms:
       type: array
       minItems: 1
@@ -301,8 +371,8 @@ components:
         platform_cover_supported: {type: boolean, description: The provider accepts a verified public Bilibili work cover URL in the observation. Omit the URL on older providers.}
         independent_profile_read: {type: boolean, description: Opt-in support for read-only API progress and untouched disposition. Absent on older providers.}
         browser_fallback_allowed: {type: boolean, description: "False after the task already used a browser fallback. API reads remain eligible."}
-        task: {type: object, description: 'Original reviewing task, immutable submission ID and exact platform-supplied target_url if known.'}
-        attempt: {type: object, description: 'Original frozen input and Profile, no file grants or execution authority.'}
+        task: {type: object, description: 'Original reviewing or scheduled task, immutable submission ID and exact platform-supplied target_url if known.'}
+        attempt: {$ref: '#/components/schemas/PublicationAttempt', description: Original attempt for read-only verification.}
         generation: {$ref: '#/components/schemas/ID'}
         expected_revision: {$ref: '#/components/schemas/ID'}
         reservation_id: {$ref: '#/components/schemas/ID'}
@@ -437,13 +507,13 @@ components:
         report_seq: {type: integer, minimum: 1}
         result_hash: {type: string, pattern: '^[a-f0-9]{64}$', description: 'SHA256 of canonical UTF-8 JSON {report_seq,result}: keys sorted, no whitespace, unescaped Unicode; strings use JSON control escapes, numbers are integers. Persist and resend the original packet.'}
         result: {$ref: '#/components/schemas/Result'}
-        scene_closed: {type: boolean, description: Verified closure of the same reviewing attempt. Outside the immutable result hash. Only true releases the retained scene.}
+        scene_closed: {type: boolean, description: Verified closure of the original accepted or manual uncertain attempt. Outside the immutable result hash. Releases that Profile and window slot while any unresolved task and UID remain held.}
     Result:
       type: object
       required: [status, evidence]
       additionalProperties: false
       properties:
-        status: {type: string, enum: [reviewing, uncertain, failed]}
+        status: {type: string, enum: [reviewing, scheduled, uncertain, failed], description: The accepted result is scheduled when the attempt has a frozen platform appointment and reviewing otherwise.}
         platform_work_id: {type: string, maxLength: 255}
         work_url: {type: string, maxLength: 2048}
         error_code: {type: string, maxLength: 64}
@@ -461,13 +531,23 @@ components:
             receipt_id: {type: string, maxLength: 255}
             not_submitted: {type: boolean}
             scene_closed: {type: boolean}
+    PublicationAttempt:
+      type: object
+      required: [input_snapshot]
+      properties:
+        input_snapshot:
+          type: object
+          description: Frozen execution input with Profile identifiers, content, and file sizes and digests.
+          properties:
+            scheduled_publish_at: {type: [string, 'null'], format: date-time, description: Whole-minute appointment to submit in the platform form during this execution. Missing or null selects immediate publishing.}
+            auto_submit: {type: boolean, default: true, description: False for a manual attempt. Omitted for legacy and ordinary automatic attempts.}
     Claim:
       type: object
       required: [task, attempt, replayed]
       properties:
         receipt_before_close: {type: boolean, description: Provider accepts an exact original receipt before window closure.}
         task: {type: object, description: 'Formal task with decimal-string IDs; ownership and fixed content.'}
-        attempt: {type: object, description: 'Attempt with frozen input, owner, Cloud/BitBrowser Profile IDs and file sizes/digests; no grants or secrets.'}
+        attempt: {$ref: '#/components/schemas/PublicationAttempt'}
         replayed: {type: boolean}
         execution_group_no: {type: [integer, 'null'], minimum: 1, description: Fixed batch execution group assigned at claim. Null for a standalone task.}
         effective_capacity: {$ref: '#/components/schemas/ExecutionCapacity'}
@@ -483,6 +563,7 @@ components:
         stop_requested: {type: boolean}
         stop_reason: {type: string}
         allow_submit: {type: boolean}
+        allow_manual_handoff: {type: boolean, description: True only for a freshly authorized manual handoff. A missing flag means permission was not granted.}
         result_hash: {type: [string, 'null']}
         scene_parked: {type: boolean, description: True only while Cloud records the original scene as reliably parked with no automatic slot. Successful parking and exact replay return this explicit flag. A client must treat a missing legacy flag as unconfirmed.}
     Success:

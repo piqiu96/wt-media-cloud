@@ -1,7 +1,7 @@
 import { createRenderer, nextTick, ssrContextKey } from "vue";
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
-  work: { list: vi.fn(), get: vi.fn(), summary: vi.fn() },
+  work: { list: vi.fn(), get: vi.fn(), summary: vi.fn(), metricSnapshots: vi.fn(), refreshSelectedMetrics: vi.fn(), setTags: vi.fn() },
   router: { push: vi.fn(), replace: vi.fn() },
   query: {},
 }));
@@ -32,6 +32,7 @@ const renderer = createRenderer({
 });
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.work.metricSnapshots.mockResolvedValue({ items: [] });
   mocks.work.summary.mockResolvedValue({ all: 1, today: 1 });
   mocks.work.list.mockResolvedValue({ items: [], total: 0 });
   app = renderer.createApp({
@@ -146,6 +147,9 @@ it("distinguishes real zero, missing counters and unsupported platforms", () => 
   expect(state.metricValue({ platform: "bilibili" }, "view")).toBe("—");
   expect(
     state.metricValue({ platform: "baidu", metrics: { view: 5 } }, "view"),
+  ).toBe("5");
+  expect(
+    state.metricValue({ platform: "xiaohongshu", metrics: { view: 5 } }, "view"),
   ).toBe("—");
   expect(
     state.metricStatus({
@@ -227,4 +231,59 @@ it("returns the latest detail counters and refresh status to the cached list", (
   };
   state.back();
   expect(state.rows.value[0].metrics).toEqual({ view: 8, status: "ready" });
+});
+
+
+it("queries independent work status, tags and metric sort", async () => {
+  state.filters.value.work_status = "suspected_abnormal";
+  state.filters.value.tag = "watch";
+  state.filters.value.sort_by = "delta_view_24h";
+  await state.query();
+  expect(mocks.work.list).toHaveBeenLastCalledWith(expect.objectContaining({
+    work_status: "suspected_abnormal", tag: "watch", sort_by: "delta_view_24h",
+  }));
+});
+
+it("refreshes selected work IDs in a single request and retains selection on failure", async () => {
+  state.selectedRows.value = ["1", "9007199254740993"];
+  mocks.work.refreshSelectedMetrics.mockRejectedValueOnce(new Error("暂时无法更新"));
+  await state.refreshSelection();
+  expect(state.selectedRows.value).toEqual(["1", "9007199254740993"]);
+  expect(state.error.value).toBe("暂时无法更新");
+  mocks.work.refreshSelectedMetrics.mockResolvedValueOnce({});
+  await state.refreshSelection();
+  expect(mocks.work.refreshSelectedMetrics).toHaveBeenLastCalledWith(["1", "9007199254740993"]);
+  expect(state.selectedRows.value).toEqual([]);
+});
+
+it("loads trends for the current work without displaying a previous response", async () => {
+  let finish;
+  mocks.work.get.mockImplementation(async (id) => ({ id, platform: "baidu" }));
+  mocks.work.metricSnapshots.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const trend = { collected_at: "2026-12-08T00:00:00Z", delta_view_1h: 7 };
+  mocks.work.metricSnapshots.mockResolvedValueOnce({ items: [trend] });
+  const previous = state.openDetail({ id: "1" });
+  await nextTick();
+  await state.openDetail({ id: "2" });
+  finish({ items: [{ delta_view_1h: 99 }] });
+  await previous;
+  expect(state.metricSnapshots.value).toEqual([trend]);
+});
+
+
+it("edits the tags of the displayed work and preserves inputs when saving fails", async () => {
+  state.detail.value = { id: "19", tags: [{ tag: "high_potential", source: "auto" }] };
+  state.editTags();
+  expect(state.tagInput.value).toEqual(["high_potential"]);
+  state.tagInput.value = ["watch"];
+  mocks.work.setTags.mockRejectedValueOnce(new Error("暂时无法保存标签"));
+  await state.saveTags();
+  expect(state.tagsVisible.value).toBe(true);
+  expect(state.tagInput.value).toEqual(["watch"]);
+  expect(state.tagError.value).toBe("暂时无法保存标签");
+  mocks.work.setTags.mockResolvedValueOnce({ id: "19", tags: [{ tag: "watch", source: "manual" }] });
+  await state.saveTags();
+  expect(mocks.work.setTags).toHaveBeenLastCalledWith("19", ["watch"]);
+  expect(state.tagsOf(state.detail.value)).toEqual(["重点关注"]);
+  expect(state.tagsVisible.value).toBe(false);
 });
