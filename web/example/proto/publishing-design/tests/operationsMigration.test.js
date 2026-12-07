@@ -10,7 +10,8 @@ describe('统一工作台路由', () => {
     expect(operationURL('tasks', {taskId:12})).toBe('/example/operations/publishing/tasks/12');
     expect(legacyOperationURL(new URL('http://localhost/example/operations/review/content-mining?scene=S01'))).toBe(operationURL('mining-strategies') + '?scene=S01');
     expect(legacyOperationURL(new URL('http://localhost/example/proto/content-operations/#tasks'))).toBeNull();
-    for (const page of ['browser-proxy', 'proxies', 'social-accounts', 'content-mining']) {
+    expect(navigationGroups.map(group => group.id)).not.toContain('operation-resources');
+    for (const page of ['content-mining', 'mining-strategies', 'mining-tasks']) {
       expect(navigationGroups.flatMap(group => group.pages).map(item => item.id)).toContain(page);
       expect(readOperationRoute(new URL(operationURL(page), 'http://localhost')).page).toBe(page);
     }

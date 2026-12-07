@@ -75,7 +75,7 @@
 
 当前操作层级：主要任务用浅底表达层级，其余可执行动作保持明确点击识别。复用时给该行的主要动作增加 `ex-row-primary`，不要通过按钮文案自动猜测业务优先级；每行至多一个主要轻按钮。
 
-“打开”按钮使用纯文字，保留浅底与 32px 热区。完整业务原型见[浏览器窗口](/example/operations/resources/browser-proxy)和[代理管理](/example/operations/resources/proxies)。
+“打开”按钮使用纯文字，保留浅底与 32px 热区。
 
 
 ## 下方展开式筛选（2026-11-04）

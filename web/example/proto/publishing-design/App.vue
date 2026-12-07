@@ -5,7 +5,7 @@ import ImageLibraryDetail from "./ImageLibraryDetail.vue";
 import "../../../src/shared/styles/resource-list.css";
 import ResourceNameLink from '../../../src/shared/ui/resource/ResourceNameLink.vue';
 import OperationsNavigation from './OperationsNavigation.vue';
-import { sceneBooks, sceneBookAddress } from './scene-books.js';
+import { miningPages } from './scene-books.js';
 import MiningBook from './MiningBook.vue';
 import WorksPage from './works/WorksPage.vue';
 import ReplicationPage from './works/ReplicationPage.vue';
@@ -318,7 +318,7 @@ const productionContext=shallowRef(null);
 const operationsRoute = ref(readOperationRoute(new URL(location.href)));
 const page=ref(operationsRoute.value.page), pageNo=ref(1), size=ref(10);
 const isProduction=computed(()=>productionPages.includes(page.value));
-const sceneBook = computed(() => sceneBooks.find(book => book.id === page.value));
+const sceneBook = computed(() => miningPages.find(book => book.id === page.value));
 function reflectMiningSection({ book, scene }) {
   if (!sceneBook.value?.scene) return;
   const url = new URL(location.href);
@@ -329,17 +329,6 @@ function reflectMiningSection({ book, scene }) {
   page.value = book.id;
   operationsRoute.value = readOperationRoute(url);
 }
-const sceneBookSource = computed(() => {
-  if (!sceneBook.value) return '';
-  const url = new URL(sceneBookAddress(sceneBook.value), location.origin);
-  if (readOperationRoute(new URL(location.href)).page === page.value) {
-    url.search = location.search;
-    url.hash = location.hash;
-  }
-  if (sceneBook.value.module) url.searchParams.set('section', sceneBook.value.module);
-  if (sceneBook.value.initialScene && !url.searchParams.has('scene')) url.searchParams.set('scene', sceneBook.value.initialScene);
-  return url.href;
-});
 const accountRef=ref(null),accountSceneKey=ref(location.search),accountAcceptedURL=ref(location.pathname+location.search+location.hash);
 const previewMode = new URLSearchParams(location.search).get("review");
 const executionReview = previewMode === "chg108";
@@ -1622,9 +1611,8 @@ function cloneTask(t) {
       <PlanPage v-if="page === 'plans' && hydrated" :db="db" :persist="persistNow" :commit-plan-change="commitPlanChange" :plan-review="planReview" :key="prototypeSession.actor" ref="planRef" @navigate="navigateContext" @view-change="value=>planPageView=value" />
       <ProductionPage v-if="isProduction && productionContext" :context="productionContext" :page="page" />
       <template v-if="sceneBook">
-        <div class="breadcrumbs">{{ sceneBook.scene ? '内容挖掘' : '运营资源' }} / {{ sceneBook.label }}</div>
-        <MiningBook v-if="sceneBook.scene" :book="sceneBook" :scene="operationsRoute.miningScene" @navigate="reflectMiningSection" />
-        <iframe v-else :key="sceneBook.id" class="scene-book-frame" :src="sceneBookSource" :title="sceneBook.label" />
+        <div class="breadcrumbs">内容挖掘 / {{ sceneBook.label }}</div>
+        <MiningBook :book="sceneBook" :scene="operationsRoute.miningScene" @navigate="reflectMiningSection" />
       </template>
       <component v-if="operationsPage" :is="operationsPage" :db="db" :actor="operationsActor"
         :route="operationsRoute" :persist="persistNow" v-bind="['works', 'replications'].includes(page) ? { production: productionContext } : {}" @navigate="navigateContext" />

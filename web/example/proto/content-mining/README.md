@@ -6,7 +6,7 @@
 
 ## 历史评审材料（非当前基线）
 
-参考 social-accounts 组织为 **38 个场景**：内容池／发现／内容处理／批量 P01–P16，策略 S01–S10，任务 T01–T08，角色与异常 G01–G04。
+共 **38 个场景**：内容池／发现／内容处理／批量 P01–P16，策略 S01–S10，任务 T01–T08，角色与异常 G01–G04。
 
 - 顶部场景选择器切换场景，支持连续翻页或仅看产品；地址中的 `?scene=P10` 等支持直接定位。目录按需展开，不持续占用产品宽度。
 - “本屏说明”按需展开走查问题、关注点与必要的演示控制。评审控件在产品画面外，抽屉打开时仍可切换场景。
@@ -45,5 +45,4 @@
 - [第四章：内容挖掘](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/product/prd/详细文档/第四章_内容挖掘.md)
 - [Frontend 正式规范](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/standards/frontend/README.md)
 - [Common](../../common/README.md)
-- [社媒账号参考](../social-accounts/README.md)
 - 品牌图形复用关联 Cloud 工程的 `web/public/brand-mark.svg`，本地副本仅供离线预览。

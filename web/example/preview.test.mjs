@@ -15,7 +15,7 @@ test('floating references use local documents; immutable and unrelated reference
   const feature = 'https://github.com/piqiu96/wt-media-workspace/blob/chg/CHG-20261109-127/docs/README.md'
   assert.equal(localPreviewLink(feature), feature)
 
-  assert.equal(localPreviewLink('https://github.com/piqiu96/wt-media-cloud/blob/main/web/example/proto/social-accounts/index.html?scene=accounts#list'), '/example/proto/social-accounts/index.html?scene=accounts#list')
+  assert.equal(localPreviewLink('https://github.com/piqiu96/wt-media-cloud/blob/main/web/example/proto/content-mining/index.html?scene=P05#stage'), '/example/proto/content-mining/index.html?scene=P05#stage')
 })
 
 test('document links, anchors and images resolve; raw HTML and executable links cannot execute', () => {

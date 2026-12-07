@@ -1,4 +1,4 @@
-import { sceneBooks, miningPages, miningPageForScene } from './scene-books.js';
+import { miningPages, miningPageForScene } from './scene-books.js';
 export const operationsBase = '/example/operations';
 export const navigationGroups = [
   {id:'discovery',label:'内容挖掘',icon:'browse',pages:miningPages},
@@ -7,11 +7,10 @@ export const navigationGroups = [
   {id:'work-management',label:'作品管理',icon:'video',pages:[{id:'works',label:'作品列表',icon:'video'},{id:'replications',label:'复刻任务',icon:'list'}]},
   {id:'interaction',label:'互动管理',icon:'chat',pages:[{id:'interaction-tasks',label:'互动任务',icon:'send'},{id:'comments',label:'评论管理',icon:'list'}]},
   {id:'operation-tools',label:'运营工具',icon:'tools',pages:[['images','图片库','image'],['templates','封面模板','template']].map(([id,label,icon])=>({id,label,icon}))},
-  {id:'operation-resources',label:'运营资源',icon:'folder',pages:sceneBooks.filter(book=>!book.scene)},
 ];
 const paths={materials:'production/materials',mine:'production/mine',strategies:'production/strategies','production-tasks':'production/tasks',outputs:'production/outputs',tasks:'publishing/tasks',batches:'publishing/batches',plans:'publishing/plans',images:'tools/images',templates:'tools/templates',personal:'account/profile',settings:'desktop/settings',works:'works/list',replications:'works/replications','interaction-tasks':'interaction/tasks',comments:'interaction/comments'};
 export const productionPages=['materials','mine','strategies','production-tasks','outputs'];
-for (const book of sceneBooks) paths[book.id] = book.path;
+for (const page of miningPages) paths[page.id] = page.path;
 const detailPages = new Set(['tasks', 'plans', 'batches', 'templates', 'replications', 'interaction-tasks']);
 function operationPath(page='materials',{taskId,batchId,templateId,pending=false,planId,editor=false,replicationId,interactionTaskId}={}) {
   const path=operationsBase+'/'+(paths[page]||paths.materials);

@@ -53,7 +53,7 @@ test('顶部内容挖掘菜单恢复三个页面，兼容场景链接并保留�
   await product.getByRole('button', {name:'发现内容',exact:true}).waitFor();
 });
 
-test('嵌入的内容挖掘和运营资源使用可用画布，推荐词可加入搜索', async t => {
+test('嵌入的内容挖掘使用可用画布，推荐词可加入搜索', async t => {
   const page = await setup(t, '/example/operations/review/content-mining?scene=P05');
   const book = page.frameLocator('.scene-book-frame');
   const product = book.frameLocator('#product-frame');
@@ -72,51 +72,8 @@ test('嵌入的内容挖掘和运营资源使用可用画布，推荐词可加�
   await click(product, '加入搜索词');
   await product.locator('[data-action="search-word"]').first().click();
   await product.locator('[data-pick]').first().waitFor();
-  await page.setViewportSize({ width: 1400, height: 900 });
-  for (const name of ['社媒账号', '浏览器窗口', '代理管理']) {
-    await openMenuPage(page, name);
-    await book.locator('#stage .app').waitFor();
-    const ratio = await book.locator('#stage').evaluate(stage =>
-      stage.getBoundingClientRect().width / document.querySelector('#stage-wrap').clientWidth);
-    assert.ok(ratio > 0.98 && ratio < 1.02, `${name}画布宽度比例 ${ratio}`);
-  }
 });
 
-test('三个运营资源入口使用独立场景目录和统一评审栏', async t => {
-  const page = await setup(t, '/example/proto/browser-proxy/index.html?scene=p-web');
-  const frame = page.frameLocator('.scene-book-frame');
-  const bar = frame.locator('.resource-review');
-  const trigger = bar.locator('summary');
-  await bar.getByText('代理管理', { exact: true }).first().waitFor();
-  assert.equal(new URL(page.url()).pathname, '/example/operations/resources/proxies');
-  assert.match(await trigger.textContent(), /代理管理 · 网页版/);
-  for (const [name, first, second, excluded] of [
-    ['浏览器窗口', '[data-go="w-list"]', '[data-go="w-web"]', '[data-go="p-list"]'],
-    ['代理管理', '[data-go="p-list"]', '[data-go="p-web"]', '[data-go="w-list"]'],
-    ['社媒账号', '[data-scene="list"]', '[data-scene="cloud"]', ''],
-  ]) {
-    await openMenuPage(page, name);
-    await bar.locator('.review-brand b').getByText(name, {exact:true}).waitFor();
-    await bar.locator(`#catalog ${first}.active`).waitFor({state:'attached'});
-    const previous = await trigger.textContent();
-    await trigger.click();
-    if (excluded) assert.equal(await bar.locator(excluded).isVisible(), false);
-    await bar.locator(`#catalog ${second}`).click();
-    await bar.locator(`#catalog ${second}.active`).waitFor({state:'attached'});
-    assert.notEqual(await trigger.textContent(), previous);
-    assert.equal(await bar.locator('details').getAttribute('open'), null);
-    await page.setViewportSize({width: 680, height: 900});
-    await trigger.click();
-    const fits = await bar.locator('.resource-catalog').evaluate(panel => {
-      const bounds = panel.getBoundingClientRect();
-      return bounds.left >= 0 && bounds.right <= innerWidth;
-    });
-    assert.ok(fits, `${name}场景目录应在画布内`);
-    await page.keyboard.press('Escape');
-    assert.equal(await bar.locator('details').getAttribute('open'), null);
-    await page.setViewportSize({width: 1280, height: 900});
-  }
-});
 const heading = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
 
 test('外部作品 → 补素材 → 降量发布 → 单条公开触发互动 → 现有发布批次与回链', async t => {

@@ -8,13 +8,4 @@ export function miningPageForScene(scene = '') {
   return miningPages.find(page => page.scene[0] === scene?.[0]) || miningPages[0]
 }
 
-export const sceneBooks = [
-  { id: 'browser-proxy', label: '浏览器窗口', path: 'resources/browser-proxy', icon: 'settings', module: 'window' },
-  { id: 'proxies', label: '代理管理', path: 'resources/proxies', icon: 'settings', module: 'proxy', source: 'browser-proxy', initialScene: 'p-list' },
-  { id: 'social-accounts', label: '社媒账号', path: 'resources/social-accounts', icon: 'list' },
-  ...miningPages,
-]
-
-export function sceneBookAddress(book) {
-  return `/example/proto/${book.scene ? 'content-mining' : book.source || book.id}/index.html`
-}
+export const miningBookPath = '/example/proto/content-mining/index.html'

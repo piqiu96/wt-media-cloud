@@ -1,12 +1,12 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { miningPageForScene, sceneBookAddress } from './scene-books.js'
+import { miningPageForScene, miningBookPath } from './scene-books.js'
 
 const props = defineProps({ book: Object, scene: String })
 const emit = defineEmits(['navigate'])
 const frame = ref(null)
 const requestedScene = () => props.scene || props.book.scene
-const entry = new URL(sceneBookAddress(props.book), location.origin)
+const entry = new URL(miningBookPath, location.origin)
 entry.searchParams.set('scene', requestedScene())
 
 let currentScene = requestedScene()
