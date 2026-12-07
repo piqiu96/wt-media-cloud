@@ -38,6 +38,7 @@ type BatchAllocation struct {
 type BatchConfig struct {
 	BatchAllocation
 	Candidates []BatchCandidate `json:"candidates"`
+	PlanSchedule *PlanBatchSchedule `json:"plan_schedule,omitempty"`
 }
 
 type BatchExecutionSetting struct {
@@ -166,11 +167,11 @@ type BatchActionBlocker struct {
 }
 
 func ProjectPlanBatch(p Plan, b Batch) Batch {
-	b.PlanTakeoverAvailable = CanTakeoverPlanBatch(p, b)
+	b.PlanTakeoverAvailable = false
 	b.PlanName = &p.Name
-	b.PlanConfigurationFrozen = p.StartedAt != nil
-	b.PlanCurrentPosition = p.CurrentBatchID != nil && *p.CurrentBatchID == b.ID && b.HandedOffAt == nil
+	b.PlanConfigurationFrozen = false
+	b.PlanCurrentPosition = false
 	b.PlanPermanentStopped = p.StoppedAt != nil || p.EndedAt != nil
-	b.PlanPositionBlocked = p.StartedAt != nil && !b.PlanCurrentPosition
+	b.PlanPositionBlocked = b.HandedOffAt != nil
 	return b
 }

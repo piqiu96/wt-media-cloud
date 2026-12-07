@@ -20,8 +20,8 @@ type batchOccupancyFixture struct {
 	err error
 }
 
-func (f batchOccupancyFixture) OccupiedOutputIDs(_ string, _ []int64) ([]int64, error) {
-	return []int64{3}, f.err
+func (f batchOccupancyFixture) OutputOccupancies(_ string, _ []int64) ([]model.OutputOccupancy, error) {
+	return []model.OutputOccupancy{{OutputID: 3, Hard: true}}, f.err
 }
 
 func TestBatchAllocationHonorsSharedLimitBeforeAutomaticPairing(t *testing.T) {

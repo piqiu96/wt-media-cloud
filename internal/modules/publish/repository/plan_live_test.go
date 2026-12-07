@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestPlanSkeletonAtomicConservationIdentityAndFreeze(t *testing.T) {
+func TestPlanSkeletonAtomicConservationIdentityAndProgressiveEdits(t *testing.T) {
 	db := isolated(t)
 	s := store(db)
 	now := time.Now().UTC()
@@ -58,13 +58,17 @@ func TestPlanSkeletonAtomicConservationIdentityAndFreeze(t *testing.T) {
 	if _, _, e = s.EditPlanStructure(got, got.Revision, rows); !errors.Is(e, repo.ErrNotFound) {
 		t.Fatalf("foreign %v", e)
 	}
-	db.Model(&model.Plan{}).Where("id=?", got.ID).Update("started_at", now)
-	if _, _, e = s.EditPlanStructure(got, got.Revision, rows); !errors.Is(e, repo.ErrParentBlocked) {
-		t.Fatalf("freeze %v", e)
+	rows[1].BatchID = &batches[1].ID
+	if err := db.Model(&model.Plan{}).Where("id=?", got.ID).Updates(map[string]any{"started_at": now, "status": "running"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows = append(rows, model.PlanStructureBatch{RowKey: "makeup", Name: "makeup", Platform: "baidu", GroupOrder: 1, BatchOrder: 3, Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: 1}}})
+	if _, children, err := s.EditPlanStructure(got, got.Revision, rows); err != nil || len(children) != 3 {
+		t.Fatalf("running plan rejected an additional draft: %v", err)
 	}
 	b := batches[0]
-	if _, e = s.EditBatch(b, b.Revision); !errors.Is(e, repo.ErrParentBlocked) {
-		t.Fatalf("configuration freeze %v", e)
+	if _, e = s.EditBatch(b, b.Revision); e != nil {
+		t.Fatalf("running plan blocked draft edit: %v", e)
 	}
 }
 
@@ -85,7 +89,7 @@ func TestPlanStructureTargetsReferencesAndTerminatedHistory(t *testing.T) {
 		rows[i].BatchID = &bs[i].ID
 	}
 	b := bs[0]
-	b.Config.Candidates = []model.BatchCandidate{{Content: model.Content{CoverFileID: 1, PortraitCoverFileID: 2, Confirmed: true}}}
+	b.Config.Candidates = []model.BatchCandidate{{RowKey: "first", BatchPair: model.BatchPair{CompositeOutputID: 42}, Content: model.Content{CoverFileID: 1, PortraitCoverFileID: 2, Confirmed: true}}}
 	b.ConfigurationStatus = model.BatchReady
 	b.Readiness.Ready = true
 	b, e = s.EditBatch(b, b.Revision)
@@ -155,6 +159,7 @@ func TestPlanMigrationKeepsLegacyRowsAndCanReverseInDisposableSchema(t *testing.
 	var e error
 	db.Raw("SELECT id FROM publication_batch WHERE request_key='old'").Scan(&b.ID)
 	applyFileMigration(t, db, "20261125_118_publication_plan.sql")
+	applyFileMigration(t, db, "20261208_128_publication_batch_reservation.sql")
 	b, e = s.GetBatch(b.ID)
 	if e != nil || b.PlanID != nil || b.Revision != 1 {
 		t.Fatalf("legacy changed %+v %v", b, e)

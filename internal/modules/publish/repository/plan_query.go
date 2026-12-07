@@ -21,17 +21,18 @@ func planScope(q *gorm.DB, a identity.PublicUser) *gorm.DB {
 	if a.Role == identity.RoleAdmin {
 		return q
 	}
-	if a.Role == identity.RoleSeniorOperator && a.TeamID != nil {
-		q = q.Where("team_id=?", *a.TeamID)
-	} else {
-		q = q.Where("owner_id=?", a.ID)
-	}
-	if len(a.CategoryIDs) == 0 {
+	if len(a.CategoryIDs) == 0 || a.TeamID == nil {
 		return q.Where("1=0")
 	}
-	// Keep JSON_TABLE evaluation correlated to each plan. Live regressions cover
-	// count and pagination across different goal scopes.
-	return q.Where(`JSON_TYPE(publication_plan.goals_json)='ARRAY' AND JSON_LENGTH(publication_plan.goals_json)>0 AND 0=(SELECT COUNT(*) FROM JSON_TABLE(publication_plan.goals_json,'$[*]' COLUMNS(category_id BIGINT PATH '$.category_id' NULL ON EMPTY NULL ON ERROR)) goal WHERE goal.category_id IS NULL OR goal.category_id<=0 OR goal.category_id NOT IN ?)`, a.CategoryIDs)
+	allowedGoals := `JSON_TYPE(publication_plan.goals_json)='ARRAY' AND JSON_LENGTH(publication_plan.goals_json)>0 AND 0=(SELECT COUNT(*) FROM JSON_TABLE(publication_plan.goals_json,'$[*]' COLUMNS(category_id BIGINT PATH '$.category_id' NULL ON EMPTY NULL ON ERROR)) goal WHERE goal.category_id IS NULL OR goal.category_id<=0 OR goal.category_id NOT IN ?)`
+	assigned := `EXISTS (SELECT 1 FROM publication_batch b WHERE b.plan_id=publication_plan.id AND b.operator_id<>publication_plan.owner_id AND b.operator_id=? AND JSON_TYPE(b.targets_json)='ARRAY' AND JSON_LENGTH(b.targets_json)>0 AND 0=(SELECT COUNT(*) FROM JSON_TABLE(b.targets_json,'$[*]' COLUMNS(category_id BIGINT PATH '$.category_id')) target WHERE target.category_id IS NULL OR target.category_id NOT IN ?))`
+	own := "publication_plan.owner_id=?"
+	ownerArg := any(a.ID)
+	if a.Role == identity.RoleSeniorOperator {
+		own = "publication_plan.team_id=?"
+		ownerArg = *a.TeamID
+	}
+	return q.Where("publication_plan.team_id=? AND (("+own+" AND "+allowedGoals+") OR "+assigned+")", *a.TeamID, ownerArg, a.CategoryIDs, a.ID, a.CategoryIDs)
 }
 func (s Store) ListPlans(f PlanFilter) ([]model.Plan, int64, error) {
 	q := planScope(s.DB.Model(&model.Plan{}), f.Actor)
@@ -171,4 +172,10 @@ func (s Store) PlanRowsByIDs(ids []uint64) (map[uint64][]model.Batch, error) {
 		}
 	}
 	return out, e
+}
+
+func (s Store) StoppingPlanIDs(after uint64, limit int) ([]uint64, error) {
+	ids := []uint64{}
+	err := s.DB.Model(&model.Plan{}).Where("id > ? AND status = ?", after, "stopping").Order("id").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
 }

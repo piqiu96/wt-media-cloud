@@ -50,13 +50,14 @@ it('renumbers surviving platform groups and preserves batch order after removal'
     ['bilibili1',1,1],['bilibili2',1,2],
   ]);
 });
-it('refuses platform removal that would renumber a surviving fixed batch', async () => {
+it('preserves the surviving fixed batch identity when removing earlier drafts', async () => {
   const initial = mixedPlan();
   const { state, form } = await setup(initial, { bilibili1:{fixed:true} });
   await state.platformScope(['bilibili']);
-  expect(form.batches).toHaveLength(4);
-  expect(form.goals).toHaveLength(2);
-  expect(state.error.value).toContain('固定');
+  expect(form.batches.map(b => [b.batch_id, b.group_order, b.batch_order])).toEqual([
+    ['bilibili1', 1, 1], ['bilibili2', 1, 2],
+  ]);
+  expect(form.goals.map(g => g.platform)).toEqual(['bilibili']);
 });
 it('can remove a later platform without moving an earlier fixed batch', async () => {
   const { state, form } = await setup(mixedPlan(), { baidu1:{fixed:true} });
@@ -73,18 +74,20 @@ it('renumbers groups after changing a batch to its following platform', async ()
   ]);
   expect(form.batches[1].targets).toEqual([]);
 });
-it('refuses a batch platform change that moves a surviving fixed batch', async () => {
+it('keeps an existing fixed batch intact when an earlier draft joins its platform', async () => {
   const { state, form } = await setup(mixedPlan(), { bilibili1:{fixed:true} });
   await state.batchPlatform(form.batches[1], 'bilibili');
-  expect(form.batches[1].platform).toBe('baidu');
-  expect(form.batches[1].targets).toHaveLength(1);
-  expect(state.error.value).toContain('固定');
+  expect(form.batches[1].platform).toBe('bilibili');
+  expect(form.batches[1].targets).toEqual([]);
+  expect(form.batches[2]).toMatchObject({ batch_id:'bilibili1', platform:'bilibili',
+    targets:[{category_id:'1',target_count:1}] });
 });
-it('refuses a batch platform change that splits one platform into noncontiguous groups', async () => {
+it('accepts the same platform in separate scheduling groups', async () => {
   const { state, form } = await setup(mixedPlan());
   await state.batchPlatform(form.batches[0], 'bilibili');
-  expect(form.batches[0].platform).toBe('baidu');
-  expect(state.error.value).toContain('连续');
+  expect(form.batches.map(b => [b.platform,b.group_order,b.batch_order])).toEqual([
+    ['bilibili',1,1],['baidu',2,1],['bilibili',3,1],['bilibili',3,2],
+  ]);
 });
 
 it('explains the resource reset and preserves a configured batch when platform change is cancelled', async () => {

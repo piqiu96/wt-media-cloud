@@ -23,7 +23,10 @@ const categories = ["A类目", "B类目", "C未知", "D失败"].map((name, i) =>
 }));
 let readScopes = [],
   saved,
-  failedRead = true;
+  failedRead = true,
+  running = false,
+  updated;
+const teammate = { ...actor, id: "11", category_ids: ["2"], username: "同组运营" };
 const original = {
   id: "8",
   name: "固定批次计划",
@@ -65,7 +68,8 @@ await page.route("**/api/v1/**", async (route) => {
     route.fulfill({
       json: { errcode: 0, message: "success", data, logid: "editor" },
     });
-  if (p === "/api/v1/auth/me") return send(actor);
+  if (p === "/api/v1/auth/me") return send(running ? { ...actor, role: "senior_operator" } : actor);
+  if (p === "/api/v1/users") return send([actor, teammate]);
   if (p === "/api/v1/categories") return send(categories);
   if (p === "/api/v1/publication/resource") {
     assert.equal(url.searchParams.has("owner"), false);
@@ -93,8 +97,12 @@ await page.route("**/api/v1/**", async (route) => {
             : [],
     });
   }
-  if (p === "/api/v1/publication-plan/8")
-    return send({ plan: original, batches: originalRows, issues: [] });
+  if (p === "/api/v1/publication-plan/8") {
+    const plan = running ? { ...original, status: "running", progress: "running", started_at: "2026-11-25T10:00:00Z",
+      allowed_actions: ["edit", "append"], goal_results: [{ ...original.goals[1], shortfall: 1 }] } : original;
+    if (req.method() === "PUT") updated = req.postDataJSON();
+    return send({ plan, batches: originalRows, issues: [] });
+  }
   if (p === "/api/v1/publication-plan/validate") {
     saved = req.postDataJSON();
     return send({ valid: true, issues: [] });
@@ -192,7 +200,7 @@ try {
   await row(0).getByRole("button", { name: "拆分", exact: true }).click();
   const splitAgain = await checkedArrangement();
   assert.equal(splitAgain.batches[0].row_key, beforeMerge.batches[0].row_key);
-  await row(1).getByRole("button", { name: "上移", exact: true }).click();
+  await row(1).locator(".plan-order-handle").press("ArrowUp");
   assert.equal(
     await page
       .locator('[aria-label="批次1名称"] input,input[aria-label="批次1名称"]')
@@ -200,7 +208,7 @@ try {
       .inputValue(),
     "批次 01 · 拆分",
   );
-  await row(0).getByRole("button", { name: "下移", exact: true }).click();
+  await row(0).locator(".plan-order-handle").press("ArrowDown");
   const restoredOrder = await checkedArrangement();
   assert.deepEqual(
     restoredOrder.batches.map((b) => b.row_key),
@@ -274,8 +282,8 @@ try {
     true,
   );
   assert.equal(
-    await row(1)
-      .getByRole("button", { name: "上移", exact: true })
+    await row(0)
+      .locator(".plan-order-handle")
       .isDisabled(),
     true,
   );
@@ -371,9 +379,23 @@ try {
     window.__reorderCompatibility.node.remove();
     delete window.__reorderCompatibility;
   });
+  running = true;
+  await page.goto(base + "/publish-plans?view=edit&id=8&append=1");
+  await row(2).getByLabel("补量批次负责人", { exact: true }).click();
+  await page.locator(".t-select-option").getByText(teammate.username, { exact: true }).click();
+  await row(2).getByLabel("补量批次计划日期", { exact: true }).fill("2026-11-26");
+  const submission = page.waitForResponse(response => response.request().method() === "PUT" &&
+    new URL(response.url()).pathname === "/api/v1/publication-plan/8");
+  await button("保存").click();
+  await submission;
+  assert.deepEqual(updated.goals, original.goals);
+  assert.equal(updated.batches.length, 3);
+  assert.equal(updated.batches[2].operator_id, teammate.id);
+  assert.equal(updated.batches[2].planned_date, "2026-11-26");
+  assert.deepEqual(updated.batches[2].targets, [{ category_id: "2", target_count: 1 }]);
   assert.deepEqual(errors, []);
   console.log(
-    "Plan editor: manual allocation, mixed one-item split, per-cell conservation, four inventory states, fixed rows and configured adjustment guard PASS",
+    "Plan editor: manual allocation, mixed one-item split, per-cell conservation, four inventory states, fixed rows, configured adjustment guard, makeup batch assignment and schedule PASS",
   );
 } finally {
   await browser.close();

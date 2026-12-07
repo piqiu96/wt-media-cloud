@@ -36,6 +36,7 @@ type BatchResource struct {
 }
 type BatchAllocationInput struct {
 	model.BatchAllocation
+	BatchID  uint64              `json:"batch_id,string"`
 	Platform string              `json:"platform"`
 	Targets  []model.BatchTarget `json:"targets"`
 }
@@ -356,21 +357,14 @@ func (s *Service) loadAllocation(ctx context.Context, a identity.PublicUser, pla
 	return v, nil
 }
 
-func (s *Service) batchOccupied(platform string, ids []int64) (map[int64]bool, error) {
-	occupied := map[int64]bool{}
-	if len(ids) == 0 {
-		return occupied, nil
-	}
-	reader, ok := s.Repo.(outputOccupancyReader)
-	if !ok {
-		return nil, errors.New("output occupancy reader unavailable")
-	}
-	ids, err := reader.OccupiedOutputIDs(platform, ids)
+func (s *Service) batchOccupied(platform string, ids []int64, batchID uint64) (map[int64]bool, error) {
+	entries, err := s.outputOccupancy(platform, ids)
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range ids {
-		occupied[id] = true
+	occupied := make(map[int64]bool, len(entries))
+	for _, entry := range entries {
+		occupied[entry.OutputID] = entry.Hard || entry.BatchID != 0 && entry.BatchID != batchID
 	}
 	return occupied, nil
 }
@@ -380,6 +374,18 @@ func (s *Service) AllocateBatch(ctx context.Context, a identity.PublicUser, in B
 	targets, err := s.batchTargets(a, in.Platform, in.Targets)
 	if err != nil {
 		return empty, err
+	}
+	if in.BatchID != 0 {
+		batch, err := s.loadBatch(a, in.BatchID)
+		if err != nil {
+			return empty, err
+		}
+		if !ownsBatch(a, batch) {
+			return empty, ErrNotFound
+		}
+		if batch.Platform != in.Platform || batch.ExecutionStatus != model.BatchNotStarted || batch.StartedAt != nil {
+			return empty, ErrInvalid
+		}
 	}
 	if in.Accounts == nil || in.OutputIDs == nil {
 		return empty, ErrInvalid
@@ -392,7 +398,7 @@ func (s *Service) AllocateBatch(ctx context.Context, a identity.PublicUser, in B
 	for _, pair := range in.ManualPairs {
 		ids = append(ids, pair.CompositeOutputID)
 	}
-	occupied, err := s.batchOccupied(in.Platform, ids)
+	occupied, err := s.batchOccupied(in.Platform, ids, in.BatchID)
 	if err != nil {
 		return empty, err
 	}

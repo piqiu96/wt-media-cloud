@@ -10,7 +10,14 @@ type PlanGoal struct {
 	CategoryID  int64  `json:"category_id,string"`
 	TargetCount int64  `json:"target_count"`
 }
+type PlanBatchSchedule struct {
+	PlannedDate string `json:"planned_date,omitempty"`
+	Note        string `json:"note,omitempty"`
+}
+
 type PlanStructureBatch struct {
+	PlanBatchSchedule
+	OperatorID *int64        `json:"operator_id,string,omitempty"`
 	BatchID    *uint64       `json:"batch_id,string,omitempty"`
 	RowKey     string        `json:"row_key"`
 	Name       string        `json:"name"`
@@ -72,4 +79,12 @@ type PlanRecord struct {
 	Event     string          `json:"event"`
 	CreatedAt time.Time       `json:"created_at"`
 	Details   json.RawMessage `json:"details" gorm:"column:details"`
+}
+
+func PlanAcceptsScheduling(p Plan) bool {
+	return p.StoppedAt == nil && p.EndedAt == nil && (p.Status == "not_started" || p.Status == "running" || p.Status == "paused")
+}
+
+func PlanBatchClosed(b Batch) bool {
+	return b.ExecutionStatus == BatchEnded || b.ExecutionStatus == BatchCancelled || b.HandedOffAt != nil
 }

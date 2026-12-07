@@ -14,18 +14,18 @@ import (
 
 type candidateTasks struct {
 	*memoryTasks
-	ids       []int64
+	entries   []model.OutputOccupancy
 	err       error
 	called    bool
 	platform  string
 	requested []int64
 }
 
-func (r *candidateTasks) OccupiedOutputIDs(platform string, ids []int64) ([]int64, error) {
+func (r *candidateTasks) OutputOccupancies(platform string, ids []int64) ([]model.OutputOccupancy, error) {
 	r.called = true
 	r.platform = platform
 	r.requested = ids
-	return r.ids, r.err
+	return r.entries, r.err
 }
 func (r *candidateTasks) List(Filter) ([]model.Task, int64, error) {
 	panic("candidate occupancy must not read a publication page")
@@ -36,7 +36,7 @@ func TestOutputCandidatesUseProductionScopeAndGlobalOccupancy(t *testing.T) {
 		t.Run(string(role), func(t *testing.T) {
 			s, a, _ := fixture()
 			a.Role = role
-			repo := &candidateTasks{memoryTasks: s.Repo.(*memoryTasks), ids: []int64{129, 130}}
+			repo := &candidateTasks{memoryTasks: s.Repo.(*memoryTasks), entries: []model.OutputOccupancy{{OutputID: 129, Hard: true}, {OutputID: 130, BatchID: 88, BatchName: "隔离批次", OperatorID: int64(a.ID)}}}
 			s.Repo = repo
 			input := production.ListComposeOutputsInput{Page: 8, PageSize: 10, Search: "source", Platform: "baidu"}
 			s.OutputPage = func(_ context.Context, actor identity.PublicUser, got production.ListComposeOutputsInput) (OutputPage, error) {
@@ -52,6 +52,14 @@ func TestOutputCandidatesUseProductionScopeAndGlobalOccupancy(t *testing.T) {
 			page, err := s.OutputCandidates(context.Background(), a, input)
 			if err != nil || page.Total != 83 || page.Page != 8 || len(page.Items) != 3 || !page.Items[0].Occupied || !page.Items[1].Occupied || page.Items[2].Occupied {
 				t.Fatalf("page=%+v err=%v", page, err)
+			}
+			if page.Items[0].OccupancyStatus != "hard_occupied" || page.Items[0].ReservedBatch != nil || page.Items[1].OccupancyStatus != "soft_reserved" || page.Items[1].ReservedBatch == nil || page.Items[1].ReservedBatch.ID != 88 || page.Items[2].OccupancyStatus != "none" {
+				t.Fatalf("incorrect occupancy projection: %+v", page.Items)
+			}
+			repo.entries[1].OperatorID++
+			other, err := s.OutputCandidates(context.Background(), a, input)
+			if err != nil || other.Items[1].OccupancyStatus != "soft_reserved" || other.Items[1].ReservedBatch != nil {
+				t.Fatalf("foreign batch identity leaked: %+v %v", other, err)
 			}
 			if repo.platform != "baidu" || !reflect.DeepEqual(repo.requested, []int64{129, 130, 131}) {
 				t.Fatalf("wrong batch: %+v", repo)

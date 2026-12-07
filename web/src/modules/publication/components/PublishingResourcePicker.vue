@@ -11,7 +11,7 @@ import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createPublicationClient, createPublicationBatchClient } from "../../../shared/api/publication.js";
 import { createImageClient } from "../../../shared/api/image.js";
 import { batchOutputID, batchOutputProblem } from "../useBatchResourceCatalog.js";
-import { accountUnavailable, outputUnavailable } from "../eligibility.js";
+import { accountUnavailable, isOwnOutputReservation, outputOccupancy, outputUnavailable } from "../eligibility.js";
 const props = defineProps({
   visible: Boolean,
   kind: String,
@@ -22,6 +22,7 @@ const props = defineProps({
   account: Object,
   userId: String,
   batch: Boolean,
+  batchId: String,
   platform: { type: String, default: "baidu" },
   teamId: String,
   excludedIds: { type: Array, default: () => [] },
@@ -71,9 +72,10 @@ async function load() {
       data = await publication.outputs({ ...params, platform: props.platform || "baidu", ...(props.batch && { category_id: props.category }) });
     else data = await images.listImageAsset({ ...params, usage: props.usage, enabled: true, category_id: props.category });
     if (n !== sequence) return;
-    if (!props.batch && props.kind === "output" && (data.items || []).some(row => typeof row.occupied !== "boolean"))
+    if (!props.batch && props.kind === "output" && (data.items || []).some(row => !['none', 'soft_reserved', 'hard_occupied'].includes(outputOccupancy(row))))
       throw new Error("暂时无法确认成片占用，请重新查询");
-    rows.value = data.items || [];
+    rows.value = (data.items || []).filter(row => props.kind !== 'output' ||
+      outputOccupancy(row) !== 'soft_reserved' || isOwnOutputReservation(row, props.batchId));
     total.value = data.total || 0;
   } catch (e) {
     if (n === sequence) {
@@ -97,7 +99,7 @@ function reason(row) {
   }
   if (props.batch && props.kind === "output") {
     if (props.excludedIds.includes(batchOutputID(row))) return "已选择该成片";
-    return batchOutputProblem(row, props.category, props.teamId, props.platform);
+    return batchOutputProblem(row, props.category, props.teamId, props.platform, props.batchId);
   }
   return props.kind === "account"
     ? accountUnavailable(row, props.category, props.userId, props.platform)
@@ -125,7 +127,7 @@ function resetPicker() {
   total.value = 0;
   load();
 }
-watch(() => [props.visible, props.kind, props.category], resetPicker);
+watch(() => [props.visible, props.kind, props.category, props.platform, props.batchId], resetPicker);
 onMounted(() => { if (props.visible) resetPicker(); });
 </script>
 <template>

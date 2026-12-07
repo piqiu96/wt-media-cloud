@@ -9,7 +9,7 @@ export function publicationContentInput(platform, content) {
   return Object.fromEntries(Object.entries(content).filter(([field,value]) => allowed.includes(field) && (!field.endsWith('_file_id') || value && value !== '0')));
 }
 export function initialPlatformContent(platform, rule) {
-  if (!isBilibili(platform)) return { description: '', topics: '', declaration: '', confirmed: false };
+  if (!isBilibili(platform)) return { description: '', topics: '', declaration: rule?.defaults?.declaration || '', confirmed: false };
   const defaults = rule?.defaults || {};
   return { title: '', description: '', bilibili: {
     partition_id: defaults.partition_id || 0, partition_name: defaults.partition_name || '',

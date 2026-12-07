@@ -86,7 +86,7 @@ func fail(c *app.RequestContext, err error) {
 		}
 		api.FailureCode(c, consts.StatusConflict, errcode.PublishConflict, "任务或输入已变化，请重新加载后编辑", "publication_conflict", details, false, "reload")
 	case errors.Is(err, service.ErrOccupied):
-		api.FailureNamed(c, consts.StatusConflict, errcode.PublishOutputOccupied, "该成片已被当前平台的任务占用", "publication_output_occupied")
+		api.FailureNamed(c, consts.StatusConflict, errcode.PublishOutputOccupied, "该成片已被当前平台的批次预占或任务占用", "publication_output_occupied")
 	case errors.Is(err, service.ErrClosed):
 		api.FailureNamed(c, consts.StatusConflict, errcode.PublishPlatformClosed, "当前平台尚未开放该操作", "publication_platform_closed")
 	default:
@@ -265,7 +265,7 @@ func failBatchControl(c *app.RequestContext, err error) bool {
 	case errors.Is(err, repository.ErrAdmissionClosed):
 		code, name, message, action, retryable = errcode.PublishAdmissionClosed, "publication_admission_closed", "发布正等待既有核验与窗口收尾", "retry", true
 	case item != nil && errors.Is(err, repository.ErrOccupied):
-		code, name, message, action = errcode.PublishOutputOccupied, "publication_output_occupied", "该成片已被当前平台的任务占用", "reload"
+		code, name, message, action = errcode.PublishOutputOccupied, "publication_output_occupied", "该成片已被当前平台的批次预占或任务占用", "reload"
 	case item != nil && errors.Is(err, repository.ErrConflict):
 		code, name, message, action = errcode.PublishConflict, "publication_conflict", "发布条件已变化，请重新检查", "reload"
 	default:

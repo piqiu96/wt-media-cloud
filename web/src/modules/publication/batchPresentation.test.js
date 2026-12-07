@@ -16,8 +16,10 @@ it('always offers detail and only projects provider-permitted commands for the o
  expect(batchListActions(active,true)).toEqual(['process','detail','pause','stop']);
  expect(batchListActions(active,false)).toEqual(['detail']);
  expect(batchListActions({execution_status:'not_started',allowed_actions:['start','edit','stop']},true)).toEqual(['start','edit','detail','stop']);
- expect(batchActionLabel('stop',{execution_status:'not_started'})).toBe('终止');
- expect(batchActionLabel('stop',active)).toBe('终止发布');
+ expect(batchActionLabel('stop',{execution_status:'not_started'})).toBe('删除');
+ expect(batchActionLabel('start',{execution_status:'not_started'})).toBe('发布');
+ expect(batchActionLabel('edit',{execution_status:'not_started'})).toBe('编辑');
+ expect(batchActionLabel('stop',active)).toBe('终止');
 });
 
 it('keeps handed-off failures historical while retaining real unresolved work',()=>{

@@ -38,15 +38,26 @@ class PublicationPlanContractTest(unittest.TestCase):
 
     def test_changed_openapi_documents_validate(self):
         versions = {
-            "publication-plan.openapi.yaml": "2026.12.01.1",
-            "publication-batch.openapi.yaml": "2026.11.26.2",
-            "publication.openapi.yaml": "2026.12.01.1",
+            "publication-plan.openapi.yaml": "2026.12.08.1",
+            "publication-batch.openapi.yaml": "2026.12.08.1",
+            "publication.openapi.yaml": "2026.12.08.1",
             "cover-template.openapi.yaml": "2026.11.26.2",
         }
         for name, version in versions.items():
             with self.subTest(name=name):
                 OpenAPIV31SpecValidator(SchemaPath.from_dict(self.docs[name], base_uri=(API / name).as_uri())).validate()
                 self.assertEqual(self.docs[name]["info"]["version"], version)
+
+    def test_output_occupancy_and_reservation_summary(self):
+        schema = self.schema("OutputCandidate", "publication.openapi.yaml")
+        output = {"id": 92, "composite_output_id": "92"}
+        batch = {"id": "4", "name": "隔离批次"}
+        for status in ("none", "soft_reserved", "hard_occupied"):
+            row = {**output, "occupied": status != "none", "occupancy_status": status}
+            self.assertTrue(schema.is_valid(row))
+            self.assertFalse(schema.is_valid({**row, "occupied": not row["occupied"]}))
+            self.assertEqual(schema.is_valid({**row, "reserved_batch": batch}), status == "soft_reserved")
+        self.assertFalse(schema.is_valid(output))
 
     def test_batch_cover_specifications_are_platform_specific(self):
         schema = self.schema('BatchRenderRow', 'cover-template.openapi.yaml')
@@ -99,9 +110,11 @@ class PublicationPlanContractTest(unittest.TestCase):
     def test_complete_surface_has_no_makeup_or_owner_mutation(self):
         operations = [op["operationId"] for path in self.plan["paths"].values()
                       for method, op in path.items() if method in {"get", "post", "put", "delete"}]
-        self.assertEqual(len(operations), 16)
-        self.assertEqual(len(set(operations)), 16)
+        self.assertEqual(len(operations), 11)
+        self.assertEqual(len(set(operations)), 11)
+        self.assertIn("put", self.plan["paths"]["/api/v1/publication-plan/{id}"])
         for path in self.plan["paths"]:
+            self.assertNotIn(path.rsplit("/", 1)[-1], {"start", "pause", "resume", "confirm-next", "takeover", "structure"})
             self.assertNotIn("makeup", path)
             self.assertNotIn("authorize", path)
             self.assertNotIn("advance", path)
@@ -110,10 +123,18 @@ class PublicationPlanContractTest(unittest.TestCase):
         return {"row_key": "row-a", "name": "第一批", "platform": "baidu", "group_order": 1,
                 "batch_order": 1, "targets": [{"category_id": "2", "target_count": 10}]}
 
+    def test_deleting_unstarted_batch_requires_expected_revision(self):
+        path = self.docs["publication-batch.openapi.yaml"]["paths"]["/api/v1/publication-batch/{id}"]
+        request = path["delete"]
+        self.assertEqual(request["parameters"], [{"in": "query", "name": "expected_revision", "required": True,
+                                                   "schema": {"$ref": "#/components/schemas/ID"}}])
+        self.assertIn("409", request["responses"])
+
     def test_create_and_structure_use_stable_owned_batch_identity(self):
         create = {"request_key": "create-1", "name": "计划", "date_start": "2026-11-25",
                   "date_end": "2026-11-26", "note": "", "goals": [{"platform": "baidu", "category_id": "2", "target_count": 10}],
                   "batches": [self.skeleton()]}
+        create["batches"][0].update(operator_id="8", planned_date="2026-11-25", note="补量")
         self.schema("CreatePlanInput").validate(create)
         for forbidden in ["plan_id", "owner_id", "batch_id"]:
             bad = copy.deepcopy(create)
@@ -216,13 +237,11 @@ class PublicationPlanContractTest(unittest.TestCase):
         self.assertIn("reviewing", field["description"])
         self.assertIn("ExceptionLimit", field["description"])
 
-    def test_final_review_progress_waits_for_public_results_without_new_status(self):
-        plan = self.plan["components"]["schemas"]["Plan"]
-        progress = plan["properties"]["progress"]
-        Draft202012Validator(progress).validate("awaiting_finish")
-        self.assertIn("reviewing", progress["description"])
-        self.assertIn("not a persisted status", progress["description"])
-        self.assertNotIn("awaiting_finish", plan["properties"]["status"]["enum"])
+    def test_progress_and_persisted_status_have_distinct_values(self):
+        plan = self.plan["components"]["schemas"]["Plan"]["properties"]
+        for value in ["running", "waiting_verification", "ready_to_finish"]:
+            Draft202012Validator(plan["progress"]).validate(value)
+        self.assertNotIn("ready_to_finish", plan["status"]["enum"])
 
     def test_handoff_into_cancelled_position_is_explicitly_not_a_start_receipt(self):
         value = {"plan_id": "1", "revision": "3", "previous_batch_id": "2", "current_batch_id": "3",
@@ -303,9 +322,6 @@ class PublicationPlanContractTest(unittest.TestCase):
             bad = copy.deepcopy(details)
             del bad[key]
             self.assertFalse(self.schema("CommandNotApplied").is_valid(bad), key)
-        for command in ["start", "confirm-next"]:
-            response = self.plan["paths"][f"/api/v1/publication-plan/{{id}}/{command}"]["post"]["responses"]["409"]
-            self.assertEqual(response["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/Error")
 
     def test_recommendation_has_typed_terminal_and_adoption_events(self):
         events = self.plan["paths"]["/api/v1/publication-plan/recommend"]["post"]["responses"]["200"]["content"]["text/event-stream"]["x-sse-events"]

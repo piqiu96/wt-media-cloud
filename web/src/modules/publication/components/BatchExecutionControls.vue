@@ -22,6 +22,7 @@ const owner = computed(() => canRunLocalAgent(props.actor) && String(props.actor
 const actions = computed(() => owner.value ? Object.keys(batchControlLabels).filter(key => props.batch.allowed_actions?.includes(key)) : []);
 const action = ref("");
 const visible = ref(false);
+const deleting = computed(() => action.value === "stop" && source.value?.execution_status === "not_started");
 const waiting = ref(false);
 const reason = ref("");
 const error = ref("");
@@ -114,7 +115,7 @@ async function open(mode) {
   action.value = mode;
   refreshRequired.value = false;
   source.value = props.batch;
-  reason.value = "";
+  reason.value = deleting.value ? "删除未发布批次" : "";
   failedTasks.value = [];
   failuresLoaded.value = false;
   error.value = "";
@@ -201,7 +202,7 @@ async function send(operation, retry = false) {
     emit("updated");
     feedback.toast.success({
       start: result.recovered ? "已核对原启动结果" : "已开始发布，正式任务与执行设置已固定",
-      pause: "已暂停后续派发", resume: "已继续发布", stop: "已终止后续派发",
+      pause: "已暂停后续派发", resume: "已继续发布", stop: "已终止后续派发", delete: "批次已删除，成片预占已释放",
       finish: "批次已结束，失败记录与成片占用已保留",
     }[operation.action]);
   } catch (failure) {
@@ -244,7 +245,7 @@ async function submit() {
     visible.value = true;
     return;
   }
-  return send({ action: action.value, input });
+  return send({ action: deleting.value ? "delete" : action.value, input });
 }
 function recover() {
   if (waiting.value || !pending.value) return;
@@ -314,23 +315,23 @@ function refreshStart() {
       </template>
       <template v-else>
         <p v-if="action === 'pause'">暂停后续派发，已开始的任务继续安全收尾。</p>
-        <p v-if="action === 'stop'">{{ source.execution?.first_started_at
-          ? "停止后续派发。未领取任务将取消并保留成片占用，在途任务仍按原尝试收尾。"
-          : "终止已保存的配置。批次尚未生成正式任务。" }}</p>
+        <p v-if="action === 'stop'">{{ deleting
+          ? "删除后将释放该批次预占的成片，并保留操作记录。批次配置无法恢复。"
+          : "停止后续派发。未领取任务将取消并保留成片占用，在途任务仍按原尝试收尾。" }}</p>
         <p v-if="action === 'finish'">保留 {{ failedTasks.length }} 条明确失败及成片占用。结束后本批无法重试。</p>
         <t-button v-if="action === 'finish' && !failuresLoaded && !waiting" variant="text" @click="loadFailures">重新读取失败任务</t-button>
-        <label>{{ batchActionLabel(action,source || batch) }}原因
+        <label v-if="!deleting">{{ batchActionLabel(action,source || batch) }}原因
           <t-textarea v-model="reason" :maxlength="200" :disabled="waiting" :aria-label="batchActionLabel(action,source || batch) + '原因'" />
         </label>
       </template>
     </div>
     <template #footer>
-      <t-button theme="default" variant="outline" :disabled="waiting" @click="visible = false">返回</t-button>
+      <t-button theme="default" variant="outline" :disabled="waiting" @click="visible = false">取消</t-button>
       <t-button v-if="pending" theme="primary" :loading="waiting" @click="recover">{{ pendingLabel }}</t-button>
       <t-button v-else-if="refreshRequired || (action === 'start' && !preview && error)" theme="default" variant="outline"
         :disabled="waiting" @click="refreshStart">刷新批次</t-button>
       <t-button v-else :loading="waiting" :disabled="disabled"
-        :theme="action === 'stop' ? 'danger' : 'primary'" @click="submit">确认{{ batchActionLabel(action,source || batch) }}</t-button>
+        :theme="action === 'stop' ? 'danger' : 'primary'" @click="submit">{{ batchActionLabel(action,source || batch) }}</t-button>
     </template>
   </ResourceOverlay>
 </template>

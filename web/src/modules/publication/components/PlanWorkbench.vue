@@ -16,6 +16,10 @@ const props = defineProps({
   form: Object,
   categories: Array,
   disabled: Boolean,
+  progressive: Boolean,
+  members: { type: Array, default: () => [] },
+  canAssign: Boolean,
+  ownerId: [String, Number],
   batchFacts: { type: Object, default: () => ({}) },
   suggestion: { type: Array, default: null },
   recommending: Boolean,
@@ -42,17 +46,10 @@ const goal = (platform, category) => props.form.goals.find(g => g.platform === p
 const platformTotal = platform => platformGoals(platform).reduce((n,g) => n + g.target_count,0);
 const categoryTotal = category => props.form.goals.filter(g => g.category_id === category).reduce((n,g) => n + g.target_count,0);
 async function platformScope(values) {
+  if (props.progressive) return;
   if (!values.length) { error.value = '请至少保留一个发布平台'; return; }
   const removed = props.form.batches.filter(b => !values.includes(b.platform));
   if (removed.some(immutable)) { error.value = '已固定批次的平台范围不可移除'; return; }
-  const remaining = props.form.batches.filter(b => values.includes(b.platform));
-  const proposed = clone({ batches: remaining });
-  reorder(proposed);
-  if (remaining.some((b,index) => immutable(b) &&
-      (b.group_order !== proposed.batches[index].group_order || b.batch_order !== proposed.batches[index].batch_order))) {
-    error.value = '已固定批次的分组与顺序不可改变，请保留原平台范围';
-    return;
-  }
   await mutate(() => {
     const categories = [...selected.value];
     props.form.goals = props.form.goals.filter(g => values.includes(g.platform));
@@ -79,7 +76,7 @@ const allocated = (g) =>
 const balanced = computed(
   () =>
     props.form.goals.length &&
-    props.form.goals.every((g) => allocated(g) === g.target_count) &&
+    (props.progressive || props.form.goals.every((g) => allocated(g) === g.target_count)) &&
     props.form.batches.every((b) => b.targets.length),
 );
 const sum = (b) => b.targets.reduce((n, t) => n + t.target_count, 0);
@@ -113,6 +110,7 @@ async function mutate(fn, rows = [], confirmation = null) {
   }
 }
 async function scope(values) {
+  if (props.progressive) return;
   const removed = props.form.goals.filter(
     (g) => !values.includes(g.category_id),
   );
@@ -193,24 +191,6 @@ function setCell(b, id, value) {
 }
 async function batchPlatform(b, value) {
   if (fixed.value || immutable(b) || b.platform === value || !selectedPlatforms.value.includes(value)) return;
-  const index = props.form.batches.indexOf(b);
-  if (index < 0) return;
-  const proposed = clone({ batches: props.form.batches });
-  proposed.batches[index].platform = value;
-  reorder(proposed);
-  const groups = new Set();
-  let previous;
-  for (const row of proposed.batches) {
-    if (row.platform === previous) continue;
-    if (groups.has(row.platform)) { error.value = '同一平台的批次需连续排列，请先调整批次位置'; return; }
-    groups.add(row.platform);
-    previous = row.platform;
-  }
-  if (props.form.batches.some((row,i) => immutable(row) &&
-      (row.group_order !== proposed.batches[i].group_order || row.batch_order !== proposed.batches[i].batch_order))) {
-    error.value = '已固定批次的分组与顺序不可改变';
-    return;
-  }
   await mutate(() => {
     b.platform = value;
     b.targets = [];
@@ -221,11 +201,29 @@ async function batchPlatform(b, value) {
     confirmText: '确认切换',
   } : null);
 }
+function memberOptions(batch) {
+  const targetIds = batch.targets.map(target => String(target.category_id));
+  return props.members.filter(member => targetIds.every(id => (member.category_ids || []).map(String).includes(id)))
+    .map(member => ({ value: String(member.id), label: member.nickname || member.username }));
+}
+function assigneeName(batch) {
+  const id = String(batch.operator_id || props.ownerId);
+  const member = props.members.find(item => String(item.id) === id);
+  return member?.nickname || member?.username || id;
+}
+function assign(batch, operator) {
+  if (operator === String(batch.operator_id || props.ownerId)) return;
+  return mutate(() => { batch.operator_id = operator; }, [batch], fact(batch).configured ? {
+    title: "更换批次负责人？",
+    message: "保存后将清空原账号、成片和内容配置并释放预占，新负责人需要重新配置。",
+    confirmText: "更换负责人",
+  } : null);
+}
 const batchDragType = "application/x-wt-plan-batch";
 function moveBatch(from, to) {
   const rows = props.form.batches;
   if (fixed.value || from === to || from < 0 || to < 0 || to >= rows.length) return;
-  if (rows.slice(Math.min(from, to), Math.max(from, to) + 1).some(immutable)) return;
+  if (immutable(rows[from])) return;
   return mutate(() => {
     const [batch] = rows.splice(from, 1);
     rows.splice(to, 0, batch);
@@ -247,15 +245,15 @@ function drop(event, index) {
   if (rowKey) moveBatch(props.form.batches.findIndex(batch => batch.row_key === rowKey), index);
 }
 function split(i) {
-  if (hasFixedFrom(i)) return;
+  if (immutable(props.form.batches[i])) return;
   mutate(() => splitBatch(props.form, i), [props.form.batches[i]]);
 }
 function merge(i) {
-  if (hasFixedFrom(i)) return;
+  if (props.form.batches.slice(i, i + 2).some(immutable)) return;
   mutate(() => mergeBatch(props.form, i), props.form.batches.slice(i, i + 2));
 }
 function remove(i) {
-  if (hasFixedFrom(i) || fixed.value) return;
+  if (immutable(props.form.batches[i]) || fixed.value) return;
   return mutate(
     () => {
       props.form.batches.splice(i, 1);
@@ -265,7 +263,8 @@ function remove(i) {
     {
       title: "删除批次规划",
       message:
-        "删除后，该批次目标回到待分配区。已有配置不会自动转移，保存前需重新分配对应目标数量。",
+        props.progressive ? "保存后会删除该批次、释放成片预占，并保留计划原目标。" :
+          "删除后，该批次目标回到待分配区，保存前需重新分配。",
       confirmText: "确认删除",
     },
   );
@@ -327,7 +326,7 @@ function remove(i) {
           ><t-select
             :value="selectedPlatforms"
             multiple
-            :disabled="fixed || platforms.loading.value"
+            :disabled="fixed || progressive || platforms.loading.value"
             :options="platforms.options.value" @change="platformScope"
             aria-label="发布平台" /></label
         ><label
@@ -340,7 +339,7 @@ function remove(i) {
             :options="
               categories.map((c) => ({ value: String(c.id), label: c.name }))
             "
-            :disabled="fixed"
+            :disabled="fixed || progressive"
             aria-label="发布类目"
             @change="scope"
         /></label>
@@ -381,7 +380,7 @@ function remove(i) {
               >
                 <t-input-number
                   :value="goal(platform,g.category_id)?.target_count || 0" @change="value => { const target=goal(platform,g.category_id); if(target) target.target_count=value; }"
-                  :disabled="fixed"
+                  :disabled="fixed || progressive"
                   :min="1"
                   :decimal-places="0"
                   :aria-label="categoryName(g.category_id) + '目标数'"
@@ -417,9 +416,9 @@ function remove(i) {
       <template #title-extra><span class="plan-section-number" aria-hidden="true">04</span></template>
       <template #actions>
         <div class="plan-split-actions">
-          <t-button variant="outline" :disabled="fixed || !form.goals.length || hasFixedFrom(0)" @click="distribute">按目标生成一批</t-button>
+          <t-button variant="outline" :disabled="fixed || progressive || !form.goals.length || hasFixedFrom(0)" @click="distribute">按目标生成一批</t-button>
           <t-button variant="outline" :disabled="fixed || !form.goals.length" @click="add">新增批次</t-button>
-          <t-button theme="primary" variant="outline" :loading="recommending" :disabled="fixed || !form.goals.length || hasFixedFrom(0)" @click="emit('recommend')">AI 推荐拆批</t-button>
+          <t-button theme="primary" variant="outline" :loading="recommending" :disabled="fixed || progressive || !form.goals.length || hasFixedFrom(0)" @click="emit('recommend')">AI 推荐拆批</t-button>
         </div>
       </template>
       <ResourceNotice v-if="hasFixedFrom(0)">已有固定批次，无法整体替换安排。仍可调整未固定的批次。</ResourceNotice>
@@ -444,7 +443,7 @@ function remove(i) {
         <p class="plan-muted">采用后替换下方当前安排，仍可调整批次和数量。</p>
       </section>
       <div class="plan-section-split">
-        <strong>当前批次安排</strong><span class="plan-muted">{{ form.batches.length }} 批 · 共 {{ form.batches.reduce((n,b)=>n+sum(b),0) }} 条 · 按顺序执行</span>
+        <strong>当前批次安排</strong><span class="plan-muted">{{ form.batches.length }} 批 · 共 {{ form.batches.reduce((n,b)=>n+sum(b),0) }} 条</span>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <div
@@ -459,6 +458,9 @@ function remove(i) {
               <th>顺序</th>
               <th class="plan-batch-name">批次名称</th>
               <th>平台</th>
+              <th>计划日期</th>
+              <th>负责人</th>
+              <th>备注</th>
               <th
                 v-for="g in goalColumns"
                 :key="g.category_id"
@@ -500,6 +502,12 @@ function remove(i) {
                 />
               </td>
               <td><t-select :value="b.platform" :options="platforms.options.value.filter(item=>selectedPlatforms.includes(item.value))" :disabled="fixed || immutable(b)" :aria-label="b.name+'平台'" @change="value=>batchPlatform(b,value)" /></td>
+              <td><input type="date" :value="b.planned_date || ''" :min="form.date_start" :max="form.date_end"
+                :aria-label="b.name + '计划日期'" :disabled="fixed || immutable(b)" @input="b.planned_date = $event.target.value" /></td>
+              <td><t-select v-if="canAssign && !immutable(b)" filterable :value="String(b.operator_id || ownerId)"
+                :options="memberOptions(b)" :disabled="fixed" :aria-label="b.name + '负责人'" @change="value => assign(b, value)" />
+                <span v-else>{{ assigneeName(b) }}</span></td>
+              <td><t-input v-model="b.note" :maxlength="2000" :aria-label="b.name + '备注'" :disabled="fixed || immutable(b)" /></td>
               <td
                 v-for="g in goalColumns"
                 :key="g.category_id"
@@ -507,7 +515,7 @@ function remove(i) {
               >
                 <t-input-number
                   :value="cell(b, g.category_id)"
-                  :disabled="fixed || immutable(b)"
+                  :disabled="fixed || immutable(b) || !goal(b.platform, g.category_id)"
                   :min="0"
                   :decimal-places="0"
                   :aria-label="b.name + categoryName(g.category_id) + '数量'"
@@ -528,20 +536,20 @@ function remove(i) {
                 <ResourceRowActions
                   ><t-button
                     variant="text"
-                    :disabled="fixed || hasFixedFrom(i)"
+                    :disabled="fixed || immutable(b)"
                     @click="split(i)"
                     >拆分</t-button
                   ><t-button
                     variant="text"
                     :disabled="
-                      fixed || hasFixedFrom(i) || i === form.batches.length - 1
+                      fixed || immutable(b) || i === form.batches.length - 1 || immutable(form.batches[i + 1]) || b.platform !== form.batches[i + 1]?.platform || b.operator_id !== form.batches[i + 1]?.operator_id
                     "
                     @click="merge(i)"
                     >合并下一批</t-button
                   ><t-button
                     theme="danger"
                     variant="text"
-                    :disabled="fixed || hasFixedFrom(i)"
+                    :disabled="fixed || immutable(b)"
                     @click="remove(i)"
                     >删除</t-button
                   ></ResourceRowActions
@@ -552,8 +560,9 @@ function remove(i) {
         </table>
         <div class="plan-batch-summary">
           <span :class="balanced ? 'plan-valid' : 'plan-invalid'">{{
-            balanced
-              ? "目标与批次分配已匹配"
+            progressive
+              ? "计划目标按原定数量核算"
+              : balanced ? "目标与批次分配已匹配"
               : "请调整批次分目标，与每个目标单元格一致"
           }}</span><span class="plan-muted"
             >原始批次合计 {{ form.batches.reduce((n, b) => n + sum(b), 0) }} /
@@ -562,7 +571,7 @@ function remove(i) {
         </div>
       </div>
       <ResourceNotice
-        v-if="form.goals.some((g) => allocated(g) !== g.target_count)"
+        v-if="!progressive && form.goals.some((g) => allocated(g) !== g.target_count)"
         tone="warning"
         >{{
           form.goals

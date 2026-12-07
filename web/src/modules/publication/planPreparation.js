@@ -8,7 +8,7 @@ export const planStates = {
 };
 export const planProgressLabels = {
   preparing: "待完成批次配置",
-  running: "按批次顺序自动发布",
+  running: "逐批发布中",
   manual_paused: "计划已暂停",
   waiting_tasks: "等待当前批次完成",
   waiting_verification: "待人工核实",
@@ -22,13 +22,8 @@ export const planProgressLabels = {
   ended: "计划已结束",
 };
 export const planLabels = {
-  start: "执行",
-  pause: "暂停计划",
-  resume: "恢复计划",
-  "confirm-next": "确认进入下一批",
   finish: "结束计划",
   cancel: "终止计划",
-  takeover: "接管当前批次",
 };
 export function emptyPlan(v) {
   return v
@@ -63,14 +58,14 @@ export function reorder(p) {
     counters[group] = b.batch_order;
   }
 }
-export function planProblem(p) {
+export function planProblem(p, progressive = false) {
   if (!p.name.trim() || p.name.length > 100)
     return "请填写计划名称（最多100字）";
   if (!p.date_start || !p.date_end || p.date_end < p.date_start)
     return "请填写有效执行周期";
-  return planSplitProblem(p);
+  return planSplitProblem(p, progressive);
 }
-export function planSplitProblem(p) {
+export function planSplitProblem(p, progressive = false) {
   if (!p.goals.length || !Array.isArray(p.batches) || !p.batches.length) return "请填写目标并完成拆批";
   const totals = {};
   for (const g of p.goals) {
@@ -84,14 +79,11 @@ export function planSplitProblem(p) {
     totals[k] = g.target_count;
   }
   const rowKeys = new Set();
-  const groups = new Set();
   let platform, group = 0, order = 0;
   for (const b of p.batches) {
     if (!b?.row_key || rowKeys.has(b.row_key)) return "批次标识重复或缺失";
     rowKeys.add(b.row_key);
     if (b.platform !== platform) {
-      if (groups.has(b.platform)) return "同一平台的批次须连续排列";
-      groups.add(b.platform);
       platform = b.platform;
       group++;
       order = 0;
@@ -99,6 +91,8 @@ export function planSplitProblem(p) {
     order++;
     if (b.group_order !== group || b.batch_order !== order)
       return "批次分组或顺序无效，请重新整理批次安排";
+    if (b.planned_date && (b.planned_date < p.date_start || b.planned_date > p.date_end))
+      return "批次日期须在计划周期内";
     if (!Array.isArray(b.targets) || !b.targets.length) return "每个批次至少分配一项目标";
     const categoryKeys = new Set();
     if (typeof b.name !== "string" || !b.name.trim() || [...b.name].length > 100)
@@ -116,7 +110,7 @@ export function planSplitProblem(p) {
       totals[k] -= t.target_count;
     }
   }
-  return Object.values(totals).some((v) => v !== 0)
+  return !progressive && Object.values(totals).some((v) => v !== 0)
     ? "批次分目标须与每格计划目标一致"
     : "";
 }
@@ -341,6 +335,7 @@ export async function sendPlanCommand(api, id, op, { recover = false } = {}) {
 }
 
 export const planRecordLabels = {
+  "publication_plan.batch_start": "发布批次",
   "publication_plan.create": "创建计划",
   "publication_plan.structure": "修改计划安排",
   "publication_plan.start": "首次启动计划",
@@ -369,6 +364,7 @@ export async function readPlanDraftChoice(client, choose) {
 export function planRecordDescription(record) {
   const details = record?.details;
   if (!details || typeof details !== 'object') return '';
+  if (record.event === "publication_plan.batch_start" && details.batch_id) return `批次 #${details.batch_id} · ${details.created_count} 条任务`;
   const result = details.result;
   if (record.event === 'publication_plan.handoff' && result) {
     const from = result.previous_batch_id, to = result.current_batch_id;

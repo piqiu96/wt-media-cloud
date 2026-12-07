@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -80,7 +81,8 @@ func TestPlanStartFreezesAllAndReplaysImmutableFirstReceipt(t *testing.T) {
 }
 func TestPlanStartResourceConflictRollsBackWholeFreeze(t *testing.T) {
 	s, p, bs, in, tasks := preparedPlan(t)
-	if _, e := s.Create(task("occupied", 42, 1)); e != nil {
+	legacyTask := task("occupied", 42, 1)
+	if e := s.DB.Create(&legacyTask).Error; e != nil {
 		t.Fatal(e)
 	}
 	if _, e := s.StartPlan(p.ID, 9, in, "digest", tasks[bs[0].ID], time.Now().UTC()); !errors.Is(e, repo.ErrOccupied) {
@@ -284,7 +286,8 @@ func TestPlanResourceWaitCannotOverwritePauseOrNewPosition(t *testing.T) {
 }
 func TestPlanFutureOccupancyConflictDoesNotMoveCursor(t *testing.T) {
 	s, p, bs, prepared, now := settledPlan(t, 1, 0)
-	if _, e := s.Create(task("other-use", 43, 1)); e != nil {
+	legacyTask := task("other-use", 43, 1)
+	if e := s.DB.Create(&legacyTask).Error; e != nil {
 		t.Fatal(e)
 	}
 	state, e := s.PlanProgress(p.ID, now)
@@ -366,14 +369,17 @@ func TestPlanDuplicateOutputErrorIdentifiesOnlyBothOwnedRowsAndRollsBack(t *test
 	s, p, bs, in, prepared := preparedPlan(t)
 	second := bs[1]
 	second.Config.Candidates[0].CompositeOutputID = 42
-	var e error
-	second, e = s.EditBatch(second, second.Revision)
+	if _, e := s.EditBatch(second, second.Revision); !errors.Is(e, repo.ErrOccupied) {
+		t.Fatalf("duplicate save must fail before legacy start: %v", e)
+	}
+	// Simulate a duplicate draft from before the reservation migration.
+	body, e := json.Marshal(second.Config)
 	if e != nil {
 		t.Fatal(e)
 	}
-	p, _, _ = s.GetPlan(p.ID)
-	in.ExpectedRevision = p.Revision
-	in.BatchConfirmations[1].ExpectedRevision = second.Revision
+	if e = s.DB.Model(&model.Batch{}).Where("id=?", second.ID).Update("config_json", string(body)).Error; e != nil {
+		t.Fatal(e)
+	}
 	_, e = s.StartPlan(p.ID, 9, in, "duplicate", prepared[bs[0].ID], time.Now().UTC())
 	var conflict *repo.PlanConflictError
 	if !errors.As(e, &conflict) {
@@ -471,12 +477,12 @@ func TestPlanTakeoverActionsMatchGuardAndNeverReauthorizeCurrentExecution(t *tes
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !slices.Contains(detail.Plan.AllowedActions, "takeover") || !slices.Contains(detail.Batches[0].AllowedActions, "takeover") || slices.Contains(detail.Batches[1].AllowedActions, "takeover") {
+	if slices.Contains(detail.Plan.AllowedActions, "takeover") || slices.Contains(detail.Batches[0].AllowedActions, "takeover") || slices.Contains(detail.Batches[1].AllowedActions, "takeover") {
 		t.Fatalf("plan actions don't match current execution %+v", detail)
 	}
 	independent, e := svc.GetBatch(owner, bs[0].ID)
-	if e != nil || !slices.Contains(independent.AllowedActions, "takeover") {
-		t.Fatalf("batch projection missing takeover %+v %v", independent.AllowedActions, e)
+	if e != nil || slices.Contains(independent.AllowedActions, "takeover") {
+		t.Fatalf("legacy takeover leaked into batch projection %+v %v", independent.AllowedActions, e)
 	}
 	for _, role := range []identity.Role{identity.RoleAdmin, identity.RoleSeniorOperator} {
 		manager := owner

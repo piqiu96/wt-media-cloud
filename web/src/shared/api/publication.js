@@ -47,6 +47,7 @@ export function createPublicationBatchClient({
     start: (id, input) => api.post(`/publication-batch/${id}/start`, input),
     pause: (id, input) => api.post(`/publication-batch/${id}/pause`, input),
     resume: (id, input) => api.post(`/publication-batch/${id}/resume`, input),
+    delete: (id, input) => api.delete(`/publication-batch/${id}?${new URLSearchParams({ expected_revision: input.expected_revision })}`),
     stop: (id, input) => api.post(`/publication-batch/${id}/stop`, input),
     finish: (id, input) => api.post(`/publication-batch/${id}/finish`, input),
     generate: (input, options) => api.stream("/publication/generate", input, options),

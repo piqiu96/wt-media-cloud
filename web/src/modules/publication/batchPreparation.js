@@ -77,7 +77,7 @@ export function pairOf(row) {
 const pairKey = (pair) => Object.values(pairOf(pair)).join(":");
 
 export function newCandidate(pair, platform = 'baidu', rule) {
-  return { ...pairOf(pair), row_key: crypto.randomUUID(), input_revision: "1", field_revisions: {}, content: platform === 'bilibili' ? initialPlatformContent(platform, rule) : {}, order: 0 };
+  return { ...pairOf(pair), row_key: crypto.randomUUID(), input_revision: "1", field_revisions: {}, content: initialPlatformContent(platform, rule), order: 0 };
 }
 
 export function reconcileAllocation(previous, suggested, platform = 'baidu', rule) {
@@ -90,7 +90,8 @@ export function reconcileAllocation(previous, suggested, platform = 'baidu', rul
   }
   rows.push(...Array.from(available.values(), row => ({ ...row, row_key: crypto.randomUUID(),
     content: platform === 'bilibili' ? { ...initialPlatformContent(platform, rule), ...row.content,
-      bilibili: row.content?.bilibili || initialPlatformContent(platform, rule).bilibili } : row.content })));
+      bilibili: row.content?.bilibili || initialPlatformContent(platform, rule).bilibili } : { ...row.content,
+      declaration: row.content?.declaration || initialPlatformContent(platform, rule).declaration } })));
   return rows;
 }
 

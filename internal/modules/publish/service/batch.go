@@ -144,20 +144,10 @@ func projectBatch(a identity.PublicUser, v model.Batch) model.Batch {
 			blocked := false
 			code := ""
 			message := ""
-			if v.PlanConfigurationFrozen && (act == "edit" || act == "start") {
-				blocked = true
-				code = "plan_configuration_frozen"
-				message = "计划已启动，配置固定；请从计划当前位置处理"
-			}
 			if (v.PlanPermanentStopped || v.PlanPositionBlocked) && act != "copy" {
 				blocked = true
 				code = "plan_position_blocked"
-				message = "所属计划已停止或该批次不在当前执行位置"
-			}
-			if act == "start" {
-				blocked = true
-				code = "plan_position_blocked"
-				message = "所属计划批次需从计划统一启动，请到计划完成全批确认"
+				message = "所属计划已停止或该批次已交接"
 			}
 			if blocked {
 				v.ActionBlockers = append(v.ActionBlockers, model.BatchActionBlocker{Action: act, Code: code, Message: message})
@@ -166,9 +156,6 @@ func projectBatch(a identity.PublicUser, v model.Batch) model.Batch {
 			}
 		}
 		v.AllowedActions = filtered
-		if ownsBatch(a, v) && v.PlanTakeoverAvailable {
-			v.AllowedActions = append(v.AllowedActions, "takeover")
-		}
 	}
 
 	return v
@@ -440,7 +427,11 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 			break
 		}
 	}
-	occupied, err := s.batchOccupied(in.Platform, ids)
+	var batchID uint64
+	if prior != nil {
+		batchID = prior.ID
+	}
+	occupied, err := s.batchOccupied(in.Platform, ids, batchID)
 	if err != nil {
 		return checks, err
 	}
@@ -486,7 +477,7 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 			}
 			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_mismatch", "成片与候选平台、类目或团队不一致"))
 		} else if occupied[row.CompositeOutputID] {
-			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_occupied", "此成片已被当前平台任务占用"))
+			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_occupied", "此成片已被当前平台的批次预占或任务占用"))
 		} else if !outputReady(output) {
 			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_unavailable", "成片状态不可发布"))
 		}

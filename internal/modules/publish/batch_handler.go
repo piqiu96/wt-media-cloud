@@ -27,6 +27,7 @@ func registerBatchRoutes(h *server.Hertz) {
 	h.POST("/api/v1/publication-batch/allocate", AllocateBatch)
 	h.POST("/api/v1/publication-batch/validate", ValidateBatch)
 	h.GET("/api/v1/publication-batch/:id", GetBatch)
+	h.DELETE("/api/v1/publication-batch/:id", DeleteBatch)
 	h.POST("/api/v1/publication-batch/:id/execution-preview", PreviewBatchExecution)
 	h.POST("/api/v1/publication-batch/:id/start", StartBatch)
 	h.POST("/api/v1/publication-batch/:id/pause", PauseBatch)

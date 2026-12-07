@@ -101,7 +101,7 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 	for _, row := range rows {
 		ids = append(ids, row.CompositeOutputID)
 	}
-	occupied, err := s.batchOccupied(b.Platform, ids)
+	occupied, err := s.batchOccupied(b.Platform, ids, b.ID)
 	if err != nil {
 		return result, nil, err
 	}
@@ -117,7 +117,7 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 		preview := BatchPreviewRow{RowKey: row.RowKey, Issues: []model.BatchIssue{}}
 		switch {
 		case occupied[row.CompositeOutputID]:
-			preview.Issues = append(preview.Issues, batchIssue(row, "composite_output_id", "output_occupied", "成片已被当前平台的任务占用"))
+			preview.Issues = append(preview.Issues, batchIssue(row, "composite_output_id", "output_occupied", "成片已被当前平台的批次预占或任务占用"))
 		case !contentValidFor(b.Platform, row.Content):
 			preview.Issues = append(preview.Issues, batchIssue(row, "content", "content_incomplete", "请完成并确认文案、声明和全部封面"))
 		default:
@@ -294,11 +294,11 @@ func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
 	}
 	switch v.Status {
 	case model.StatusPending:
-		if v.AuthorizedAt == nil && v.CurrentAttemptID == nil && !stopped && !b.PlanConfigurationFrozen {
+		if v.AuthorizedAt == nil && v.CurrentAttemptID == nil && !stopped {
 			*v.AllowedActions = append(*v.AllowedActions, "edit")
 		}
 	case model.StatusFailed:
-		if v.CanEditFailed && !stopped && !b.PlanConfigurationFrozen {
+		if v.CanEditFailed && !stopped {
 			*v.AllowedActions = append(*v.AllowedActions, "edit")
 		}
 		if owner && !stopped && b.ExecutionStatus == model.BatchRunning &&

@@ -16,12 +16,25 @@ export function accountUnavailable(account, category, userId, platform = 'baidu'
     return "账号不支持当前类目";
   return "";
 }
-export function outputUnavailable(output, category, account, platform = account?.platform || 'baidu') {
+export function outputOccupancy(output) {
+  if (output.occupancy_status !== undefined) return output.occupancy_status;
+  if (typeof output.occupied === 'boolean') return output.occupied ? 'hard_occupied' : 'none';
+  return 'unknown';
+}
+
+export function isOwnOutputReservation(output, batchId) {
+  return batchId != null && batchId !== '' && output.reserved_batch?.id != null &&
+    String(output.reserved_batch.id) === String(batchId);
+}
+
+export function outputUnavailable(output, category, account, platform = account?.platform || 'baidu', batchId) {
   if (String(output.category_id) !== String(category)) return "成片类目不匹配";
   if (account && String(output.team_id) !== String(account.team_id))
     return "成片团队不匹配";
   if (!output.platforms?.includes(platform)) return platform === 'bilibili' ? "成片不适用于B站" : "成片不适用于百度";
-  if (output.occupied === true) return "该成片已被当前平台的任务占用";
+  const occupancy = outputOccupancy(output);
+  if (occupancy === 'hard_occupied') return '该成片已被当前平台的任务占用';
+  if (occupancy === 'soft_reserved' && !isOwnOutputReservation(output, batchId)) return '该成片已被其他批次预占';
   if (output.publish_status === OutputPublishStatus.Archived) return "成片已归档";
   if (output.video?.status !== OutputVideoStatus.Ready)
     return output.video?.reason || "视频文件不可用";

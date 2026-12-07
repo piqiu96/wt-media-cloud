@@ -13,6 +13,7 @@ const props = defineProps({
   category: String,
   disabled: Boolean,
   batchSettings: Boolean,
+  templateOnly: Boolean,
   cropExisting: Boolean,
   draftKey: String,
   slot: String,
@@ -282,7 +283,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="publication-cover-controls">
-    <div class="quick-cover-methods" role="radiogroup" aria-label="封面来源">
+    <div v-if="!templateOnly" class="quick-cover-methods" role="radiogroup" aria-label="封面来源">
       <label
         v-for="choice in [
           {

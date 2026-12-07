@@ -50,7 +50,7 @@ func lockBatch(tx *gorm.DB, id uint64) (model.Batch, error) {
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&v, id).Error
 	if parent != nil {
 		v.PlanPermanentStopped = parent.StoppedAt != nil || parent.EndedAt != nil
-		v.PlanPositionBlocked = parent.StartedAt != nil && (parent.CurrentBatchID == nil || *parent.CurrentBatchID != v.ID) || v.HandedOffAt != nil
+		v.PlanPositionBlocked = v.HandedOffAt != nil
 	}
 	return v, missing(err)
 }
@@ -127,19 +127,31 @@ func (s ExecutionStore) StartBatch(id uint64, actor int64, in model.BatchStartIn
 	var out model.BatchStartResult
 	now = now.UTC().Truncate(time.Microsecond)
 	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
-		v, err := lockBatch(tx, id)
+		parent, err := lockBatchPlan(tx, id)
 		if err != nil {
 			return err
 		}
-		if prior, e := ReplayBatchStart(v, in.RequestKey, digest); e == nil && prior != nil {
-			out = *prior
-			return nil
+		var v model.Batch
+		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&v, id).Error; err != nil {
+			return missing(err)
 		}
-		if v.PlanID != nil {
-			return ErrParentBlocked
+		if v.OperatorID != actor {
+			return ErrNotFound
+		}
+		if prior, err := ReplayBatchStart(v, in.RequestKey, digest); err != nil || prior != nil {
+			if prior != nil {
+				out = *prior
+			}
+			return err
+		}
+		if parent != nil && !model.PlanAcceptsScheduling(*parent) {
+			return BatchConflict(v, ErrParentBlocked)
 		}
 		out, err = s.startBatchTx(tx, v, actor, in, digest, prepared, now)
-		return err
+		if err != nil || parent == nil {
+			return err
+		}
+		return recordPlanBatchStart(tx, *parent, actor, out)
 	})
 	if err != nil {
 		return model.BatchStartResult{}, err
@@ -197,6 +209,12 @@ func (s ExecutionStore) startBatchTx(tx *gorm.DB, v model.Batch, actor int64, in
 		}
 		slices.Sort(hold)
 		if err = s.LockFiles(tx, slices.Compact(hold)); err != nil {
+			return err
+		}
+		if err = replaceBatchReservations(tx, v, included); err != nil {
+			return err
+		}
+		if err = releaseBatchReservations(tx, v.ID); err != nil {
 			return err
 		}
 		out = model.BatchStartResult{BatchID: id, Revision: v.Revision + 1, ExecutionStatus: model.BatchRunning, FirstStartedAt: now, TaskIDs: make([]string, 0, len(prepared)), CreatedCount: int64(len(prepared))}

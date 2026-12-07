@@ -27,6 +27,7 @@ import { createPublicationDraftClient } from "../../../shared/api/publicationDra
 import { createFilesClient } from "../../../shared/api/files.js";
 import { canRunLocalAgent } from "../../../utils.js";
 import { platformLabel } from "../../../shared/utils/platforms.js";
+import { usePublicationPlatforms } from "../usePublicationPlatforms.js";
 import { formatPublicationTime } from "../dateTime.js";
 import { batchAccountName, batchOutputName, useBatchResourceCatalog } from "../useBatchResourceCatalog.js";
 import {
@@ -119,7 +120,8 @@ const recordColumns = [
   { colKey: "event", title: "事件", width: 250 },
   { colKey: "actor", title: "操作人", width: 160 },
 ];
-const platformOptions = ["baidu", "bilibili", "xiaohongshu"].map(value => ({ value, label: platformLabel(value) }));
+const platforms = usePublicationPlatforms();
+const platformOptions = platforms.options;
 const options = labels => Object.entries(labels).map(([value, label]) => ({ value, label }));
 const categoryOptions = computed(() => categories.value.filter(item => item.enabled !== false).map(item => ({ label: item.name, value: String(item.id) })));
 const canPrepare = computed(() => canRunLocalAgent(actor.value));
@@ -158,7 +160,7 @@ function rowAction(item, action) {
   return open("detail", item, { start: action });
 }
 const groupLabel = setting => groupPolicies.find(option => option.value === setting.between_group_policy)?.label || "未知";
-const currentStage = computed(() => detail.value ? `编辑批次 · ${detail.value.name}` : "新建发布批次");
+const currentStage = computed(() => detail.value ? `编辑批次 · ${detail.value.name}` : "新增发布批次");
 const readiness = computed(() => review.value?.readiness || null);
 
 function problem(error, fallback) {
@@ -678,9 +680,10 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="view === 'list'" ref="listRoot" class="publication-batches resource-list-page">
     <ResourcePageHeader title="发布批次">
-      <template #actions><t-button v-if="canPrepare" theme="primary" @click="open('create')">新建批次</t-button></template>
+      <template #actions><t-button v-if="canPrepare" theme="primary" @click="open('create')">新增批次</t-button></template>
     </ResourcePageHeader>
     <ResourceCard class="resource-list-card resource-list-panel">
+      <FeedbackAlert v-if="platforms.error.value" theme="error" :message="platforms.error.value" />
       <ResourceFilterBar>
         <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">搜索批次</span>
           <t-input v-model="listFilters.search" aria-label="搜索批次" placeholder="输入批次名称或批次 ID" :maxlength="100" clearable @enter="updateFilters()" />
@@ -755,7 +758,7 @@ onBeforeUnmount(() => {
       <span v-if="!canPrepare || detail.operator_id !== String(actor?.id)" class="resource-footer-status batch-muted">
         {{ !canPrepare ? '当前角色可查看批次' : detail.operator_id !== String(actor?.id) ? '批次配置由所属运营处理' : '当前状态不允许编辑或复制' }}
       </span>
-      <t-button v-if="canEdit(detail) && !pendingExecution" theme="default" variant="outline" :disabled="executionBusy" @click="open('edit', detail)">继续配置</t-button>
+      <t-button v-if="canEdit(detail) && !pendingExecution" theme="default" variant="outline" :disabled="executionBusy" @click="open('edit', detail)">编辑</t-button>
       <BatchExecutionControls ref="executionControls" :batch="detail" :actor="actor" :row-label="rowLabel" :category-name="categoryName"
         :task-link="taskLink" @updated="syncExecutionDetail" @busy="executionBusy = $event" @pending="pendingExecution = $event" />
     </template>
@@ -772,7 +775,7 @@ onBeforeUnmount(() => {
       </p>
       <ResourceCard><ResourceWizardSteps :steps="steps" :current="step" /></ResourceCard>
       <BatchResourceSetup v-if="step === 0" :form="form" :catalog="catalog" :categories="categoryOptions"
-         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :platform-locked="view === 'edit'" :disabled="freeze || !!resourceReview" @work="preparing = $event" />
+         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :copied="view === 'copy'" :platform-locked="view === 'edit'" :disabled="freeze || !!resourceReview" @work="preparing = $event" />
       <BatchCandidateWorkspace v-if="step === 1" :form="form" :catalog="catalog" :categories="categoryOptions"
         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :resources-locked="resourcesConfirmed" :focus-key="issueRowKey"
         :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review = null" @work="preparing = $event" />
@@ -824,10 +827,10 @@ onBeforeUnmount(() => {
       <t-button v-if="step < 2" theme="primary" :disabled="freeze || !!resourceReview" @click="goStep(step + 1)">{{step === 0 ? '确认资源' : '下一步'}}</t-button>
       <t-button v-else :theme="pending ? 'primary' : 'default'" :variant="pending ? 'base' : 'outline'"
         :loading="saving" :disabled="preparing" @click="save()">
-        {{ pending ? "查询或重试原请求" : detail?.plan_id ? "保存并返回计划" : detail ? "保存修改" : "保存批次" }}
+        {{ pending ? "查询或重试原请求" : "保存" }}
       </t-button>
       <t-button v-if="step === 2 && !pending && !detail?.plan_id" theme="primary" :loading="saving" :disabled="preparing" @click="save(true)">
-        {{ detail ? "开始发布" : "创建并发布" }}
+        保存并发布
       </t-button>
     </template>
   </ResourceEditorPage>
@@ -842,7 +845,7 @@ onBeforeUnmount(() => {
       <strong>已匹配 {{resourceReview.config.candidates.length}} 条候选</strong>
       <p>确认后，本次配置及草稿续编不再返回资源配置；文案和封面仍可编辑。</p>
       <p v-if="candidateShortfalls(resourceReview).some(row=>row.shortfall)" class="batch-muted">目标缺口 {{candidateShortfalls(resourceReview).reduce((sum,row)=>sum+row.shortfall,0)}} 条；可先保存待完善配置。</p>
-      <p class="batch-muted">此操作不创建正式任务、不占用成片。保存批次后，首次启动前仍可从“继续配置”重新调整资源。</p>
+      <p class="batch-muted">此操作不创建正式任务、不占用成片。保存批次后，发布前可通过「编辑」重新调整资源。</p>
     </div>
     <template #footer><t-button theme="default" variant="outline" @click="resourceReview = null">继续调整</t-button><t-button theme="primary" @click="confirmResources">进入内容配置</t-button></template>
   </ResourceOverlay>

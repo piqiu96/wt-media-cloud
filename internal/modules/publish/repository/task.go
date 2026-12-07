@@ -80,7 +80,7 @@ func (s Store) Get(id uint64) (model.Task, error) {
 	return tasks[0], err
 }
 func (s Store) Create(v model.Task) (model.Task, error) {
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
 		if s.LockFiles == nil {
 			return errors.New("file reference locking unavailable")
 		}
@@ -91,7 +91,13 @@ func (s Store) Create(v model.Task) (model.Task, error) {
 		if err := checkCoverSnapshot(tx, v, ids); err != nil {
 			return err
 		}
+		if err := acquireReservation(tx, batchReservation{Platform: v.Platform, CompositeOutputID: v.CompositeOutputID, CreatedAt: v.CreatedAt}); err != nil {
+			return err
+		}
 		if err := tx.Create(&v).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("batch_id IS NULL AND platform=? AND composite_output_id=?", v.Platform, v.CompositeOutputID).Delete(&batchReservation{}).Error; err != nil {
 			return err
 		}
 		return audit(tx, v.CreatedBy, v.ID, "publication.create", v.Revision)
@@ -122,7 +128,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		if err != nil {
 			return err
 		}
-		if stoppedParent(parent) || parent != nil && parent.PlanFrozenAt != nil {
+		if stoppedParent(parent) {
 			return ErrParentBlocked
 		}
 		var old model.Task

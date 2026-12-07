@@ -455,6 +455,11 @@ func (s ExecutionStore) ControlPlan(id uint64, actor int64, revision uint64, act
 					}
 					continue
 				}
+				if b.StartedAt == nil && b.ExecutionStatus == model.BatchNotStarted {
+					if e = releaseBatchReservations(tx, b.ID); e != nil {
+						return e
+					}
+				}
 				out.AffectedBatchIDs = append(out.AffectedBatchIDs, strconv.FormatUint(b.ID, 10))
 				tasks, e := batchTasks(tx, b.ID)
 				if e != nil {
@@ -599,4 +604,16 @@ func (s Store) planNow(event time.Time) time.Time {
 		return event
 	}
 	return now
+}
+
+func recordPlanBatchStart(tx *gorm.DB, p model.Plan, actor int64, receipt model.BatchStartResult) error {
+	p.Revision++
+	changes := map[string]any{"revision": p.Revision, "status": "running", "updated_at": receipt.FirstStartedAt}
+	if p.StartedAt == nil {
+		changes["started_at"] = receipt.FirstStartedAt
+	}
+	if err := tx.Model(&model.Plan{}).Where("id=?", p.ID).Updates(changes).Error; err != nil {
+		return err
+	}
+	return auditPlanDetails(tx, p, actor, "publication_plan.batch_start", receipt)
 }

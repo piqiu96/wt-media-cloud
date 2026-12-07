@@ -26,7 +26,7 @@ import { createPublicationBatchClient } from "../../../shared/api/publication.js
 import { createPublicationDraftClient } from "../../../shared/api/publicationDraft.js";
 import { createSessionClient } from "../../../shared/api/session.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
-import { cloudResourceURL } from "../../../shared/api/http.js";
+import { createUsersClient } from "../../../apps/cloud/pages/users/usersApi.js";
 import { canRunLocalAgent } from "../../../utils.js";
 import { choosePublicationDraft } from "../draftRecovery.js";
 import PlanList from "../components/PlanList.vue";
@@ -38,19 +38,16 @@ import {
   clone,
   planProblem,
   planSplitProblem,
+  reorder,
   planStates,
   planLabels,
   planRecordLabels,
   planRecordDescription,
   planProgressLabels,
-  planJournal,
-  sendPlanCommand,
   readPlanDraftChoice,
 } from "../planPreparation.js";
 import {
-  batchPhases,
   batchPendingCount,
-  buildBatchStart,
   batchTaskLocation,
 } from "../batchExecution.js";
 import { formatPublicationTime } from "../dateTime.js";
@@ -61,6 +58,7 @@ const route = useRoute(),
   batchApi = createPublicationBatchClient();
 const actor = ref(null),
   categories = ref([]),
+  members = ref([]),
   list = ref({ items: [], total: 0 }),
   filters = ref({}),
   detail = ref(null),
@@ -76,18 +74,16 @@ const drawerBounds = ref({}),
   overlayHost = ref(null),
   operation = ref(""),
   reason = ref(""),
-  startPreview = ref([]),
-  ack = ref(false),
   recommendation = ref(null),
   recommending = ref(false),
   recommendationError = ref(""),
-  pending = ref(null),
   draft = ref(null),
   baseline = ref(""),
   pendingCreate = ref(null),
   recordPage = ref(1);
 let preparedDraft = null;
 let requestedAction = null;
+let pendingFocus = false;
 let recordSequence = 0;
 let drawerLocked = false;
 let drawerScroll = 0,
@@ -96,7 +92,6 @@ let drawerScroll = 0,
   disposed = false,
   timer,
   stream,
-  journal,
   savedScroll = 0,
   localActor,
   allowLeave = false;
@@ -142,8 +137,6 @@ const batchFacts = computed(() =>
           {
             configured: r.configured,
             fixed:
-              !!r.batch.plan_configuration_frozen ||
-              !!r.frozen_confirmation ||
               !!r.handed_off_at ||
               !!r.batch.execution?.first_started_at ||
               r.batch.execution_status !== "not_started",
@@ -153,7 +146,8 @@ const batchFacts = computed(() =>
     : {},
 );
 const pendingBatchCount = batchPendingCount;
-const splitLocked = computed(()=>Object.values(batchFacts.value).some(fact=>fact.fixed));
+const progressive = computed(() => mode.value === "edit" && !!plan.value?.started_at);
+const splitLocked = computed(()=>progressive.value || Object.values(batchFacts.value).some(fact=>fact.fixed));
 const splitBasis = computed(()=>form.value && JSON.stringify([form.value.goals,form.value.batches]));
 watch([splitBasis,splitLocked],()=>{
   recommendation.value=null;
@@ -194,10 +188,20 @@ const planStats = computed(() => [
 ]);
 const categoryName = (id) =>
   categories.value.find((c) => String(c.id) === id)?.name || "原类目暂不可用";
-const progressLabel = (p) =>
-  p.progress === "preparing" && p.allowed_actions?.includes("start")
-    ? "全部待执行批次已就绪"
-    : planProgressLabels[p.progress] || "等待状态更新";
+const progressLabel = (p) => planProgressLabels[p.progress] || "等待状态更新";
+const memberName = (id) => {
+  const member = members.value.find(user => String(user.id) === String(id));
+  return member?.nickname || member?.username || id;
+};
+const firstPendingBatch = () => detail.value?.batches.find(row =>
+  row.batch.execution_status === "not_started" && (row.allowed_actions.includes("edit") || row.allowed_actions.includes("start")));
+async function focusPendingBatch() {
+  await nextTick();
+  const row = firstPendingBatch();
+  const element = document.getElementById(row ? `plan-batch-${row.batch_id}` : "plan-batch-schedule");
+  element?.scrollIntoView({ block: "nearest" });
+  element?.focus({ preventScroll: true });
+}
 const permitted = (a) => plan.value?.allowed_actions?.includes(a);
 const listQuery = () =>
   Object.fromEntries(
@@ -238,7 +242,7 @@ async function identity() {
 function setBaseline() {
   baseline.value = JSON.stringify(form.value);
 }
-async function open(view, id) {
+async function open(view, id, extra = {}) {
   if (view === "create" && mode.value !== "create") {
     try {
       await identity();
@@ -256,11 +260,12 @@ async function open(view, id) {
       return;
     }
   }
-  savedScroll =
-    document.querySelector(".content-area")?.scrollTop || window.scrollY;
+  if (mode.value === "list") {
+    savedScroll = document.querySelector(".content-area")?.scrollTop || window.scrollY;
+  }
   return router.push({
     name: "PublishPlans",
-    query: { ...listQuery(), view, ...(id ? { id } : {}) },
+    query: { ...listQuery(), view, ...(id ? { id } : {}), ...extra },
   });
 }
 async function actionFromList(row, action) {
@@ -277,7 +282,13 @@ async function reload(background = false) {
   error.value = "";
   formProblem.value = "";
   try {
-    await identity();
+    const currentUser = await identity();
+    if (!background) {
+      members.value = currentUser.role === "senior_operator"
+        ? await createUsersClient().listUsers() || []
+        : [currentUser];
+      if (run !== seq) return;
+    }
     if (!categories.value.length) {
       const c = await createComposeClient().listCategories({ enabled: true });
       if (run !== seq) return;
@@ -297,18 +308,12 @@ async function reload(background = false) {
       const d = await api.get(String(route.query.id));
       if (run !== seq) return;
       detail.value = d;
-      journal = planJournal(
-        new URL(cloudResourceURL("/api/v1")).origin,
-        window.__TAURI_INTERNALS__ ? "desktop" : "web",
-        localActor,
-        d.plan.id,
-      );
-      pending.value = journal.read();
       await loadRecords(recordPage.value);
       if (!background && requestedAction?.id === d.plan.id) {
         const action = requestedAction.action;
         requestedAction = null;
-        await prepare(action);
+        if (action === "cancel") await prepare(action);
+        else if (action === "execute") pendingFocus = true;
       }
     } else if (!background) {
       form.value = null;
@@ -320,7 +325,7 @@ async function reload(background = false) {
         const d = await api.get(String(route.query.id));
         if (run !== seq) return;
         if (!d.plan.allowed_actions.includes("edit"))
-          throw Error("计划已启动或状态变化，不能编辑");
+          throw Error("计划状态已变化，无法编辑");
         detail.value = d;
         form.value = emptyPlan({
           ...d.plan,
@@ -332,8 +337,19 @@ async function reload(background = false) {
             group_order: r.group_order,
             batch_order: r.batch_order,
             targets: r.batch.targets,
+            operator_id: r.batch.operator_id,
+            planned_date: r.planned_date || "",
+            note: r.note || "",
           })),
         });
+        if (route.query.append === "1" && d.plan.allowed_actions.includes("append")) {
+          const gap = d.plan.goal_results.find(goal => goal.shortfall > 0) || d.plan.goals[0];
+          if (gap) {
+            form.value.batches.push({ row_key: crypto.randomUUID(), name: "补量批次", platform: gap.platform,
+              targets: [{ category_id: gap.category_id, target_count: gap.shortfall || 1 }] });
+            reorder(form.value);
+          }
+        }
       } else {
         const prepared =
           mode.value === "create" && preparedDraft?.userId === localActor
@@ -381,7 +397,8 @@ async function reload(background = false) {
           pendingCreate.value = local.payload.pending || null;
         } else form.value = emptyPlan();
       }
-      setBaseline();
+      if (route.query.append === "1") baseline.value = "";
+      else setBaseline();
     }
   } catch (e) {
     if (run === seq) error.value = humanError(e);
@@ -403,6 +420,10 @@ async function reload(background = false) {
               : mode.value === "list"
                 ? savedScroll
                 : 0;
+        if (pendingFocus) {
+          pendingFocus = false;
+          await focusPendingBatch();
+        }
       }
     }
   }
@@ -445,7 +466,7 @@ async function reviewSave() {
   if (busy.value) return;
   if (mode.value === 'edit' || pendingCreate.value) return save();
   error.value = "";
-  formProblem.value = planProblem(form.value);
+  formProblem.value = planProblem(form.value, progressive.value);
   if (formProblem.value) return;
   const basis = JSON.stringify(form.value), run = seq;
   if (!await validate() || disposed || run !== seq || basis !== JSON.stringify(form.value)) return;
@@ -462,7 +483,7 @@ function confirmCreate() {
 async function save() {
   if (busy.value) return;
   error.value = "";
-  formProblem.value = planProblem(form.value);
+  formProblem.value = planProblem(form.value, progressive.value);
   if (formProblem.value) return;
   const firstCreate = mode.value !== "edit" && !pendingCreate.value;
   let createPostSent = false;
@@ -681,134 +702,35 @@ async function showBatch(row) {
   }
 }
 async function prepare(action) {
-  if (busy.value || pending.value) return;
-  busy.value = true;
+  if (busy.value || !permitted(action)) return;
   reason.value = "";
   error.value = "";
-  ack.value = false;
   operation.value = action;
-  startPreview.value = [];
-  try {
-    await identity();
-    const d = await api.get(plan.value.id);
-    detail.value = d;
-    if (!d.plan.allowed_actions.includes(action))
-      throw Error("计划状态已变化，请重新核对");
-    if (action === "start") {
-      for (const row of d.batches) {
-        if (row.batch.execution_status === "cancelled") continue;
-        const b = await batchApi.get(row.batch_id);
-        const pre = await batchApi.executionPreview(b.id, {
-          expected_revision: b.revision,
-          row_keys: b.config.candidates.map((r) => r.row_key),
-        });
-        startPreview.value.push({ b, pre });
-      }
-    }
-  } catch (e) {
-    operation.value = "";
-    error.value = humanError(e);
-  } finally {
-    busy.value = false;
-  }
 }
-async function command(recover = false) {
+async function command() {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
     await identity();
     const p = plan.value;
-    let op = pending.value;
-    if (!recover) {
-      let input = { expected_revision: p.revision };
-      if (operation.value === "start") {
-        if (!ack.value) throw Error("请确认全部批次范围与目标缺口");
-        const confirmations = startPreview.value.map(({ b, pre }) => ({
-          batch_id: b.id,
-          ...buildBatchStart(b, pre, "unused", true),
-        }));
-        for (const c of confirmations) delete c.request_key;
-        input = {
-          ...input,
-          request_key: crypto.randomUUID(),
-          first_batch_id: confirmations[0]?.batch_id,
-          batch_confirmations: confirmations,
-        };
-      } else if (operation.value === "confirm-next") {
-        const b = p.handoff_basis;
-        input = {
-          ...input,
-          request_key: crypto.randomUUID(),
-          current_batch_id: b.current_batch_id,
-          next_batch_id: b.next_batch_id,
-          expected_basis_fingerprint: b.fingerprint,
-          decision: p.progress === "waiting_skip" ? "skip" : "continue",
-          reason: reason.value.trim(),
-        };
-      } else if (operation.value === "takeover") {
-        const row = detail.value.batches.find(
-          (r) => r.batch_id === p.current_batch_id,
-        );
-        if (!row) throw Error("当前位置已变化");
-        input = {
-          ...input,
-          current_batch_id: p.current_batch_id,
-          expected_batch_revision: row.batch.revision,
-          reason: reason.value.trim(),
-        };
-      } else if (operation.value === "finish")
-        input = {
-          ...input,
-          expected_shortfalls: p.goal_results.map((g) => ({
-            platform: g.platform,
-            category_id: g.category_id,
-            shortfall: g.shortfall,
-          })),
-          end_reason: p.goal_results.some((g) => g.shortfall > 0)
-            ? "unmet"
-            : "achieved",
-          end_note: reason.value.trim(),
-        };
-      else if (["pause", "cancel"].includes(operation.value))
-        input.reason = reason.value.trim();
-      op = { action: operation.value, input };
-      if (["start", "confirm-next"].includes(op.action)) {
-        await journal.save(op);
-        pending.value = journal.read();
-      }
-    }
-    if (["start", "confirm-next"].includes(op.action)) {
-      await sendPlanCommand(api, p.id, op, { recover });
-      await journal.clear(op);
-      pending.value = journal.read();
-    } else await api[op.action](p.id, op.input);
+    const input = { expected_revision: p.revision };
+    if (operation.value === "finish") {
+      input.expected_shortfalls = p.goal_results.map(({ platform, category_id, shortfall }) => ({ platform, category_id, shortfall }));
+      input.end_reason = p.goal_results.some(g => g.shortfall > 0) ? "unmet" : "achieved";
+      input.end_note = reason.value.trim();
+    } else input.reason = reason.value.trim();
+    await api[operation.value](p.id, input);
     operation.value = "";
     await reload(true);
     feedback.toast.success("计划已更新");
   } catch (e) {
     error.value = humanError(e);
-    if (
-      !e.outcomeUnknown &&
-      pending.value &&
-      (e.planRejection ||
-        (!recover && [400, 401, 403, 404, 422].includes(e.status)))
-    ) {
-      await journal.clear(pending.value);
-      pending.value = journal.read();
-      if (!pending.value && e.planRejection) {
-        const message = humanError(e);
-        operation.value = "";
-        ack.value = false;
-        startPreview.value = [];
-        await reload(true);
-        error.value = message;
-      }
-    }
   } finally {
     busy.value = false;
   }
 }
+
 watch(
   () => route.fullPath,
   () => {
@@ -835,7 +757,7 @@ async function guardNavigation() {
 onBeforeRouteLeave(guardNavigation);
 onBeforeRouteUpdate(guardNavigation);
 watch(
-  () => form.value && planProblem(form.value),
+  () => form.value && planProblem(form.value, progressive.value),
   () => { formProblem.value = ""; },
 );
 watch(
@@ -854,8 +776,7 @@ timer = setInterval(() => {
     mode.value === "detail" &&
     !busy.value &&
     !operation.value &&
-    !preview.value &&
-    !pending.value
+    !preview.value
   )
     reload(true);
 }, 5000);
@@ -913,6 +834,10 @@ onBeforeUnmount(() => {
         :form="form"
         :categories="categories"
         :batch-facts="batchFacts"
+        :progressive="progressive"
+        :members="members"
+        :can-assign="actor?.role === 'senior_operator'"
+        :owner-id="mode === 'edit' ? plan?.owner_id : actor?.id"
         :disabled="busy || !!pendingCreate"
         :suggestion="recommendation?.batches"
         :recommending="recommending"
@@ -922,7 +847,7 @@ onBeforeUnmount(() => {
         @adopt="adopt"
       /><template #footer
         ><span class="resource-footer-status plan-muted">{{
-          form.goals.length && form.batches.length && !planProblem(form)
+          form.goals.length && form.batches.length && !planProblem(form, progressive)
             ? "目标与批次分配已匹配"
             : "完成目标与批次分配后创建计划"
         }}</span
@@ -947,43 +872,8 @@ onBeforeUnmount(() => {
       back-label="返回发布计划列表"
       @back="back"
     >
-      <ResourceNotice
-        :tone="
-          [
-            'waiting_tasks',
-            'waiting_verification',
-            'waiting_resources',
-            'waiting_continue',
-            'waiting_skip',
-            'manual_paused',
-          ].includes(plan.progress)
-            ? 'warning'
-            : 'info'
-        "
-        :title="progressLabel(plan)"
-      >
-        {{
-          plan.end_note ||
-          (plan.started_at
-            ? "计划按批次顺序推进；需要处理时可使用当前批次的原操作入口。"
-            : "完成所有批次配置后，统一检查并执行计划。")
-        }}
-        <template v-if="plan.current_batch_id && plan.status !== 'ended'" #actions
-          ><t-button
-            theme="primary"
-            variant="text"
-            @click="
-              router.push(
-                batchRoute(
-                  detail.batches.find(
-                    (r) => r.batch_id === plan.current_batch_id,
-                  ),
-                ),
-              )
-            "
-            >去当前批次处理</t-button
-          ></template
-        >
+      <ResourceNotice v-if="plan.end_note || plan.progress === 'waiting_verification'" :title="progressLabel(plan)">
+        {{ plan.end_note }}
       </ResourceNotice>
       <ResourceCard
         ><ResourceSection title="计划信息"
@@ -1108,8 +998,8 @@ onBeforeUnmount(() => {
         ></ResourceCard
       >
       <ResourceCard
-        ><ResourceSection title="批次推进"
-          ><div
+        ><ResourceSection title="批次排期"
+          ><div id="plan-batch-schedule"
             class="plan-detail-table resource-data-table resource-embedded-table is-summary"
             tabindex="0"
             role="region"
@@ -1121,6 +1011,8 @@ onBeforeUnmount(() => {
                   <th>顺序</th>
                   <th>批次名称</th>
                   <th>平台／类目</th>
+                  <th>计划日期</th>
+                  <th>负责人</th>
                   <th>目标数</th>
                   <th>资源配置</th>
                   <th>执行状态</th>
@@ -1130,18 +1022,11 @@ onBeforeUnmount(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(r, i) in detail.batches" :key="r.batch_id">
+                <tr v-for="(r, i) in detail.batches" :key="r.batch_id" :id="`plan-batch-${r.batch_id}`" tabindex="-1">
                   <td>{{ i + 1 }}</td>
                   <td>
-                    {{ r.batch.name
-                    }}<small
-                      >{{ r.batch_id
-                      }}{{
-                        plan.current_batch_id === r.batch_id
-                          ? " · 当前批次"
-                          : ""
-                      }}</small
-                    >
+                    {{ r.batch.name }}<small>{{ r.batch_id }}</small>
+                    <small v-if="r.note">{{ r.note }}</small>
                   </td>
                   <td>
                     {{platformLabel(r.batch.platform)}}<small>{{
@@ -1153,6 +1038,8 @@ onBeforeUnmount(() => {
                         .join("，")
                     }}</small>
                   </td>
+                  <td>{{ r.planned_date || "—" }}</td>
+                  <td>{{ memberName(r.batch.operator_id) }}</td>
                   <td>
                     {{
                       r.batch.targets.reduce((n, t) => n + t.target_count, 0)
@@ -1160,11 +1047,8 @@ onBeforeUnmount(() => {
                   </td>
                   <td>
                     {{
-                      plan.started_at
-                        ? "已锁定"
-                        : r.configured
-                          ? "已配置"
-                          : "未配置"
+                      r.batch.execution?.first_started_at ? "已锁定" :
+                        r.batch.configuration_status === "ready" ? "已就绪" : "未就绪"
                     }}
                   </td>
                   <td>
@@ -1206,16 +1090,17 @@ onBeforeUnmount(() => {
                         v-if="r.allowed_actions.includes('edit')"
                         variant="text"
                         @click="router.push(batchRoute(r, 'edit'))"
-                        >{{r.configured ? "继续配置" : "去配置"}}</t-button
+                        >配置</t-button
                       ><BatchExecutionControls inline
                         :batch="r.batch"
                         :actor="actor"
                         :category-name="categoryName"
+                        :row-label="row => `${categoryName(row.category_id)} · 成片 ${row.composite_output_id}`"
                         :task-link="(id) => taskLink(r.batch, id)"
                         @updated="reload(true)"
                         @busy="busy = $event"
                       /><t-button
-                        v-if="pendingBatchCount(r.batch) > 0"
+                        v-if="pendingBatchCount(r.batch) > 0 && String(actor?.id) === r.batch.operator_id"
                         variant="text"
                         @click="router.push(batchRoute(r))"
                         >去处理</t-button
@@ -1250,31 +1135,13 @@ onBeforeUnmount(() => {
             :show-page-size="false"
             @current-change="loadRecords" /></ResourceSection
       ></ResourceCard>
-      <template #footer
-        ><t-button v-if="pending" :loading="busy" @click="command(true)"
-          >核对原计划请求</t-button
-        ><template v-else
-          ><t-button
-            v-for="a in Object.keys(planLabels).filter(permitted)"
-            :key="a"
-            :theme="
-              a === 'cancel'
-                ? 'danger'
-                : ['start', 'confirm-next', 'finish'].includes(a)
-                  ? 'primary'
-                  : 'default'
-            "
-            :variant="a === 'cancel' ? 'text' : 'base'"
-            :disabled="busy"
-            @click="prepare(a)"
-            >{{
-              a === "confirm-next" && plan.progress === "waiting_skip"
-                ? "确认跳过当前批次"
-                : planLabels[a]
-            }}</t-button
-          ></template
-        ></template
-      >
+      <template #footer>
+        <t-button v-if="permitted('edit')" variant="outline" :disabled="busy" @click="open('edit', plan.id)">编辑</t-button>
+        <t-button v-if="permitted('append')" variant="outline" :disabled="busy" @click="open('edit', plan.id, { append: '1' })">追加补量批次</t-button>
+        <t-button v-for="action in Object.keys(planLabels).filter(permitted)" :key="action"
+          :theme="action === 'cancel' ? 'danger' : 'primary'" :variant="action === 'cancel' ? 'text' : 'base'"
+          :disabled="busy" @click="prepare(action)">{{ planLabels[action] }}</t-button>
+      </template>
     </ResourceDetailPage>
     <div class="plan-drawer-host" :style="drawerBounds"></div>
     <ResourceOverlay
@@ -1294,94 +1161,18 @@ onBeforeUnmount(() => {
           :task-link="(id) => taskLink(preview, id)"
         /></div
     ></ResourceOverlay>
-    <ResourceOverlay
-      :visible="!!operation"
-      :title="planLabels[operation] || '计划操作'"
-      :busy="busy"
-      @update:visible="operation = ''"
-      :footer="false"
-      ><p v-if="operation === 'start'">
-        确认后冻结计划目标、顺序及全部批次配置，只为首批建任务；后续按10%条件推进。
-      </p>
-      <div v-if="operation === 'start'" class="plan-table">
-        <table>
-          <thead>
-            <tr>
-              <th>批次</th>
-              <th>目标</th>
-              <th>本次候选</th>
-              <th>缺口</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="s in startPreview" :key="s.b.id">
-              <td>{{ s.b.name }}</td>
-              <td>{{ s.b.targets.reduce((n, t) => n + t.target_count, 0) }}</td>
-              <td>{{ s.pre.rows?.length }}</td>
-              <td>
-                {{ s.pre.shortfalls?.reduce((n, t) => n + t.shortfall, 0) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <t-checkbox v-model="ack">确认全部批次范围及目标缺口</t-checkbox>
-      </div>
-      <p v-if="operation === 'takeover'">
-        接管当前已有批次，暂停计划后续推进，不重新建单或上传。完成后可恢复计划。
-      </p>
-      <p v-if="operation === 'pause'">
-        暂停后续批次，当前已启动执行继续跟进真实结果。
-      </p>
-      <p v-if="operation === 'cancel'">
-        终止全部所属批次的新派发，在途和未知结果保留安全收尾入口。终止后不可恢复。
-      </p>
-      <p v-if="operation === 'finish'">
-        按真实公开结果结束；未达成保留原目标和缺口。
-      </p>
-      <label
-        v-if="
-          ['pause', 'cancel', 'confirm-next', 'finish', 'takeover'].includes(
-            operation,
-          )
-        "
-        >说明<t-textarea
-          v-model="reason"
-          :maxlength="200"
-          aria-label="操作说明"
-      /></label>
-      <div class="plan-inline">
-        <t-button
-          theme="default"
-          variant="outline"
-          :disabled="busy"
-          @click="operation = ''"
-          >返回</t-button
-        ><t-button v-if="pending" :loading="busy" @click="command(true)"
-          >核对原计划请求</t-button
-        ><t-button
-          v-else
-          :loading="busy"
-          :disabled="
-            (operation === 'start' && !ack) ||
-            (['pause', 'cancel', 'confirm-next', 'takeover'].includes(
-              operation,
-            ) &&
-              !reason.trim()) ||
-            (operation === 'finish' &&
-              plan.goal_results.some((g) => g.shortfall > 0) &&
-              !reason.trim())
-          "
-          @click="command()"
-          >{{
-            operation === "confirm-next"
-              ? plan.progress === "waiting_skip"
-                ? "确认跳过当前批次"
-                : "确认进入下一批"
-              : "确认" + planLabels[operation]
-          }}</t-button
-        >
-      </div></ResourceOverlay
-    >
+    <ResourceOverlay :visible="!!operation" :title="planLabels[operation] || '计划操作'" :busy="busy"
+      form-actions @update:visible="operation = ''">
+      <p v-if="operation === 'cancel'">终止全部所属批次的新派发，释放未启动批次的预占，在途任务进入安全收尾。终止后不可恢复。</p>
+      <p v-if="operation === 'finish'">按已核实的公开结果结束计划，保留原目标和实际缺口。</p>
+      <label>说明<t-textarea v-model="reason" :maxlength="operation === 'finish' ? 2000 : 200" aria-label="操作说明" /></label>
+      <template #footer>
+        <t-button variant="outline" :disabled="busy" @click="operation = ''">取消</t-button>
+        <t-button :theme="operation === 'cancel' ? 'danger' : 'primary'" :loading="busy"
+          :disabled="(operation === 'cancel' || plan?.goal_results.some(g => g.shortfall > 0)) && !reason.trim()"
+          @click="command">{{ planLabels[operation] }}</t-button>
+      </template>
+    </ResourceOverlay>
     <ResourceOverlay :visible="!!creationReview" title="确认创建发布计划" form-actions :width="640" :busy="busy"
       @update:visible="value=>{if(!value)creationReview=null}">
       <template v-if="creationReview">

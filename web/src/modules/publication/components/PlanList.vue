@@ -51,22 +51,19 @@ const statuses = Object.entries(states)
 const operations = (row) => {
   const allowed = row.allowed_actions || [];
   return [
-    ...(row.status === 'not_started' && (allowed.includes('start') || allowed.includes('edit')) ? ['start'] : []),
+    ...(row.status === 'not_started' && allowed.includes('execute') ? ['execute'] : []),
     'detail', ...['edit','cancel','copy'].filter(a => allowed.includes(a)),
   ];
 };
-const blocked = (row, key) => key !== 'detail' && !(row.allowed_actions || []).includes(key);
-const blockReason = (row, key) => blocked(row,key)
-  ? row.action_blockers?.find(b=>b.action===key)?.message || '请先完成全部待执行批次配置' : '';
 const labels = {
   detail: "详情",
   edit: "编辑",
-  start: "执行",
+  execute: "去执行",
   cancel: "终止",
   copy: "复制",
 };
 function operation(row, key) {
-  if (key === "cancel" || key === "start") emit("action", row, key);
+  if (key === "cancel" || key === "execute") emit("action", row, key);
   else emit("open", key === "copy" ? "copy" : key, row.id);
 }
 const columns = [
@@ -86,7 +83,7 @@ const columns = [
   <ResourcePageHeader title="发布计划">
     <template v-if="canCreate" #actions
       ><Button theme="primary" @click="emit('open', 'create')"
-        >新建发布计划</Button
+        >新增发布计划</Button
       ></template
     >
   </ResourcePageHeader>
@@ -215,7 +212,6 @@ const columns = [
           ><Button
             v-for="(key, i) in operations(row)"
             :key="key"
-            :disabled="blocked(row,key)" :title="blockReason(row,key)"
             variant="text"
             :class="{ 'is-primary': i === 0, 'is-danger': key === 'cancel' }"
             @click="operation(row, key)"
@@ -226,7 +222,7 @@ const columns = [
       <template #empty
         ><ResourceEmptyState
           title="没有符合条件的计划"
-          description="调整搜索条件，或使用右上角“新建发布计划”创建计划。"
+          description="调整搜索条件，或使用右上角“新增发布计划”创建计划。"
           ><Button theme="primary" variant="text" @click="emit('reset')"
             >重置筛选</Button
           ></ResourceEmptyState

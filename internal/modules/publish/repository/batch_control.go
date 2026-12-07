@@ -327,9 +327,17 @@ func (s ExecutionStore) ControlBatch(id uint64, actor int64, cmd BatchCommand, n
 			}
 			v.ExecutionStatus, v.Pause, v.ExceptionAck = model.BatchRunning, nil, basis
 			patch["pause_json"], patch["exception_ack_json"] = nil, mustJSON(basis)
-		case "stop":
+		case "stop", "delete":
+			if cmd.Action == "delete" && (v.StartedAt != nil || v.ExecutionStatus != model.BatchNotStarted) {
+				return BatchConflict(v, ErrParentBlocked)
+			}
 			if v.PlanPermanentStopped || v.StoppedAt != nil || v.ExecutionStatus == model.BatchStopping || v.ExecutionStatus == model.BatchCancelled || v.ExecutionStatus == model.BatchEnded {
 				return BatchConflict(v, ErrParentBlocked)
+			}
+			if v.StartedAt == nil {
+				if err = releaseBatchReservations(tx, v.ID); err != nil {
+					return err
+				}
 			}
 			v.StoppedAt, v.StopReason = &now, cmd.Reason
 			patch["stopped_at"], patch["stop_reason"] = now, cmd.Reason

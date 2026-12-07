@@ -15,6 +15,10 @@ describe('batch issue presentation', () => {
   expect(presentBatchIssues(issues)).toHaveLength(5);
   expect(presentBatchIssues(issues).map(i=>i.message)).toContain('请选择竖版发布封面（3:4）');
  });
+ it('describes a generic occupancy conflict as either reservation or task occupancy', () => {
+  const [issue] = presentBatchIssues([{field:'composite_output_id',code:'output_occupied',message:'成片不可用'}]);
+  expect(issue.message).toBe('成片已被当前平台的批次预占或任务占用');
+ });
  it('preserves distinct unknown provider errors on the same field',()=>{
   const issues=[{field:'cover_file_id',code:'file_missing',message:'文件不存在'},{field:'cover_file_id',code:'file_denied',message:'无权访问'}];
   expect(presentBatchIssues(issues)).toEqual(issues);

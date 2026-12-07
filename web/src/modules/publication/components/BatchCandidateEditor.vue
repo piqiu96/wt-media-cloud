@@ -10,6 +10,7 @@ import PublishingResourcePicker from "./PublishingResourcePicker.vue";
 import { createFilesClient } from "../../../shared/api/files.js";
 import { coverConfigFromReference, coverMatchesRatio, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
 import { generationPatch, generationValues, platformCoverProfiles } from "../platformContent.js";
+import { publicationScheduleInput, publicationScheduleUTC } from '../dateTime.js';
 import { contentIssue, publicationTextLength } from "../eligibility.js";
 
 const props = defineProps({
@@ -23,11 +24,15 @@ const props = defineProps({
   recipes: { type: Object, required: true },
   covers: { type: Object, required: true },
   disabled: Boolean,
+  saving: Boolean,
+  saveError: String,
 });
-const emit = defineEmits(["close", "edit", "recipe", "cover"]);
+const emit = defineEmits(["close", "edit", "recipe", "cover", "schedule", "save"]);
 const files = createFilesClient();
 const selection = ref(null);
 const error = ref("");
+const schedule = ref(publicationScheduleInput(props.row.scheduled_publish_at));
+const scheduleError = ref('');
 const coverProfiles = computed(() => platformCoverProfiles(props.platform));
 const values = computed(() => generationValues(props.platform, props.row.content, props.row.cover_title || ''));
 const check = computed(() => contentIssue({ ...props.row, platform: props.platform, content: {
@@ -36,6 +41,15 @@ const check = computed(() => contentIssue({ ...props.row, platform: props.platfo
   cover_file_id: props.row.content.cover_file_id === "0" ? "" : props.row.content.cover_file_id,
   portrait_cover_file_id: props.row.content.portrait_cover_file_id === "0" ? "" : props.row.content.portrait_cover_file_id,
 } }));
+function save() {
+  try {
+    const time = publicationScheduleUTC(schedule.value);
+    if (time && time !== props.row.scheduled_publish_at && Date.parse(time) <= Date.now()) throw new Error('请选择未来的发布时间');
+    scheduleError.value = '';
+    emit('schedule', time);
+    emit('save');
+  } catch (failure) { scheduleError.value = failure.message; }
+}
 function adopt(field, value) {
   try { emit('edit', generationPatch(props.platform, props.row.content, field, value)); error.value = ''; }
   catch (failure) { error.value = failure.message; }
@@ -88,9 +102,10 @@ function applyArtwork(profile, result) {
 </script>
 
 <template>
-  <ResourceOverlay form-actions :visible="true" :width="960" title="编辑发布内容"
+  <ResourceOverlay form-actions :visible="true" :width="960" title="编辑发布内容" :busy="saving"
     @update:visible="!$event && emit('close')">
     <div class="batch-stack">
+      <FeedbackAlert v-if="saveError" theme="error" :message="saveError" />
       <div class="batch-content-source"><div><small>发布账号</small><strong>{{accountName}}</strong><span>{{platform === 'bilibili' ? 'B站' : '百家号'}}</span></div><div><small>发布成片</small><strong :title="outputName">{{outputName}}</strong><span>成片 ID：{{row.composite_output_id}}</span></div></div>
       <ResourceSection title="文案与创作声明" class="candidate-copy-section">
         <template #title-extra><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="disabled" @adopt="adopt" /></template>
@@ -119,7 +134,7 @@ function applyArtwork(profile, result) {
           <h4>{{ profile.label }}</h4>
           <div class="batch-cover-panes">
             <div class="batch-cover-figure">
-              <img v-if="url(covers[profile.key])" :src="url(covers[profile.key])" :alt="`已采用${profile.label}`" />
+              <img v-if="url(covers[profile.key]?.fileId === row.content[profile.file] ? covers[profile.key] : null)" :src="url(covers[profile.key]?.fileId === row.content[profile.file] ? covers[profile.key] : null)" :alt="`已采用${profile.label}`" />
               <p v-else class="batch-muted">{{ row.content[profile.file] && row.content[profile.file] !== "0" ? "已选择封面，预览暂不可用" : "未选择封面" }}</p>
             </div>
             <PublishingCoverEditor :config="configs[profile.key]" :aspect="profile.aspect" :output="output"
@@ -130,12 +145,16 @@ function applyArtwork(profile, result) {
           </div>
         </div>
       </ResourceSection>
-      <t-checkbox :checked="!!row.content.confirmed" :disabled="disabled || (!row.content.confirmed && check?.field !== 'confirmation')" @change="emit('edit', { confirmed: $event })">
-        已核对当前文案、封面和声明，确认内容可用
-      </t-checkbox>
+      <label>平台定时发布时间（北京时间）
+        <input v-model="schedule" type="datetime-local" :disabled="disabled" aria-describedby="candidate-schedule-hint" />
+        <small id="candidate-schedule-hint" class="batch-muted">{{ scheduleError || '留空即立即公开' }}</small>
+      </label>
       <small v-if="check && check.field !== 'confirmation'" class="batch-muted">{{ check.message }}</small>
     </div>
-    <template #footer><t-button theme="primary" @click="emit('close')">完成</t-button></template>
+    <template #footer>
+      <t-button variant="outline" :disabled="saving" @click="emit('close')">取消</t-button>
+      <t-button theme="primary" :loading="saving" :disabled="disabled" @click="save">保存</t-button>
+    </template>
   </ResourceOverlay>
   <PublishingResourcePicker v-if="selection" visible kind="image" :platform="platform" :category="row.category_id" :aspect="selection.aspect"
     @selected="selectedImage" @update:visible="selection = null" />
