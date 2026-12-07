@@ -2,51 +2,37 @@ openapi: 3.1.0
 info:
   title: WT Media Cloud File Transfer API
   version: 2026.11.05.1
-  description: >-
-    Executor-neutral transfer task API. Asset domains may create tasks but do not own the transfer
-    lifecycle. Every response uses the Cloud errcode/message/data/logid envelope, and every task body is a
-    `FileTransferTask` record from `business-schemas/v1/file-transfer.yaml` — never a local path, a signed
-    URL, or a storage credential.
-
-    Redelivery (重投递) semantics: a download belongs to the user, not to a machine. The dedupe key is scoped to the user and download generation, so a repeat click while the task is
-    pending or running is the same request, and any machine the user logs in on can claim the task.
-    An explicit download after a terminal result starts a new generation and preserves the old record;
-    an earlier success does not prove that the current device still has the file. A task left pending by one machine
-    stays claimable by the next; there is no per-device ownership to unbind and no suspended-device state.
+  description: 当前登录用户的文件传输任务查询、取消与历史隐藏接口（按用户而非单台设备归属，在途同资源请求自动去重，终态后再次下载开启新一轮记录）。
 paths:
   /api/v1/file-transfer-tasks:
     get:
       operationId: listFileTransferTasks
-      summary: List transfer tasks visible to the current user.
+      summary: 查询当前用户的传输任务列表（按创建时间倒序）。
       security: [{sessionCookie: []}]
       responses:
-        '200': {description: "The current user's `FileTransferTask` records, newest first. The list is always scoped to the requesting user; no query parameter widens it."}
+        '200': {description: 当前用户的 `FileTransferTask` 列表。}
   /api/v1/file-transfer-tasks/{task_id}/cancel:
     post:
       operationId: cancelFileTransferTask
-      summary: Request cancellation; a running executor confirms terminal cancellation.
+      summary: 请求取消传输任务（待领取直接取消，执行中待执行器确认收敛）。
       security: [{sessionCookie: []}]
       parameters: [{$ref: '#/components/parameters/TaskID'}]
       responses:
-        '200': {description: 'The refreshed `FileTransferTask`: `cancelled` when it had no executor, otherwise `running` with a recorded cancellation request that the executor turns terminal.'}
-        '403': {description: 'Task belongs to another user (`transfer_task_forbidden`).'}
-        '404': {description: 'Task does not exist (`transfer_task_not_found`).'}
-        '409': {description: 'Task is already terminal (`transfer_task_conflict`).'}
+        '200': {description: 更新后的 `FileTransferTask` 记录。}
+        '403': {description: '非本人任务（`transfer_task_forbidden`）。'}
+        '404': {description: '任务不存在（`transfer_task_not_found`）。'}
+        '409': {description: '任务已进入终态（`transfer_task_conflict`）。'}
   /api/v1/file-transfer-tasks/{task_id}/hide:
     post:
       operationId: hideFileTransferTask
-      summary: Hide the current user's finished download history for the task's asset from the download centre.
-      description: >-
-        Only a terminal user_download may be hidden. The operation hides the current user's finished
-        download rows for the same asset type and asset ID so an older row does not reappear. Task facts,
-        asset facts, local files, and download-status projections remain unchanged. Repeating the call is safe.
+      summary: 从下载中心隐藏当前用户已结束的同资源下载记录（幂等，不删除任务事实与本地文件）。
       security: [{sessionCookie: []}]
       parameters: [{$ref: '#/components/parameters/TaskID'}]
       responses:
-        '200': {description: 'Display history hidden; response data is null.'}
-        '403': {description: 'Task belongs to another user (`transfer_task_forbidden`).'}
-        '404': {description: 'Task does not exist (`transfer_task_not_found`).'}
-        '409': {description: 'Task is not a terminal user download (`transfer_task_conflict`).'}
+        '200': {description: 隐藏成功，`data` 为 `null`。}
+        '403': {description: '非本人任务（`transfer_task_forbidden`）。'}
+        '404': {description: '任务不存在（`transfer_task_not_found`）。'}
+        '409': {description: '非终态用户下载任务（`transfer_task_conflict`）。'}
 components:
   securitySchemes:
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}

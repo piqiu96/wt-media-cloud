@@ -7,25 +7,10 @@ schemas:
     required: [id, asset_type, asset_id, asset_title, purpose, execution_scope, status, total_bytes, completed_bytes, attempt_count, created_at, updated_at]
     properties:
       id: {type: string}
-      # 2026.10.13（CHG-20261013-085）：`const material` 放宽为枚举——成片与原素材共用
-      # 同一张传输表（DB CHECK 自迁移 039 已允许 composite_output），同一次加宽覆盖
-      # LocalLease（cloud-agent 契约）与两侧消费方（Agent 租约门、web 下载中心）。
       asset_type: {type: string, enum: [composite_output, material]}
       asset_id: {type: integer, format: int64}
-      asset_title:
-        type: string
-        description: >-
-          The title of the asset at the moment the task was created. Required rather than optional because a
-          task row is otherwise unnameable: the id alone tells the download centre nothing about what it is
-          downloading, and `file_name` only arrives once an executor has finished. Held on the row rather than
-          looked up on read, because a task outlives the rename of what it points at.
-      attempt_id:
-        type: string
-        description: >-
-          The current claim of this task. A lease generates a new one, and every continuation report must
-          carry it: it binds the report to the executor that took the lease. Empty until the task is first
-          claimed, and cleared when a failed task is retried. It is a run identifier, not an execution
-          credential.
+      asset_title: {type: string, description: 创建任务时的资源标题快照。}
+      attempt_id: {type: string, description: 当前租约领取标识（续期与结果上报须携带，重试时重置）。}
       purpose: {type: string, enum: [compose_input_prepare, user_download]}
       execution_scope: {type: string, enum: [cloud, local_agent]}
       status: {type: string, enum: [pending, running, success, failed, cancelled]}
@@ -36,22 +21,10 @@ schemas:
       attempt_count: {type: integer, minimum: 0}
       max_attempts: {type: integer, minimum: 1}
       checksum_sha256: {type: string, nullable: true}
-      file_name:
-        type: string
-        nullable: true
-        description: >-
-          The final name the executor reported, optionally with one relative download-date directory.
-          It is never an absolute local path and reflects the name actually written.
+      file_name: {type: string, nullable: true, description: 执行器实际落盘的相对文件名（最多含一层下载日期目录，严禁绝对路径）。}
       error_code: {type: string, nullable: true}
       error_message: {type: string, nullable: true}
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
-      finished_at:
-        type: string
-        format: date-time
-        nullable: true
-        description: >-
-          When the task became terminal (success, failed or cancelled), null while the transfer is pending
-          or running. Added for the download centre's terminal tabs, which order their rows and apply their
-          retention windows against it.
+      finished_at: {type: string, format: date-time, nullable: true, description: 任务进入终态（成功/失败/取消）的时间，未结束时为 null。}
     forbidden_properties: [local_path, download_url, storage_credential, node_credential]

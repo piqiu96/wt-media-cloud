@@ -1,14 +1,18 @@
-# Resource cutover
+# 历史存储引用清理工具（`resource-cutover`）
 
-Explicit one-time maintenance for CHG-20261106-125, after authorization to delete old data. The default inventories only; `-apply` deletes the selected database rows. It never deletes remote objects.
+在获准清理旧桶遗留数据库记录时使用的一次性维护工具（仅清理数据库旧引用与已退役模板记录，从不删除远端存储对象）：
 
-```sh
+```bash
+# 仅盘点并导出待清理快照（备份文件权限 0600，禁止覆盖已有文件）
 go run ./cmd/resource-cutover -backup /private/new-inventory.json
+
+# 单事务锁定、写出完整备份并删除旧记录（行数不符或存在在途合成/传输任务时自动回滚）
 go run ./cmd/resource-cutover -apply -backup /private/new-before-delete.json
 ```
 
-Backups contain complete affected rows and source-content pointers, use mode 0600, refuse overwrite, and sync contents and the parent directory before deletion. Keep them private. Selection uses nonempty old locations outside `s3://wt-media/` and the explicitly retired template codes. Unprepared materials without an old object reference are retained.
+跨环境操作前，先在本地执行回滚与现网资产保护回归测试：
 
-A single transaction locks selected records, refuses current-bucket collateral or unfinished old composition tasks/running transfers, writes the backup, clears source-content material pointers, then deletes dependents with foreign keys enabled. Deleted row counts must match the snapshot; any failure rolls back. New current assets, operations files, the slice library, users and unrelated source-content metadata remain. Re-run inventories an empty retired set.
-
-Before operating elsewhere run the gated local rollback test with `WT_MEDIA_TEST_LIVE_CUTOVER=1 go test ./internal/modules/production/repository -run TestLiveLegacyCutoverRollbackAndCurrentAssetProtection -count=1`.
+```bash
+WT_MEDIA_TEST_LIVE_CUTOVER=1 go test ./internal/modules/production/repository \
+  -run TestLiveLegacyCutoverRollbackAndCurrentAssetProtection -count=1
+```

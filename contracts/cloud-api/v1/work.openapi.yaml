@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: WT Media Work
   version: 2026.11.29.1
-  description: Canonical verified public work. Singular entity names. IDs are decimal strings. No public creation or deletion. Publication resolution owns evidence and atomic association. Scope matches publication owner/team/category. Timestamps RFC3339, today uses actual platform published_at in Asia/Shanghai.
+  description: 已核实公开作品只读查询与 B 站指标刷新接口（ID 为十进制字符串，时间采用 RFC3339，今日统计以平台实际发布时间 Asia/Shanghai 为准）。
 paths:
   /api/v1/work:
     get:
@@ -18,15 +18,15 @@ paths:
         - {in: query, name: published_from, schema: {type: string, format: date-time}}
         - {in: query, name: published_before, schema: {type: string, format: date-time}}
       responses:
-        '200': {description: 'Standard envelope data {items:[Work],total,page,page_size}. Work contains id, platform, platform_work_id, work_url, platform_account_uid, media_account_id, operator_id, team_id, category_id, publication_id, attempt_id, composite_output_id, title, account_name, optional platform_cover_url, cover_resource_path, cover_file_id, published_at, first_observed_at. metrics is null before collection or for unsupported platforms; otherwise {view,like,favorite,coin,reply,danmaku,collected_at,last_attempt_at,status,last_error,source}. Counts/time nullable before first success; status queued/refreshing/ready/failed. Failed refresh retains old counts. source bilibili_public_api. No credentials or private execution evidence.'}
-        '400': {description: Invalid filters.}
+        '200': {description: '返回 `{items:[Work],total,page,page_size}`。`Work` 字段：`id, platform, platform_work_id, work_url, platform_account_uid, media_account_id, operator_id, team_id, category_id, publication_id, attempt_id, composite_output_id, title, account_name, platform_cover_url?, cover_resource_path, cover_file_id, published_at, first_observed_at`；`metrics` 未采集或非支持平台时为 `null`，否则为 `{view,like,favorite,coin,reply,danmaku,collected_at,last_attempt_at,status,last_error,source}`（`status: queued|refreshing|ready|failed`）。'}
+        '400': {description: 筛选参数非法。}
   /api/v1/work/summary:
     get:
       operationId: summarizeWork
       security: [{sessionCookie: []}]
-      description: Same filters and actor scope as list, independent of pagination. Actual platform published_at determines today; first observation never substitutes for publication time.
+      description: 与列表共用筛选条件与权限范围，统计总数与今日发布数（按平台 `published_at` 判定）。
       responses:
-        '200': {description: 'Standard envelope data {all,today}.'}
+        '200': {description: '返回 `{all,today}`。'}
   /api/v1/work/{id}:
     get:
       operationId: getWork
@@ -34,8 +34,8 @@ paths:
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
       responses:
-        '200': {description: Standard envelope data Work.}
-        '404': {description: Missing or outside current user/team/category scope.}
+        '200': {description: 返回单条 `Work` 详情。}
+        '404': {description: 作品不存在或不在当前权限范围内。}
   /api/v1/work/{id}/thumbnail:
     get:
       operationId: getWorkThumbnail
@@ -43,19 +43,19 @@ paths:
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
       responses:
-        '200': {description: Authorized WebP thumbnail for the cover saved on the work.}
-        '304': {description: The cached thumbnail is current.}
-        '404': {description: Work outside the user scope or thumbnail unavailable.}
+        '200': {description: 返回已授权作品封面的 WebP 缩略图。}
+        '304': {description: 缩略图缓存未变化。}
+        '404': {description: 作品越权或缩略图不可用。}
   /api/v1/work/{id}/metrics/refresh:
     post:
       security: [{sessionCookie: []}]
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
-      description: Same read scope as work. Bilibili only. Queue one refresh for owner Agent; duplicate/in-flight requests coalesce; Agent polling bounds external reads to one claim per 30 seconds. Offline owner waits; no synchronous platform call. Does not change publication status.
+      description: 为归属人 Agent 入队一次 B 站作品公开指标异步刷新（在途重复请求自动合并，不影响发布状态）。
       responses:
-        '200': {description: Standard envelope data Metrics.}
-        '404': {description: Not readable or missing.}
-        '400': {description: Platform unsupported.}
+        '200': {description: 返回当前作品 `Metrics` 状态。}
+        '404': {description: 作品不存在或不可读。}
+        '400': {description: 当前平台不支持指标采集。}
 components:
   securitySchemes:
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}

@@ -1,26 +1,16 @@
-# 业务原型
+# 业务原型目录（`proto/`）
 
-> 本目录已迁入 Cloud。新原型直接使用 `src/shared/ui/` 和正式主题；以下 HTML 结构及 starter 继续服务已有原型维护。设计讨论稿只放临时工作区，不作为长期文档。最终业务规则由 Workspace PRD 维护，最终体验由本目录原型表达。
+存放各业务模块的交互原型，公共视觉参考见 [common](../common/README.md)，正式规范见 [Workspace 前端规范](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/standards/frontend/README.md)。
 
-此目录保存具体业务流程的可操作HTML原型。公共视觉与交互统一参考 [common](../common/README.md)，规则引用 [frontend正式规范](https://github.com/piqiu96/wt-media-workspace/blob/main/docs/standards/frontend/README.md)。
-
-[打开起始页](starter.html)：一个精简资源信息区与新建Dialog，共用 `../common/example.css` 、`../common/controls.js`和 `../common/example.js`。复制到业务主题子目录时，先把公共资源路径调整为 `../../common/`，再替换标题、业务字段与场景。
-
-## 组织方式
+## 目录约定
 
 ```text
 example/
-  common/                 公共参考与资源
+  common/                 公共原生参考与基础样式
   proto/
-    starter.html          原型起始模板
-    <业务主题>/
-      index.html          业务原型入口
-      README.md           关联正式需求、角色、场景入口与演示边界
-      prototype.js        该业务特有的本地演示（确有需要时）
+    starter.html          原生 HTML 原型起始模板
+    <业务主题>/            具体业务原型（Vue 挂载页面或独立 HTML + README.md）
 ```
 
-业务原型组合公共结构、扩展实际需求场景；不要每个原型重新维护颜色、基础控件和浮层。发现可复用的新模式时，先提出规范修订和公共影响，获批后写回common。业务特有权限、字段和异常语义应引用所属正式需求，不写进common。
-
-不在本目录或业务子目录长期维护 Design 工作稿。脑爆、需求拷问、设计讨论和中间稿放本机临时目录；确认后，业务规则写回 Workspace PRD，最终视觉与交互保留在本目录的可操作原型，临时稿删除。
-
-评审从[原型场景导航](../README.md#场景导航)进入。演示使用虚构数据，仅在本地模拟操作；产品验收按对应交付记录执行。
+- **优先复用**：新增 Vue 原型直接复用 `src/shared/ui/` 与正式主题 Token；原生 HTML 原型从 [starter.html](starter.html) 起步并调整 `../../common/` 相对引用，不重复发明基础控件与色值。
+- **边界约束**：临时需求脑暴与讨论稿放在本机临时目录，定稿后业务规则归入 Workspace `docs/product/modules/`，本目录只保留可交互演示原型；演示入口见 [场景导航](../README.md#场景导航)。

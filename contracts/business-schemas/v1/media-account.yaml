@@ -19,10 +19,7 @@ schemas:
       browser_profile_id:
         type: string
         nullable: true
-        description: >-
-          Kept as a plain reference. When the referenced Profile is outside the caller's
-          `user_id + main_user_id` scope the Web shows "未找到对应的浏览器环境" and execution
-          answers PROFILE_NOT_FOUND; it becomes reachable again if the user switches back.
+        description: 关联的浏览器环境 ID（不在当前 `user_id + main_user_id` 范围时执行侧返回 `PROFILE_NOT_FOUND`）。
       identification_status: {type: string, enum: [pending_identification, identified]}
       same_identity_account_id: {type: string, nullable: true}
       enabled: {type: boolean}
@@ -82,6 +79,6 @@ schemas:
         additionalProperties: {type: integer, minimum: 0}
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
-    description: One table, content_json contains batch metadata and items array. Only explicit fresh owner execution grants or read-only reconcile include an execution item with required private input. Success transfers secrets to account in the same transaction and removes the batch copies.
+    description: 社媒账号批量导入批次（仅归属人执行授权或对账时携带待写私有输入，成功后凭据转入正式账号并清理批次副本）。
 identity_key: {scope: user, fields: [user_id, platform, platform_account_id]}
 assignment: {owner_field: user_id, category_cardinality: many, owner_handoff_supported: false}

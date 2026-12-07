@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: WT Media Cloud-Agent Compatibility API
   version: 2026.11.30.2
-  description: Current provider revision 2026.11.30.2 separates publication receipts and API checks from browser window admission and closure. Omitted supported_platforms permits Baidu only. Cloud-owned compatibility metadata. Revision 2026.11.25.2 is the minimum for new publication claims, original-scene resume and Profile-coordinated check claims. An older Agent may finish an already claimed original attempt through the existing ReportSafe contract.
+  description: Cloud-Agent 协议兼容元数据（新任务领取与现场恢复最低要求 `2026.11.25.2`，在途原尝试仍可通过 ReportSafe 收尾）。
 paths:
   /api/v1/cloud-agent/compatibility:
     get:

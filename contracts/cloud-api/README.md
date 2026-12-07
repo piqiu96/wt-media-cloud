@@ -1,28 +1,19 @@
-# Cloud API Contracts
+# Cloud 业务 API 契约
 
-Cloud-owned public HTTPS JSON API contracts for Web and Desktop consumers.
+面向 Cloud Web 与 Desktop 前端消费方的公开 HTTPS JSON API 定义（`v1/*.openapi.yaml`）：
 
-## Active Contracts
-
-- `v1/identity.openapi.yaml`: M2-C1 login, current user, user administration, password, and session endpoints.
-- `v1/media-accounts.openapi.yaml`: Media-account maintenance, read-only checks, credentials and Cookie updates; one-table batch imports with preview, serial grants, row recovery and shared window occupancy. Old read-sync endpoints are removed.
-- `v1/browser-profiles.openapi.yaml`: M2-C3 staged BitBrowser scan, confirmation, and Profile list endpoints.
-- `v1/proxies.openapi.yaml`: proxy ledger, unified capacity, acknowledged Profile assignment and read-back-based direct unbind.
-- `v1/content-production.openapi.yaml`: Material library, user material usages, production tasks and verified compose outputs including actual final-video thumbnails.
-- `v1/file-transfer.openapi.yaml`: M4-A executor-neutral transfer-task list and cancellation endpoints.
-- `v1/files.openapi.yaml`: Independent operations image/video uploads, permanent public bucket URLs, and compatible Cloud preview/attachment URLs.
-
-- `v1/publication.openapi.yaml`: Revision `2026.11.25.2` enforces batch control on standalone task actions and adds associated batch, row and execution-group fields. Prior retained capabilities include separate validated 16:9 / 3:4 cover files and frozen render references (ADR-0036), complete single-row and multi-row DeepSeek suggestions over SSE with separate field adoption, original creation-result lookup, publish-owned production output candidates with platform occupancy, formal single-task preparation, scoped read-back, revision-checked edits and separate execution authorization/attempt history, four-conclusion result verification and reviewing supplement, exact receipt/public identity separation (ADR-0035), canonical public-work association, safe same-task retry, unclaimed cancellation retaining occupancy, verified failure abandonment releasing occupancy, immutable template cover input checks, and recent original-submission observation details.
-
-- `v1/work.openapi.yaml`: Revision `2026.11.27.1` adds nullable six-counter Bilibili metrics, refresh requests and last-success status. Permission-scoped read-only work list/detail and actual-publication-time summary, backed by platform-work identity deduplication.
-
-- `v1/image.openapi.yaml`: CHG106 singular image-asset registration, scoped queries, revision-checked maintenance and category-first selection; files retain provider-owned upload and access.
-
-- `v1/cover-template.openapi.yaml`: Template maintenance, bounded actual rendering from authorized image/output backgrounds, and frozen formal cover read-back for draft recovery.
-
-- `v1/publication-batch.openapi.yaml` provides CHG107 batch resource reads, allocation, readiness, saved candidate configuration, revision-checked editing, conditional copy and operation records.
-- Publication batch revision `2026.11.25.2` adds first-start preview and atomic authorization, fixed-group control, revision-bound pause/resume/stop/finish, formal task pagination and verified public counts. The existing configuration save remains preparation.
-
-- Publication batch revision `2026.11.25.3` adds the optional A02 conflict detail `start_request_applied: false` only when a different durable first-start key and valid immutable receipt prove this pending request did not win. Other conflicts omit it; the original key/digest remain private. Cloud-Agent and publish error-code revisions remain `2026.11.25.2`.
-
-CHG109 publishes `v1/publication-plan.openapi.yaml` revision `2026.11.25.4` and advances publication/publication-batch projections to the same Cloud API revision. Plans orchestrate own prepared batches using the existing batch start transaction, fixed selections and 10% handoff; no makeup or cross-user authorization API. Local plan continuation is Agent-owned LocalAPI `2026.11.25.2`. Cloud-Agent and publishing error revisions remain `2026.11.25.2`.
+| 契约文件 | 职责范围 |
+| :--- | :--- |
+| `v1/identity.openapi.yaml` | 登录、当前会话用户、用户/角色管理与密码修改 |
+| `v1/media-accounts.openapi.yaml` | 社媒账号维护、只读核验、凭据/Cookie 更新及单表批量导入（预览、串行授权与窗口占用） |
+| `v1/browser-profiles.openapi.yaml` | BitBrowser Profile 分阶段扫描、确认与镜像列表 |
+| `v1/proxies.openapi.yaml` | 代理台账、容量统计、Profile 绑定确认与读回解绑 |
+| `v1/content-production.openapi.yaml` | 素材库、个人素材使用关系、生产合成任务及成片（含真实封面缩略图） |
+| `v1/file-transfer.openapi.yaml` | 跨端文件传输任务查询与取消 |
+| `v1/files.openapi.yaml` | 运营图片/视频上传、公开存储桶 URL 及兼容预览/附件下载 |
+| `v1/image.openapi.yaml` | 图片资产登记、按权限/类目筛选与乐观锁维护 |
+| `v1/cover-template.openapi.yaml` | 封面模板维护、基于授权底图的实际渲染及冻结封面读回 |
+| `v1/publication.openapi.yaml` | 发布单任务准备、16:9 与 3:4 封面校验、DeepSeek SSE 文案建议、执行授权、尝试记录与四态结果核实 |
+| `v1/publication-batch.openapi.yaml` | 发布批次资源分配、候选配置保存、首启预览与原子授权、分组并发及暂停/继续/终止/结束控制 |
+| `v1/publication-plan.openapi.yaml` | 发布计划编排、已准备批次冻结衔接（10% 阈值推进）与执行状态投影 |
+| `v1/work.openapi.yaml` | 按权限隔离的作品列表/详情、发布统计及 B 站六项公开指标刷新查询 |

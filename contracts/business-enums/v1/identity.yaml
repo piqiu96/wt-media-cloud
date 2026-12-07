@@ -10,8 +10,6 @@ user_statuses:
 client_types:
   - web
   - desktop
-# Why a user_sessions row stopped authenticating. NULL means it is still valid.
-# `desktop_replaced` is the only one a Desktop takeover produces; ADR-0022.
 invalidated_reasons:
   - logout
   - password_changed

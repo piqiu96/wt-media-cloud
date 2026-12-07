@@ -3,9 +3,7 @@ revision: "2026.10.30.1"
 schemas:
   BrowserProfile:
     type: object
-    description: >
-      One BitBrowser Profile mirror as Cloud knows it. Reads and writes scope on
-      `user_id + bit_main_user_id`; a row under another main account is not visible.
+    description: Cloud 侧 BitBrowser Profile 镜像（读写按 `user_id + bit_main_user_id` 隔离）。
     required: [id, user_id, team_id, bit_profile_id, bit_main_user_id, bit_user_id, bit_name, local_state, enabled, last_synced_at]
     properties:
       id: {type: string}
@@ -44,10 +42,7 @@ schemas:
       last_verified_at: {type: string, format: date-time}
   BitAccountView:
     type: object
-    description: >
-      What the Web front-end may see. The full `main_user_id` never leaves the Cloud:
-      eight characters or fewer are shown as `****`, longer ones keep the first four and
-      the last four.
+    description: 前端可见的脱敏主账号绑定视图（不超过 8 位展示为 `****`，更长保留首尾各 4 位）。
     required: [bound]
     properties:
       bound: {type: boolean}

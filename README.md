@@ -1,109 +1,56 @@
 # wt-media-cloud
 
-WT Media Cloud is a Go + CloudWeGo Hertz modular monolith. It owns Cloud APIs, business facts, public-platform data integration, discovery scheduling, and the unified business Web source.
+WT Media 业务事实中心，基于 Go（CloudWeGo Hertz）模块化单体与 Vue 3 构建，统一承载业务 API、状态数据、云端发现/合成任务，以及 Cloud Web 与 Desktop 共用的前端源码。
 
-## Responsibilities
+## 核心目录
 
-- Cloud API and Cloud–Agent contract boundaries.
-- Config, logger, database, HTTP client, and process bootstrap.
-- Identity, media account, content pool, profile, proxy, and discovery modules.
-- Server, migration, scheduler, and worker process entrypoints.
+| 目录 | 说明 |
+| :--- | :--- |
+| `cmd/` | 进程与运维 CLI 入口（`server`、`discovery-*`、`compose-*`、`migrate`、`wtmctl`、`config-check` 等） |
+| `internal/bootstrap/` | 各进程统一资源初始化与逆序关闭 |
+| `internal/config/` | TOML 配置 Schema、校验与运行时路径解析 |
+| `internal/infra/` | MySQL、六类日志、对象存储、外部客户端（Agent / Douyin / DeepSeek）与可观测性 |
+| `internal/modules/` | 账号、内容池、生产合成、发布、作品、代理、浏览器 Profile 等业务模块 |
+| `contracts/` | Cloud 维护的对外 API、Cloud-Agent 协议、共享 Schema/枚举与错误码 |
+| `web/` | Cloud Web 与 Desktop WebView 共用的 Vue 3 业务源码及 `example/` 原型区 |
 
-## Configuration
+## 配置与数据库迁移
 
-Runtime code always reads `./config`. `config_online/` is the release template source: fixed `.toml` files stay unchanged and environment values use `{{...}}` placeholders in `.toml.tpl`. Packaging copies it to the artifact as template-state `config/`; the deployment renderer calls `bin/config-check` before atomically replacing that release's private `config/`.
+- **配置加载**：运行期固定读取 `config/`（详见 [config/README.md](config/README.md)）。`config_online/` 为发布模板源，打包后由 `bin/wtmctl` 渲染并通过 `bin/config-check` 校验，再原子替换对应版本的私有 `config/`。Go 进程直接读取 TOML，不从 `WT_MEDIA_MYSQL_DSN` 等环境变量读取业务连接串。
+- **数据库迁移**：本地默认使用 `config/database/primary.toml` 指向的 `wt_media_cloud` 库，结构变更统一通过前向迁移执行（详见 [migrations/README.md](migrations/README.md)）：
+  ```bash
+  scripts/migrate.sh
+  ```
 
-Important files:
+## 本地开发与验证
 
-```text
-config/app.toml
-config/database/primary.toml
-config/scheduler/scheduler.toml
-config/logger/*.toml
-config/clients/http/*.toml
-config/credentials/*.toml
+需 Go 1.24.0+（当前推荐工具链 Go 1.26.5）与 Node.js：
+
+```bash
+scripts/bootstrap.sh      # 环境与依赖初始化
+scripts/test.sh           # 运行 Go、前端与控制脚本测试
+scripts/build.sh          # 编译服务端与前端产物
+scripts/verify-health.sh  # 启动临时实例并验证健康探针
 ```
 
-The HTTP address, cookie secure flag, initial administrator, database connection, scheduler intervals, loggers, clients, and credentials are configured in TOML. Go runtime code does not read `WT_MEDIA_MYSQL_DSN`, initial-admin environment variables, or cookie-secure environment variables.
+本地服务启停：
 
-Apply migrations with:
-
-```text
-scripts/migrate.sh
-```
-
-Local development uses the stable `wt_media_cloud` database configured by `config/database/primary.toml`. Apply schema changes through migrations instead of creating a new database for each task.
-
-## Key Directories
-
-```text
-cmd/                 process entrypoints
-internal/bootstrap/  production initialization orchestration
-internal/config/     Cloud config schema, validation, and getters
-internal/infra/      database, logger, clients, metrics, and tracing
-internal/modules/    business modules
-pkg/                 reusable generic config, logger, and HTTP-client code
-contracts/           Cloud-owned contracts
-web/                 unified business Web source
-```
-
-
-## BaoTa Deployment
-
-Deployment is controlled by `bin/wtmctl`. It does not start, stop, or restart
-Cloud processes; BaoTa manages Server, Worker, and Scheduler.
-
-The three processes resolve one absolute release root from
-`$WT_MEDIA_CLOUD_HOME`, then from the running binary's
-`<home>/bin/<binary>` location, then from the working directory for local
-development. Startup initializes these paths once; runtime code reads them
-through `config.GetRuntimePaths()`. Reading before initialization or failing
-to resolve the root stops startup with a panic. `WT_MEDIA_CLOUD_HOME` must be
-absolute when set. The config,
-log, and Web paths default to `<home>/config`, `<home>/logs`, and `<home>/web`.
-Their `WT_MEDIA_CLOUD_CONFIG_PATH`, `WT_MEDIA_CLOUD_LOG_PATH`, and
-`WT_MEDIA_CLOUD_WEB_PATH` overrides may be absolute or relative to the release
-root. The migration command defaults to `<home>/migrations`.
-
-Startup writes the resolved paths and initialization failures to the process
-manager's stdout/stderr log. Once the app logger opens, authentication results
-and failures go to `<home>/logs/app.log` (or the configured log directory).
-
-### Deploy a product release
-
-Select the Cloud artifact for the intended product Tag and check its
-`release-info.json`. Follow the [deployment guide](deploy/DEPLOYMENT.md)
-with the target environment's profile for preflight, migration, activation,
-service restart, verification and rollback. Check the installed version
-through `current` and test the public origin from the site's configuration.
-
-### Process ownership
-
-| Process | Manager |
-| --- | --- |
-| Server | BaoTa Go project |
-| Worker | BaoTa Process Manager |
-| Scheduler | BaoTa Process Manager |
-
-## Verification
-
-The module requires Go 1.24.0 or newer; the current local verification toolchain is Go 1.26.5.
-
-```text
-scripts/bootstrap.sh
-scripts/test.sh
-scripts/build.sh
-scripts/verify-health.sh
-```
-
-For local process management:
-
-```text
+```bash
 bin/control.sh start
 bin/control.sh status
 bin/control.sh stop
 ```
 
-`bin/control.sh help` lists the remaining verbs.
+> `WT_MEDIA_CLOUD_HTTP_ADDR` 仅指定脚本探针地址；服务实际监听地址由 `config/app.toml` 的 `server.http_addr` 决定，本地开发请保持一致。
 
-`WT_MEDIA_CLOUD_HTTP_ADDR` only selects the health-probe address used by scripts. The server listen address comes from `config/app.toml`; keep those values aligned in local development.
+## Linux 宝塔部署概览
+
+生产部署由 `bin/wtmctl` 完成预检、配置渲染、迁移与 `current` 软链切换；进程启停由宝塔面板管理（完整步骤见 [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md)）：
+
+| 进程 | 二进制 | 宝塔管理方式 |
+| :--- | :--- | :--- |
+| API Server | `bin/wt-media-cloud` | 宝塔 Go 项目 |
+| Discovery Worker / Scheduler | `bin/discovery-worker`、`bin/discovery-scheduler` | 宝塔进程管理器 |
+| Compose Worker / Scheduler | `bin/compose-worker`、`bin/compose-scheduler` | 宝塔进程管理器 |
+
+运行根目录按 `WT_MEDIA_CLOUD_HOME`（须为绝对路径）$\rightarrow$ 可执行文件上级目录 `<home>/bin/<binary>` $\rightarrow$ 当前工作目录依次解析，默认派生 `<home>/{config,logs,web,migrations}`，可通过 `WT_MEDIA_CLOUD_{CONFIG,LOG,WEB}_PATH` 覆盖。

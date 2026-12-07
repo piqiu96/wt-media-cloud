@@ -28,10 +28,7 @@ schemas:
       updated_at: {type: string, format: date-time}
   UserSession:
     type: object
-    description: >
-      The sole authentication fact. `users` holds no login state; a credential is valid
-      exactly while its row is unexpired and un-invalidated. A user may hold several web
-      rows and at most one valid desktop row.
+    description: 用户会话记录（唯一登录态事实；单用户允许多个 Web 会话、最多一个有效 Desktop 会话）。
     required: [id, user_id, client_type, created_at, expires_at]
     properties:
       id: {type: string}
@@ -54,9 +51,7 @@ schemas:
       user_count:
         type: integer
         format: int64
-        description: >
-          Users currently belonging to this team. Read from the users table on every
-          list, so it cannot drift from the membership it describes.
+        description: 当前归属该团队的用户数量。
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
   OneTimePasswordResult:

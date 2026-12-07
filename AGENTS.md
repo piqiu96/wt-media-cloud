@@ -2,32 +2,23 @@
 
 ## 项目定位
 
-本仓是 WT Media 的业务事实中心，包含 Go 后端、Cloud Web，以及供 Desktop 使用的 Vue 业务页面；负责正式业务状态、API、数据、Cloud 自有任务及已确认的云端执行能力。
+`wt-media-cloud` 是业务事实中心（Go + Hertz 模块化单体 + Vue 3），负责正式业务状态、HTTP API、数据库、云端调度/合成任务，以及供 Cloud Web 与 Desktop 共用的 `web/` 前端源码。
 
 ## 关联工程
 
-- `wt-media-agent`：负责运营电脑上的浏览器、Profile、Cookie、本地文件及其他受控执行。
-- `wt-media-desktop`：负责 Tauri 原生壳、系统桥、Local Agent Sidecar 生命周期和安装包。
-- `wt-media-workspace`：维护系统级产品、架构、跨仓协议、决策和 Delivery；关联工程物理路径由 Workspace 的 `config/repository-map.yaml` 统一维护。
+物理路径统一由 Workspace `config/repository-map.yaml` 维护：
+- `wt-media-agent`：运营电脑上的浏览器、Profile、Cookie、代理与本地文件受控执行。
+- `wt-media-desktop`：Tauri 2 原生壳、系统桥、Local Agent Sidecar 生命周期与安装包。
+- `wt-media-workspace`：产品、架构、跨仓契约、规范与交付控制面（不作为运行或构建依赖）。
 
-## 任务执行
+## 接单与导航
 
-先用 [AGENT-INDEX.md](AGENT-INDEX.md) 确认本仓规则；目标位置不明确时使用 [DIRECTORY_MAP.md](DIRECTORY_MAP.md) 定位代码。
+1. 先读 [AGENT-INDEX.md](AGENT-INDEX.md) 确认本仓架构与验证约束；位置不明时查 [DIRECTORY_MAP.md](DIRECTORY_MAP.md)。
+2. **L0 快路径**（单仓小 Bug、文案/样式微调、局部重构）：不建 CHG，直接定位代码并运行最小单测；或按 `.ai/WORK_STATE.md` 执行。
+3. **L1 / L2 变更**：按关联 `delivery/active/<CHG>/change.md` 确定的 Cloud 范围与引用文档实施，禁止默认全仓扫描。
 
-任务关联 Workspace CHG 时，读取该 CHG 的 Cloud 范围和 References；单仓分析、定位和明确的小修改可直接处理。
+## 核心红线
 
-按任务逐步读取相关代码、文档和测试，不默认全仓扫描。
-
-## 相关文档
-
-- 本仓 `contracts/`：Cloud 提供或维护的协议；`migrations/`：数据库 Schema 演进。
-- Workspace `docs/product/`、`docs/engineering/`、`docs/contracts/`、`docs/decisions/`：系统级事实来源。
-- Workspace `delivery/`：Milestone、CHG 和交付状态。
-- Workspace 发起或关联 CHG 的任务，可从 `.ai/CURRENT_CONTEXT.md` 获取当前执行快照，并以对应 CHG 确认范围和进度。
-
-## 相关约束
-
-- Cloud 不操作运营电脑上的浏览器、登录环境或本地文件，这些能力归 Agent。
-- Vue 业务源码统一维护在本仓 `web/`，不在 Desktop 仓复制第二套业务前端。
-- Cloud 的工程分层、数据访问、外部调用和长任务规则以 `AGENT-INDEX.md` 为准。
-- Workspace 提供研发和交付上下文，不成为 Cloud Runtime 或发布产物的运行时依赖。
+- Cloud 不直接操作运营电脑上的浏览器、登录态或本地文件（归 Agent）。
+- Vue 业务源码唯一在本仓 `web/` 维护，不在 Desktop 复制第二套前端。
+- 涉及跨仓契约、系统架构或变更扩围时，先回 Workspace 更新共同定义。

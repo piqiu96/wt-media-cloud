@@ -1,51 +1,29 @@
 # WT Media Cloud Agent Index
 
-本文件只记录 Cloud 的长期工作规则，不记录当前 Milestone、CHG、临时任务状态或本机路径。
+本文件定义 Cloud 仓长期架构与协作规则，不记录临时任务状态或本机绝对路径。
 
-## 1. 仓库职责
+## 1. 职责边界
 
-- Cloud 是业务事实中心，负责业务对象、权限、状态、HTTP API、业务数据，以及 Cloud 自有调度和执行任务状态。
-- Cloud 承担已确认的云端执行能力；运营电脑、本地浏览器、登录环境和文件执行归 Agent，Tauri 原生桥与 Local Agent Sidecar 生命周期归 Desktop。
-- `web/` 是 Cloud Web 与 Desktop 共用 Vue 业务源码的唯一维护位置。
-- `web/example/common/`、`web/example/proto/` 是公共示例与业务原型的唯一代码位置；设计讨论稿只放本机临时工作区；业务规则归 Workspace PRD，最终体验由 Cloud `web/example/proto/` 维护。原型预览独立启动/构建，允许只读挂载本地文档，不成为正式运行或发布依赖。
-- Workspace 维护系统级 Product、Architecture、Contract、Decision 和 Delivery；Cloud Runtime 和发布产物不依赖 Workspace。
+- **业务事实中心**：负责用户权限、业务对象与状态机、HTTP API、MySQL 数据，以及云端内容发现与视频合成（Compose）调度执行。
+- **跨端分工**：运营电脑上的浏览器、Profile、Cookie 与本地文件归 `wt-media-agent`；Tauri 原生壳与 Sidecar 生命周期归 `wt-media-desktop`。
+- **前端唯一源**：`web/` 是 Cloud Web 与 Desktop 共用 Vue 业务源码的唯一维护处；`web/example/` 存放独立启动/构建的公共示例与业务原型，不进入正式构建产物。
 
-## 2. Workspace 协作
+## 2. 协作与上下文加载
 
-- 分析、定位和明确的小范围单仓修改可以直接进行，不自动创建 CHG。
-- 已关联 CHG 时，以其目标、范围和 References 为任务依据，只实施已确认的 Cloud 范围，执行结束需要把状态写回CHG的status文件。
-- References 是优先入口，不限制任务确实需要的进一步查证。
-- 涉及跨仓 Contract、系统架构、仓库职责或扩大 CHG 范围时，先回 Workspace 更新共同定义。
-- Workspace 发起的任务直接使用当前 Workspace 上下文；独立执行需要 Workspace 时使用已提供的根目录或环境配置，无法定位则要求提供路径。
-- 不复制 Workspace 文档，也不在 Cloud 建立第二套 Delivery、任务状态或临时 context。
+- **L0 单仓小改**：直接定位目标模块修改并跑对应单测，不自动创建 CHG；若存在 `.ai/WORK_STATE.md` 按其交接指令执行。
+- **L1 / L2 变更**：以 Workspace `delivery/active/<CHG>/change.md` 划定的范围和引用文档为准，完成后按交付规则回写 `change.md`。涉及跨仓契约或职责变更先回 Workspace 定稿。
+- **按需加载**：位置不明先查 `DIRECTORY_MAP.md`，进入目标模块后再读直接依赖与测试；禁止默认全仓扫描或遍历构建/缓存目录。
 
-## 3. 上下文加载
+## 3. 本仓工程约束
 
-按任务逐步读取：
+- **模块化单体与装配**：`internal/bootstrap/` 是唯一生产初始化入口，各进程按需装配资源并以只读 Getter（如 `database.DB()`）暴露，禁止全局可变业务状态。
+- **分层边界**：Handler 负责协议收发，Service 负责业务规则，Repository 负责 `*gorm.DB` 显式 SQL 与事务；Handler/Service 不直接写 SQL，跨模块只调 Service，禁止直接访问其他模块的 Repository 或 Model。
+- **数据库迁移**：统一放在 `migrations/`，须标明归属业务模块、向后兼容性与回滚方案；Analytics 查询保持只读。
+- **配置与外部客户端**：运行期只读 `config/`，`config_online/` 为发布模板源（部署时经 `bin/config-check` 渲染校验）；外部 HTTP 调用收敛于 `internal/infra/client/`，业务代码不直接创建 `http.Client`。
+- **协议与日志**：对外 HTTP 响应统一为 `{errcode, message, data, logid}`；日志分 `app / access / job / external / audit / panic` 六类（含 `.wf` 告警日志），严禁打印口令、密钥、Cookie 或模型提示词正文。
+- **后台长任务**：定时与异步执行统一走 `internal/scheduler/` + `internal/jobs/`（`Only scheduler` 持有 Ticker），HTTP Server 不内嵌后台轮询。
 
-1. 理解当前任务；有关联 CHG 时读取对应 CHG。
-2. 按需要读取相关 Product、Engineering、Contract 或 Decision。
-3. 目标位置不明确时用 `DIRECTORY_MAP.md` 定位。
-4. 进入目标模块后，再读取直接依赖、调用方和相关测试。
+## 4. 修改与验证
 
-默认不做全仓代码扫描，不读取 `delivery/completed`、历史材料和全量 Skills，也不扫描构建、缓存、临时或生成目录。任务需要时可以扩大范围，并说明目的。
-
-## 4. 本仓架构
-
-- 保持 Go 模块化单体；`internal/bootstrap/` 统一负责基础资源装配和生命周期。
-- Handler 负责协议层，Service 负责业务规则，Repository 负责数据访问；跨模块通过 Service 边界协作。
-- Repository 延续现有 `*gorm.DB` 和显式 SQL 模式；Handler 与 Service 不直接执行 SQL。
-- 数据库迁移统一放在 `migrations/`，标明归属业务模块，说明向后兼容性与回滚方案；Analytics 保持只读。
-- 外部 HTTP Client 收敛到 `internal/infra/client/`；运行配置从 `config/` 读取，`config_online/` 是版本自包含制品的配置模板源，部署时按环境渲染并校验。
-- 对外 HTTP 响应保持 `errcode`、`message`、`data`、`logid`。
-- 可独立执行和恢复的长任务走 Scheduler / Worker / Job；Vue 业务源码只在 `web/` 维护。
-
-## 5. 修改与验证
-
-- 从目标代码开始调查；位置不明确时先使用 `DIRECTORY_MAP.md`。
-- 实现事实以当前代码、Schema 和 Contract 为准。
-- 验证从最小相关范围开始，优先使用仓库已有脚本和测试方式。
-- 局部修改验证对应 package / module；影响公共基础设施、启动链路或共享能力时再扩大范围。
-- `web/` 变化才执行相关前端验证；Schema、Migration、Contract 或跨仓接口变化需要同时核对受影响的数据路径和消费方。
-- 不默认执行全仓构建或全部测试，不修改生成产物，也不覆盖、还原或提交他人已有工作区修改。
-- CHG 任务完成后按 Workspace 当前 Delivery 规则回写状态。
+- 以当前代码、Schema 与 `contracts/` 为事实准绳，不修改 `web/src/generated/` 等生成产物，不覆盖他人工作区改动。
+- 验证遵循最小范围原则：局部 Go 改动跑对应 package 单测（Repository 单测优先用 `go-sqlmock`）；改 `web/` 才跑前端测试；改 Schema 或契约须同步核验数据路径与跨仓消费方。

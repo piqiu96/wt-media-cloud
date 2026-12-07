@@ -2,12 +2,12 @@ openapi: 3.1.0
 info:
   title: WT Media Work Metrics
   version: 2026.11.27.1
-  description: Additive owner-only read-only platform metric collection. No browser, CK or publication mutation. IDs are strings.
+  description: 本人已公开作品只读指标采集接口（不触碰浏览器、Cookie 或发布状态）。
 paths:
   /api/v1/cloud-agent/work-metrics/claim:
     post:
       security: [{agentToken: []}]
-      description: Strict current Desktop session. Claim one enabled owner's authorized-category Bilibili work whose metrics are missing or due. One 90-second random lease per work; no work returns null. Agent polls every 30 seconds. Never returns credentials or arbitrary URLs.
+      description: 严格当前桌面会话鉴权；领取一条本人到期或待采集的 B 站作品（90 秒租约，无任务时返回 `null`）。
       responses:
         '200': {description: 'Standard envelope data null or {work_id,platform_work_id,platform_account_uid,lease_token}; aid is canonical decimal, UID must match response owner.mid.'}
   /api/v1/cloud-agent/work-metrics/{id}/report:
@@ -15,7 +15,7 @@ paths:
       security: [{agentToken: []}]
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
-      description: Report-safe token plus matching owner, work, unexpired lease_token and aid/UID. Success requires all six nonnegative JS-safe integer counts. Failure requires counts null and bounded error code. Last success preserved on failure. Consumed/expired leases return 409 and never overwrite newer metrics. Success next due in 1 hour; failure backoff 5/10/20/40/60 minutes.
+      description: ReportSafe 鉴权回报采集结果（成功须提交全部六项非负计数，失败保留上次成功值并按退避周期重试；租约过期返回 409）。
       requestBody:
         required: true
         content:

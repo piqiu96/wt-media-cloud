@@ -1,51 +1,25 @@
-# 原型与公共组件
+# 原型与公共组件预览（`web/example/`）
 
-本目录是原型代码的唯一维护位置。`common/` 提供公共参考，`proto/` 保存具体业务原型。已确认的浏览器、账号、内容生产及文件管理体验不因迁移重新设计；已有 HTML 保留原有交互和样式，新原型按修改范围复用 `src/shared/ui`、正式主题和公共样式。
+本目录维护独立运行的前端视觉参考（`common/`）与业务原型（`proto/`），不进入 Cloud / Desktop 正式构建产物。正式业务规则归 Workspace `docs/product/`，前端规范归 Workspace `docs/standards/frontend/`。
 
-## 启动与分享
+## 启动与验证
 
-- 推荐从 Workspace 运行 `python3 scripts/wt.py dev example`，按已有仓库映射启动并挂载当前本地文档。
-- 单独在本仓 `web/` 运行 `npm run dev:example`；文档未挂载时明确显示远端入口。需要挂载时通过本机环境变量 `WT_MEDIA_WORKSPACE_ROOT` 指定 Workspace 根目录，不把绝对路径提交到 Git。
-- 从启动输出打开 `/example/` 直接进入工作台，默认页为素材库。切换浏览器或来源前，从原评审页导出已有意见。
-- `npm run build:example` 单独输出 `dist-example/`；`npm run preview:example -- --open /example/` 查看构建结果。旧 HTML/脚本/图片按原路径输出，新 Vue 入口独立打包。
-- `npm run test:example` 验证文档读取边界与已有原型模型。Cloud/Desktop 正式构建不包含本目录，不要求 Workspace 存在。
+| 操作 | 命令 | 说明 |
+| :--- | :--- | :--- |
+| 联调预览（推荐） | 在 Workspace 执行 `python3 scripts/wt.py dev example` | 自动按仓库映射只读挂载本地 Workspace 文档 |
+| 单仓预览 | 在 `web/` 执行 `npm run dev:example` | 访问 `/example/` 进入工作台；可通过 `WT_MEDIA_WORKSPACE_ROOT` 挂载本地文档 |
+| 独立构建 | `npm run build:example` / `npm run preview:example -- --open /example/` | 输出至 `dist-example/` |
+| 原型单测 | `npm run test:example` | 校验文档挂载解析与原型数据模型 |
 
-## 设计与引用
-
-设计讨论稿只放本机临时工作区，完成后删除。产品业务规则由 Workspace PRD 维护；最终页面结构、视觉与交互由本目录可操作原型表达。PRD、规范、工程设计及 Delivery 仍由各自 Owner 维护。同仓使用相对链接，跨仓使用 GitHub 完整链接；本地预览只将已知仓库 main 分支链接解析为本地文档或原型。具体提交和其他分支链接保留原版本语义。
-
-本地文档只读，保存后刷新即可读取未提交修改。普通 GitHub 页面仍显示已推送版本。缺失本地文件会明确报错，不静默显示另一版本。原型不得发起真实上传、删除、合成或发布，也不接入正式登录和 API 代理。
+> 原型仅供本地交互演示与评审，禁止发起真实业务请求、文件上传或连接正式环境 API。临时设计讨论稿仅放本机草稿目录，定稿后删除。
 
 ## 场景导航
 
-### 素材库
-
-当前 · 内容生产 › 素材库。检索、查看团队可用素材。
-
-### 我的素材
-
-当前 · 内容生产 › 我的素材。管理个人使用关系，查看所用素材和下载状态。
-
-### 成片管理
-
-当前 · 内容生产 › 成片管理。查看成片、下载和处理状态。
+### 内容生产
+- **素材库 / 我的素材 / 成片管理**：工作台「内容生产」菜单下查看团队素材检索、个人采用状态与成片列表。
 
 ### 发布批次
-
-当前 · 发布管理 › 发布批次。检查批次配置、执行及结果。角色和复现条件见[发布专项走查](proto/publishing-design/README.md)。
+- **发布任务 / 发布批次 / 发布计划**：工作台「发布管理」菜单进入，专项角色参数与复现路径见 [发布专项说明](proto/publishing-design/README.md)。
 
 ### 内容池
-
-评审 · 从「内容挖掘 › 内容池」进入。查看发现、入池和处理。产品准入以 Workspace PRD 第四章为准。
-
-### 挖掘策略
-
-评审 · 从「内容挖掘 › 挖掘策略」进入。查看策略条件及编辑状态。
-
-### 挖掘任务
-
-评审 · 从「内容挖掘 › 挖掘任务」进入。查看任务进度与异常。旧稿场景和历史范围见[内容挖掘专项](proto/content-mining/README.md)。
-
-## 公共资源
-
-`common/index.html`、公共样式和控件脚本供 HTML 原型复用。Vue 页面使用 `src/shared/ui/` 的正式组件。
+- **内容池 / 挖掘策略 / 挖掘任务**：工作台「内容挖掘」菜单进入，历史离线评审范围见 [内容挖掘原型说明](proto/content-mining/README.md)。

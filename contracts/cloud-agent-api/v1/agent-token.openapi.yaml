@@ -2,38 +2,22 @@ openapi: 3.1.0
 info:
   title: WT Media Agent Token API
   version: 2026.11.21.1
-  description: >
-    A Desktop session exchanges itself for a short-lived signed Agent Token that lets the
-    Local Agent on that machine act for the signed-in user. The token is stateless: Cloud
-    stores no row for it, and it is never written to disk. It is limited to the Agent API
-    listed in the cloud-agent contracts; a user business API refuses it, and an Agent route
-    refuses a user session.
-
-    `exp` is exactly the desktop session's `expires_at`, so a token cannot expire while
-    its login is still valid, and no refresh timer exists: a token is fetched on login,
-    on a session renewal, and on app or sidecar restart. Replacing the desktop session
-    invalidates the old token for new operations (strict mode) while leaving it able to
-    finish work already claimed (report-safe mode) until its `exp`.
+  description: 将桌面端会话置换为无状态签名 Agent Token（仅用于 Cloud-Agent 路由，有效期与桌面会话一致；会话顶替后旧 Token 仅允许 ReportSafe 在途收尾）。
 paths:
   /api/v1/local-agent/agent-token:
     post:
       operationId: issueAgentToken
       security: [{sessionCookie: []}]
-      summary: Exchange a Desktop session for an Agent Token.
-      description: >
-        Desktop sessions only; a web session is refused with DESKTOP_LOGIN_REQUIRED
-        because a token exists to let this machine's Agent act for a Desktop login. The
-        token is HMAC-SHA256 signed, shaped `v1.<base64url(payload)>.<base64url(sig)>`,
-        and carries `{ver, sub, sid, scope:"agent", iat, exp, jti}`. Signing with any other
-        version, scope, signature or expiry is refused.
+      summary: 置换当前桌面会话的签名 Agent Token。
+      description: 仅接受桌面端会话（Web 会话返回 `DESKTOP_LOGIN_REQUIRED`），签发 HMAC-SHA256 签名令牌 `v1.<payload>.<sig>`。
       responses:
         '200':
-          description: The token and the moment it expires.
+          description: 签发成功，返回令牌、过期时间与用户 ID。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentTokenResponse'}
-        '401': {description: 'No valid session, or a web session (DESKTOP_LOGIN_REQUIRED).'}
-        '500': {description: The signer is not configured, or the audit write failed — no token is issued.}
+        '401': {description: '无有效会话，或当前为 Web 会话（`DESKTOP_LOGIN_REQUIRED`）。'}
+        '500': {description: 签名密钥未配置或审计写入失败。}
 components:
   securitySchemes:
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
@@ -46,9 +30,6 @@ components:
           type: object
           required: [token, expires_at, user_id]
           properties:
-            user_id: {type: string, pattern: "^[1-9][0-9]*$", description: Authenticated Desktop session user. Native uses this for local input scoping; token claims are not decoded for authorization.}
-            token: {type: string, description: Secret. Never persisted, never logged, never echoed back by any other endpoint.}
-            expires_at:
-              type: integer
-              format: int64
-              description: Unix seconds, equal to the desktop session's `expires_at`.
+            user_id: {type: string, pattern: "^[1-9][0-9]*$", description: 当前桌面会话认证用户 ID（供原生层隔离本地输入）。}
+            token: {type: string, description: 敏感令牌（禁止落盘、写日志或在其他接口回显）。}
+            expires_at: {type: integer, format: int64, description: 过期时间戳（Unix 秒，与桌面会话一致）。}

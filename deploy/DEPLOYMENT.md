@@ -1,186 +1,77 @@
 # WT Media Cloud Linux 宝塔部署手册
 
-部署统一由 `bin/wtmctl` 完成。`wtmctl` 不启动、停止或重启任何 Cloud 进程；Server、Worker、Scheduler、Compose Scheduler、Compose Worker 五个进程仍由宝塔管理。
+部署统一由包内 `bin/wtmctl` 完成预检、配置渲染、数据库迁移与 `current` 软链切换；`wtmctl` 不启停进程，五个常驻进程统一由宝塔面板管理。
 
-## 1. 目录约定
+## 1. 目录与制品约定
 
-先确定目标产品 Tag，从该版本 CI run 下载对应的 Cloud Linux 制品，上传到实际 profile 的 `deploy.output_dir` 并解压。包内 `release-info.json` 的 `product_tag` 应与目标 Tag 相同。现场以 `deploy.install_root` 下的 `releases/<产品Tag>` 保存已安装版本，`current` 指向当前版本。
+确定目标产品 Tag 后，从对应版本 CI 下载 Cloud Linux 制品，上传至 profile 配置的 `deploy.output_dir` 并解压，确认包内 `release-info.json` 的 `product_tag` 与目标 Tag 一致。安装根目录 `deploy.install_root` 下以 `releases/<Tag>` 存放各版本，`current` 软链指向当前生效版本。
 
-## 2. TOML 变量
+## 2. 环境私有变量
 
-线上变量对象：
+- 线上变量对象：`wt-media/vars/cloud/online.toml`
+- 预发布变量对象：`wt-media/vars/cloud/pre.toml`
+- 变量模板示例：`deploy/examples/online.toml.example`
 
-```text
-wt-media/vars/cloud/online.toml
-```
+服务器按 profile 的 `deploy.variables_url_file` 保存预签名 URL 文件，落地位置见 `deploy.variables_file`。执行 `wtmctl deploy apply` 时会自动拉取、校验并渲染配置。
 
-预发布变量对象：
+## 3. 准备部署 Profile 与 Shell 变量
 
-```text
-wt-media/vars/cloud/pre.toml
-```
+参照 [online-deploy.toml.example](examples/online-deploy.toml.example) 配置目标环境 profile（核对 `environment`、`install_root`、`output_dir`、`service_user`、`process_manager`、变量来源与 `health_url`）。在同一终端设置：
 
-变量示例见：
+- `PROFILE`：有效 profile 的绝对路径
+- `INSTALL_ROOT`：profile 中的 `deploy.install_root`
+- `PACKAGE_DIR`：已核对 Tag 的制品解压目录
+- `SITE_ORIGIN`：公开 HTTPS 站点根地址（无末尾斜线）
 
-```text
-deploy/examples/online.toml.example
-```
-
-服务器按实际 profile 的 `deploy.variables_url_file` 保存预签名 URL 文件，变量文件位置见 `deploy.variables_file`。
-
-`wtmctl deploy apply` 会自动远程拉取、校验和落地变量。
-
-## 3. 部署 profile
-
-从[字段示例](examples/online-deploy.toml.example)准备目标环境的 profile，核对 `environment`、`install_root`、`output_dir`、`service_user`、`process_manager`、变量来源和 `health_url`。后文命令在同一个 shell 执行，先设置：
-
-- `PROFILE` 为本次有效 profile 的绝对路径，`INSTALL_ROOT` 为该文件的 `deploy.install_root`；
-- `PACKAGE_DIR` 为本次已核对产品 Tag 的解压目录；
-- `SITE_ORIGIN` 为现场 HTTPS 站点的公开 origin，无末尾斜线。另从 profile 取 `health_url`，用于核对服务内侧的健康应答。
-
-`package_root` 和 `release` **不用填**：在解压包内执行 `bin/wtmctl` 时，它会从 `release-info.json` 和自身所在的 `bin/` 目录推导。只有覆盖默认位置时才需要显式设置，且必须与包一致。
+> 在解压包内执行 `./bin/wtmctl` 时会自动推导 `package_root` 与 `release`，无需手工填写。
 
 ## 4. 部署预检
 
-进入解压后的 Cloud 包：
-
 ```bash
 cd "${PACKAGE_DIR:?请先指定已核对的解压目录}"
+./bin/wtmctl artifact verify --profile "${PROFILE:?请先指定目标环境的 profile}"
+./bin/wtmctl doctor --profile "$PROFILE"
+./bin/wtmctl deploy plan --profile "$PROFILE"
 ```
 
-校验 Artifact：
+`deploy plan` 仅在临时目录演练变量拉取、配置渲染与包完整性校验，不修改 `current`。
+
+## 5. 执行部署
+
+先在宝塔面板停止全部 5 个进程（Server、Worker、Scheduler、Compose Scheduler、Compose Worker），再执行：
 
 ```bash
-./bin/wtmctl artifact verify \
-  --profile "${PROFILE:?请先指定目标环境的 profile}"
+sudo ./bin/wtmctl deploy apply --profile "$PROFILE"
 ```
 
-检查部署环境：
+该命令依次完成：制品与变量校验 $\rightarrow$ 拉取环境 TOML（核对 11 项必填变量）$\rightarrow$ 安装至 `releases/<tag>` $\rightarrow$ 渲染并用 `config-check` 校验私有配置 $\rightarrow$ 执行数据库迁移与结构校验 $\rightarrow$ 原子切换 `current` 软链。
 
-```bash
-./bin/wtmctl doctor \
-  --profile "$PROFILE"
-```
+## 6. 宝塔进程配置与路径解析
 
-部署预演：
+五个进程均指向 `<current>`（即 `<INSTALL_ROOT>/current`），只需首次配置：
 
-```bash
-./bin/wtmctl deploy plan \
-  --profile "$PROFILE"
-```
+| 宝塔类型 | 名称 | 启动文件 | 备注 |
+| :--- | :--- | :--- | :--- |
+| Go 项目 | `wt-media-cloud-server` | `<current>/bin/wt-media-cloud` | 监听地址与 `config/app.toml` 的 `server.http_addr` 一致 |
+| 进程管理器 | `wt-media-cloud-worker` | `<current>/bin/discovery-worker` | 不填端口 |
+| 进程管理器 | `wt-media-cloud-scheduler` | `<current>/bin/discovery-scheduler` | 不填端口 |
+| 进程管理器 | `wt-media-cloud-compose-scheduler` | `<current>/bin/compose-scheduler` | 不填端口 |
+| 进程管理器 | `wt-media-cloud-compose-worker` | `<current>/bin/compose-worker` | 调用 FFmpeg 合成视频并写入对象存储 |
 
-预演会远程拉取变量到临时文件并完成完整性、配置和包检查，不修改 `current`。
+启动顺序：`Server -> Worker -> Scheduler -> Compose Scheduler -> Compose Worker`（运行用户均按 `service_user` 填写）。
 
-## 5. 一键部署
+### 运行路径环境变量
 
-先由宝塔停止旧版本的 Server、Worker、Scheduler、Compose Scheduler、Compose Worker。
-
-然后执行：
-
-```bash
-sudo ./bin/wtmctl deploy apply \
-  --profile "$PROFILE"
-```
-
-`deploy apply` 依次执行：
-
-1. 校验 Artifact 和变量 Schema。
-2. 远程拉取 `online.toml`。
-3. 检查 11 个变量是否完整。
-4. 安装到 `releases/<tag>`。
-5. 渲染并校验私有配置。
-6. 执行 Migration。
-7. 验证数据库结构。
-8. 原子切换 `current`。
-9. 输出需要由宝塔重启的进程。
-
-它不会启动或停止任何进程。
-
-## 6. 宝塔进程配置
-
-五个进程的路径都指向 `current`，只需配置一次。以下 `<current>` 填现场 `deploy.install_root` 下 `current` 的绝对路径，运行用户按 profile 的 `service_user` 填写。
-
-### 路径解析与环境变量
-
-五个进程不再依赖启动时的工作目录。程序按以下顺序解析 Cloud 根目录（`ENV_PATH`）：
-
-1. 绝对路径 `WT_MEDIA_CLOUD_HOME`；
-2. 可执行文件所在目录的上级（`<home>/bin/<二进制>`，即使配置文件缺失也保持此根路径）；
-3. 当前工作目录（本地开发）。
-
-各子路径默认由根目录派生，并可单独覆盖：
+进程启动时一次性解析根目录（`WT_MEDIA_CLOUD_HOME` 绝对路径 $\rightarrow$ `<home>/bin/<二进制>` 上级 $\rightarrow$ 当前工作目录），默认派生子路径：
 
 | 用途 | 环境变量 | 默认值 |
-| --- | --- | --- |
-| Cloud 根目录（ENV_PATH） | `WT_MEDIA_CLOUD_HOME` | 可执行文件上级目录 |
+| :--- | :--- | :--- |
+| Cloud 根目录 | `WT_MEDIA_CLOUD_HOME` | 可执行文件上级目录 |
 | 配置目录 | `WT_MEDIA_CLOUD_CONFIG_PATH` | `<home>/config` |
 | 日志目录 | `WT_MEDIA_CLOUD_LOG_PATH` | `<home>/logs` |
 | Web 目录 | `WT_MEDIA_CLOUD_WEB_PATH` | `<home>/web` |
 
-`WT_MEDIA_CLOUD_HOME` 如有设置必须是绝对路径；三个子路径覆盖值可使用绝对路径，或使用相对 Cloud 根目录的路径，不按进程工作目录解析。迁移命令的默认目录是 `<home>/migrations`。日志配置里的相对 `path`（例如 `app.log`）会被锚定到日志目录。因此宝塔即使从 `<home>/bin` 启动，也能找到 `config/`、`web/`、`logs/`；迁移安装目录时只需改 `WT_MEDIA_CLOUD_HOME`，或保持 `<home>/bin/<二进制>` 结构、什么都不用设。
-
-路径在进程启动阶段初始化并保存一次，后续代码通过 `config.GetRuntimePaths()` 获取；环境变量或工作目录之后发生变化不会改变运行路径。根路径解析失败会 panic 并终止启动，尚未初始化就读取路径同样会 panic。
-
-启动时解析出的根、配置、日志、Web 和 Migration 路径，以及配置、日志、数据库等初始化错误，写入宝塔对应进程的标准输出/错误日志。Logger 初始化后，应用事件、登录结果和鉴权拒绝写入版本目录的 `logs/app.log`（或 `WT_MEDIA_CLOUD_LOG_PATH` 指向的目录）；启动失败时应先查看宝塔 Go 项目的 `/www/wwwlogs/go/server.log`。日志不得包含口令或 Session Token。
-
-### Server：宝塔 Go 项目
-
-
-```text
-项目名称：wt-media-cloud-server
-项目目录：<current>
-启动文件：<current>/bin/wt-media-cloud
-运行用户：<service_user>
-监听地址：核对版本配置 config/app.toml 的 server.http_addr 与进程实际监听
-```
-
-### Worker：宝塔进程管理器
-
-```text
-名称：wt-media-cloud-worker
-工作目录：<current>
-启动文件：<current>/bin/discovery-worker
-运行用户：<service_user>
-端口：不填写
-```
-
-### Scheduler：宝塔进程管理器
-
-```text
-名称：wt-media-cloud-scheduler
-工作目录：<current>
-启动文件：<current>/bin/discovery-scheduler
-运行用户：<service_user>
-端口：不填写
-```
-
-### Compose Scheduler：宝塔进程管理器
-
-```text
-名称：wt-media-cloud-compose-scheduler
-工作目录：<current>
-启动文件：<current>/bin/compose-scheduler
-运行用户：<service_user>
-端口：不填写
-```
-
-### Compose Worker：宝塔进程管理器
-
-```text
-名称：wt-media-cloud-compose-worker
-工作目录：<current>
-启动文件：<current>/bin/compose-worker
-运行用户：<service_user>
-端口：不填写
-```
-
-`compose-worker` 是唯一领取并执行 `compose_task` 的进程：它调用真实 FFmpeg 合成、把成片写入对象存储。没有它，合成任务只会停在排队中。
-
-启动顺序：
-
-```text
-Server -> Worker -> Scheduler -> Compose Scheduler -> Compose Worker
-```
+初始化阶段的错误写入宝塔标准输出日志（如 `/www/wwwlogs/go/server.log`）；Logger 就绪后业务与鉴权日志写入 `logs/app.log`。
 
 ## 7. 部署后验收
 
@@ -189,17 +80,7 @@ readlink -f "${INSTALL_ROOT:?请先核对部署根目录}/current"
 sudo "$INSTALL_ROOT/current/bin/wtmctl" deploy verify --profile "$PROFILE"
 ```
 
-检查：
-
-- `current` 指向；
-- Migration 数量；
-- `admin/admin123` 登录；
-- `/healthz`、`/api/v1/health`；
-- `/`、`/login`；
-- 未知 `/api/` 返回 404；
-- 宝塔五个进程正在运行。
-
-先将 `current/release-info.json` 的 `product_tag` 与本次部署 Tag 比对，核对服务监听与 profile 的健康探针。然后从用户网络访问站点：
+确认内侧探针、Migration 数量与 5 个宝塔进程正常后，从外部网络校验公网入口：
 
 ```bash
 curl -I "${SITE_ORIGIN:?请先核对站点配置}/home"
@@ -208,13 +89,11 @@ curl -i "$SITE_ORIGIN/api/v1/health"
 curl -fsS "$SITE_ORIGIN/desktop-downloads.json"
 ```
 
-正式版核对清单版本和三项公开安装包 URL，并用获准的真实账号验证登录。内侧健康而外部入口失败时，检查站点的证书及反向代理目标。登录失败按「路径解析与环境变量」定位应用日志，按请求路径查 `module=identity action=login result=failed` 或 `module=auth result=denied` 的 `reason=`。
+正式环境需进一步核对桌面安装包下载清单与真实账号登录。
 
-## 8. 回退
+## 8. 版本回退
 
-先由宝塔停止五个进程。
-
-确认应用与数据库兼容后执行：
+先由宝塔停止 5 个进程，确认旧版本应用与当前数据库 Schema 兼容后执行：
 
 ```bash
 sudo "$INSTALL_ROOT/current/bin/wtmctl" release rollback \
@@ -223,5 +102,4 @@ sudo "$INSTALL_ROOT/current/bin/wtmctl" release rollback \
   --services-stopped
 ```
 
-迁移不兼容时不能只切换软链，必须恢复 MySQL 和对象存储的一致快照。
-回退后按第 6 节启动现场进程，重新执行第 7 节验收。
+若数据库迁移不向后兼容，禁止仅切换软链，须先恢复 MySQL 与对象存储的一致性快照。回退后按第 6、7 节重启进程并重新验收。

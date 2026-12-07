@@ -1,78 +1,39 @@
-# Configuration
+# Cloud 配置说明
 
-Runtime code always reads `./config`. `config_online/` is the release template
-source, not a second runtime source. Its runtime paths must correspond one-to-one
-with this directory: fixed files remain `.toml`, while environment values become
-`{{VARIABLE}}` placeholders in `.toml.tpl`. Packaging copies `config_online/` to
-the artifact as template-state `config/`; deployment renders it, validates it
-with `bin/config-check`, and only then replaces that release's private `config/`.
-`internal/config` loads each runtime file by an explicit path — nothing here is
-discovered by scanning — so a new file has to be added to `LoadFromDir` as well
-as to both trees.
+运行期代码只读取 `./config`。`config_online/` 是发布模板目录，文件路径须与 `config/` 一一对应：固定配置保留 `.toml`，按环境注入的字段在 `.toml.tpl` 中使用 `{{VARIABLE}}` 占位符。发布时 `wtmctl` 渲染模板并调用 `bin/config-check` 校验通过后，才会替换版本私有 `config/`。
 
-## Object storage
+`internal/config` 按显式路径加载配置文件（不做目录通配扫描），新增配置文件须同步加入 `config/`、`config_online/` 及 `LoadFromDir`。
 
-`storage/object_storage.toml` names the bucket that prepared source objects live
-in. It is required in both trees.
+## 1. 对象存储（`storage/object_storage.toml`）
 
-| Key | Meaning |
-| --- | --- |
-| `endpoint` | Host only, no scheme and no bucket label. `use_ssl` chooses the scheme. |
-| `bucket` | Bucket name. |
-| `prefix` | Prefix for new object locations; empty for the unified media directories. Stored s3 locations already contain the complete key and ignore later prefix changes. |
-| `legacy_bucket` / `legacy_prefix` | Explicit home of old unqualified references during migration. Keep these until all available old references have been verified and switched. |
-| `presign_ttl` | How long a pre-signed GET stays valid. |
-| `region` | May be empty where the provider does not need it. |
-| `use_ssl` | `true` for HTTPS. |
+| 字段 | 说明 |
+| :--- | :--- |
+| `endpoint` | 存储服务主机名（不含 `http(s)://` 与 bucket 名），协议由 `use_ssl` 决定 |
+| `bucket` | 当前存储桶名称（未配置真实桶时保留 `REPLACE_WITH_BUCKET` 哨兵值，首次调用快速报错） |
+| `prefix` | 新对象路径前缀；已落库的完整 S3 路径不受后续前缀变更影响 |
+| `legacy_bucket` / `legacy_prefix` | 历史未限定路径在存储迁移期间的回退位置，全部历史引用验证切换前保留 |
+| `presign_ttl` | 预签名下载 URL 有效期 |
+| `region` | 区域标识（服务商不要求时可留空） |
+| `use_ssl` | 是否启用 HTTPS |
+| `files_public_base_url` | 运营文件公开读取的 HTTPS Origin（不含路径或查询串），仅运营文件接口用于拼接 `public_url`，不改变生产素材/成片私有鉴权 |
+| `files_private_prefixes_verified` | 存储桶公开读策略核验标记（线上由 `WT_FILES_PRIVATE_PREFIXES_VERIFIED` 注入，默认 `false`） |
 
-## Credentials
+**存储公开读边界验证**：部署时须确保 `file-ku/files/upload/` 可公开读，同时拒绝匿名访问 `file-ku/files/generated/` 与 `file-ku/files/thumbnail/`。验证命令：
 
-`agent.toml`, `agent_token.toml` and `douyin.toml` are tracked locally.
-`agent_token.toml` holds the HMAC key for stateless Local Agent tokens: the
-tracked value is a development key, deploy renders the real one from
-`WT_MEDIA_AGENT_TOKEN_SECRET`, and the server refuses to start when the key is
-missing or shorter than 32 characters. **`object_storage.toml` is not**: it is listed in `.gitignore`, and
-the local tree ships only a value-less `object_storage.toml.example`. The release
-template for every credential is `config_online/credentials/*.toml.tpl`; real
-values arrive only through the server-specific variables file.
-
-This is a deliberate difference from the other two, which were confirmed
-tracked under the stage policy recorded as A-03 in
-`docs/arch/2026-09-20-cloud-architecture-baseline.md`. The reason for the
-exception is that the object-storage key pair is a long-lived credential that
-authorises writes to every prepared source object, and that policy already
-records the cost of tracking one — the Douyin values in this repository's
-history have to be rotated before release. The key pair is supplied by whoever
-runs the acceptance instead of being committed, so there is nothing to rotate
-out of the tree later.
-
-`object_storage.toml` is optional at load time. Absent, Cloud starts normally and
-every object-storage call answers `ErrNotConfigured`; that is what keeps a
-fresh checkout and `go test ./...` working without a secret. A file with only one
-of the two values is a startup error — half a pair is an unfinished edit, and it
-would otherwise appear as an authentication failure on the first request.
-
-To use the remote endpoint locally, copy the example next to it as
-`object_storage.toml` and fill in `access_key` and `secret_key`. Release builds
-do not read that local file.
-
-`bucket` currently reads `REPLACE_WITH_BUCKET` in both trees: the endpoint was
-confirmed but the bucket name was not, and a sentinel keeps the tree loadable
-while making the missing value fail loudly on the first call rather than as an
-access-denied that reads like a permissions problem.
-
-### 运营文件公共域名
-
-`storage/object_storage.toml` 的 `files_public_base_url` 配置当前bucket对应的公共HTTPS origin（不含路径、查询参数或凭据）。仅运营文件API用它和持久化完整对象位置生成 `public_url`；不拼当前全局prefix，不改变素材/成片的授权规则。部署前需确认该域名能匿名读取运营文件；配置不会修改bucket ACL。旧 `resource_path` 保留兼容与附件下载。
-
-## AI 文案（DeepSeek）
-
-`app.toml` 的 `[publication_generation]` 配置模型、HTTPS `base_url` 和单次调用 `timeout`；两套配置树保持同构。M6 使用 `deepseek-flash`，非思考模式生成完整 JSON，单次最多2048 tokens，不自动重试。调用取消沿生成连接传播，超时不超过180秒。此客户端在 `internal/infra/client/deepseek/`，使用支持进行中取消的标准 HTTP 客户端，由HTTP进程统一装配；Scheduler/Worker不加载它。
-
-本机从 `config/credentials/deepseek.toml` 读取 `api_key`，文件已忽略提交，建议权限0600；模板为同目录 `.example`。上线从 `WT_MEDIA_DEEPSEEK_API_KEY` 渲染凭据模板。缺少密钥仍可启动，生成接口明确拒绝。提示词、文案、密钥和模型原始错误正文不写日志；请求只带经授权素材标题与当前文字，不发送视频或平台登录信息。
-
-资源文件私有前缀由存储公开读入口控制。保留 `file-ku/files/upload/` 和已发放历史链接的公开读权限，拒绝匿名读取 `file-ku/files/generated/` 与 `file-ku/files/thumbnail/`。带凭据的 S3 服务仍须能读写这些目录。用脱敏的临时对象验证部署配置后，才可在本环境将 `files_private_prefixes_verified` 设为 `true`。上线模板通过 `WT_FILES_PRIVATE_PREFIXES_VERIFIED` 设置，省略时为 `false`。
-
-```sh
-WT_MEDIA_CLOUD_HOME="$PWD" WT_MEDIA_TEST_STORAGE_POLICY=1 go test ./internal/infra/storage -run TestLiveResourcePrefixPolicy -count=1 -v
+```bash
+WT_MEDIA_CLOUD_HOME="$PWD" WT_MEDIA_TEST_STORAGE_POLICY=1 \
+  go test ./internal/infra/storage -run TestLiveResourcePrefixPolicy -count=1 -v
 ```
+
+## 2. 凭据管理（`credentials/`）
+
+线上凭据统一由 `config_online/credentials/*.toml.tpl` 结合服务器环境私有变量文件渲染：
+
+- `agent.toml`、`douyin.toml`：本地保留开发配置，线上由模板渲染注入。
+- `agent_token.toml`：无状态 Local Agent Token 的 HMAC 密钥；线上由 `WT_MEDIA_AGENT_TOKEN_SECRET` 注入，缺失或少于 32 字符时服务拒绝启动。
+- `object_storage.toml`：已在 `.gitignore` 忽略，本地仅提交 `object_storage.toml.example`。文件缺失时服务可正常启动（方便无密钥跑单测，调用存储时返回 `ErrNotConfigured`）；若需要本地连远端存储，复制 `.example` 填入 `access_key` 与 `secret_key`（只填一半会在启动时报错）。
+- `deepseek.toml`：本地已在 `.gitignore` 忽略（模板见 `.example`，建议权限 `0600`），线上由 `WT_MEDIA_DEEPSEEK_API_KEY` 渲染。缺失密钥不影响进程启动，仅生成接口拒绝调用。
+
+## 3. AI 文案生成（DeepSeek）
+
+`app.toml` 的 `[publication_generation]` 配置模型名（`deepseek-flash`，非思考 JSON 模式，单次上限 2048 tokens，不自动重试）、HTTPS `base_url` 与单次超时（不超过 180 秒）。客户端位于 `internal/infra/client/deepseek/`，仅由 HTTP Server 装配（Scheduler/Worker 不加载），连接取消随请求传播。日志严禁记录提示词、文案、密钥及模型原始错误响应；请求仅携带已授权素材标题与当前文本。
