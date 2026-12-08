@@ -50,7 +50,8 @@ type HumanContinuation struct {
 func (v HumanContinuation) Valid() bool { return v.AttemptID > 0 && v.ExpectedRevision > 0 }
 
 type Attempt struct {
-	ManualClaimRevision *uint64 `json:"-" gorm:"default:null"`
+	ManualClaimRevision *uint64        `json:"-" gorm:"default:null"`
+	ManualReceipt       *ManualReceipt `json:"-" gorm:"column:manual_receipt_json;serializer:json;default:null"`
 
 	SceneClosedAt      *time.Time      `json:"-"`
 	ExecutionGroupNo   *uint32         `json:"execution_group_no"`

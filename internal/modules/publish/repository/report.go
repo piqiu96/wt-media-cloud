@@ -270,9 +270,16 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		if manual && !validManualResult(a, result, r.SceneClosed) {
 			return ErrConflict
 		}
+		if r.ManualReceipt != nil && (!manual || a.ResultHash == nil) {
+			return ErrConflict
+		}
 		if a.ResultHash != nil {
 			if *a.ResultHash != r.ResultHash || a.ReportSeq != r.Seq {
 				return ErrConflict
+			}
+			if r.ManualReceipt != nil {
+				out, e = acceptManualReceipt(tx, parent, v, a, r, now)
+				return e
 			}
 			if manualClose {
 				if a.SceneClosedAt == nil {
@@ -380,6 +387,59 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		return advanceBatch(tx, parent, now)
 	})
 	return out, e
+}
+
+func acceptManualReceipt(tx *gorm.DB, parent *model.Batch, v model.Task, a model.Attempt, r model.Completion, now time.Time) (model.ExecutionFeedback, error) {
+	receipt := *r.ManualReceipt
+	var out model.ExecutionFeedback
+	if !receipt.Valid() {
+		return out, ErrConflict
+	}
+	if a.ManualReceipt != nil {
+		if *a.ManualReceipt != receipt {
+			return out, ErrConflict
+		}
+		out = parentFeedback(v, a, parent)
+		out.ManualReceiptID = receipt.ID
+		return out, nil
+	}
+	if a.SubmitStartedAt == nil || a.ResolvedAt != nil || a.Status != model.AttemptStatusInterrupted ||
+		a.ErrorCode == nil || *a.ErrorCode != model.ManualSubmissionPending ||
+		v.Status != model.StatusUncertain || v.PlatformSubmissionID != nil ||
+		(a.SceneClosedAt == nil && !r.SceneClosed) {
+		return out, ErrConflict
+	}
+	scheduledAt := receipt.ScheduledAt()
+	if scheduledAt != nil && !scheduledAt.After(*a.SubmitStartedAt) {
+		return out, ErrConflict
+	}
+	if err := closeAcceptedScene(tx, a.ID, now); err != nil {
+		return out, err
+	}
+	status := receipt.Status()
+	taskUpdates := map[string]any{"status": status, "updated_at": now, "platform_submission_id": receipt.ID,
+		"scheduled_publish_at": scheduledAt, "accepted_at": now, "failure_code": nil, "failure_message": nil,
+		"next_check_at": nil, "check_stopped_at": nil}
+	if status == model.StatusReviewing {
+		taskUpdates["next_check_at"] = now
+	}
+	if err := updateTask(tx, v, taskUpdates); err != nil {
+		return out, err
+	}
+	if err := updateAttempt(tx, a, map[string]any{"manual_receipt_json": mustJSON(receipt), "status": model.AttemptStatusCompleted,
+		"result_status": status, "error_code": nil, "error_message": nil}); err != nil {
+		return out, err
+	}
+	if err := auditDetails(tx, a.ExecutorUserID, v.ID, "publication.manual_receipt", map[string]any{
+		"revision": v.Revision + 1, "manual_receipt": receipt,
+	}); err != nil {
+		return out, err
+	}
+	v.Status, v.Revision = status, v.Revision+1
+	a.Status = model.AttemptStatusCompleted
+	out = parentFeedback(v, a, parent)
+	out.ManualReceiptID = receipt.ID
+	return out, advanceBatch(tx, parent, now)
 }
 
 func validManualResult(a model.Attempt, result model.ExecutionResult, closeAck bool) bool {

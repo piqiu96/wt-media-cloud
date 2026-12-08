@@ -10,6 +10,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -27,12 +28,47 @@ type ExecutionReport struct {
 	CoverSHA256         string       `json:"cover_sha256,omitempty"`
 }
 type Completion struct {
-	SceneClosed bool            `json:"scene_closed,omitempty"`
-	AttemptID   uint64          `json:"attempt_id,string"`
-	Seq         uint64          `json:"report_seq"`
-	ResultHash  string          `json:"result_hash"`
-	Result      json.RawMessage `json:"result"`
+	ManualReceipt *ManualReceipt  `json:"manual_receipt,omitempty"`
+	SceneClosed   bool            `json:"scene_closed,omitempty"`
+	AttemptID     uint64          `json:"attempt_id,string"`
+	Seq           uint64          `json:"report_seq"`
+	ResultHash    string          `json:"result_hash"`
+	Result        json.RawMessage `json:"result"`
 }
+
+// ManualReceipt is an observation attached to the immutable handoff packet.
+type ManualReceipt struct {
+	ID            string `json:"id"`
+	ScheduledUnix int64  `json:"scheduled_unix,omitempty"`
+}
+
+func (r ManualReceipt) Valid() bool {
+	if len(r.ID) == 0 || len(r.ID) > 128 || r.ID[0] == '0' {
+		return false
+	}
+	for _, c := range r.ID {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return r.ScheduledUnix >= 0 && r.ScheduledUnix%60 == 0 && r.ScheduledUnix <= 253402300740
+}
+
+func (r ManualReceipt) Status() Status {
+	if r.ScheduledUnix != 0 {
+		return StatusScheduled
+	}
+	return StatusReviewing
+}
+
+func (r ManualReceipt) ScheduledAt() *time.Time {
+	if r.ScheduledUnix == 0 {
+		return nil
+	}
+	at := time.Unix(r.ScheduledUnix, 0).UTC()
+	return &at
+}
+
 type ResultEvidence struct {
 	SpaceCoverSHA256    string `json:"space_cover_sha256,omitempty"`
 	PortraitCoverSHA256 string `json:"portrait_cover_sha256,omitempty"`
@@ -73,7 +109,8 @@ const ExecutionInputChanged = "PUBLICATION_INPUT_CHANGED"
 const ManualSubmissionPending = "MANUAL_SUBMISSION_PENDING"
 
 type ExecutionFeedback struct {
-	AllowManualHandoff bool `json:"allow_manual_handoff,omitempty"`
+	AllowManualHandoff bool   `json:"allow_manual_handoff,omitempty"`
+	ManualReceiptID    string `json:"manual_receipt_id,omitempty"`
 
 	SceneParked   bool          `json:"scene_parked"`
 	StopReason    string        `json:"stop_reason,omitempty"`

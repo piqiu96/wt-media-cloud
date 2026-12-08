@@ -141,7 +141,7 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 			if e != nil {
 				return e
 			}
-			if !sameExecutionInput(input, a.Input) {
+			if !sameCheckInput(input, a) {
 				return ErrInputChanged
 			}
 			result = checkClaim(v, a, use, true)
@@ -297,10 +297,17 @@ func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, no
 	if err != nil {
 		return v, a, err
 	}
-	if !sameExecutionInput(in, a.Input) {
+	if !sameCheckInput(in, a) {
 		return v, a, ErrInputChanged
 	}
 	return v, a, nil
+}
+func sameCheckInput(current model.ExecutionInput, a model.Attempt) bool {
+	expected := a.Input
+	if a.ManualReceipt != nil {
+		expected.ScheduledPublishAt = a.ManualReceipt.ScheduledAt()
+	}
+	return sameExecutionInput(current, expected)
 }
 func checkClaim(v model.Task, a model.Attempt, use model.ProfileUse, replay bool) model.PublicCheckClaim {
 	return model.PublicCheckClaim{WindowFreeCheck: use.CheckWindowLimit > 0, PlatformCoverSupported: v.Platform == "bilibili", IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,

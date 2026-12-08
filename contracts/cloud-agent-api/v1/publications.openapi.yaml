@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Cloud-Agent Publication Execution
-  version: 2026.12.08.2
+  version: 2026.12.09.1
   description: >-
     Owner-scoped publication execution for standalone and batch tasks. New work requires a current
     Desktop session and Agent contract revision 2026.11.25.2 or newer. Original attempt keepalive,
@@ -89,7 +89,11 @@ paths:
             closure of the original manual scene, including after heartbeat expiry. If opening
             returned an unknown endpoint, the Agent verifies closure of the entire original Profile.
             This releases the Profile and window slot. The task and UID remain unresolved until
-            definitive resolve. With durable proof that the original manual attempt never opened
+            definitive resolve or a validated manual_receipt attachment. The attachment is accepted
+            only with the original authorized manual handoff packet and verified scene closure,
+            which may be acknowledged in the same or an earlier request. It records platform
+            acceptance without changing the original result or its hash. The same receipt is
+            idempotent, and a conflicting receipt cannot overwrite it. With durable proof that the original manual attempt never opened
             a scene or reached handoff, the Agent can complete it as failed with matching frozen
             evidence, not_submitted=true and evidence.scene_closed=true, even after interruption.
             Completion may update original task
@@ -508,6 +512,14 @@ components:
         result_hash: {type: string, pattern: '^[a-f0-9]{64}$', description: 'SHA256 of canonical UTF-8 JSON {report_seq,result}: keys sorted, no whitespace, unescaped Unicode; strings use JSON control escapes, numbers are integers. Persist and resend the original packet.'}
         result: {$ref: '#/components/schemas/Result'}
         scene_closed: {type: boolean, description: Verified closure of the original accepted or manual uncertain attempt. Outside the immutable result hash. Releases that Profile and window slot while any unresolved task and UID remain held.}
+        manual_receipt:
+          type: object
+          additionalProperties: false
+          required: [id]
+          description: Verified response to a human submission in the original owned editor. Outside the immutable handoff result hash.
+          properties:
+            id: {type: string, pattern: '^[1-9][0-9]{0,127}$'}
+            scheduled_unix: {type: integer, minimum: 0, multipleOf: 60, description: Actual accepted appointment Unix seconds. Omitted or zero for immediate submission.}
     Result:
       type: object
       required: [status, evidence]
@@ -564,6 +576,7 @@ components:
         stop_reason: {type: string}
         allow_submit: {type: boolean}
         allow_manual_handoff: {type: boolean, description: True only for a freshly authorized manual handoff. A missing flag means permission was not granted.}
+        manual_receipt_id: {type: string, description: Explicit acknowledgement of the attached manual receipt for this attempt.}
         result_hash: {type: [string, 'null']}
         scene_parked: {type: boolean, description: True only while Cloud records the original scene as reliably parked with no automatic slot. Successful parking and exact replay return this explicit flag. A client must treat a missing legacy flag as unconfirmed.}
     Success:

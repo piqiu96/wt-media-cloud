@@ -219,6 +219,72 @@ func TestLiveManualClaimHandoffAndClosure(t *testing.T) {
 	}
 }
 
+func TestLiveManualReceiptAfterClosure(t *testing.T) {
+	s, makeTask := executionStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	task := makeTask("manual-receipt", 42, "manual-receipt-uid")
+	claim, err := s.ManualClaim(task.ID, 9, model.ManualClaimRequest{
+		ExpectedRevision: task.Revision, RequestKey: "manual-receipt", Capacity: acceptanceCapacity,
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := claim.Attempt.Input
+	report := model.ExecutionReport{AttemptID: claim.Attempt.ID, Seq: 1, Stage: model.AttemptStageReady,
+		PlatformUID: in.PlatformUID, BitProfileID: in.BitProfileID, VideoSHA256: in.VideoSHA256, CoverSHA256: in.CoverSHA256}
+	if _, err := s.Report(claim.Task, 9, report, true, now); err != nil {
+		t.Fatal(err)
+	}
+	report.Stage, report.Seq = model.AttemptStageSubmitting, 2
+	if f, err := s.Report(claim.Task, 9, report, true, now); err != nil || !f.AllowManualHandoff || f.AllowSubmit {
+		t.Fatalf("handoff: %+v %v", f, err)
+	}
+	raw, _ := json.Marshal(model.ExecutionResult{Status: model.StatusUncertain, ErrorCode: model.ManualSubmissionPending,
+		Evidence: model.ResultEvidence{PlatformUID: in.PlatformUID, BitProfileID: in.BitProfileID, VideoSHA256: in.VideoSHA256, CoverSHA256: in.CoverSHA256}})
+	hash, _ := model.CompletionHash(3, raw)
+	packet := model.Completion{AttemptID: claim.Attempt.ID, Seq: 3, ResultHash: hash, Result: raw}
+	if _, err := s.Complete(claim.Task, 9, packet, now); err != nil {
+		t.Fatal(err)
+	}
+	at := now.Add(2 * time.Hour).Truncate(time.Minute)
+	packet.ManualReceipt = &model.ManualReceipt{ID: "123456", ScheduledUnix: at.Unix()}
+	if _, err := s.Complete(claim.Task, 9, packet, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("receipt while original window is open: %v", err)
+	}
+	closeOnly := packet
+	closeOnly.ManualReceipt, closeOnly.SceneClosed = nil, true
+	if _, err := s.Complete(claim.Task, 9, closeOnly, now); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		f, err := s.Complete(claim.Task, 9, packet, now)
+		if err != nil || f.TaskStatus != model.StatusScheduled || f.ManualReceiptID != "123456" || f.ResultHash == nil || *f.ResultHash != hash {
+			t.Fatalf("receipt replay %d: %+v %v", i, f, err)
+		}
+	}
+	packet.ManualReceipt.ID = "123457"
+	if _, err := s.Complete(claim.Task, 9, packet, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("different receipt: %v", err)
+	}
+	stored, err := s.Get(task.ID)
+	if err != nil || stored.ScheduledPublishAt == nil || !stored.ScheduledPublishAt.Equal(at) || stored.PlatformSubmissionID == nil || *stored.PlatformSubmissionID != "123456" {
+		t.Fatalf("actual appointment: %+v %v", stored, err)
+	}
+	original, err := s.OriginalAttempt(task.ID, claim.Attempt.ID, 9)
+	if err != nil || !original.SceneResolved || original.ResolvedStatus != model.StatusScheduled {
+		t.Fatalf("original attempt recovery: %+v %v", original, err)
+	}
+	due := at.Add(time.Minute)
+	if err := s.SchedulePublicCheck(due); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ClaimPublicCheckV2(model.CheckActor{UserID: 9, SessionID: "manual-receipt-check", Current: true},
+		model.CheckClaimInput{RequestKey: "manual-receipt-check", Capacity: acceptanceCapacity, WindowFreeCheck: true, SupportsScheduledPublish: true}, due)
+	if check, ok := got.(model.PublicCheckClaim); err != nil || !ok || check.Attempt.ID != claim.Attempt.ID {
+		t.Fatalf("actual appointment eligible for verification: %+v %v", got, err)
+	}
+}
+
 func TestLiveManualClaimRecoveryBeforeWindowOpens(t *testing.T) {
 	s, makeTask := executionStore(t)
 	now := time.Now().UTC()

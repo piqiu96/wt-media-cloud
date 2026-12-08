@@ -105,7 +105,7 @@ func (s ExecutionStore) ClaimPublicCheck(user int64, now time.Time) (*model.Publ
 			if err != nil {
 				return err
 			}
-			if !sameExecutionInput(input, a.Input) {
+			if !sameCheckInput(input, a) {
 				return nil
 			}
 			claim = &model.PublicCheckClaim{BrowserFallbackAllowed: v.CheckBrowserUsedAt == nil, Task: v, Attempt: a, Generation: v.CheckGeneration + 1, ExpectedRevision: v.Revision}
@@ -199,7 +199,7 @@ func (s ExecutionStore) ObservePublication(candidate model.Task, user int64, r m
 		if err != nil {
 			return err
 		}
-		if !sameExecutionInput(input, a.Input) {
+		if !sameCheckInput(input, a) {
 			return ErrInputChanged
 		}
 		if in.Conclusion != model.StatusUncertain && in.PlatformSubmissionID != *v.PlatformSubmissionID {

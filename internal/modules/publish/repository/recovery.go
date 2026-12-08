@@ -23,6 +23,9 @@ func attemptDisposition(a model.Attempt, requireClosed bool) model.Status {
 	if a.Status != model.AttemptStatusCompleted || a.ResultHash == nil {
 		return ""
 	}
+	if a.ManualReceipt != nil && !a.Input.AutomaticallySubmits() && a.SceneClosedAt != nil && a.ManualReceipt.Valid() {
+		return a.ManualReceipt.Status()
+	}
 	r, e := model.ParseResult(a.Evidence)
 	if e != nil {
 		return ""
