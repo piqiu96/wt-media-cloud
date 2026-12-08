@@ -247,8 +247,121 @@ func TestLiveInteractionProfileHandoffAndSyncProjection(t *testing.T) {
 	if err := reconcileUnopened(db, expiredAt); err != nil {
 		t.Fatal(err)
 	}
-	if replacement := claim(expiredAt); replacement == nil || replacement.ItemID != two.ItemID {
+	replacement := claim(expiredAt)
+	if replacement == nil || replacement.ItemID != two.ItemID {
 		t.Fatalf("unopened claim stranded after journal loss: %+v", replacement)
 	}
+	failed.LeaseToken = replacement.LeaseToken
+	if _, err := reportTask(db, 9, task.ID, two.ItemID, failed, actor, expiredAt, "session", []string{"bilibili"}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("partial sync retries and complete snapshot reconciles deleted reply", func(t *testing.T) {
+		start := expiredAt.Add(time.Minute)
+		if err := db.Exec("UPDATE work SET published_at=?", start.AddDate(0, 0, -30)).Error; err != nil {
+			t.Fatal(err)
+		}
+		if n, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, start); err != nil || n != 1 {
+			t.Fatalf("manual sync for older work: %d %v", n, err)
+		}
+		claimOld := func(at time.Time, want bool) *syncClaim {
+			t.Helper()
+			got, err := claimSync(db, actor, "session", []string{"bilibili"}, at)
+			if err != nil || (got != nil) != want || got != nil && got.WorkID != 1 {
+				t.Fatalf("claim at %v: %+v %v, want claim = %v", at, got, err, want)
+			}
+			return got
+		}
+		parent := syncComment{PlatformCommentID: "779", AuthorName: "观众", Content: "问题", CommentedAt: now, ReplyStatus: "replied"}
+		reply := syncComment{PlatformCommentID: "780", AuthorName: "作者", Content: "回复", CommentedAt: now, ReplyStatus: "ignored", ExtraJSON: []byte(`{"parent_comment_id":"779"}`)}
+		other := syncComment{PlatformCommentID: "777", AuthorName: "作者", Content: "一", CommentedAt: now, ReplyStatus: "ignored", IsPinned: true}
+		lease := claimOld(start, true)
+		if err := reportSync(db, 9, 1, syncReport{LeaseToken: lease.LeaseToken, Complete: true, Comments: []syncComment{parent, reply, other}, SceneClosed: true}, start); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, start); err != nil {
+			t.Fatal(err)
+		}
+		parent.ReplyStatus = "unreplied"
+		lease = claimOld(start, true)
+		partial := syncReport{LeaseToken: lease.LeaseToken, Comments: []syncComment{parent}}
+		if err := reportSync(db, 9, 1, partial, start); err != nil {
+			t.Fatal(err)
+		}
+		claimOld(start, false)
+		partial.SceneClosed = true
+		partialAt := start.Add(time.Second)
+		if err := reportSync(db, 9, 1, partial, partialAt); err != nil {
+			t.Fatal(err)
+		}
+		checkProjection := func(total, unread uint, status string, deleted, pinned bool) {
+			t.Helper()
+			projection, err := work.ReadInteractionWork(db, actor, 1, false)
+			if err != nil || uint(projection.CommentCount) != total || uint(projection.UnreadCommentCount) != unread || projection.HasPinnedComment != pinned {
+				t.Fatalf("projection: %+v %v", projection, err)
+			}
+			var currentStatus string
+			if err := db.Table("work_comment").Where("work_id=1 AND platform_comment_id='779'").Pluck("reply_status", &currentStatus).Error; err != nil || currentStatus != status {
+				t.Fatalf("parent reply status: %q %v", currentStatus, err)
+			}
+			var isDeleted bool
+			if err := db.Table("work_comment").Where("work_id=1 AND platform_comment_id='780'").Pluck("is_deleted", &isDeleted).Error; err != nil || isDeleted != deleted {
+				t.Fatalf("reply deletion: %t %v", isDeleted, err)
+			}
+		}
+		checkProjection(3, 0, "replied", false, true)
+		var record syncRecord
+		if err := db.Take(&record, "work_id=1").Error; err != nil || record.Failures != 1 || record.LastSyncedAt == nil || !record.LastSyncedAt.Equal(start) {
+			t.Errorf("partial sync recorded as fresh: %+v %v", record, err)
+		}
+		claimOld(partialAt.Add(4*time.Minute), false)
+		retryAt := partialAt.Add(5 * time.Minute)
+		lease = claimOld(retryAt, true)
+		other.IsPinned = false
+		if err := reportSync(db, 9, 1, syncReport{LeaseToken: lease.LeaseToken, Complete: true, Comments: []syncComment{parent, other}, SceneClosed: true}, retryAt); err != nil {
+			t.Fatal(err)
+		}
+		checkProjection(2, 1, "unreplied", true, false)
+		if err := db.Take(&record, "work_id=1").Error; err != nil || record.Failures != 0 || record.LastSyncedAt == nil || !record.LastSyncedAt.Equal(retryAt) {
+			t.Fatalf("complete sync did not reset retry: %+v %v", record, err)
+		}
+		claimOld(retryAt.Add(5*time.Hour), false)
+	})
+
+	t.Run("blocked claim window cannot starve a later due item", func(t *testing.T) {
+		at := expiredAt.Add(time.Minute)
+		blocked := Task{TeamID: team, OperatorID: actor.ID, Platform: "bilibili", Name: "不可用目标", Status: statusQueued, TotalCount: 100, RequestKey: "blocked-window", CreatedAt: at, UpdatedAt: at}
+		if err := db.Create(&blocked).Error; err != nil {
+			t.Fatal(err)
+		}
+		items := make([]TaskItem, 100)
+		for i := range items {
+			items[i] = TaskItem{TaskID: blocked.ID, ItemOrder: uint(i + 1), WorkID: 1, MediaAccountID: 12, PlatformAccountUID: "999", Actions: action("不可用"), StepResults: []StepResult{}, Status: statusQueued}
+		}
+		if err := db.Create(&items).Error; err != nil {
+			t.Fatal(err)
+		}
+		var ready Task
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			var e error
+			ready, e = CreateTask(tx, actor, TaskInput{Name: "可执行任务", RequestKey: "ready-after-blocked", Items: []ItemInput{{1, action("可执行")}}}, true, at)
+			return e
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&TaskItem{}).Where("id=?", ready.Items[0].ID).Update("not_before", at).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := claim(at); got != nil {
+			t.Fatalf("expected one bounded scan of blocked items, got %+v", got)
+		}
+		if got := claim(at.Add(2 * time.Minute)); got == nil || got.ItemID != ready.Items[0].ID {
+			t.Fatalf("later due item starved: %+v", got)
+		}
+		var deferred int64
+		if err := db.Model(&TaskItem{}).Where("task_id=? AND status=? AND attempt_count=0 AND not_before>?", blocked.ID, statusQueued, at).Count(&deferred).Error; err != nil || deferred != 100 {
+			t.Fatalf("blocked claims must only defer queued items, got %d: %v", deferred, err)
+		}
+	})
 
 }

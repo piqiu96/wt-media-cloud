@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { canRunLocalAgent } from '../../utils.js'
 import { createMediaAccountClient } from '../../shared/api/mediaAccounts.js'
 import { createSessionClient } from '../../shared/api/session.js'
+import { cloudResourceURL } from '../../shared/api/http.js'
 import { formatDateTime } from '../../shared/utils/datetime.js'
 import { ACCOUNT_PLATFORM_OPTIONS, platformLabel } from '../../shared/utils/platforms.js'
 import { useAutoRefresh } from '../../shared/utils/useAutoRefresh.js'
@@ -23,7 +24,7 @@ import ResourceSelectionToolbar from '../../shared/ui/resource/ResourceSelection
 import ResourceStatusBadge from '../../shared/ui/resource/ResourceStatusBadge.vue'
 import { opColumnWidth } from '../../shared/ui/resource/opColumnWidth.js'
 import { vField } from './CommentsField.js'
-import { createCommentsClient, createCommentSubmitter } from './CommentsApi.js'
+import { CommentSubmissionStale, CommentSubmissionUncertain, createCommentsClient, createCommentSubmitter } from './CommentsApi.js'
 import CommentsReplyDialog from './CommentsReplyDialog.vue'
 import TemplateDrawer from './TemplateDrawer.vue'
 
@@ -32,7 +33,6 @@ const router = useRouter()
 const client = createCommentsClient()
 const session = createSessionClient()
 const accounts = createMediaAccountClient()
-const submitAction = createCommentSubmitter(client.batchAction)
 const statuses = {
   unreplied: { label: '未回复', tone: 'warning' },
   replied: { label: '已回复', tone: 'success' },
@@ -69,12 +69,17 @@ const accessLoading = ref(false)
 const accessError = ref('')
 const selected = ref([])
 const operation = ref(null)
+const operationUncertain = computed(() => Boolean(operation.value?.pending))
+const operationTargets = computed(() => operation.value?.targets.map((target) =>
+  rows.value.find((row) => row.id === target.id) ?? target))
+const restoreError = ref('')
 const busy = ref(false)
 const operationError = ref('')
 const syncing = ref(false)
 const templatesOpen = ref(false)
 let listVersion = 0
 let disposed = false
+let commentSubmitter
 
 const canExecute = computed(() => canRunLocalAgent(actor.value))
 const ownedAccounts = computed(() => new Set(accountRows.value
@@ -106,7 +111,7 @@ const columns = computed(() => [
   { colKey: 'author_name', title: '评论人', width: 120, ellipsis: true },
   { colKey: 'work', title: '所属作品', width: 160, ellipsis: true },
   { colKey: 'account', title: '账号 / 平台', width: 164, ellipsis: true },
-  { colKey: 'reply_status', title: '回复状态', width: 98 },
+  { colKey: 'reply_status', title: '回复状态', width: 112 },
   { colKey: 'commented_at', title: '评论时间', width: 148 },
   ...(canExecute.value ? [{ colKey: 'actions', title: '操作', fixed: 'right', width: opColumnWidth(['回复', '取消置顶', '删除'], { variant: 'text', primary: true }) }] : []),
 ])
@@ -147,13 +152,50 @@ async function loadAccess() {
   try {
     const [user, visibleAccounts] = await Promise.allSettled([session.me(), accounts.list()])
     if (disposed) return
-    if (user.status === 'fulfilled') actor.value = user.value
+    if (user.status === 'fulfilled') bindCommentSubmitter(user.value)
     if (visibleAccounts.status === 'fulfilled') accountRows.value = visibleAccounts.value
     const failed = [user, visibleAccounts].find((result) => result.status === 'rejected')
     if (failed) accessError.value = failed.reason.message
   } finally {
     accessLoading.value = false
   }
+}
+
+function bindCommentSubmitter(user) {
+  const userId = String(user.id)
+  if (String(actor.value?.id) !== userId) {
+    operation.value = null
+    operationError.value = ''
+    selected.value = []
+  }
+  actor.value = user
+  commentSubmitter = undefined
+  restoreError.value = ''
+  if (!canExecute.value) return
+  try {
+    const origin = new URL(cloudResourceURL('/api/v1')).origin
+    commentSubmitter = createCommentSubmitter(client.batchAction, {
+      origin, runtime: window.__WT_MEDIA_APP__ || 'cloud', userId,
+      async checkIdentity() {
+        const current = await session.me()
+        if (disposed || String(actor.value?.id) !== userId || !canRunLocalAgent(current) || String(current.id) !== userId ||
+            new URL(cloudResourceURL('/api/v1')).origin !== origin) {
+          throw new Error('登录身份或 Cloud 地址已变化，请重新打开评论管理')
+        }
+      },
+    })
+    const pending = commentSubmitter.readPending()
+    if (pending) showPending(pending, '结果待确认，请重试原操作。')
+  } catch (error) {
+    restoreError.value = error.message
+  }
+}
+
+function showPending(pending, message) {
+  const targets = pending.comment_ids.map((id) => operation.value?.targets.find((target) => target.id === id) ?? { id })
+  operation.value = { action: pending.action, targets, pending }
+  operationError.value = message
+  restoreError.value = ''
 }
 
 function query() {
@@ -213,29 +255,40 @@ const currentAction = computed(() => actionLabels[operation.value?.action])
 const confirmation = computed(() => {
   if (!operation.value) return ''
   const { action, targets } = operation.value
-  if (action === 'delete') return `将在原发布平台删除选中的 ${targets.length} 条评论。作品和其他评论会保留。平台删除后无法恢复。`
-  if (action === 'pin') return `将在原发布平台置顶选中的 ${targets.length} 条评论，可能替换作品当前的置顶评论。`
-  return `将在原发布平台取消选中的 ${targets.length} 条评论的置顶状态。`
+  if (action === 'delete') return `将在平台删除 ${targets.length} 条评论，删除后无法恢复。作品和其他评论会保留。`
+  if (action === 'pin') return `将置顶 ${targets.length} 条评论，可能替换当前置顶。`
+  return `将取消 ${targets.length} 条评论的置顶。`
 })
 
 function closeAction() {
-  if (!busy.value) operation.value = null
+  if (!busy.value && !operationUncertain.value) operation.value = null
 }
 
 async function enqueue(fields = {}) {
   if (busy.value || !operation.value) return
-  const { action, targets } = operation.value
+  const { action, targets, pending } = operation.value
   const commentIds = targets.map((row) => row.id)
   busy.value = true
   operationError.value = ''
   try {
-    await submitAction({ comment_ids: commentIds, action, ...fields })
+    if (!commentSubmitter) throw new Error('无法读取评论操作的登录身份，请重新打开评论管理')
+    if (pending) await commentSubmitter.retry(pending.request_key)
+    else await commentSubmitter.submit({ comment_ids: commentIds, action, ...fields })
     if (disposed) return
     selected.value = selected.value.filter((id) => !commentIds.includes(id))
     operation.value = null
+    restoreError.value = ''
     feedback.toast.info('任务已提交')
   } catch (error) {
-    if (!disposed) operationError.value = error.message
+    if (disposed) return
+    if (error instanceof CommentSubmissionUncertain) {
+      showPending(error.pending, `结果待确认，请重试原操作。${error.message}`)
+    } else if (error instanceof CommentSubmissionStale) {
+      operation.value = null
+      feedback.toast.info(error.message)
+    } else {
+      operationError.value = error.message
+    }
   } finally {
     busy.value = false
   }
@@ -265,6 +318,7 @@ useAutoRefresh(() => load({ quiet: true }), {
     <FeedbackAlert v-if="accessError" theme="error" :message="`无法读取当前用户或账号（${accessError}）`">
       <t-button variant="text" @click="loadAccess">重试</t-button>
     </FeedbackAlert>
+    <FeedbackAlert v-if="restoreError && !operation" theme="error" :message="restoreError" />
     <ResourceCard class="resource-list-panel">
       <ResourceFilterBar>
         <label class="wt-filter-field">
@@ -354,18 +408,18 @@ useAutoRefresh(() => load({ quiet: true }), {
     </ResourceCard>
     <TemplateDrawer v-if="templatesOpen" v-model:visible="templatesOpen" :actor="actor" />
     <CommentsReplyDialog
-      v-if="operation?.action === 'reply'" :targets="operation.targets" :actor="actor" :busy="busy" :error="operationError"
+      v-if="operation?.action === 'reply'" :targets="operationTargets" :actor="actor" :busy="busy" :pending="operation.pending" :error="operationError"
       @close="closeAction" @save="enqueue"
     />
     <ResourceOverlay
       v-if="operation && operation.action !== 'reply'" :visible="true" :title="operation.targets.length > 1 ? `批量${currentAction}` : currentAction"
-      :busy="busy" form-actions @close="closeAction"
+      :busy="busy || operationUncertain" form-actions @close="closeAction"
     >
       <FeedbackAlert v-if="operationError" theme="error" :message="operationError" />
       <p>{{ confirmation }}</p>
       <template #footer>
-        <t-button theme="default" :disabled="busy" @click="closeAction">取消</t-button>
-        <t-button :theme="operation.action === 'delete' ? 'danger' : 'primary'" :loading="busy" @click="enqueue()">{{ currentAction }}</t-button>
+        <t-button theme="default" :disabled="busy || operationUncertain" @click="closeAction">取消</t-button>
+        <t-button :theme="operation.action === 'delete' ? 'danger' : 'primary'" :loading="busy" @click="enqueue()">{{ operationUncertain ? '重试' : currentAction }}</t-button>
       </template>
     </ResourceOverlay>
   </div>

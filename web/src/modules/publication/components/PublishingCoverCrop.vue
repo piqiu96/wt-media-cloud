@@ -145,12 +145,12 @@ onBeforeUnmount(() => {
         ref="canvas" class="crop-preview" role="img" aria-label="封面裁剪预览"
         @pointerdown="startDrag" @pointermove="moveDrag" @lostpointercapture="endDrag"
       />
-      <label v-if="crop.width < image.width" class="crop-position">
-        水平位置 <input v-model.number="position.x" type="range" min="0" max="1" step="0.01" :disabled="saving" />
-      </label>
-      <label v-if="crop.height < image.height" class="crop-position">
-        垂直位置 <input v-model.number="position.y" type="range" min="0" max="1" step="0.01" :disabled="saving" />
-      </label>
+      <div v-if="crop.width < image.width" class="crop-position">
+        <span>水平位置</span><t-slider v-model="position.x" :min="0" :max="1" :step="0.01" :disabled="saving" aria-label="水平位置" />
+      </div>
+      <div v-if="crop.height < image.height" class="crop-position">
+        <span>垂直位置</span><t-slider v-model="position.y" :min="0" :max="1" :step="0.01" :disabled="saving" aria-label="垂直位置" />
+      </div>
     </template>
     <template #footer>
       <t-button variant="outline" :disabled="saving" @click="emit('close')">取消</t-button>
@@ -163,5 +163,5 @@ onBeforeUnmount(() => {
 .crop-hint { margin: 0 0 8px; color: var(--wt-text-secondary); }
 .crop-preview { display: block; width: auto; height: auto; max-width: 100%; max-height: 48vh; margin: 0 auto; cursor: move; touch-action: none; }
 .crop-position { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-.crop-position input { flex: 1; }
+.crop-position .t-slider { flex: 1; }
 </style>

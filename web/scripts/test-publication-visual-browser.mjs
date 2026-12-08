@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
+import { assertOverlayClosed, auditPageUI } from './lib/uiAudit.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const evidence = process.env.WT_MEDIA_BROWSER_EVIDENCE || '/tmp/wt-media-publication-visual';
 await fs.mkdir(evidence, { recursive: true });
-const server = await createServer({ root, cacheDir: path.join(evidence, '.vite-cloud'), configFile: path.join(root, 'vite.config.js'), server: { host: '127.0.0.1', port: 0, strictPort: false, open: false } });
+const server = await createServer({ root, cacheDir: path.join(evidence, '.vite-cloud'), configFile: path.join(root, 'vite.config.js'), server: { host: '127.0.0.1', port: 0, strictPort: false, open: false, hmr: false } });
 await server.listen();
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
@@ -19,7 +20,7 @@ const output = { id: '130', name: '真实接口字段的成片摘要 · 横版',
 const cover = { id: '12', name: '走查封面', resource_path: resourcePath, deleted_at: null };
 const title = '这是一个特别长的发布标题'.repeat(5);
 const task = { id: '3', operator_id: '1', revision: '2', request_key: 'visual-only', platform: 'baidu', category_id: '1', media_account_id: '9', composite_output_id: '130', platform_account_uid: '123456789', status: 'pending', attempt_count: 0, current_attempt_id: null, authorized_at: null, created_at: '2026-11-18T06:00:00Z', not_before: null, content: { description: title, cover_file_id: '12', topics: '#公共规范', declaration: '无需声明', confirmed: true }, resources: { account_name: account.platform_name, account_owner: '运营用户', output_name: output.name, cover_name: cover.name, cover_resource_path: resourcePath } };
-const checks = [], errors = [], writes = [];
+const checks = [], errors = [], writes = [], audits = [];
 const check = (name, value) => { assert(value, name); checks.push(name); };
 const style = (locator, properties) => locator.evaluate((node, keys) => Object.fromEntries(keys.map(key => [key, getComputedStyle(node)[key]])), properties);
 try {
@@ -32,6 +33,11 @@ try {
   let videoRequests = 0, history = [], candidateFailure = false, candidate131Occupied = false, accountFailure = false;
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(8500);
+  const audit = async state => {
+   const name = `publication-task-${width}-${state}`;
+   audits.push(await auditPageUI(page, { name, screenshotDir: process.env.WT_MEDIA_BROWSER_EVIDENCE }));
+   checks.push(`${width}: ${state} UI audit`);
+  };
   await page.route('https://video.visual.invalid/**', route => route.fulfill({ status: 404, body: 'fixture media unavailable' }));
   await page.route('**/api/v1/**', async route => {
    const request = route.request(), url = new URL(request.url()), p = url.pathname;
@@ -66,8 +72,8 @@ try {
    else data = { items: [], total: 0 };
    await route.fulfill({ json: { errcode: 0, message: 'ok', data } });
   });
-  await page.goto(base + '/publish');
-  await page.getByRole('heading', { name: '发布任务', exact: true }).waitFor();
+  await page.goto(base + '/publish', { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  await page.getByRole('heading', { name: '发布任务', exact: true }).waitFor({ timeout: 30_000 });
   const titleNode = page.locator('.publication-content strong');
   await titleNode.waitFor();
   check(`${width}: title ellipsis and full text on hover`, await titleNode.getAttribute('title') === title && await titleNode.evaluate(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === 'ellipsis' && node.parentElement.clientWidth <= node.closest('td').clientWidth));
@@ -76,14 +82,28 @@ try {
   await accountSummary.getByText('走查绑定窗口', { exact: true }).waitFor();
   check(`${width}: account summary shows UID and login`, await accountSummary.getByText('123456789', { exact: true }).isVisible() && await accountSummary.getByText('登录正常', { exact: true }).isVisible());
   check(`${width}: web explains disabled browser action`, await accountSummary.getByRole('button', { name: '打开窗口', exact: true }).count() === 0 && await accountSummary.getByText('请在起飞桌面端操作浏览器窗口', { exact: true }).isVisible());
-  await page.screenshot({ path: path.join(evidence, `${width}-account-summary.png`), fullPage: true });
+  await audit('account-summary');
   await accountSummary.getByRole('button', { name: '关闭', exact: true }).click(); await accountSummary.waitFor({ state: 'hidden' });
   const h = await style(page.locator('.resource-page-header h1'), ['fontSize', 'fontWeight']);
   check(`${width}: list heading`, h.fontSize === '24px' && h.fontWeight === '500');
   const th = await style(page.locator('.t-table__header th').first(), ['fontSize', 'backgroundColor']);
   check(`${width}: table typography`, th.fontSize === '13px');
   check(`${width}: no viewport overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: path.join(evidence, `${width}-list.png`), fullPage: true });
+  await audit('list');
+  const badge = page.locator('.wt-resource-table tbody .resource-status-badge');
+  const listScrollLeft = await badge.evaluate(node => node.closest('.t-table__content').scrollLeft);
+  await badge.scrollIntoViewIfNeeded();
+  const status = await badge.evaluate(node => {
+   const { left, right } = node.getBoundingClientRect();
+   const scroller = node.closest('.t-table__content');
+   const bounds = scroller.getBoundingClientRect();
+   return { visible: left >= bounds.left - 1 && right <= Math.min(bounds.right, innerWidth) + 1, scrollLeft: scroller.scrollLeft };
+  });
+  check(`${width}: fixture status badge is inside the visible table viewport`, status.visible);
+  if (status.scrollLeft !== listScrollLeft) {
+   await audit('list-status');
+   await badge.evaluate((node, position) => { node.closest('.t-table__content').scrollLeft = position; }, listScrollLeft);
+  }
   await page.getByRole('button', { name: '快速发布', exact: true }).click();
   await page.getByRole('heading', { name: '快速发布', exact: true }).waitFor();
   const footerBoundary = async () => page.locator('.resource-detail-page__footer').evaluate(node => {
@@ -118,6 +138,8 @@ try {
   await page.locator('.t-select-option').filter({ hasText: /^游戏$/ }).click();
   await page.getByRole('button', { name: '选择', exact: true }).click();
   const accountPicker = page.getByRole('dialog', { name: '选择发布账号', exact: true }); await accountPicker.waitFor();
+  await accountPicker.getByRole('button', { name: '走查账号', exact: true }).waitFor();
+  await audit('account-picker');
   await accountPicker.getByRole('button', { name: '走查账号', exact: true }).click();
   await accountSummary.getByText('走查绑定窗口', { exact: true }).waitFor();
   check(`${width}: viewing a candidate keeps picker and does not select`, await accountPicker.isVisible() && await page.locator('input[placeholder="请选择发布账号"]').inputValue() === '');
@@ -142,16 +164,22 @@ try {
    check(`${width}: occupied output ${id} cannot be selected`, await outputRow(id).getByRole('button', { name: '选择', exact: true }).count() === 0);
   }
   check(`${width}: unoccupied output 131 is selectable`, await outputRow('131').getByRole('button', { name: '选择', exact: true }).count() === 1);
+  await audit('output-picker');
   candidate131Occupied = true;
   await outputPicker.getByRole('button', { name: '查询', exact: true }).click();
   await outputRow('131').getByText('该成片已被当前平台的任务占用', { exact: true }).waitFor();
   check(`${width}: new task occupancy removes output 131 choice`, await outputRow('131').getByRole('button', { name: '选择', exact: true }).count() === 0);
   candidateFailure = true;
   await outputPicker.getByRole('button', { name: '查询', exact: true }).click();
-  await outputPicker.getByText('模拟成片占用查询失败', { exact: true }).waitFor();
+  await outputPicker.locator('.feedback-alert').getByText('模拟成片占用查询失败', { exact: true }).waitFor();
   check(`${width}: failed occupancy query exposes no candidate choice`, await outputPicker.getByRole('button', { name: '选择', exact: true }).count() === 0);
-  await page.screenshot({ path: path.join(evidence, `${width}-occupied-output-query.png`), fullPage: true });
-  await outputPicker.getByRole('button', { name: '关闭选择成片', exact: true }).click(); await outputPicker.waitFor({ state: 'hidden' });
+  await audit('occupied-output-query');
+  await assertOverlayClosed(page, {
+   name: `publication-task-${width}-occupied-output-query`,
+   overlay: outputPicker,
+   close: () => outputPicker.getByRole('button', { name: '关闭选择成片', exact: true }).click(),
+  });
+  checks.push(`${width}: failed occupancy feedback stays in candidate picker`);
   await page.getByRole('button', { name: '返回', exact: true }).click();
   const discardCreation = page.locator('.resource-feedback-dialog'); await discardCreation.waitFor();
   await discardCreation.getByRole('button', { name: '保存并返回', exact: true }).click(); await discardCreation.waitFor({ state: 'hidden' });
@@ -181,7 +209,8 @@ try {
   await page.screenshot({ path: path.join(evidence, `${width}-detail.png`), fullPage: true });
   await page.getByRole('button', { name: '预览最终发布封面', exact: true }).click();
   const preview = page.getByRole('dialog', { name: '发布封面预览', exact: true });
-  await preview.waitFor(); await preview.getByRole('button', { name: '关闭发布封面预览', exact: true }).click(); await preview.waitFor({ state: 'hidden' });
+  await preview.waitFor(); await audit('cover-preview');
+  await preview.getByRole('button', { name: '关闭发布封面预览', exact: true }).click(); await preview.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '返回', exact: true }).click();
   const execute = page.getByRole('button', { name: '执行', exact: true });
   check(`${width}: execution is a list text action`, await execute.evaluate(node => node.classList.contains('t-button--variant-text')));
@@ -192,6 +221,7 @@ try {
   check(`${width}: stale execution cannot authorize unseen content`, writes.length === 0 && await page.locator('.resource-feedback-dialog').count() === 0);
   await execute.click();
   const executionConfirm = page.locator('.resource-feedback-dialog'); await executionConfirm.waitFor();
+  await audit('execution-confirmation');
   await executionConfirm.getByRole('button', { name: '取消', exact: true }).click(); await executionConfirm.waitFor({ state: 'hidden' });
   check(`${width}: cancelled execution performs no write`, writes.length === 0);
   await page.getByRole('button', { name: '编辑', exact: true }).click();
@@ -213,9 +243,15 @@ try {
   await videoDialog.getByText('测试视频暂不可读', { exact: true }).waitFor();
   check(`${width}: video error is recoverable`, await videoDialog.getByRole('button', { name: '重试预览', exact: true }).isVisible());
   await videoDialog.getByRole('button', { name: '重试预览', exact: true }).click();
-  await videoDialog.getByText('视频暂时无法读取，请重试预览', { exact: true }).waitFor();
+  await videoDialog.locator('.feedback-alert').getByText('视频暂时无法读取，请重试预览', { exact: true }).waitFor();
   check(`${width}: media load failure can renew preview URL`, videoRequests === 2 && await videoDialog.getByRole('button', { name: '重试预览', exact: true }).isVisible());
-  await videoDialog.getByRole('button', { name: '关闭成片预览', exact: true }).click(); await videoDialog.waitFor({ state: 'hidden' });
+  await audit('video-preview-error');
+  await assertOverlayClosed(page, {
+   name: `publication-task-${width}-video-preview-error`,
+   overlay: videoDialog,
+   close: () => videoDialog.getByRole('button', { name: '关闭成片预览', exact: true }).click(),
+  });
+  checks.push(`${width}: media preview feedback stays in preview`);
   check(`${width}: video preview preserves input`, await description.inputValue() === '返回资源选择弹窗后应保留这段输入');
   const label = await style(page.locator('.quick-block label').first(), ['fontSize', 'fontWeight']);
   check(`${width}: form label`, label.fontSize === '13px' && label.fontWeight === '500');
@@ -225,7 +261,7 @@ try {
   const picker = page.getByRole('dialog', { name: '选择发布封面', exact: true }); await picker.waitFor();
   const rowAction = await style(picker.getByRole('button', { name: '选择', exact: true }), ['height', 'backgroundColor']);
   check(`${width}: embedded row action`, rowAction.height === '32px' && rowAction.backgroundColor === 'rgba(0, 0, 0, 0)');
-  await page.screenshot({ path: path.join(evidence, `${width}-picker.png`), fullPage: true });
+  await audit('cover-picker');
   await picker.getByRole('button', { name: '关闭选择发布封面', exact: true }).click(); await picker.waitFor({ state: 'hidden' });
   check(`${width}: picker preserves input`, await description.inputValue() === '返回资源选择弹窗后应保留这段输入');
   await page.locator('.content-area').evaluate(node => { node.scrollTop = node.scrollHeight; });
@@ -263,7 +299,15 @@ try {
   check(`${width}: verification preserves required validation`, writes.length === 0);
   const cancelStyle = await style(recovery.getByRole('button', { name: '取消', exact: true }), ['backgroundColor']);
   check(`${width}: verification uses scoped solid actions`, cancelStyle.backgroundColor !== 'rgba(0, 0, 0, 0)');
-  await page.screenshot({ path: path.join(evidence, `${width}-verification.png`), fullPage: true });
+  await audit('verification');
+  await assertOverlayClosed(page, {
+   name: `publication-task-${width}-verification`,
+   overlay: recovery,
+   close: () => recovery.getByRole('button', { name: '取消', exact: true }).click(),
+  });
+  await page.getByRole('button', { name: '补录结果', exact: true }).click();
+  await recovery.waitFor();
+  check(`${width}: reopening verification clears field validation`, await recovery.getByText('请输入作品链接', { exact: true }).count() === 0);
   await recovery.getByRole('button', { name: '取消', exact: true }).click(); await recovery.waitFor({ state: 'hidden' });
   history = [
    { id: 'a', attempt_no: 1, status: 'completed', result_status: 'failed', stage: 'finished', started_at: task.created_at, finished_at: task.created_at, input_snapshot: { content: { description: '旧尝试独立快照', cover_file_id: '11' } }, steps: [] },
@@ -277,7 +321,7 @@ try {
    await page.getByText(title, { exact: true }).waitFor();
    check(`${width}: history ${number} shows its frozen content`, await page.getByText(title, { exact: true }).count() === 1);
    check(`${width}: history ${number} fits viewport`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-   await page.screenshot({ path: path.join(evidence, `${width}-attempt-${number}.png`), fullPage: true });
+   await audit(`attempt-${number}`);
    await closeHistory.click(); await closeHistory.waitFor({ state: 'hidden' });
   }
   await page.getByRole('button', { name: '返回', exact: true }).click();
@@ -317,8 +361,8 @@ try {
   await context.close();
  }
  assert.deepEqual(errors, []); assert.deepEqual(writes, []);
- await fs.writeFile(path.join(evidence, 'checks.json'), JSON.stringify({ base, fixtureOnly: true, checks, pageErrors: errors, writes }, null, 2));
- console.log(JSON.stringify({ checks: checks.length, evidence, pageErrors: errors, writes }, null, 2));
+ await fs.writeFile(path.join(evidence, 'checks.json'), JSON.stringify({ base, fixtureOnly: true, checks, audits, pageErrors: errors, writes }, null, 2));
+ console.log(JSON.stringify({ checks: checks.length, evidence, audits, pageErrors: errors, writes }, null, 2));
 } finally { await browser.close(); await server.close(); }
 
 if (process.env.WT_MEDIA_CHECK_PROTOTYPE === '1') {

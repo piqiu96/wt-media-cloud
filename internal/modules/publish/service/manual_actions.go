@@ -10,6 +10,18 @@ func canManualPublish(actor identity.PublicUser, task model.Task) bool {
 }
 
 func decorateStandaloneManualActions(actor identity.PublicUser, task *model.Task) {
+	if task.Status == model.StatusScheduled {
+		actions := []string{}
+		if task.ScheduledResolveReady {
+			actions = append(actions, "resolve")
+		}
+		task.AllowedActions = &actions
+		return
+	}
+	if task.Status == model.StatusFailed && task.FailedAttemptUnsafe {
+		task.AllowedActions = &[]string{}
+		return
+	}
 	if task.ManualAttempt {
 		actions := []string{}
 		if task.Status == model.StatusAwaitingHuman && ownsPublication(actor, *task) {

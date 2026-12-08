@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"encoding/json"
 	"errors"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
@@ -196,12 +197,34 @@ func TestLiveManualPublicResolutionEndsOutstandingCheck(t *testing.T) {
 }
 
 func TestLivePublicSupplementWithoutBaiduReceiptRecordsOnlyPublicIdentity(t *testing.T) {
-	s, c, _ := unresolvedPublication(t)
+	s, makeTask := ownedStore(t)
+	now := time.Now().UTC()
+	task := makeTask(0)
+	c, err := s.ManualClaim(task.ID, 9, model.ManualClaimRequest{ExpectedRevision: task.Revision, RequestKey: "public-supplement",
+		Capacity: model.ExecutionCapacity{AutomaticSlots: 1, WindowSlots: 1}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := c.Attempt.Input
+	raw, err := json.Marshal(model.ExecutionResult{Status: model.StatusUncertain, Evidence: model.ResultEvidence{
+		PlatformUID: input.PlatformUID, BitProfileID: input.BitProfileID, VideoSHA256: input.VideoSHA256,
+		CoverSHA256: input.CoverSHA256, PortraitCoverSHA256: input.PortraitCoverSHA256, SpaceCoverSHA256: input.SpaceCoverSHA256}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := model.CompletionHash(1, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packet := model.Completion{AttemptID: c.Attempt.ID, Seq: 1, ResultHash: hash, Result: raw}
+	if _, err = s.Complete(c.Task, 9, packet, now); err != nil {
+		t.Fatal(err)
+	}
 	v, err := s.Get(c.Task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := publicResolution(c, v)
+	in := publicResolution(*c, v)
 	in.PlatformSubmissionID = ""
 	in.PlatformWorkID = ""
 	in.WorkURL += "&share=1"
@@ -210,12 +233,59 @@ func TestLivePublicSupplementWithoutBaiduReceiptRecordsOnlyPublicIdentity(t *tes
 	if !ok {
 		t.Fatal("minimal supplement was rejected")
 	}
-	saved, err := s.ResolveResult(v, 9, normalized, time.Now().UTC())
+	if _, err := s.ResolveResult(v, 9, normalized, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("minimal supplement closed original manual scene: %v", err)
+	}
+	packet.SceneClosed = true
+	if _, err = s.Complete(c.Task, 9, packet, now); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.ResolveResult(v, 9, normalized, now)
 	if err != nil || saved.PlatformSubmissionID != nil || saved.PlatformWorkID == nil || *saved.PlatformWorkID != "7000395122085014122" || saved.WorkID == nil {
 		t.Fatalf("incorrect task identity: %+v %v", saved, err)
 	}
 	var work workmodel.Work
 	if err := s.DB.First(&work, *saved.WorkID).Error; err != nil || work.PlatformSubmissionID != "" || work.WorkURL != normalized.WorkURL {
 		t.Fatalf("incorrect work identity: %+v %v", work, err)
+	}
+}
+
+func TestLiveMinimalPublicSupplementPreservesTrustedClosureWithoutInventingEvidence(t *testing.T) {
+	s, c, v := reviewingPublication(t)
+	before, err := s.Attempt(v.ID)
+	if err != nil || len(before) != 1 || before[0].ResolutionNote == nil {
+		t.Fatalf("missing original verification: %+v %v", before, err)
+	}
+	confirm := model.ResultResolution{AttemptID: c.Attempt.ID, ExpectedRevision: v.Revision, Conclusion: model.StatusReviewing,
+		PlatformSubmissionID: *v.PlatformSubmissionID, Evidence: model.VerificationEvidence{PlatformUID: c.Attempt.Input.PlatformUID, Basis: "仍在处理"}}
+	mismatch := confirm
+	mismatch.PlatformSubmissionID = "1882371730190912815"
+	if _, err = s.ResolveResult(v, 9, mismatch, time.Now().UTC()); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("review with a different receipt accepted: %v", err)
+	}
+	v, err = s.ResolveResult(v, 9, confirm, time.Now().UTC())
+	if err != nil || v.Status != model.StatusReviewing || v.LatestManualVerification == nil {
+		t.Fatalf("minimal review with trusted receipt and closure: status=%s %v", v.Status, err)
+	}
+	verified, err := s.Attempt(v.ID)
+	if err != nil || len(verified) != 1 || verified[0].ResolutionNote == nil || *verified[0].ResolutionNote != *before[0].ResolutionNote {
+		t.Fatalf("minimal review overwrote original evidence: %+v %v", verified, err)
+	}
+	in := publicResolution(c, v)
+	in.Evidence = model.VerificationEvidence{PlatformUID: c.Attempt.Input.PlatformUID}
+	if _, err = s.ResolveResult(v, 99, in, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	attempts, err := s.Attempt(v.ID)
+	if err != nil || len(attempts) != 1 || attempts[0].ResolutionNote == nil {
+		t.Fatalf("missing original attempt or public supplement: %+v %v", attempts, err)
+	}
+	var saved model.ResultResolution
+	if err = json.Unmarshal([]byte(*attempts[0].ResolutionNote), &saved); err != nil || saved.Evidence != in.Evidence {
+		t.Fatalf("public supplement invented verification evidence: %+v %v", saved.Evidence, err)
+	}
+	state, err := s.OriginalAttempt(v.ID, c.Attempt.ID, 9)
+	if err != nil || !state.SceneResolved || state.ResolvedStatus != model.StatusPublished || !state.TaskLogCleanupAllowed {
+		t.Fatalf("closure from trusted verification was lost: %+v %v", state, err)
 	}
 }

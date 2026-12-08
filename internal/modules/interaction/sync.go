@@ -83,7 +83,7 @@ func claimSync(db *gorm.DB, actor identity.PublicUser, session string, platforms
 	var candidates []uint64
 	err := db.Table("work w").Joins("LEFT JOIN comment_sync s ON w.id=s.work_id").Where(`w.operator_id=? AND w.team_id=? AND w.category_id IN ? AND w.platform IN ?
  AND s.profile_use_id IS NULL AND
- (s.requested_at IS NOT NULL OR w.published_at>=? OR (w.published_at>=? AND
+ (s.requested_at IS NOT NULL OR s.failures>0 OR w.published_at>=? OR (w.published_at>=? AND
  ('viral' MEMBER OF (w.tags_json->'$[*].tag') OR 'watch' MEMBER OF (w.tags_json->'$[*].tag'))))
  AND (s.due_at IS NULL OR s.due_at<=?)`, actor.ID, *actor.TeamID, actor.CategoryIDs, platforms, now.AddDate(0, 0, -7), now.AddDate(0, 0, -14), now).
 		Order("s.requested_at IS NOT NULL DESC,COALESCE(s.due_at,w.published_at),w.id").Limit(100).Pluck("w.id", &candidates).Error
@@ -198,13 +198,14 @@ func reportSync(db *gorm.DB, owner int64, id uint64, in syncReport, now time.Tim
       ON DUPLICATE KEY UPDATE author_name=IF(work_comment.work_id=incoming.work_id,incoming.author_name,work_comment.author_name),
       content=IF(work_comment.work_id=incoming.work_id,incoming.content,work_comment.content),
       commented_at=IF(work_comment.work_id=incoming.work_id,incoming.commented_at,work_comment.commented_at),
-      reply_status=IF(work_comment.work_id=incoming.work_id AND incoming.reply_status='replied','replied',work_comment.reply_status),
+      reply_status=IF(work_comment.work_id=incoming.work_id AND (incoming.reply_status='replied' OR
+        (? AND incoming.reply_status='unreplied' AND work_comment.reply_status='replied')),incoming.reply_status,work_comment.reply_status),
       is_pinned=IF(work_comment.work_id=incoming.work_id AND (? OR incoming.is_pinned),incoming.is_pinned,work_comment.is_pinned),
       is_deleted=IF(work_comment.work_id=incoming.work_id,0,work_comment.is_deleted),
       extra_json=IF(work_comment.work_id=incoming.work_id,incoming.extra_json,work_comment.extra_json),
       synced_at=IF(work_comment.work_id=incoming.work_id,incoming.synced_at,work_comment.synced_at),
       updated_at=IF(work_comment.work_id=incoming.work_id,incoming.updated_at,work_comment.updated_at)`, target.TeamID, target.OperatorID, id, target.MediaAccountID, target.Platform, v.PlatformCommentID,
-					v.AuthorName, v.Content, v.CommentedAt.UTC(), v.ReplyStatus, v.IsPinned, extra, now, now, now, in.Complete).Error; err != nil {
+					v.AuthorName, v.Content, v.CommentedAt.UTC(), v.ReplyStatus, v.IsPinned, extra, now, now, now, in.Complete, in.Complete).Error; err != nil {
 					return err
 				}
 			}
@@ -217,7 +218,7 @@ func reportSync(db *gorm.DB, owner int64, id uint64, in syncReport, now time.Tim
 				return err
 			}
 			updates["profile_use_id"] = nil
-			if in.FailureCode == "" {
+			if in.Complete {
 				updates["last_synced_at"], updates["failures"] = now, 0
 			} else {
 				updates["failures"] = record.Failures + 1

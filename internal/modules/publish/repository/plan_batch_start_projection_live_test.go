@@ -10,6 +10,8 @@ import (
 )
 
 func TestPlanUnstartedBatchActionsMatchIndependentStartGuardWithoutTasks(t *testing.T) {
+	// 模拟启动请求等待计划锁期间，计划编辑保存了一个新的原始批次。
+	requestedAt := time.Now().UTC().Add(-time.Minute)
 	s, p, bs, start, tasks := preparedPlan(t)
 	team := identity.TeamID(7)
 	owner := identity.PublicUser{ID: 9, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, TeamID: &team, CategoryIDs: []identity.CategoryID{1}}
@@ -63,12 +65,15 @@ func TestPlanUnstartedBatchActionsMatchIndependentStartGuardWithoutTasks(t *test
 	if e = s.DB.Model(&model.Task{}).Count(&n).Error; e != nil || n != 0 {
 		t.Fatalf("readonly projection created tasks: n=%d err=%v", n, e)
 	}
-	result, e := s.StartBatch(bs[0].ID, 9, in, "independent-start", tasks[bs[0].ID], time.Now().UTC())
+	result, e := s.StartBatch(bs[0].ID, 9, in, "independent-start", tasks[bs[0].ID], requestedAt)
 	if e != nil || len(result.TaskIDs) != 1 {
 		t.Fatalf("independent start failed: %v %v", result, e)
 	}
 	parent, children, e := s.GetPlan(p.ID)
 	if e != nil || parent.Status != "running" || parent.StartedAt == nil || children[1].StartedAt != nil || children[1].PlanFrozenAt != nil {
 		t.Fatalf("independent start changed sibling or failed to start the plan: %v", e)
+	}
+	if parent.StartedAt.Before(children[1].CreatedAt) {
+		t.Fatalf("pre-start sibling at %s would be mistaken for a makeup batch (plan start %s)", children[1].CreatedAt, parent.StartedAt)
 	}
 }

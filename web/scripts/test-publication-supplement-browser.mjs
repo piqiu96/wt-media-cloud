@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { auditPageUI } from "./lib/uiAudit.mjs";
 
 const browser = await chromium.launch({ channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome" });
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173";
@@ -7,20 +8,25 @@ const publicLink = "https://mbd.baidu.com/newspage/data/videolanding?nid=sv_7000
 const receiptLink = "https://baijiahao.baidu.com/builder/preview/s?id=18001";
 const labels = { published: "已公开", reviewing: "仍在审核", failed: "未发布" };
 try {
-  for (const [role, conclusion, receipt] of [
+  for (const [role, conclusion, receipt, status] of [
     ["operator", "published", ""],
     ["operator", "reviewing", "18001"],
     ["operator", "reviewing", ""],
     ["operator", "failed", ""],
     ["admin", "published", "18001"],
+    ["operator", "failed", "18001", "scheduled"],
   ]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(12000);
     const errors = [], posts = [];
     let current = {
       id: "21", revision: "7", operator_id: "9", category_id: "1", media_account_id: "11",
-      composite_output_id: "41", platform: "baidu", platform_account_uid: "123", current_attempt_id: "70",
-      platform_submission_id: receipt, status: role === "admin" ? "reviewing" : "uncertain",
-      allowed_actions: ["resolve"], content: { description: "补录走查" }, resources: { account_name: "本人账号" },
+      composite_output_id: "41", platform: status === "scheduled" ? "bilibili" : "baidu",
+      platform_account_uid: "123", current_attempt_id: "70",
+      platform_submission_id: receipt, status: status ?? (role === "admin" ? "reviewing" : "uncertain"),
+      allowed_actions: ["resolve"],
+      content: status === "scheduled" ? { title: "补录走查" } : { description: "补录走查" },
+      resources: { account_name: "本人账号" },
     };
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/api/v1/**", async route => {
@@ -94,13 +100,14 @@ try {
       await dialog.getByPlaceholder("简述未发布原因").fill("平台退回");
       expected.evidence.basis = "平台退回";
     }
+    await auditPageUI(page, { name: `publication-supplement-${role}-${conclusion}${status ? `-${status}` : receipt ? "-receipt" : ""}` });
     await save.click();
     await dialog.waitFor({ state: "hidden" });
     assert.deepEqual(posts, [expected]);
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log("PASS 补录三种结果、旧回执只读、管理端补录、状态列无裁切");
+  console.log("PASS 补录三种结果、旧回执只读、管理端补录、定时任务补录及状态列无裁切");
 } finally {
   await browser.close();
 }

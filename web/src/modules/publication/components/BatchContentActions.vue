@@ -2,6 +2,9 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { feedback } from '../../../shared/ui/feedback/index.js';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
+import FormError from '../../../shared/ui/feedback/FormError.vue';
+import ResourceDateTime from '../../../shared/ui/resource/ResourceDateTime.vue';
+import ResourceForm from '../../../shared/ui/resource/ResourceForm.vue';
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import PublicationCopyPrompt from './PublicationCopyPrompt.vue';
 import PublishingCoverEditor from './PublishingCoverEditor.vue';
@@ -26,7 +29,9 @@ const method = ref('output');
 const configs = ref({});
 const start = ref('');
 const end = ref('');
-const error = ref('');
+const modalError = ref('');
+const runError = ref('');
+const scheduleErrors = ref({});
 const notice = ref('');
 const busy = ref('');
 let controller;
@@ -38,9 +43,17 @@ const canRun = computed(() => mode.value === 'ai' ? ready.value && instruction.v
   : mode.value === 'schedule' ? start.value && end.value
   : method.value !== 'template' || profiles.value.every(profile => configs.value[profile.key]?.template_id && configs.value[profile.key]?.published_revision));
 
+function clearModalErrors() {
+  modalError.value = '';
+  scheduleErrors.value = {};
+}
+function close() {
+  mode.value = '';
+  clearModalErrors();
+}
 function open(action) {
   mode.value = action;
-  error.value = '';
+  clearModalErrors();
   overwrite.value = false;
   fields.value = [props.platform === 'bilibili' ? 'title' : 'description', 'cover_title'];
   instruction.value = '';
@@ -58,14 +71,20 @@ async function submit() {
   const options = { overwrite: overwrite.value, fields: [...fields.value], instruction: instruction.value,
     method: method.value, configs: configs.value };
   let schedules;
+  clearModalErrors();
   try {
     if (action === 'schedule') schedules = batchSchedule(rows, start.value, end.value, options.overwrite);
-  } catch (failure) { error.value = failure.message; return; }
+  } catch (failure) {
+    if (failure.field) scheduleErrors.value = { [failure.field]: failure.message };
+    else modalError.value = failure.message;
+    return;
+  }
   if (options.overwrite && !await feedback.confirmWarning({ title:'覆盖已有内容？',
     message:`将覆盖这 ${rows.length} 条候选中本次配置涉及的已有字段。`, confirmText:'覆盖', danger:true })) return;
   if (props.disabled || busy.value || mode.value !== action) return;
-  mode.value = '';
+  close();
   if (schedules) {
+    runError.value = '';
     for (const { rowKey, time } of schedules) emit('schedule', rowKey, time);
     notice.value = schedules.length ? `已为 ${schedules.length} 条候选配置定时` : '没有需要配置定时的候选';
     return;
@@ -77,7 +96,7 @@ async function submit() {
 async function run(action, rows, options) {
   busy.value = action;
   emit('work', true);
-  error.value = '';
+  runError.value = '';
   notice.value = '';
   controller = new AbortController();
   const { signal } = controller;
@@ -98,7 +117,7 @@ async function run(action, rows, options) {
     if (!updated.size && !failed.size) notice.value = '没有需要配置的空白字段';
     else notice.value = `已更新 ${updated.size} 条候选`;
   } catch (failure) {
-    if (!signal.aborted) error.value = failure.message || '批量配置中断，请重试';
+    if (!signal.aborted) runError.value = failure.message || '批量配置中断，请重试';
   } finally {
     if (signal.aborted) notice.value = `已停止，保留 ${updated.size} 条候选的更新`;
     controller = undefined;
@@ -123,8 +142,8 @@ onBeforeUnmount(() => controller?.abort());
     <t-button v-if="busy" variant="text" @click="controller?.abort()">停止</t-button>
   </div>
   <p v-if="notice" class="batch-muted" role="status">{{ notice }}</p>
-  <FeedbackAlert v-if="error && !mode" theme="error" :message="error" />
-  <ResourceOverlay v-if="mode" visible form-actions :title="actions[mode]" :width="mode === 'cover' && method === 'template' ? 640 : 560" @update:visible="!$event && (mode = '')">
+  <FeedbackAlert v-if="runError" class="batch-action-run-error" theme="error" :message="runError" />
+  <ResourceOverlay v-if="mode" visible form-actions :title="actions[mode]" :width="mode === 'cover' && method === 'template' ? 640 : 560" @update:visible="!$event && close()">
     <div class="batch-stack">
       <PublicationCopyPrompt v-if="mode === 'ai'" v-model="instruction" :platform="platform" :category-name="categories" @ready="ready = $event">
         <template #source><strong>{{ rows.length }} 条候选</strong></template>
@@ -143,15 +162,31 @@ onBeforeUnmount(() => controller?.abort());
       </template>
       <template v-else>
         <p class="batch-muted">按表格顺序为 {{ rows.length }} 条候选错峰设置平台公开时间。</p>
-        <label>开始时间（北京时间）<input v-model="start" class="wt-native-input" type="datetime-local" /></label>
-        <label>结束时间（北京时间）<input v-model="end" class="wt-native-input" type="datetime-local" /></label>
+        <ResourceForm @submit="submit">
+          <t-form-item label="开始时间（北京时间）" required-mark>
+            <ResourceDateTime v-model:value="start" aria-label="开始时间（北京时间）"
+              :aria-describedby="scheduleErrors.start ? 'batch-schedule-start-error' : undefined"
+              :aria-invalid="scheduleErrors.start ? true : undefined" @change="scheduleErrors = {}" />
+            <FormError id="batch-schedule-start-error" :message="scheduleErrors.start" />
+          </t-form-item>
+          <t-form-item label="结束时间（北京时间）" required-mark>
+            <ResourceDateTime v-model:value="end" aria-label="结束时间（北京时间）"
+              :aria-describedby="scheduleErrors.end ? 'batch-schedule-end-error' : undefined"
+              :aria-invalid="scheduleErrors.end ? true : undefined" @change="scheduleErrors = {}" />
+            <FormError id="batch-schedule-end-error" :message="scheduleErrors.end" />
+          </t-form-item>
+        </ResourceForm>
       </template>
       <t-checkbox v-model="overwrite">覆盖已有{{ mode === 'ai' ? '文案' : mode === 'cover' ? '封面' : '定时' }}</t-checkbox>
-      <FeedbackAlert v-if="error" theme="error" :message="error" />
+      <FeedbackAlert v-if="modalError" theme="error" :message="modalError" />
     </div>
     <template #footer>
-      <t-button variant="outline" @click="mode = ''">取消</t-button>
+      <t-button variant="outline" @click="close">取消</t-button>
       <t-button theme="primary" :disabled="!canRun" @click="submit">{{ mode === 'ai' ? '生成文案' : mode === 'cover' ? '配封面' : '保存' }}</t-button>
     </template>
   </ResourceOverlay>
 </template>
+
+<style scoped>
+.batch-action-run-error { margin-bottom: 12px; }
+</style>

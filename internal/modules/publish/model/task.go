@@ -83,6 +83,9 @@ type Task struct {
 	CheckRetryAvailable    bool       `json:"check_retry_available"`
 	ManualCheckRequestedAt *time.Time `json:"manual_check_requested_at"`
 
+	ScheduledResolveReady bool `json:"-" gorm:"-"`
+	FailedAttemptUnsafe   bool `json:"-" gorm:"-"`
+
 	AuditActor         int64           `json:"-" gorm:"-"`
 	ID                 uint64          `json:"id,string"`
 	TeamID             int64           `json:"team_id,string"`

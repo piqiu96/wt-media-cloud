@@ -35,11 +35,30 @@ func (r ResultResolution) Valid() bool {
 }
 
 func (r ResultResolution) ValidFor(platform string) bool {
-	return r.validFor(platform, false)
+	return r.HasVerificationEvidence() && r.validFor(platform, false)
 }
 
 func (r ResultResolution) ValidManualFor(platform string) bool {
-	return r.validFor(platform, true)
+	// 简版结论由仓储核对原尝试与已存证据；待确认仍记录核实依据。
+	return (r.Conclusion != StatusUncertain || r.HasVerificationEvidence()) && r.validFor(platform, true)
+}
+
+func (r ResultResolution) HasVerificationEvidence() bool {
+	e := r.Evidence
+	if strings.TrimSpace(e.Reason) == "" || utf8.RuneCountInString(strings.TrimSpace(e.Basis)) < 10 {
+		return false
+	}
+	switch r.Conclusion {
+	case StatusFailed:
+		return e.SceneClosed && e.NoPublishableWork
+	case StatusReviewing:
+		return e.SceneClosed && e.WorkMatched && !e.NoPublishableWork
+	case StatusPublished:
+		return e.SceneClosed && e.WorkMatched && e.PubliclyAccessible && !e.NoPublishableWork
+	case StatusUncertain:
+		return true
+	}
+	return false
 }
 
 func (r ResultResolution) validFor(platform string, manual bool) bool {
@@ -57,18 +76,13 @@ func (r ResultResolution) validFor(platform string, manual bool) bool {
 	if r.AttemptID == 0 || r.ExpectedRevision == 0 || strings.TrimSpace(e.PlatformUID) == "" || len(e.PlatformUID) > 255 || utf8.RuneCountInString(e.Reason) > 200 || utf8.RuneCountInString(e.Basis) > 2000 {
 		return false
 	}
-	if !manual && (strings.TrimSpace(e.Reason) == "" || utf8.RuneCountInString(strings.TrimSpace(e.Basis)) < 10) {
-		return false
-	}
 	switch r.Conclusion {
-	case StatusFailed:
-		return (manual || e.SceneClosed && e.NoPublishableWork) && r.PlatformSubmissionID == "" && r.TargetURL == "" && r.PlatformWorkID == "" && r.WorkURL == "" && r.PublishedAt == nil
-	case StatusUncertain:
+	case StatusFailed, StatusUncertain:
 		return r.PlatformSubmissionID == "" && r.TargetURL == "" && r.PlatformWorkID == "" && r.WorkURL == "" && r.PublishedAt == nil
 	case StatusReviewing:
-		return (manual || e.SceneClosed && e.WorkMatched && !e.NoPublishableWork) && decimalIdentity(r.PlatformSubmissionID) && (r.TargetURL == "" || targetURL(r.PlatformSubmissionID, r.TargetURL)) && r.PlatformWorkID == "" && r.WorkURL == "" && r.PublishedAt == nil
+		return !e.NoPublishableWork && decimalIdentity(r.PlatformSubmissionID) && (r.TargetURL == "" || targetURL(r.PlatformSubmissionID, r.TargetURL)) && r.PlatformWorkID == "" && r.WorkURL == "" && r.PublishedAt == nil
 	case StatusPublished:
-		return (manual || e.SceneClosed && e.WorkMatched && e.PubliclyAccessible && !e.NoPublishableWork) && (decimalIdentity(r.PlatformSubmissionID) || manual && r.PlatformSubmissionID == "") && (r.TargetURL == "" || targetURL(r.PlatformSubmissionID, r.TargetURL)) && workURL(r.PlatformWorkID, r.WorkURL) && (platform != "bilibili" || r.PlatformWorkID == r.PlatformSubmissionID) && r.PublishedAt != nil && !r.PublishedAt.IsZero() && !r.PublishedAt.After(time.Now())
+		return !e.NoPublishableWork && (decimalIdentity(r.PlatformSubmissionID) || manual && r.PlatformSubmissionID == "") && (r.TargetURL == "" || targetURL(r.PlatformSubmissionID, r.TargetURL)) && workURL(r.PlatformWorkID, r.WorkURL) && (platform != "bilibili" || r.PlatformWorkID == r.PlatformSubmissionID) && r.PublishedAt != nil && !r.PublishedAt.IsZero() && !r.PublishedAt.After(time.Now())
 	}
 	return false
 }

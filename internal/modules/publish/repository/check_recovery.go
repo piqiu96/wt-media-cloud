@@ -1,6 +1,9 @@
 package repository
 
 import (
+	"encoding/json"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
@@ -115,4 +118,60 @@ func stopReleasedManualCheck(tx *gorm.DB, use model.ProfileUse) error {
 		use.PublicationID, []model.Status{model.StatusReviewing, model.StatusScheduled}, *use.CheckRevision, *use.CheckGeneration).
 		UpdateColumns(map[string]any{"manual_check_requested_at": nil, "check_retry_available": true, "next_check_at": nil,
 			"last_check_message": "本轮核验未完成，请检查原账号和起飞桌面端后重试"}).Error
+}
+
+func scheduledReceiptMatches(v model.Task, a model.Attempt) bool {
+	if v.PlatformSubmissionID == nil || *v.PlatformSubmissionID == "" || v.ScheduledPublishAt == nil || v.AcceptedAt == nil {
+		return false
+	}
+	appointment := a.Input.ScheduledPublishAt
+	var receipt string
+	if a.ManualReceipt != nil && !a.Input.AutomaticallySubmits() {
+		appointment, receipt = a.ManualReceipt.ScheduledAt(), a.ManualReceipt.ID
+	} else {
+		result, err := model.ParseResult(a.Evidence)
+		if err != nil || result.Status != model.StatusScheduled {
+			return false
+		}
+		receipt = result.Evidence.ReceiptID
+	}
+	return receipt == *v.PlatformSubmissionID && appointment != nil && appointment.Equal(*v.ScheduledPublishAt)
+}
+
+// 只采用当前预约最近一轮已结算核验。观察窗口的关闭不能替代原发布现场的结束证据。
+func scheduledRejectionEvidence(tx *gorm.DB, v model.Task, a model.Attempt) (model.VerificationEvidence, uint64, error) {
+	if v.Platform != "bilibili" || v.CheckGeneration == 0 || !scheduledReceiptMatches(v, a) {
+		return model.VerificationEvidence{}, 0, ErrConflict
+	}
+	var stored model.PublicationObservation
+	err := tx.Table("publication_observation AS o").Select("o.*").
+		Joins(`JOIN publication_profile_use p ON p.kind='check' AND p.publication_id=o.publication_id AND p.owner_id=o.observer_id
+			AND p.attempt_id=o.attempt_id AND p.check_generation=o.generation AND p.check_revision=o.expected_revision
+			AND p.observation_hash=o.observation_hash AND p.released_at IS NOT NULL`).
+		Where("o.publication_id=? AND o.attempt_id=? AND o.observer_id=? AND o.generation=? AND o.expected_revision=?",
+			v.ID, a.ID, v.OperatorID, v.CheckGeneration, v.Revision-1).Take(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.VerificationEvidence{}, 0, ErrConflict
+	}
+	if err != nil {
+		return model.VerificationEvidence{}, 0, err
+	}
+	var observation model.ResultResolution
+	if err = json.Unmarshal(stored.Observation, &observation); err != nil {
+		return model.VerificationEvidence{}, 0, err
+	}
+	evidence := observation.Evidence
+	if observation.Conclusion != model.StatusUncertain || observation.AttemptID != a.ID || observation.ExpectedRevision != stored.ExpectedRevision ||
+		evidence.PlatformUID != a.Input.PlatformUID || evidence.Reason != "原稿件未通过，请到 B 站创作中心核对" {
+		return model.VerificationEvidence{}, 0, ErrConflict
+	}
+	// Agent 已在同一账号读取单稿详情。精确核对回执和 UID，排除未找到、私密和未知平台状态。
+	prefix := "B 站单稿详情 aid=" + *v.PlatformSubmissionID + "，mid=" + a.Input.PlatformUID + "，state="
+	details, hasPrefix := strings.CutPrefix(evidence.Basis, prefix)
+	state, _, hasState := strings.Cut(details, "，no_public=")
+	if !hasPrefix || !hasState || (state != "-2" && state != "-14") || evidence.WorkMatched || evidence.PubliclyAccessible {
+		return model.VerificationEvidence{}, 0, ErrConflict
+	}
+	evidence.NoPublishableWork = true
+	return evidence, stored.ID, nil
 }

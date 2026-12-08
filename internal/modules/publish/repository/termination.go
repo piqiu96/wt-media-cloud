@@ -83,7 +83,7 @@ func (s ExecutionStore) Abandon(candidate model.Task, actor int64, in model.Aban
 		if err := tx.First(&a, in.AttemptID).Error; err != nil {
 			return err
 		}
-		if a.PublicationID != v.ID || a.ExecutorUserID != v.OperatorID || a.Input.PlatformUID != in.Evidence.PlatformUID || safeDisposition(a) != model.StatusFailed {
+		if !safeFailedAttempt(v, a) {
 			return ErrConflict
 		}
 		if err := updateTask(tx, v, map[string]any{"status": model.StatusAbandoned, "updated_at": now}); err != nil {

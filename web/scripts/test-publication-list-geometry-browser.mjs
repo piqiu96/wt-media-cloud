@@ -1,6 +1,7 @@
 // Production opt-in list geometry, checked through browser layout (not CSS source snapshots).
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { auditPageUI } from "./lib/uiAudit.mjs";
 const browser = await chromium.launch({
   channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome",
   headless: true,
@@ -30,6 +31,18 @@ try {
         execution_status: "not_started",
         allowed_actions: ["edit", "stop"],
         execution: { verification_required_count: 0, task_counts: {} },
+      };
+      const startedBatch = {
+        ...batch,
+        id: "5",
+        name: "已启动批次",
+        execution_status: "running",
+        execution: {
+          first_started_at: "2026-11-25T04:00:00Z",
+          published_count: 0,
+          verification_required_count: 1,
+          task_counts: { failed: 1 },
+        },
       };
       const plan = {
         id: "3",
@@ -65,6 +78,8 @@ try {
             status: "enabled",
             category_ids: ["4"],
           });
+        if (p === "/api/v1/publication/platform-rules")
+          return send({ revision: "1", platforms: [{ platform: "baidu", name: "百家号", enabled: true }] });
         if (p === "/api/v1/categories") {
           categoryRequests.push(
             Object.fromEntries(new URL(r.url()).searchParams),
@@ -79,7 +94,7 @@ try {
         if (p === "/api/v1/publication-plan")
           return send({ items: [plan], total: 1 });
         if (p === "/api/v1/publication-batch")
-          return send({ items: [batch], total: 1 });
+          return send({ items: [batch, startedBatch], total: 2 });
         return send({ items: [], total: 0 });
       });
       await page.goto(base + "/publish-" + kind);
@@ -89,6 +104,14 @@ try {
         .filter({ hasText: name });
       await row.waitFor();
       if (kind === "batches") {
+        assert.equal(await page.getByRole("columnheader", { name: "待处理", exact: true }).count(), 0);
+        await row.getByText("—", { exact: true }).waitFor();
+        assert.equal(await row.getByText(/条候选.*条任务/).count(), 0);
+        const started = page.getByRole("row").filter({ hasText: startedBatch.name });
+        const exception = started.getByText("2 项异常", { exact: true });
+        await exception.waitFor();
+        assert.equal(await exception.locator("xpath=ancestor::td").locator(".resource-status-badge").count(), 1);
+        await started.getByText("0 / 1", { exact: true }).waitFor();
         await page.waitForFunction(() =>
           Array.from(document.querySelectorAll("button")).some(
             (button) =>
@@ -123,6 +146,7 @@ try {
             0,
           );
         }
+        await auditPageUI(page, { name: `publication-batch-list-${width}${categoryFailure ? "-category-error" : ""}` });
       }
       const card = page.locator(".resource-card").first(),
         filter = card.locator(".resource-filter-bar"),

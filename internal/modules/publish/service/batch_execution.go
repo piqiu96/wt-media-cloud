@@ -311,7 +311,7 @@ func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
 		if v.CanEditFailed && !stopped {
 			*v.AllowedActions = append(*v.AllowedActions, "edit")
 		}
-		if owner && !stopped && b.ExecutionStatus == model.BatchRunning &&
+		if owner && !stopped && !v.FailedAttemptUnsafe && b.ExecutionStatus == model.BatchRunning &&
 			(v.ExecutionGroupNo == nil || b.ExecutionGroupNo == nil || *v.ExecutionGroupNo != *b.ExecutionGroupNo || b.GroupEndedAt != nil) {
 			*v.AllowedActions = append(*v.AllowedActions, "retry")
 		}

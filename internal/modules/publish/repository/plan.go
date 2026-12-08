@@ -271,7 +271,10 @@ func (s Store) writePlanRows(tx *gorm.DB, p model.Plan, old []model.Batch, rows 
 			}
 		}
 	}
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if p.StartedAt != nil && !now.After(*p.StartedAt) {
+		now = p.StartedAt.Add(time.Microsecond)
+	}
 	for _, r := range rows {
 		if r.BatchID == nil {
 			schedule := r.PlanBatchSchedule

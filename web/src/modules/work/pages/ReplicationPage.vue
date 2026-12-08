@@ -5,7 +5,7 @@ import { createComposeClient } from '../../../shared/api/compose.js';
 import { createFilesClient } from '../../../shared/api/files.js';
 import { createMediaAccountClient } from '../../../shared/api/mediaAccounts.js';
 import { createSessionClient } from '../../../shared/api/session.js';
-import { ACCOUNT_PLATFORM_OPTIONS, platformLabel } from '../../../shared/utils/platforms.js';
+import { ACCOUNT_PLATFORMS, platformLabel } from '../../../shared/utils/platforms.js';
 import { useAutoRefresh } from '../../../shared/utils/useAutoRefresh.js';
 import { feedback } from '../../../shared/ui/feedback/index.js';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
@@ -14,11 +14,14 @@ import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue';
 import ResourceDetailPage from '../../../shared/ui/resource/ResourceDetailPage.vue';
 import ResourceEmptyState from '../../../shared/ui/resource/ResourceEmptyState.vue';
 import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue';
+import ResourceForm from '../../../shared/ui/resource/ResourceForm.vue';
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import ResourcePageHeader from '../../../shared/ui/resource/ResourcePageHeader.vue';
 import ResourceRowActions from '../../../shared/ui/resource/ResourceRowActions.vue';
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js';
 import { formatPublicationTime } from '../../publication/dateTime.js';
+import { usePublicationPlatforms } from '../../publication/usePublicationPlatforms.js';
+import ReplicationPublicationLink from '../components/ReplicationPublicationLink.vue';
 import ReplicationDetail from '../components/ReplicationDetail.vue';
 import ReplicationEditor from '../components/ReplicationEditor.vue';
 import ReplicationProgress from '../components/ReplicationProgress.vue';
@@ -28,6 +31,8 @@ import {
 } from '../replication.js';
 
 const route = useRoute(), router = useRouter();
+const publicationPlatforms = usePublicationPlatforms();
+const platformOptions = computed(() => publicationPlatforms.options.value.filter(({ value }) => ACCOUNT_PLATFORMS.includes(value)));
 const api = createReplicationClient(), compose = createComposeClient(), accounts = createMediaAccountClient(), files = createFilesClient();
 const root = ref(null), actor = ref(null), actorError = ref(''), categories = ref([]), categoryError = ref('');
 const list = ref({ items: [], total: 0 }), listError = ref(null), detail = ref(null), detailError = ref(null), loading = ref(true);
@@ -46,7 +51,7 @@ const pageSize = computed(() => pages.find(size => String(size) === raw('page_si
 const applied = computed(() => ({ keyword: raw('keyword').trim().slice(0, 100),
   status: Object.hasOwn(replicationStatuses, raw('status')) ? raw('status') : '',
   mode: Object.hasOwn(replicationModes, raw('mode')) ? raw('mode') : '',
-  platform: ACCOUNT_PLATFORM_OPTIONS.some(option => option.value === raw('platform')) ? raw('platform') : '',
+  platform: ACCOUNT_PLATFORMS.includes(raw('platform')) ? raw('platform') : '',
 }));
 const listQuery = computed(() => queryFor(applied.value, page.value, pageSize.value));
 const activeFilter = computed(() => Object.values(applied.value).some(Boolean));
@@ -61,7 +66,7 @@ const columns = [
   { colKey: 'source', title: '来源参考', minWidth: 176, ellipsis: true },
   { colKey: 'progress', title: '状态与进度', minWidth: 174 },
   { colKey: 'created_at', title: '创建时间', width: 162 },
-  { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '重试', '上传素材', '取消']) },
+  { colKey: 'op', title: '操作', fixed: 'right', width: opColumnWidth(['详情', '重试', '上传素材', '取消'], { variant: 'text' }) },
 ];
 const categoryName = id => categories.value.find(category => String(category.id) === id)?.name || (id ? `类目 ${id}` : '—');
 const strategyName = task => task.compose_strategy_name || strategies.value[task.compose_strategy_id] || (task.compose_strategy_id ? `策略 ${task.compose_strategy_id}` : '—');
@@ -226,7 +231,7 @@ async function send(request, { fromUpload = false } = {}) {
   sequence++;
   try {
     const updated = await api.control(request.id, request.action, request.body);
-    if (updated?.id !== request.id || !isReplicationID(updated.revision)) throw new Error('响应缺少任务版本');
+    if (updated?.id !== request.id || !isReplicationID(updated.revision)) throw new Error('操作结果待确认');
     pendingWrites.value.delete(request.id);
     if (request.action === 'publish') publishReceipt.value = { id: updated.id, revision: updated.revision };
     applyDetail(updated);
@@ -317,7 +322,7 @@ useAutoRefresh(() => read({ quiet: true }), {
       <ResourceCard class="resource-list-panel">
         <ResourceFilterBar>
           <label class="wt-filter-field"><span class="wt-filter-field__label">关键词</span><t-input v-model="filters.keyword" aria-label="关键词" clearable :maxlength="100" @enter="submitFilters()" /></label>
-          <label class="wt-filter-field"><span class="wt-filter-field__label">目标平台</span><t-select v-model="filters.platform" aria-label="目标平台" :options="ACCOUNT_PLATFORM_OPTIONS" placeholder="全部" clearable /></label>
+          <label class="wt-filter-field"><span class="wt-filter-field__label">目标平台</span><t-select v-model="filters.platform" aria-label="目标平台" :options="platformOptions" :loading="publicationPlatforms.loading.value" placeholder="全部" clearable /></label>
           <label class="wt-filter-field"><span class="wt-filter-field__label">复刻模式</span><t-select v-model="filters.mode" aria-label="复刻模式" :options="modeOptions" placeholder="全部" clearable /></label>
           <label class="wt-filter-field"><span class="wt-filter-field__label">状态</span><t-select v-model="filters.status" aria-label="状态" :options="statusOptions" placeholder="全部" clearable /></label>
           <div class="wt-filter-actions">
@@ -333,8 +338,8 @@ useAutoRefresh(() => read({ quiet: true }), {
           :disable-data-page="true" @page-change="info => submitFilters(info.current, info.pageSize, applied)">
           <template #configuration="{ row }"><div class="replication-configuration"><span>{{ replicationModes[row.mode] || '—' }} · {{ platformLabel(row.platform) }}</span><span>{{ categoryName(row.category_id) }} · {{ strategyName(row) }}</span></div></template>
           <template #source="{ row }">
-            <router-link v-if="replicationLinks(row).source" :to="replicationLinks(row).source" @click="rememberScroll">{{ row.reference_title || `作品 ${row.source_work_id}` }}</router-link>
-            <a v-else-if="replicationHttpURL(row.source_url)" :href="replicationHttpURL(row.source_url)" target="_blank" rel="noopener noreferrer" :title="row.source_url">{{ row.reference_title || row.source_url }}</a>
+            <router-link v-if="replicationLinks(row).source" class="replication-source-link" :to="replicationLinks(row).source" @click="rememberScroll">{{ row.reference_title || `作品 ${row.source_work_id}` }}</router-link>
+            <a v-else-if="replicationHttpURL(row.source_url)" class="replication-source-link" :href="replicationHttpURL(row.source_url)" target="_blank" rel="noopener noreferrer" :title="row.source_url">{{ row.reference_title || row.source_url }}</a>
             <span v-else>—</span>
           </template>
           <template #progress="{ row }"><ReplicationProgress :task="row" /></template>
@@ -343,7 +348,7 @@ useAutoRefresh(() => read({ quiet: true }), {
             <ResourceRowActions>
               <t-button variant="text" size="small" @click="openDetail(row.id)">详情</t-button>
               <span v-for="action in replicationActions(row, actor)" :key="action.key" :title="action.reason">
-                <router-link v-if="!action.disabled && ['edit-batch', 'process-batch'].includes(action.key)" :to="action.key === 'edit-batch' ? replicationLinks(row).editBatch : replicationLinks(row).batch" @click="rememberScroll">{{ action.label }}</router-link>
+                <ReplicationPublicationLink v-if="!action.disabled && ['edit-batch', 'process-batch'].includes(action.key)" variant="text" size="small" :to="action.key === 'edit-batch' ? replicationLinks(row).editBatch : replicationLinks(row).batch">{{ action.label }}</ReplicationPublicationLink>
                 <t-button v-else variant="text" size="small" :disabled="action.disabled" :aria-description="action.reason || undefined" @click="openDetail(row.id, action.key)">{{ action.label }}</t-button>
               </span>
             </ResourceRowActions>
@@ -368,11 +373,14 @@ useAutoRefresh(() => read({ quiet: true }), {
     </ResourceDetailPage>
     <ReplicationEditor v-if="editor" :task="editor.task" :source-id="editor.sourceId" :actor="actor" :categories="categories"
       @close="closeEditor" @saved="onSaved" @busy="editorBusy = $event" />
-    <ResourceOverlay v-if="upload" visible title="上传素材" :busy="busy" @close="closeUpload">
-      <label for="replication-material-file">选择补传视频</label>
-      <input id="replication-material-file" class="replication-upload" type="file" accept=".mp4,.m4v,.mov,.webm,.mkv" :disabled="busy || Boolean(upload.fileId)"
-        :aria-describedby="uploadError ? 'replication-upload-error' : undefined" @change="selectFile" />
-      <FormError id="replication-upload-error" :message="uploadError" />
+    <ResourceOverlay v-if="upload" visible title="上传素材" form-actions :busy="busy" @close="closeUpload">
+      <ResourceForm @submit="sendFile">
+        <t-form-item label="选择补传视频" for="replication-material-file" required-mark>
+          <input id="replication-material-file" type="file" accept=".mp4,.m4v,.mov,.webm,.mkv" :disabled="busy || Boolean(upload.fileId)"
+            :aria-invalid="Boolean(uploadError)" :aria-describedby="uploadError ? 'replication-upload-error' : undefined" @change="selectFile" />
+          <FormError id="replication-upload-error" :message="uploadError" />
+        </t-form-item>
+      </ResourceForm>
       <template #footer>
         <t-button theme="default" variant="outline" :disabled="busy" @click="closeUpload">取消</t-button>
         <t-button theme="primary" :loading="busy" @click="sendFile">上传素材</t-button>
@@ -383,5 +391,5 @@ useAutoRefresh(() => read({ quiet: true }), {
 
 <style scoped>
 .replication-configuration { display: grid; gap: 4px; }
-.replication-upload { display: block; width: 100%; margin-top: 8px; }
+.replication-source-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

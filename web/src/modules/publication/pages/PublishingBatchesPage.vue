@@ -39,9 +39,10 @@ import BatchCandidateWorkspace from "../components/BatchCandidateWorkspace.vue";
 import BatchExecutionControls from "../components/BatchExecutionControls.vue";
 import BatchReadonlyBody from "../components/BatchReadonlyBody.vue";
 import BatchFormalTasks from "../components/BatchFormalTasks.vue";
-import { batchPhases, batchTaskLocation, batchPendingCount } from "../batchExecution.js";
+import { batchPhases, batchTaskLocation, batchTaskReturn, batchPendingCount } from "../batchExecution.js";
 import "../batchPreparation.css";
 import {planReturn} from "../planPreparation.js";
+import { replicationReturn } from "../../work/replication.js";
 
 const api = createPublicationBatchClient();
 const session = createSessionClient();
@@ -106,7 +107,6 @@ const listColumns = [
   { colKey: 'coverage', title: '发布目标', width: 125 },
   { colKey: 'progress', title: '发布进度', width: 172 },
   { colKey: 'state', title: '批次状态', width: 108 },
-  { colKey: 'pending', title: '待处理', width: 72 },
   { colKey: 'updated_at', title: '最近更新', width: 155 },
   { colKey: 'op', title: '操作', width: 200, fixed: 'right' },
 ];
@@ -167,8 +167,22 @@ function problem(error, fallback) {
   return issue?.message || error?.message || fallback;
 }
 
+function replicationContext() {
+  const direct = rawQuery("replication_return");
+  if (replicationReturn(direct)) return direct;
+  // 发布任务的现有返回入口只携带批次与任务筛选，复刻上下文从该任务的路由读取。
+  const previousPath = router.options.history.state.back;
+  if (rawQuery("tab") !== "tasks" || typeof previousPath !== "string") return "";
+  const previous = router.resolve(previousPath);
+  if (previous.name === "Publish" && batchTaskReturn(previous.query)?.query.id === rawQuery("id") &&
+      replicationReturn(previous.query.replication_return)) return previous.query.replication_return;
+  return "";
+}
+const replicationBackLabel = computed(() => replicationContext() ? "返回复刻任务" : undefined);
+
 function listLocation() {
-  return { ...Object.fromEntries(Object.entries(route.query).filter(([key,value]) => ["from_plan","plan_search","plan_status","plan_platform","plan_category_id","plan_page","plan_page_size","plan_scroll"].includes(key) && typeof value === "string")), ...Object.fromEntries(["search", "platform", "configuration_status", "execution_status", "page", "page_size"]
+  const replication = replicationContext();
+  return { ...(replication ? { replication_return: replication } : {}), ...Object.fromEntries(Object.entries(route.query).filter(([key,value]) => ["from_plan","plan_search","plan_status","plan_platform","plan_category_id","plan_page","plan_page_size","plan_scroll"].includes(key) && typeof value === "string")), ...Object.fromEntries(["search", "platform", "configuration_status", "execution_status", "page", "page_size"]
     .flatMap(key => rawQuery(key) ? [[key, rawQuery(key)]] : [])) };
 }
 function scrollHost(element) {
@@ -184,7 +198,10 @@ function taskContextFromRoute() {
   };
 }
 function taskLink(id) {
-  return batchTaskLocation(detail.value.id, id, listLocation(), taskScope.value);
+  const location = batchTaskLocation(detail.value.id, id, listLocation(), taskScope.value);
+  const replication = replicationContext();
+  if (replication) location.query.replication_return = replication;
+  return location;
 }
 function showTaskStatus(status) {
   taskScope.value = { ...taskScope.value, page: 1, status };
@@ -206,7 +223,7 @@ async function open(mode, item, { replace = false, start = false } = {}) {
   }
 }
 function back() {
-  const parent = planReturn(route.query);
+  const parent = replicationReturn(replicationContext()) || planReturn(route.query);
   if (parent) return router.push(parent);
   if (view.value === "edit" && detail.value) return open("detail", detail.value);
   return router.push({ query: listLocation() });
@@ -498,7 +515,10 @@ async function refresh() {
       catalog.hydrate(configuration.config, { owner: user.id, platform: configuration.platform })
         .catch(error => { if (run === epoch) resourceError.value = problem(error, "部分资源读取失败，已保留原配置"); }),
     ]);
-    if (run === epoch) routeDraftReady = true;
+    if (run === epoch) {
+      routeDraftReady = true;
+      if (step.value === 2 && !pending.value) void validate();
+    }
   } catch (error) {
     if (run === epoch) pageError.value = problem(error, "读取批次失败");
   } finally {
@@ -577,7 +597,7 @@ async function save(startAfterSave = false) {
 }
 
 async function validate() {
-  if (!form.value || saving.value || pending.value) return;
+  if (!form.value || validating.value || saving.value || pending.value) return;
   const configuration = form.value;
   const localProblem = batchFormProblem(configuration, { requireName: false });
   if (localProblem) {
@@ -587,15 +607,16 @@ async function validate() {
   const input = batchInput(configuration);
   const fingerprint = JSON.stringify(input);
   const run = epoch;
+  const isCurrent = () => run === epoch && JSON.stringify(batchInput(form.value)) === fingerprint;
   validating.value = true;
   review.value = null;
   try {
     const result = await api.validate({ ...input, ...validationContext.value });
-    if (run !== epoch || JSON.stringify(batchInput(form.value)) !== fingerprint) return;
+    if (!isCurrent()) return;
     review.value = { readiness: result };
     updateCoverResources(configuration, result.cover_resources);
   } catch (error) {
-    if (run === epoch) review.value = { error: problem(error, "批次检查失败") };
+    if (isCurrent()) review.value = { error: problem(error, "批次检查失败") };
   } finally {
     if (run === epoch) validating.value = false;
   }
@@ -686,15 +707,20 @@ onBeforeUnmount(() => {
       <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
       <div class="table-scroll-wrap resource-data-table">
         <t-table class="wt-resource-table" :columns="listColumns" :data="list.items || []" row-key="id" :loading="loading"
-           :scroll="{ x: '1497px' }" :empty="pageError ? '读取失败' : '暂无匹配的发布批次'">
+           :scroll="{ x: '1425px' }" :empty="pageError ? '读取失败' : '暂无匹配的发布批次'">
           <template #id="{ row }"><ResourceId :value="row.id" label="批次 ID" /></template>
           <template #name="{ row }"><ResourceNameLink @click="open('detail', row)">{{ row.name }}</ResourceNameLink></template>
           <template #platform="{ row }">{{ row.platform === 'baidu' ? '百家号' : platformLabel(row.platform) }}</template>
           <template #plan="{row}"><span class="batch-cell-text">{{row.plan_name||'独立批次'}}</span></template>
           <template #coverage="{ row }"><strong class="batch-target-value">{{targetSum(row.targets)}} <span>条</span></strong><small class="batch-muted batch-task-block">{{row.targets.map(t=>categoryName(t.category_id)+' '+t.target_count).join(' · ')}}</small></template>
-          <template #progress="{row}"><span v-if="!row.execution?.first_started_at">{{row.candidate_count||0}} 条候选 · 0 条任务</span><template v-else><div class="batch-progress-title"><span>{{row.execution.published_count}} / {{targetSum(row.targets)}}</span><span>{{batchRate(row)}}%</span></div><t-progress color="var(--wt-primary)" :percentage="Math.min(batchRate(row),100)" :label="false" :stroke-width="6"/></template></template>
-          <template #state="{row}"><ResourceStatusBadge :label="executionState(row)" :tone="batchPending(row)?'warning':row.execution_status==='running'?'info':'neutral'"/><small v-if="row.execution_status==='not_started'" class="batch-muted batch-task-block">{{configState(row)}}</small><small v-if="['running','paused','stopping'].includes(row.execution_status) && row.execution?.phase && row.execution.phase!==row.execution_status && batchPhases[row.execution.phase]!==executionState(row)" class="batch-muted batch-task-block">{{batchPhases[row.execution.phase]}}</small><small v-if="row.execution?.stopped_at && !['ended','cancelled'].includes(row.execution_status)" class="batch-muted batch-task-block">已终止后续派发</small></template>
-          <template #pending="{row}"><span v-if="batchPending(row) === null" class="batch-muted">待刷新</span><t-button v-else-if="batchPending(row)>0" theme="warning" variant="text" @click="open('detail',row)">{{batchPending(row)}} 项</t-button><span v-else>—</span></template>
+          <template #progress="{row}"><span v-if="!row.execution?.first_started_at">—</span><template v-else><div class="batch-progress-title"><span>{{row.execution.published_count}} / {{targetSum(row.targets)}}</span><span>{{batchRate(row)}}%</span></div><t-progress color="var(--wt-primary)" :percentage="Math.min(batchRate(row),100)" :label="false" :stroke-width="6"/></template></template>
+          <template #state="{row}">
+            <ResourceStatusBadge :label="executionState(row)" :tone="batchPending(row) ? 'warning' : row.execution_status === 'running' ? 'info' : 'neutral'" />
+            <small v-if="row.execution?.first_started_at && batchPending(row) > 0" class="batch-muted batch-task-block">{{ batchPending(row) }} 项异常</small>
+            <small v-if="row.execution_status === 'not_started'" class="batch-muted batch-task-block">{{ configState(row) }}</small>
+            <small v-if="['running','paused','stopping'].includes(row.execution_status) && row.execution?.phase && row.execution.phase!==row.execution_status && batchPhases[row.execution.phase]!==executionState(row)" class="batch-muted batch-task-block">{{ batchPhases[row.execution.phase] }}</small>
+            <small v-if="row.execution?.stopped_at && !['ended','cancelled'].includes(row.execution_status)" class="batch-muted batch-task-block">已终止后续派发</small>
+          </template>
           <template #updated_at="{ row }">{{ formatPublicationTime(row.updated_at) }}</template>
           <template #op="{ row }"><ResourceRowActions class="batch-list-actions">
             <t-button v-for="(action,index) in rowActions(row)" :key="action" variant="text" size="small"
@@ -710,7 +736,7 @@ onBeforeUnmount(() => {
     </ResourceCard>
   </div>
 
-  <ResourceDetailPage v-else-if="view === 'detail' && detail" :title="detail.name" :busy="executionBusy" @back="back">
+  <ResourceDetailPage v-else-if="view === 'detail' && detail" :title="detail.name" :back-label="replicationBackLabel" :busy="executionBusy" @back="back">
     <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
     <BatchReadonlyBody :batch="detail" :category-name="categoryName" :task-link="taskLink" :resource-catalog="catalog" :coverURL="(row,key)=>savedCoverURL(row,platformCoverProfiles(detail.platform).find(p=>p.file.replace('_file_id','_resource_path')===key))" @tasks="showTaskStatus">
       <template #tasks><div ref="taskPanel">          <BatchFormalTasks ref="taskTable" :batch="detail" :account-options="taskAccountOptions" :account-name="accountName" :output-name="outputName"
@@ -745,7 +771,7 @@ onBeforeUnmount(() => {
     </template>
   </ResourceDetailPage>
 
-  <ResourceEditorPage v-else-if="form && !loading" :title="currentStage" :back-label="view === 'edit' ? '返回批次详情' : '返回列表'"
+  <ResourceEditorPage v-else-if="form && !loading" class="resource-form-actions-scope" :title="currentStage" :back-label="replicationBackLabel || (view === 'edit' ? '返回批次详情' : '返回列表')"
     :busy="saving || preparing" @back="back">
     <div ref="stageHost" tabindex="-1" class="batch-stack batch-editor">
       <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
@@ -772,7 +798,7 @@ onBeforeUnmount(() => {
             </ul>
             <p v-if="pending" class="batch-muted">上次保存结果待确认。</p>
             <div v-else class="batch-inline batch-section-actions">
-              <t-button theme="default" variant="outline" :loading="validating" :disabled="freeze" @click="validate">检查当前配置</t-button>
+              <t-button v-if="!validating && !readiness" theme="default" variant="outline" :disabled="freeze" @click="validate">检查当前配置</t-button>
               <span v-if="validating" role="status" class="batch-muted">正在检查资源和内容</span>
               <ResourceStatusBadge v-else-if="readiness" :tone="readiness.ready ? 'success' : 'warning'"
                 :label="readiness.ready ? '配置就绪' : '配置待完善'" />
@@ -802,10 +828,10 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <template #footer>
-      <t-button v-if="isCreating && persisted && !pending" theme="default" variant="outline" :disabled="freeze" @click="saveDraft">保存草稿</t-button>
+      <t-button v-if="step < 2 && isCreating && persisted && !pending" theme="default" variant="outline" :disabled="freeze" @click="saveDraft">保存草稿</t-button>
       <t-button v-if="step > (fixedResources ? 1 : 0) && !pending" theme="default" variant="outline" :disabled="freeze" @click="goStep(step - 1)">上一步</t-button>
       <t-button v-if="step < 2" theme="primary" :disabled="freeze" @click="goStep(step + 1)">下一步</t-button>
-      <t-button v-else :theme="pending ? 'primary' : 'default'" :variant="pending ? 'base' : 'outline'"
+      <t-button v-else :theme="pending || detail?.plan_id ? 'primary' : 'default'" :variant="pending || detail?.plan_id ? 'base' : 'outline'"
         :loading="saving" :disabled="preparing" @click="save()">
         {{ pending ? "查询或重试原请求" : "保存" }}
       </t-button>
@@ -815,7 +841,7 @@ onBeforeUnmount(() => {
     </template>
   </ResourceEditorPage>
 
-  <ResourceDetailPage v-else :title="view === 'detail' ? '发布批次详情' : '发布批次配置'" :busy="loading" @back="back">
+  <ResourceDetailPage v-else :title="view === 'detail' ? '发布批次详情' : '发布批次配置'" :back-label="replicationBackLabel" :busy="loading" @back="back">
     <p v-if="loading" role="status">正在读取批次</p>
     <FeedbackAlert v-if="pageError || draftError" theme="error" :message="pageError || draftError" />
     <t-button v-if="pageError || draftError" theme="default" variant="outline" @click="refresh">重新读取</t-button>

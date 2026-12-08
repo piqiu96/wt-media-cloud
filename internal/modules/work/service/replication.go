@@ -13,7 +13,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
-	images "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
 	accountmodel "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/model"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
@@ -172,18 +171,14 @@ func (s ReplicationService) validateDraft(tx *gorm.DB, a identity.PublicUser, in
 	if !found || !known.Enabled || known.Type != identity.CategoryTypeGame {
 		return task, ErrInvalid
 	}
+	if _, err := ReadReplicationCoverTemplate(a, in.ContentPreset.CoverTemplateID, category, in.Platform); err != nil {
+		return task, err
+	}
 	strategy, err := production.GetComposeStrategy(a, in.ComposeStrategyID)
 	if err != nil {
 		return task, errors.Join(ErrInvalid, err)
 	}
 	if strategy.OperatorID == nil || *strategy.OperatorID != int64(a.ID) || strategy.TeamID != int64(*a.TeamID) || int64(strategy.CategoryID) != category || strategy.Status != "enabled" {
-		return task, ErrInvalid
-	}
-	template, err := images.WiredTemplate().GetCoverTemplate(a, in.ContentPreset.CoverTemplateID)
-	if err != nil {
-		return task, errors.Join(ErrInvalid, err)
-	}
-	if !template.Enabled || template.PublishedRevision == 0 || len(template.PlatformCodes) > 0 && !slices.Contains(template.PlatformCodes, in.Platform) || len(template.CategoryIDs) > 0 && !slices.Contains(template.CategoryIDs, strconv.FormatInt(category, 10)) {
 		return task, ErrInvalid
 	}
 	styles, defaultStyle := config.Get().AIPrompt.Publish.Copywriting.ForPlatform(in.Platform)

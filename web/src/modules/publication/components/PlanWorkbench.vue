@@ -6,6 +6,7 @@ import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDateRange from "../../../shared/ui/resource/ResourceDateRange.vue";
+import ResourceDateTime from "../../../shared/ui/resource/ResourceDateTime.vue";
 import ResourceNotice from "../../../shared/ui/resource/ResourceNotice.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import PlanResourceInventory from "./PlanResourceInventory.vue";
@@ -494,8 +495,9 @@ function remove(i) {
                 />
               </td>
               <td><t-select :value="b.platform" :options="platforms.options.value.filter(item=>selectedPlatforms.includes(item.value))" :disabled="fixed || immutable(b)" :aria-label="b.name+'平台'" @change="value=>batchPlatform(b,value)" /></td>
-              <td><input type="date" :value="b.planned_date || ''" :min="form.date_start" :max="form.date_end"
-                :aria-label="b.name + '计划日期'" :disabled="fixed || immutable(b)" @input="b.planned_date = $event.target.value" /></td>
+              <td><ResourceDateTime v-model:value="b.planned_date" date-only
+                :disable-date="{ before: form.date_start || undefined, after: form.date_end || undefined }"
+                :aria-label="b.name + '计划日期'" :disabled="fixed || immutable(b)" /></td>
               <td><t-select v-if="canAssign && !immutable(b)" filterable :value="String(b.operator_id || ownerId)"
                 :options="memberOptions(b)" :disabled="fixed" :aria-label="b.name + '负责人'" @change="value => assign(b, value)" />
                 <span v-else>{{ assigneeName(b) }}</span></td>

@@ -2,6 +2,7 @@ import { createApiClient } from '../../shared/api/http.js';
 import { ACCOUNT_PLATFORMS } from '../../shared/utils/platforms.js';
 import { IdentificationStatus } from '../accounts/status.js';
 import { canRunLocalAgent } from '../../utils.js';
+import { platformCoverProfiles } from '../publication/platformContent.js';
 
 export const replicationPath = '/work-replication';
 export const isReplicationID = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value);
@@ -84,7 +85,10 @@ export function replicationActions(task, actor, item) {
   return keys.map(key => {
     let reason = ownership;
     if (!reason && !isReplicationID(task.revision)) reason = '任务版本不可用，请重新加载详情';
-    if (!reason && key === 'degrade-to-publish' && !task.items?.some(row => row.status === 'composed' && isReplicationID(row.composite_output_id))) reason = '至少需要一条成功成片';
+    if (!reason && key === 'degrade-to-publish') {
+      if (isReplicationID(task.publication_batch_id)) reason = '已有关联发布批次';
+      else if (Array.isArray(task.items) && !task.items.some(row => row.status === 'composed' && isReplicationID(row.composite_output_id))) reason = '至少需要一条成功成片';
+    }
     if (!reason && ['publish', 'edit-batch', 'process-batch'].includes(key) && !isReplicationID(task.publication_batch_id)) reason = '关联发布批次尚未就绪';
     return { key, label: actionLabels[key], reason, disabled: Boolean(reason) };
   });
@@ -104,6 +108,32 @@ export function replicationLinks(task, item = {}) {
       isReplicationID(task.publication_batch_id) ? { from_batch: task.publication_batch_id } : {}),
     work: entity('/work', 'work_id', item.work_id),
   };
+}
+
+function replicationOriginQuery(query) {
+  const origin = Object.fromEntries(['keyword', 'status', 'mode', 'platform', 'page', 'page_size']
+    .filter(key => typeof query[key] === 'string' && query[key]).map(key => [key, query[key]]));
+  if (isReplicationID(query.replication_id)) origin.replication_id = query.replication_id;
+  return origin;
+}
+
+export function replicationPublicationLocation(location, origin, scroll = 0, listScroll = 0) {
+  return { ...location, query: { ...location.query,
+    replication_return: JSON.stringify({ query: replicationOriginQuery(origin), scroll, listScroll }),
+  } };
+}
+
+export function replicationReturn(value) {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const { query, scroll, listScroll } = JSON.parse(value);
+    if (!query || typeof query !== 'object' || Array.isArray(query)) return null;
+    const offset = number => Number.isFinite(number) && number >= 0 ? number : 0;
+    return { path: replicationPath, query: replicationOriginQuery(query),
+      state: { replicationScroll: offset(scroll), replicationListScroll: offset(listScroll) } };
+  } catch {
+    return null;
+  }
 }
 
 export function replicationHttpURL(value) {
@@ -129,6 +159,26 @@ export function eligibleReplicationAccounts(accounts, form, actor, source) {
     seen.add(uid);
     return true;
   });
+}
+
+export function eligibleReplicationCover(template, category, platform) {
+  const { canvas_width: width, canvas_height: height, published_config: document } = template;
+  return ACCOUNT_PLATFORMS.includes(platform) && template.enabled && template.published_revision > 0 &&
+    (!template.platform_codes?.length || template.platform_codes.includes(platform)) &&
+    (!template.category_ids?.length || template.category_ids.includes(category)) &&
+    width > 0 && height > 0 && document?.width === width && document?.height === height &&
+    platformCoverProfiles(platform).some(({ aspect: [ratioWidth, ratioHeight] }) => width * ratioHeight === height * ratioWidth);
+}
+
+export function replicationDraftForm(task, sourceId) {
+  return {
+    name: task?.name ?? '', mode: task?.mode ?? (sourceId ? 'internal' : 'external'),
+    source_work_id: task?.source_work_id ?? sourceId ?? '', source_url: task?.source_url ?? '',
+    reference_title: task?.reference_title ?? '', category_id: task?.category_id ?? '', platform: task?.platform ?? '',
+    compose_strategy_id: task?.compose_strategy_id ?? '', target_count: task?.target_count ?? 1,
+    account_ids: [...(task?.items || [])].sort((a, b) => a.item_order - b.item_order).map(item => item.media_account_id),
+    content_preset: { copywriting_style_id: '', cover_template_id: '', ...task?.content_preset },
+  };
 }
 
 function validReplicationSource(value) {

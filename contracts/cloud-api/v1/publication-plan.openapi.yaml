@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Plan
-  version: 2026.12.08.1
+  version: 2026.12.09.1
   description: Progressive scheduling with independently started batches and team assignments.
 security:
 - sessionCookie: []
@@ -508,8 +508,10 @@ paths:
       operationId: copyPublicationPlan
       description: Authorized projection. Batch buttons use identical original batch
         names/permissions/conditions/APIs and blockers, including plan frozen/position
-        constraints. Copy only ended plan whitelist, requires fresh period/key and
-        resource review; no tasks/results/authorization/occupation inherited.
+        constraints. Copy only ended plans. The draft keeps the original goals and
+        excludes make-up batches added after execution started. The new plan requires
+        a fresh period/key and resource review; no tasks/results/authorization/occupation
+        are inherited.
       responses:
         '200':
           description: CopyResult

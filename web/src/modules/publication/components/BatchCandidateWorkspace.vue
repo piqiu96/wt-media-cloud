@@ -6,6 +6,7 @@ import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
+import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
 import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
@@ -25,6 +26,7 @@ import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import { platformCoverProfiles, publicationTitle } from '../platformContent.js';
 import { contentIssues } from '../eligibility.js';
 import { formatPublicationTime } from '../dateTime.js';
+import { useMediaQuery } from "../../../shared/composables/useMediaQuery.js";
 
 const props = defineProps({ form: Object, catalog: Object, categories: Array, actor: Object, recipes: Object, coverFiles: Object, coverDraftKey: Function, focusKey: String, validationContext: Object, disabled: Boolean, resourcesLocked: Boolean, resourceOnly: Boolean, embedded:Boolean, reviewOnly: Boolean, validationIssues: {type:Array,default:()=>[]} });
 const emit = defineEmits(["work", "changed"]);
@@ -49,6 +51,7 @@ let previewSequence = 0;
 const resourceCategory=ref('');
 const activeResourceCategory=computed({get:()=>props.form.targets.some(t=>t.category_id===resourceCategory.value)?resourceCategory.value:props.form.targets[0]?.category_id,set:value=>{resourceCategory.value=value}});
 const resourceRows=computed(()=>rows.value.filter(row=>row.category_id===activeResourceCategory.value));
+const narrowViewport = useMediaQuery("(max-width: 680px)");
 const resourceColumns = [
  {colKey:'order',title:'序号',width:72},{colKey:'account',title:'发布账号',width:180},{colKey:'video',title:'成片资源',width:280},{colKey:'source',title:'匹配来源',width:110},{colKey:'resourceStatus',title:'资源检查',width:160},{colKey:'op',title:'操作',width:220,fixed:'right'},
 ];
@@ -85,7 +88,9 @@ const columns=computed(()=>[
  {colKey:'video',title:'发布成片',width:200},
  {colKey:'schedule',title:'平台定时发布时间',width:170},
  {colKey:'status',title:'配置状态',width:220},
- {colKey:'op',title:'操作',width:props.reviewOnly?80:160,fixed:'right'},
+ {colKey:'op',title:'操作',width:opColumnWidth(props.reviewOnly || props.resourcesLocked
+   ? ['编辑'] : ['编辑', '调整配对', '上移', '下移', '移除'], { variant: 'text' }),
+   fixed: narrowViewport.value ? undefined : 'right'},
 ]);
 function candidateCover(row, profile) {
   const file = props.coverFiles?.[row.row_key]?.[profile.key];
@@ -381,7 +386,7 @@ async function saveEditor() {
       <t-tabs v-if="resourceOnly" v-model="activeResourceCategory"><t-tab-panel v-for="target in form.targets" :key="target.category_id" :value="target.category_id" :label="categoryName(target.category_id)+'（'+rows.filter(row=>row.category_id===target.category_id).length+'）'"/></t-tabs>
       <div class="table-scroll-wrap resource-data-table">
         <t-table class="wt-resource-table" :data="resourceOnly?resourceRows:filteredRows" :columns="resourceOnly?resourceColumns:columns" row-key="row_key" :selected-row-keys="selection" :reserve-selected-row-on-paginate="true" :pagination="resourceOnly?undefined:{current:page,pageSize,total:filteredRows.length,pageSizeOptions:[10,20,50],showJumper:false}" @page-change="value=>{page=value.current;pageSize=value.pageSize}"
-          :scroll="{ x: resourceOnly ? '1102px' : reviewOnly ? '1110px' : '1242px' }" empty="暂无候选，请先完成资源配对"
+          :scroll="{ x: resourceOnly ? '1102px' : `${columns.reduce((width, column) => width + column.width, 0)}px` }" empty="暂无候选，请先完成资源配对"
           @select-change="keys=>{const visible=new Set(filteredRows.map(row=>row.row_key));selection=[...new Set([...selection.filter(key=>!visible.has(key)),...keys])]}">
           <template #content="{row}">
             <div class="batch-content-identity">
@@ -390,7 +395,7 @@ async function saveEditor() {
                   <button v-if="candidateCover(row, profile)" class="batch-cover-preview" type="button" :aria-label="'预览' + profile.label"
                     @click="preview = {label:profile.label,image:true,url:candidateCover(row, profile)}"><img :src="candidateCover(row, profile)" :alt="profile.label" /></button>
                 </template>
-                <span v-if="!coverProfiles.some(profile=>candidateCover(row, profile))" class="batch-content-cover-placeholder">{{ row.content.cover_file_id && row.content.cover_file_id !== '0' ? '封面暂不可预览' : '未选择发布封面' }}</span>
+                <span v-if="!coverProfiles.some(profile=>candidateCover(row, profile))" class="batch-content-cover-placeholder">{{ row.content.cover_file_id && row.content.cover_file_id !== '0' ? '封面不可预览' : '未选封面' }}</span>
               </div>
               <div>
                 <span class="batch-content-name" :title="publicationTitle(form.platform,row.content)">{{ publicationTitle(form.platform,row.content) || '待填写发布文案' }}</span>
@@ -418,7 +423,11 @@ async function saveEditor() {
           <template #resourceStatus="{row}"><ResourceStatusBadge :label="resourceIssue(row)||'有效'" :tone="resourceIssue(row)?'warning':'success'"/></template>
           <template #account="{ row }"><t-select v-if="resourceOnly" :value="row.media_account_id" :options="accountOptions(row)" :disabled="disabled" :aria-label="'第'+(rows.indexOf(row)+1)+'条发布账号'" @change="changeAccount(row,$event)"/><span v-else class="batch-content-asset" :title="accountName(row)">{{accountName(row)}}</span></template>
           <template #category="{ row }">{{ categoryName(row.category_id) }}</template>
-          <template #status="{row}"><ResourceStatusBadge :tone="rowIssues(row).length?'warning':'success'" :label="rowState(row)"/><small v-if="rowIssues(row).length" class="batch-content-problem">{{rowIssues(row)[0]}}</small><details v-if="rowIssues(row).length>1" class="batch-content-issues"><summary>另 {{rowIssues(row).length-1}} 项</summary><ul><li v-for="message in rowIssues(row).slice(1)" :key="message">{{message}}</li></ul></details>
+          <template #status="{row}"><ResourceStatusBadge :tone="rowIssues(row).length?'warning':'success'" :label="rowState(row)"/><small v-if="rowIssues(row).length" class="batch-content-problem">{{rowIssues(row)[0]}}</small>
+            <t-popup v-if="rowIssues(row).length > 1" trigger="click" placement="bottom">
+              <t-button variant="text" theme="primary" size="small">另 {{ rowIssues(row).length - 1 }} 项</t-button>
+              <template #content><ul class="batch-content-issues"><li v-for="message in rowIssues(row).slice(1)" :key="message">{{ message }}</li></ul></template>
+            </t-popup>
             <div v-for="(message, action) in batchErrors[row.row_key]" :key="action">
               <small class="batch-content-problem">{{ message }}</small>
               <t-button variant="text" size="small" :disabled="disabled" @click="contentActions?.retry(action, row)">{{ action === 'ai' ? '重试文案' : '重试封面' }}</t-button>
@@ -427,12 +436,12 @@ async function saveEditor() {
           <template #op="{ row, rowIndex }"><ResourceRowActions>
             <t-button v-if="!resourceOnly" size="small" variant="text" :disabled="disabled" @click="openEditor(row)">编辑</t-button>
             <template v-if="resourceOnly"><t-button size="small" variant="text" :disabled="disabled" @click="replacingKey=row.row_key">更换成片</t-button><t-button size="small" variant="text" theme="danger" :disabled="disabled" @click="remove(row)">移出</t-button></template>
-            <details v-else-if="!reviewOnly && !resourcesLocked" class="batch-content-more"><summary>更多</summary><div>
-            <t-button v-if="!reviewOnly" size="small" variant="text" :disabled="disabled" @click="openPair(row)">调整配对</t-button>
-            <t-button v-if="!reviewOnly" size="small" variant="text" :disabled="disabled || rows.indexOf(row) === 0" @click="moveEntry(rows, rows.indexOf(row), -1)">上移</t-button>
-            <t-button v-if="!reviewOnly" size="small" variant="text" :disabled="disabled || rows.indexOf(row) === rows.length - 1" @click="moveEntry(rows, rows.indexOf(row), 1)">下移</t-button>
-            <t-button v-if="!reviewOnly" size="small" variant="text" theme="danger" :disabled="disabled" @click="remove(row)">移除</t-button>
-            </div></details>
+            <template v-else-if="!reviewOnly && !resourcesLocked">
+              <t-button size="small" variant="text" :disabled="disabled" @click="openPair(row)">调整配对</t-button>
+              <t-button size="small" variant="text" :disabled="disabled || rows.indexOf(row) === 0" @click="moveEntry(rows, rows.indexOf(row), -1)">上移</t-button>
+              <t-button size="small" variant="text" :disabled="disabled || rows.indexOf(row) === rows.length - 1" @click="moveEntry(rows, rows.indexOf(row), 1)">下移</t-button>
+              <t-button size="small" variant="text" theme="danger" :disabled="disabled" @click="remove(row)">移除</t-button>
+            </template>
           </ResourceRowActions></template>
         </t-table>
       </div>
@@ -480,7 +489,7 @@ async function saveEditor() {
 <style scoped>
 .batch-content-card :deep(.resource-section__header){margin-bottom:20px}.batch-content-card :deep(.table-scroll-wrap){margin-inline:calc(-1 * var(--wt-space-card,24px));width:calc(100% + 2 * var(--wt-space-card,24px));max-width:none;border-inline:0;border-radius:0}.batch-content-card :deep(.resource-filter-bar){border-bottom:0;padding-bottom:20px;margin-bottom:0}.batch-content-card :deep(.resource-section__header h3){font-weight:500}
 .batch-content-identity{display:flex;align-items:center;gap:12px;min-width:0}.batch-content-identity>div{min-width:0}.batch-content-identity>img{width:64px;height:48px;object-fit:contain;border:1px solid var(--wt-border);border-radius:4px}.batch-content-name,.batch-content-problem{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.batch-content-name{font-weight:500}.batch-content-problem,.batch-content-issues{font-size:12px;line-height:20px;color:var(--wt-text-tertiary)}.batch-content-issues summary{cursor:pointer;color:var(--wt-primary)}.batch-content-filters{margin-top:16px}.batch-content-filters :deep(.wt-filter-field--wide){flex:1.6 1 280px;max-width:none}
-.batch-content-more summary{cursor:pointer;list-style:none;color:var(--wt-primary);font-size:13px}.batch-content-more>div{display:flex;flex-direction:column;align-items:flex-start}
+.batch-content-issues { max-width: min(320px, 75vw); padding-inline-start: 16px; margin: 0; }
 .batch-content-asset{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-weight:400;text-align:left}
 .batch-content-cover-placeholder{display:grid;place-items:center;flex:none;width:64px;height:48px;padding:4px;box-sizing:border-box;border:1px dashed var(--wt-border);border-radius:4px;font-size:11px;line-height:14px;text-align:center;color:var(--wt-text-tertiary)}
 @media(max-width:680px){.batch-content-card :deep(.table-scroll-wrap){margin-inline:-16px;width:calc(100% + 32px)}}

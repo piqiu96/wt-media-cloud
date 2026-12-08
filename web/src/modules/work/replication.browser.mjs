@@ -3,10 +3,11 @@ import { createServer as createHttpServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { assertOverlayClosed, auditPageUI } from '../../../scripts/lib/uiAudit.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = 'virtual:replication-browser';
@@ -19,12 +20,13 @@ const source = `
   import '/src/shared/styles/resource-module.css';
   import '/src/shared/styles/resource-surfaces.css';
   import { cloudRoutes } from '/src/apps/cloud/router.ts';
-  const replication = cloudRoutes.find(route => route.path === '/').children.find(route => route.name === 'WorkReplication');
+  const children = cloudRoutes.find(route => route.path === '/').children;
+  const routes = children.filter(route => ['WorkReplication', 'PublishBatches', 'Publish'].includes(route.name));
   const router = createRouter({ history: createWebHistory(), routes: [
-    { ...replication, path: '/' + replication.path },
+    ...routes.map(route => ({ ...route, path: '/' + route.path })),
     { path: '/:pathMatch(.*)*', component: { render: () => h('p', '关联详情') } },
   ] });
-  createApp({ render: () => h('main', { class: 'content-area', style: 'overflow:auto;height:700px' }, [h(RouterView)]) })
+  createApp({ render: () => h('main', { class: 'content-area', style: 'overflow:auto;height:calc(100vh - 16px)' }, [h(RouterView)]) })
     .use(router).use(TDesign).mount('#app');
 `;
 const taskId = '9007199254740993';
@@ -44,9 +46,11 @@ const baseTask = {
   status: 'compose_partial', items: [firstItem, otherItem],
 };
 
-async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, initialTask = baseTask, coverResponse } = {}) {
+let server, browser;
+
+before(async t => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'wt-replication-vite-'));
-  const server = createHttpServer();
+  server = createHttpServer();
   const vite = await createServer({
     root, cacheDir, server: { middlewareMode: true, hmr: { server } },
     plugins: [{
@@ -66,10 +70,14 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
   server.on('request', vite.middlewares);
   t.after(async () => { server.close(); await vite.close(); await rm(cacheDir, { recursive: true, force: true }); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ executablePath: process.env.WT_REPLICATION_CHROMIUM });
+  browser = await chromium.launch({ executablePath: process.env.WT_REPLICATION_CHROMIUM });
   t.after(() => browser.close());
+});
+
+async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, initialTask = baseTask, coverResponse, conflictTask, longList = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  page.setDefaultTimeout(8000);
+  t.after(() => page.context().close());
+  page.setDefaultTimeout(30_000);
   const errors = [], calls = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('https://preview.example.test/**', route => route.fulfill({ status: 200, contentType: 'video/mp4', body: '' }));
@@ -94,22 +102,47 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
       case '/compose-outputs/71/video-url': return ok({ url: 'https://preview.example.test/output.mp4' });
       case '/compose-strategies/11': return ok({ id: 11, name: '攻略策略' });
       case '/compose-strategies': return ok({ total: 1, items: [{ id: 11, category_id: 5, operator_id: 9, team_id: 8, name: '攻略策略', status: 'enabled' }] });
-      case '/cover-template': return ok({ total: 1, items: [{ id: '12', name: '攻略封面', enabled: true, published_revision: 1, platform_codes: ['bilibili'] }] });
-      case '/publication/platform-rules': return ok({ revision: '2', platforms: [{ platform: 'bilibili', name: 'B站', enabled: true }] });
-      case '/publication/copy-styles': return ok({ default_style: 'guide', styles: [{ key: 'guide', label: '攻略风格' }] });
+      case '/cover-template': return ok({ total: 3, items: [
+        { id: '13', name: '旧方形封面', enabled: true, published_revision: 1, canvas_width: 1080, canvas_height: 1080, published_config: { width: 1080, height: 1080 }, platform_codes: ['baidu', 'bilibili'] },
+        { id: '12', name: '攻略封面', enabled: true, published_revision: 1, canvas_width: 1920, canvas_height: 1080, published_config: { width: 1920, height: 1080 }, platform_codes: ['baidu', 'bilibili'] },
+        { id: '14', name: '新版封面', enabled: true, published_revision: 1, canvas_width: 1200, canvas_height: 900, published_config: { width: 1200, height: 900 }, platform_codes: ['bilibili'] },
+      ] });
+      case '/publication/platform-rules': return ok({ revision: '2', platforms: [{ platform: 'bilibili', name: 'B站', enabled: true }, { platform: 'baidu', name: '百家号', enabled: true }, { platform: 'xiaohongshu', name: '小红书', enabled: false }] });
+      case '/publication/copy-styles': return ok({ default_style: 'guide', styles: [{ key: 'guide', label: '攻略风格' }, { key: 'news', label: '资讯风格' }] });
       case `/work/${sourceId}`: return ok({ id: sourceId, title: '来源攻略', category_id: '5', platform: 'bilibili',
         media_account_id: '21', platform_account_uid: 'uid-21', operator_id: '9', publication_id: '56', tags: [{ tag: 'viral' }] });
       case '/publication/56': return ok({ content: { cover_render: { template_id: '12' } } });
+      case '/publication': return ok({ total: 0, items: [] });
+      case '/publication/77': return ok({ id: '77', batch_id: '88', operator_id: '9', media_account_id: '22',
+        category_id: '5', platform: 'bilibili', status: 'published', resources: {}, content: { title: '复刻发布任务' } });
+      case '/publication/77/attempt': return ok([]);
       case '/files': return ok({ id: 64 });
+      case '/publication-batch/88': return ok({ id: '88', revision: '1', name: '关联发布批次', operator_id: '9',
+        platform: 'bilibili', source_type: 'replication', configuration_status: 'ready', execution_status: task.status === 'publishing' ? 'running' : 'not_started',
+        targets: [{ category_id: '5', target_count: 1 }], allowed_actions: task.status === 'publishing' ? [] : ['edit'], config: { candidates: [] },
+        execution_setting: { concurrency_limit: 1, group_interval_seconds: 0, between_group_policy: 'pause_on_exception', exception_task_limit: 3 } });
+      case '/publication-batch/88/record':
+      case '/publication-batch/88/task':
+      case '/publication/account':
+      case '/publication/resource': return ok({ total: 0, items: [] });
       case '/work-replication':
-        if (method === 'GET') return ok({ total: 40, items: [task], page: Number(url.searchParams.get('page')), page_size: 10 });
+        if (method === 'GET') {
+          const { items, ...summary } = task;
+          const rows = longList ? Array.from({ length: 20 }, (_, i) => i === 10 ? summary : { ...summary, id: String(i + 100), status: 'completed' }) : [summary];
+          return ok({ total: 40, items: rows, page: Number(url.searchParams.get('page')), page_size: Number(url.searchParams.get('page_size')) });
+        }
         if (++saveAttempts === 1) return route.abort('failed');
         task = { ...task, ...body, items: body.account_ids.map((id, i) => ({ id: String(i + 31), item_order: i + 1, media_account_id: id, status: 'pending' })), status: 'pending' };
         return ok(task);
       case `/work-replication/${taskId}`:
         if (method === 'PUT') {
-          task = { ...task, ...body, revision: '11' };
-          if (++editAttempts === 1) return route.abort('failed');
+          editAttempts++;
+          if (editAttempts === 1 && conflictTask) {
+            task = conflictTask;
+            return route.fulfill({ status: 409, json: { errcode: 1, message: '任务已更新' } });
+          }
+          task = { ...task, ...body, revision: conflictTask ? '13' : '11' };
+          if (editAttempts === 1) return route.abort('failed');
         }
         return ok(task);
       case `/work-replication/${taskId}/retry-compose`:
@@ -131,7 +164,7 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
       default: return route.fulfill({ status: 404, json: { errcode: 1, message: path } });
     }
   });
-  return { page, calls, errors, setTask: value => { task = value; }, visit: path => page.goto(`http://127.0.0.1:${server.address().port}${path}`) };
+  return { page, calls, errors, setTask: value => { task = value; }, visit: path => page.goto(`http://127.0.0.1:${server.address().port}${path}`, { waitUntil: 'domcontentloaded', timeout: 60_000 }) };
 }
 
 const visible = locator => locator.waitFor({ state: 'visible' });
@@ -226,7 +259,7 @@ test('filtered page, failure preview, and exact retry after readback advances th
   await page.getByRole('button', { name: '关闭成片预览' }).click();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await visible(page.getByText('合成与配内容中', { exact: true }));
-  await page.getByRole('button', { name: '核实请求' }).click();
+  await page.getByRole('button', { name: '核实结果' }).click();
   await visible(page.getByText('任务已提交', { exact: true }));
   const retries = calls.filter(call => call.path.endsWith('/retry-compose'));
   assert.equal(retries.length, 2);
@@ -241,18 +274,25 @@ test('filtered page, failure preview, and exact retry after readback advances th
 
 test('degrade preserves target, publish and linked task destinations, read-only team view', async t => {
   const { page, calls, errors, visit } = await fixture(t);
-  await visit(`/work-replication?replication_id=${taskId}`);
+  await visit('/work-replication?keyword=攻略&page=2');
   await page.getByRole('button', { name: '降量发布', exact: true }).click();
   await page.locator('.resource-feedback-dialog').getByRole('button', { name: '降量发布', exact: true }).click();
   await visible(page.getByText('待确认发布', { exact: true }));
   await visible(page.getByText('目标 2 / 合成 1 / 公开 0', { exact: true }));
   await page.getByRole('link', { name: '编辑', exact: true }).click();
-  assert.equal(new URL(page.url()).search, '?view=edit&id=88');
-  await page.goBack();
+  await visible(page.locator('button[aria-description="返回复刻任务"]'));
+  assert.equal(new URL(page.url()).searchParams.get('view'), 'edit');
+  await page.locator('button[aria-description="返回复刻任务"]').click();
+  await visible(page.getByRole('heading', { name: baseTask.name }));
+  assert.equal(new URL(page.url()).searchParams.get('replication_id'), taskId);
+  assert.equal(new URL(page.url()).searchParams.get('keyword'), '攻略');
+  assert.equal(new URL(page.url()).searchParams.get('page'), '2');
   await page.getByRole('button', { name: '发布', exact: true }).click();
   await page.locator('.resource-feedback-dialog').getByRole('button', { name: '发布', exact: true }).click();
   await visible(page.getByRole('link', { name: '去处理', exact: true }));
-  assert.equal(await page.getByRole('link', { name: '发布任务 77' }).getAttribute('href'), '/publish?from_batch=88&publication_id=77');
+  const taskLink = new URL(await page.getByRole('link', { name: '发布任务 77' }).getAttribute('href'), page.url());
+  assert.equal(taskLink.searchParams.get('from_batch'), '88');
+  assert.equal(taskLink.searchParams.get('publication_id'), '77');
   assert.equal(await page.getByRole('link', { name: '作品 57' }).getAttribute('href'), '/work?work_id=57');
   assert.equal(calls.find(call => call.path.endsWith('/publish')).body.expected_revision, '11');
   assert.deepEqual(errors, []);
@@ -316,5 +356,140 @@ test('failed cover loads recover on a new grant and in-place cover edits refresh
   await page.clock.fastForward(10_100);
   assert.equal((await changed).status(), 200);
   await visible(page.locator('.replication-cover img'));
+  assert.deepEqual(errors, []);
+});
+
+
+test('409 reload replaces the whole draft before saving again and uses a plain number input', async t => {
+  const initialTask = { ...baseTask, status: 'pending', target_count: 1, items: [firstItem] };
+  const latest = { ...initialTask, revision: '12', name: '服务器最新任务', source_url: 'https://www.douyin.com/video/987',
+    reference_title: '服务器参考标题', target_count: 2, items: [{ ...otherItem, item_order: 2 }, { ...firstItem, item_order: 1, media_account_id: '21' }],
+    content_preset: { cover_template_id: '14', copywriting_style_id: 'news' } };
+  const { page, calls, errors, visit } = await fixture(t, { initialTask, conflictTask: latest });
+  await visit(`/work-replication?replication_id=${taskId}`);
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑复刻任务' });
+  await editor.getByLabel('任务名称').fill('过期草稿');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.getByRole('button', { name: '读取最新版本' }).click();
+  await editor.getByLabel('作品链接').waitFor();
+  await page.waitForFunction(() => !document.querySelector('button.t-is-loading'));
+  assert.equal(await editor.getByLabel('作品链接').inputValue(), latest.source_url);
+  assert.equal(await editor.getByLabel('参考标题').inputValue(), latest.reference_title);
+  assert.equal(await editor.getByLabel('目标成片数').inputValue(), String(latest.target_count));
+  assert.equal(await editor.locator('.t-input-number').getAttribute('class').then(value => value.includes('t-input-number--normal')), true);
+  await editor.getByLabel('任务名称').fill('在最新草稿上修改');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await visible(page.getByRole('heading', { name: '在最新草稿上修改' }));
+  const [first, second] = calls.filter(call => call.method === 'PUT').map(call => call.body);
+  assert.equal(first.expected_revision, '10');
+  assert.equal(second.expected_revision, '12');
+  assert.equal(second.name, '在最新草稿上修改');
+  assert.equal(second.source_url, latest.source_url);
+  assert.equal(second.reference_title, latest.reference_title);
+  assert.deepEqual(second.account_ids, ['21', '23']);
+  assert.deepEqual(second.content_preset, latest.content_preset);
+  assert.deepEqual(errors, []);
+});
+
+
+test('Baidu picker excludes an explicitly tagged square template and blocks saving a legacy square draft', async t => {
+  const initialTask = { ...baseTask, platform: 'baidu', status: 'pending', target_count: 1, items: [firstItem],
+    content_preset: { ...preset, cover_template_id: '13' } };
+  const { page, calls, errors, visit } = await fixture(t, { initialTask });
+  await visit(`/work-replication?replication_id=${taskId}`);
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑复刻任务' });
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await visible(editor.getByText('请选择与目标平台封面比例匹配的模板'));
+  assert.equal(calls.some(call => call.method === 'PUT'), false);
+  await editor.getByLabel('封面模板').click();
+  await visible(page.getByText('攻略封面', { exact: true }));
+  assert.equal(await page.getByText('旧方形封面', { exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('publication handoff restores the filtered list and its scroll via the batch return button', async t => {
+  const initialTask = { ...baseTask, status: 'publishing', publication_batch_id: '88', items: [{ ...firstItem, publication_task_id: '77' }] };
+  const { page, calls, errors, visit } = await fixture(t, { initialTask, longList: true });
+  const location = '/work-replication?keyword=攻略&mode=external&status=publishing&page=2&page_size=20';
+  const link = page.getByRole('link', { name: '去处理', exact: true });
+  const scrollTop = () => page.locator('.content-area').evaluate(host => host.scrollTop);
+  await visit(location);
+  await link.scrollIntoViewIfNeeded();
+  const originalScroll = await scrollTop();
+  assert.ok(originalScroll > 0);
+  await link.click();
+  await visible(page.getByRole('heading', { name: '关联发布批次' })).catch(async error => {
+    throw new Error(`${error.message}\n${page.url()}\n${errors.join('\n')}`, { cause: error });
+  });
+  await page.locator('button[aria-description="返回复刻任务"]').click();
+  await visible(link);
+  const returned = new URL(page.url());
+  assert.equal(returned.pathname, '/work-replication');
+  for (const [key, value] of new URL(location, page.url()).searchParams) assert.equal(returned.searchParams.get(key), value);
+  await page.waitForFunction(scroll => document.querySelector('.content-area').scrollTop === scroll, originalScroll);
+  assert.ok(calls.some(call => call.path === '/publication-batch/88'));
+  assert.deepEqual(errors, []);
+});
+
+test('a publication task returns through its real batch page to the same replication detail', async t => {
+  const initialTask = { ...baseTask, status: 'publishing', publication_batch_id: '88', items: [{ ...firstItem, publication_task_id: '77' }] };
+  const { page, errors, visit } = await fixture(t, { initialTask });
+  await visit(`/work-replication?keyword=攻略&page=2&replication_id=${taskId}`);
+  await page.getByRole('link', { name: '发布任务 77' }).click();
+  await visible(page.getByRole('heading', { name: '发布任务详情' }));
+  await page.locator('button[aria-description="返回发布批次"]').click();
+  await visible(page.getByRole('heading', { name: '关联发布批次' })).catch(async error => {
+    throw new Error(`${error.message}\n${page.url()}\n${errors.join('\n')}`, { cause: error });
+  });
+  await page.locator('button[aria-description="返回复刻任务"]').click();
+  await visible(page.getByRole('heading', { name: baseTask.name }));
+  const { pathname, searchParams } = new URL(page.url());
+  assert.equal(pathname, '/work-replication');
+  assert.equal(searchParams.get('replication_id'), taskId);
+  assert.equal(searchParams.get('keyword'), '攻略');
+  assert.equal(searchParams.get('page'), '2');
+  assert.deepEqual(errors, []);
+});
+
+
+test('replication UI audit covers the list, editor, selected detail and upload form', async t => {
+  const { page, setTask, errors, visit } = await fixture(t, { initialTask: baseTask });
+  await visit('/work-replication');
+  await visible(page.getByRole('heading', { name: '复刻任务' }));
+  const platform = page.getByRole('textbox', { name: /目标平台/ });
+  await platform.click();
+  await visible(page.getByText('百家号', { exact: true }));
+  assert.equal(await page.getByText('小红书', { exact: true }).count(), 0);
+  await page.getByRole('heading', { name: '复刻任务' }).click();
+  await page.getByText('百家号', { exact: true }).waitFor({ state: 'hidden' });
+  await auditPageUI(page, { name: 'replication-list' });
+
+  await page.getByRole('button', { name: '新增', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '新增复刻任务' });
+  await visible(editor.getByLabel('目标成片数'));
+  await auditPageUI(page, { name: 'replication-editor' });
+  await assertOverlayClosed(page, { name: 'replication-editor', overlay: editor,
+    close: () => editor.getByRole('button', { name: '取消', exact: true }).click() });
+
+  await page.getByRole('button', { name: '详情', exact: true }).click();
+  await visible(page.getByText('AI 攻略标题', { exact: true }));
+  await auditPageUI(page, { name: 'replication-detail' });
+
+  setTask({ ...baseTask, status: 'material_failed', error_message: '来源已过期' });
+  await visit(`/work-replication?replication_id=${taskId}`);
+  await visible(page.getByRole('button', { name: '上传素材', exact: true }));
+  const detailPrimary = page.locator('.resource-detail-page__actions .t-button--theme-primary.t-button--variant-base');
+  assert.equal(await detailPrimary.count(), 1);
+  await page.getByRole('button', { name: '上传素材', exact: true }).click();
+  const upload = page.getByRole('dialog', { name: '上传素材' });
+  await visible(upload.getByLabel('选择补传视频'));
+  await auditPageUI(page, { name: 'replication-upload' });
+  await upload.getByRole('button', { name: '上传素材', exact: true }).click();
+  await visible(upload.getByText('请选择有效的视频文件', { exact: true }));
+  await assertOverlayClosed(page, { name: 'replication-upload', overlay: upload,
+    close: () => upload.getByRole('button', { name: '取消', exact: true }).click() });
+  assert.equal(await page.getByText('请选择有效的视频文件', { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
 });

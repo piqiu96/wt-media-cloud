@@ -2,10 +2,7 @@ package service
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/google/uuid"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
@@ -13,48 +10,26 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/render"
 	images "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
+	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
 )
 
 func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in ReplicationBatchInput, row *model.BatchCandidate) error {
-	templates := images.WiredTemplate()
-	template, err := templates.GetCoverTemplate(a, in.CoverTemplateID)
+	cover, err := work.ReadReplicationCoverTemplate(a, in.CoverTemplateID, in.CategoryID, in.Platform)
 	if err != nil {
 		return err
-	}
-	if !template.Enabled || template.PublishedRevision == 0 {
-		return images.ErrConflict
-	}
-	if len(template.CategoryIDs) > 0 && !slices.Contains(template.CategoryIDs, strconv.FormatInt(in.CategoryID, 10)) ||
-		len(template.PlatformCodes) > 0 && !slices.Contains(template.PlatformCodes, in.Platform) {
-		return images.ErrNotFound
-	}
-	var doc render.Document
-	if err := json.Unmarshal(template.PublishedConfig, &doc); err != nil || doc.Width != template.CanvasWidth || doc.Height != template.CanvasHeight {
-		return images.ErrInvalid
-	}
-	if err := render.ValidateDraft(doc); err != nil {
-		return err
-	}
-	primary, secondary := "baidu-landscape", "baidu-portrait"
-	if in.Platform == "bilibili" {
-		primary, secondary = "bilibili-feed", "bilibili-space"
-	}
-	primarySpec, _ := files.PublicationCoverSlot(primary)
-	secondarySpec, _ := files.PublicationCoverSlot(secondary)
-	if doc.Width*primarySpec.Height != doc.Height*primarySpec.Width && doc.Width*secondarySpec.Height != doc.Height*secondarySpec.Width {
-		return fmt.Errorf("%w: 模板与所选平台封面规格不匹配", ErrInvalid)
 	}
 	// 独立草稿键防止并发生成覆盖另一请求已引用的封面文件。
 	draftKey, err := uuid.NewRandom()
 	if err != nil {
 		return err
 	}
-	for _, slot := range []string{primary, secondary} {
+	artworkService := images.WiredArtwork()
+	for i, slot := range cover.Slots {
 		spec, _ := files.PublicationCoverSlot(slot)
 		input := images.ArtworkInput{PublicationDraftKey: draftKey.String(), PublicationSlot: slot, CategoryID: in.CategoryID,
-			Platform: in.Platform, TemplateID: template.ID, PublishedRevision: template.PublishedRevision,
+			Platform: in.Platform, TemplateID: cover.ID, PublishedRevision: cover.PublishedRevision,
 			Title: row.CoverTitle, RowKey: row.RowKey, InputRevision: row.InputRevision}
-		if doc.BackgroundMode == "business" {
+		if cover.Document.BackgroundMode == "business" {
 			input.BackgroundOutputID = row.CompositeOutputID
 		}
 		minimumUnits := 0
@@ -62,8 +37,8 @@ func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in Repl
 			minWidth, _ := baiduCoverMinimum(spec.Width, spec.Height)
 			minimumUnits = minWidth / spec.Width
 		}
-		fitted := fitReplicationCover(doc, spec.Width, spec.Height, minimumUnits)
-		artwork, _, err := templates.Artwork.RenderDocument(ctx, a, fitted, row.CoverTitle, 0, false, input)
+		fitted := fitReplicationCover(cover.Document, spec.Width, spec.Height, minimumUnits)
+		artwork, _, err := artworkService.RenderDocument(ctx, a, fitted, row.CoverTitle, 0, false, input)
 		if err != nil {
 			return err
 		}
@@ -71,7 +46,7 @@ func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in Repl
 			Title: artwork.Snapshot.Title, BackgroundImageAssetID: artwork.Snapshot.BackgroundImageAssetID,
 			BackgroundOutputID: artwork.Snapshot.BackgroundOutputID, RenderInputHash: artwork.RenderInputHash}
 		switch {
-		case slot == primary:
+		case i == 0:
 			row.Content.CoverFileID, row.Content.CoverRender = artwork.File.ID, ref
 		case in.Platform == "bilibili":
 			row.Content.SpaceCoverFileID, row.Content.SpaceCoverRender = artwork.File.ID, ref

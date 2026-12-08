@@ -1,8 +1,11 @@
 <script setup>
 import { computed, ref } from "vue";
+import ResourceDateTime from "../../../shared/ui/resource/ResourceDateTime.vue";
+import ResourceForm from "../../../shared/ui/resource/ResourceForm.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
+import FormError from "../../../shared/ui/feedback/FormError.vue";
 import PublicationContentGenerator from "./PublicationContentGenerator.vue";
 import BilibiliContentFields from "./BilibiliContentFields.vue";
 import PublishingCoverEditor from "./PublishingCoverEditor.vue";
@@ -145,10 +148,15 @@ function applyArtwork(profile, result) {
           </div>
         </div>
       </ResourceSection>
-      <label>平台定时发布时间（北京时间）
-        <input v-model="schedule" type="datetime-local" :disabled="disabled" aria-describedby="candidate-schedule-hint" />
-        <small id="candidate-schedule-hint" class="batch-muted">{{ scheduleError || '留空即立即公开' }}</small>
-      </label>
+      <ResourceForm @submit="save">
+        <t-form-item label="平台定时发布时间（北京时间）">
+          <ResourceDateTime v-model:value="schedule" :disabled="disabled" aria-label="平台定时发布时间（北京时间）"
+            :aria-describedby="scheduleError ? 'candidate-schedule-error' : 'candidate-schedule-hint'"
+            :aria-invalid="scheduleError ? true : undefined" @change="scheduleError = ''" />
+          <FormError id="candidate-schedule-error" :message="scheduleError" />
+          <small v-if="!scheduleError" id="candidate-schedule-hint" class="batch-muted">留空即立即公开</small>
+        </t-form-item>
+      </ResourceForm>
       <small v-if="check && check.field !== 'confirmation'" class="batch-muted">{{ check.message }}</small>
     </div>
     <template #footer>

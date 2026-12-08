@@ -1,6 +1,7 @@
 // Exercises the production Cloud UI with isolated synthetic responses.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { auditPageUI } from "./lib/uiAudit.mjs";
 
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173";
 const browser = await chromium.launch({ channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome", headless: true });
@@ -53,6 +54,7 @@ await page.route("**/api/v1/**", async route => {
   switch (resource) {
     case "/api/v1/auth/me": return send(actor);
     case "/api/v1/categories": return send([category,secondCategory]);
+    case "/api/v1/publication/platform-rules": return send({revision:"1",platforms:[{platform:"baidu",name:"百家号",enabled:true}]});
     case "/api/v1/publication/copy-styles": return send({default_style:'concise',styles:[{key:'concise',label:'简洁直述',guide:'用短句写清素材看点。'}]});
     case "/api/v1/publication/account": return send({ items: [account,alternateAccount], total: 2 });
     case "/api/v1/publication/resource": await new Promise(resolve=>setTimeout(resolve,300)); return send({ availability: "available", available_output_count: 2,
@@ -140,7 +142,7 @@ try {
   assert.equal(await input(`${category.name}发布目标`).inputValue(),'2');
   assert.equal(await page.locator('.batch-section').count(),3,'resource preparation retains the prototype three-section frame');
 
-  await button("账号与本批上限").click();
+  await button("单号上限设置").click();
   await button("载入可用资源").click();
   assert.ok(
     Math.abs(
@@ -193,8 +195,8 @@ try {
     ),
     false,
   );
-  assert.ok((await contentTable.locator(".batch-content-issues").count()) > 0);
-  await contentTable.locator(".batch-content-issues summary").first().click();
+  await contentTable.getByRole("button", { name: /^另 \d+ 项$/ }).first().click();
+  await page.locator(".batch-content-issues:visible").first().waitFor();
   await page
     .locator(
       '[aria-label="搜索候选内容"] input,input[aria-label="搜索候选内容"]',
@@ -278,9 +280,11 @@ try {
   await next();
   assert.equal(await input("复查批次名称").inputValue(),"复查一致性名称");
   await input("复查批次名称").fill("浏览器批次");
-  const settings = page.locator(".batch-settings-grid .t-input-number").first();
-  const settingsBox = await settings.boundingBox();
-  assert.ok(Math.abs(settingsBox.width - 240) < 2);
+  const settings = await page.locator(".batch-settings-grid > label").all();
+  const widths = await Promise.all(settings.map(async setting =>
+    (await setting.locator(".t-input-number, .t-input").first().boundingBox()).width));
+  assert.equal(widths.length, 4);
+  assert.ok(Math.max(...widths) - Math.min(...widths) < 2, `Execution settings must be equal width: ${widths}`);
   const reviewContents = page.getByRole("region", { name: "发布内容" });
   assert.equal(await reviewContents.locator(".t-checkbox").count(), 0);
   assert.equal(
@@ -331,6 +335,7 @@ try {
   const originalRowKey = saved.config.candidates[0].row_key;
   assert.equal(recordedCalls.filter(call => call.method === "POST" && call.resource === "/api/v1/publication-batch").length, 1);
   assert.equal(recordedCalls.some(call => call.resource === "/api/v1/publication-batch" && call.params.get("request_key") === savedKey), true);
+  await auditPageUI(page, { name: "publication-batch-saved-detail" });
 
   await page.getByText("操作记录", { exact: true }).click();
   await tableRows().getByText("保存批次", { exact: true }).waitFor();

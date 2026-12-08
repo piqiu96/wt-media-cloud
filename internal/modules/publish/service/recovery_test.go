@@ -127,6 +127,7 @@ func TestManualResolutionAcceptsMinimalInputsAndPreservesOriginalReceipt(t *test
 	for _, test := range []struct {
 		name, platform, existingReceipt, workURL, targetURL, inputReceipt, inputWorkID string
 		conclusion                                                                     model.Status
+		verified                                                                       bool
 		receipt, workID, canonical                                                     string
 		invalid                                                                        bool
 	}{
@@ -134,9 +135,10 @@ func TestManualResolutionAcceptsMinimalInputsAndPreservesOriginalReceipt(t *test
 		{name: "Baidu historical attempt", platform: "baidu", workURL: baiduWork, conclusion: model.StatusPublished, workID: "7000395122085014122", canonical: baiduWork},
 		{name: "Bilibili BV", platform: "bilibili", workURL: "https://www.bilibili.com/video/BV135WM6uE4A/?spm_id_from=1", conclusion: model.StatusPublished, receipt: "117590282275872", workID: "117590282275872", canonical: biliWork},
 		{name: "Bilibili av", platform: "bilibili", workURL: biliWork, conclusion: model.StatusPublished, receipt: "117590282275872", workID: "117590282275872", canonical: biliWork},
-		{name: "Review via link", platform: "baidu", targetURL: baiduReceipt + "&share=1", conclusion: model.StatusReviewing, receipt: "1882371730190912814", canonical: baiduReceipt},
-		{name: "Review via receipt", platform: "baidu", inputReceipt: "1882371730190912814", conclusion: model.StatusReviewing, receipt: "1882371730190912814"},
-		{name: "Failed without note or assertions", platform: "baidu", conclusion: model.StatusFailed},
+		{name: "Review via link", platform: "baidu", targetURL: baiduReceipt + "&share=1", conclusion: model.StatusReviewing, verified: true, receipt: "1882371730190912814", canonical: baiduReceipt},
+		{name: "Review via receipt", platform: "baidu", inputReceipt: "1882371730190912814", conclusion: model.StatusReviewing, verified: true, receipt: "1882371730190912814"},
+		{name: "Failed input delegates evidence lookup", platform: "baidu", conclusion: model.StatusFailed},
+		{name: "Minimal review delegates matching receipt and closure checks", platform: "baidu", inputReceipt: "1882371730190912814", conclusion: model.StatusReviewing, receipt: "1882371730190912814"},
 		{name: "Review requires one input", platform: "baidu", conclusion: model.StatusReviewing, invalid: true},
 		{name: "Reject preview as work", platform: "baidu", workURL: baiduReceipt, conclusion: model.StatusPublished, invalid: true},
 		{name: "Reject duplicate nid", platform: "baidu", workURL: baiduWork + "&nid=sv_1", conclusion: model.StatusPublished, invalid: true},
@@ -153,6 +155,9 @@ func TestManualResolutionAcceptsMinimalInputsAndPreservesOriginalReceipt(t *test
 			in := model.ResultResolution{AttemptID: 2, ExpectedRevision: 3, Conclusion: test.conclusion, WorkURL: test.workURL, TargetURL: test.targetURL, PlatformSubmissionID: test.inputReceipt, PlatformWorkID: test.inputWorkID, Evidence: model.VerificationEvidence{PlatformUID: "original"}}
 			if test.conclusion == model.StatusPublished {
 				in.PublishedAt = &at
+			}
+			if test.verified {
+				in.Evidence = model.VerificationEvidence{PlatformUID: "original", Reason: "核实原稿", Basis: "已在原发布账号后台核实原稿件状态", SceneClosed: true, WorkMatched: true}
 			}
 			_, err := s.Resolve(owner, 1, in)
 			if test.invalid {

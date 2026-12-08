@@ -9,6 +9,7 @@ import ResourceForm from '../../shared/ui/resource/ResourceForm.vue';
 import { canRunLocalAgent } from '../../utils.js';
 import { platformLabel } from '../../shared/utils/platforms.js';
 import TemplateDrawer from './TemplateDrawer.vue';
+import { vField } from './CommentsField.js';
 import {
   buildInteractionInput, createInteractionTaskClient, interactionActionLabels, interactionLimits, interactionPlatforms,
   interactionTaskActions, isAuthorAction, producesComment, targetsExistingComment, workInteractionReason,
@@ -196,8 +197,7 @@ async function save() {
             <t-button theme="primary" variant="text" size="small" aria-label="选用评论模板" :disabled="busy"
               @click="templateStep = draft.items[0].actions[0]">选用评论模板</t-button>
           </span></template>
-          <t-textarea v-model="draft.items[0].actions[0].params.content" :disabled="busy" aria-label="评论正文"
-            :aria-describedby="firstCommentError ? 'interaction-first-comment-error' : undefined" />
+          <t-textarea v-model="draft.items[0].actions[0].params.content" :disabled="busy" v-field="{ label: '评论正文', errorId: firstCommentError ? 'interaction-first-comment-error' : '' }" />
           <FormError id="interaction-first-comment-error" :message="firstCommentError" />
         </t-form-item>
         <t-checkbox v-model="pinFirstComment" :disabled="busy">同时置顶</t-checkbox>
@@ -205,12 +205,12 @@ async function save() {
       <template v-else>
         <div class="interaction-task-basics">
           <t-form-item label="任务名称" required-mark>
-            <t-input v-model="draft.name" :disabled="busy" aria-label="任务名称" :aria-describedby="nameError ? 'interaction-name-error' : undefined" />
+            <t-input v-model="draft.name" :disabled="busy" v-field="{ label: '任务名称', errorId: nameError ? 'interaction-name-error' : '' }" />
             <FormError id="interaction-name-error" :message="nameError" />
           </t-form-item>
           <t-form-item label="明细间隔（秒）" required-mark>
             <t-input-number v-model="draft.interval_seconds" theme="normal" :min="0" :max="interactionLimits.interval" :step="1"
-              :disabled="busy" aria-label="明细间隔（秒）" :aria-describedby="intervalError ? 'interaction-interval-error' : undefined" />
+              :disabled="busy" v-field="{ label: '明细间隔（秒）', errorId: intervalError ? 'interaction-interval-error' : '' }" />
             <FormError id="interaction-interval-error" :message="intervalError" />
           </t-form-item>
         </div>
@@ -222,8 +222,7 @@ async function save() {
           </header>
           <t-form-item label="作品" required-mark>
             <t-select :value="item.work_id" remote filterable clearable :options="optionsFor(item)" :disabled="busy" :loading="workLoading"
-              placeholder="输入作品名称或 ID" :aria-label="`明细 ${itemIndex + 1} 作品`"
-              :aria-describedby="workError ? `interaction-work-${item.key}-error` : undefined"
+              placeholder="输入作品名称或 ID" v-field="{ label: `明细 ${itemIndex + 1} 作品`, errorId: workError ? `interaction-work-${item.key}-error` : '' }"
               @search="searchWorks" @change="selectWork(item, $event)" />
             <FormError v-if="workError" :id="`interaction-work-${item.key}-error`" :message="workError" />
           </t-form-item>
@@ -234,7 +233,7 @@ async function save() {
                 @click="removeStep(item, index)">删除</t-button>
             </header>
             <t-form-item label="动作" required-mark>
-              <t-select :value="step.action" :options="actionsFor(item, step.action)" :disabled="busy" :aria-label="`步骤 ${index + 1} 动作`"
+              <t-select :value="step.action" :options="actionsFor(item, step.action)" :disabled="busy" v-field="{ label: `步骤 ${index + 1} 动作` }"
                 @change="changeAction(item, index, $event)" />
             </t-form-item>
             <t-form-item v-if="producesComment(step.action)" required-mark>
@@ -242,15 +241,15 @@ async function save() {
                 <t-button theme="primary" variant="text" size="small" aria-label="选用评论模板" :disabled="busy"
                   @click="templateStep = step">选用评论模板</t-button>
               </span></template>
-              <t-textarea v-model="step.params.content" :disabled="busy" :aria-label="`步骤 ${index + 1} 评论正文`" />
+              <t-textarea v-model="step.params.content" :disabled="busy" v-field="{ label: `步骤 ${index + 1} 评论正文` }" />
             </t-form-item>
             <template v-if="targetsExistingComment(step.action)">
               <t-form-item v-if="targetOptions(item, index).length > 1" label="目标评论">
                 <t-select :value="step.params.target_from_step || 0" :options="targetOptions(item, index)" :disabled="busy"
-                  :aria-label="`步骤 ${index + 1} 目标评论`" @change="changeTarget(step, $event)" />
+                  v-field="{ label: `步骤 ${index + 1} 目标评论` }" @change="changeTarget(step, $event)" />
               </t-form-item>
               <t-form-item v-if="!step.params.target_from_step" label="平台评论 ID" required-mark>
-                <t-input v-model="step.params.target_comment_id" :disabled="busy" :aria-label="`步骤 ${index + 1} 平台评论 ID`" />
+                <t-input v-model="step.params.target_comment_id" :disabled="busy" v-field="{ label: `步骤 ${index + 1} 平台评论 ID` }" />
               </t-form-item>
             </template>
           </section>
@@ -273,12 +272,12 @@ async function save() {
 
 <style scoped>
 .interaction-task-fields, .interaction-task-item, .interaction-task-step { display: grid; gap: 16px; }
-.interaction-task-basics { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 16px; }
+.interaction-task-basics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .interaction-task-fields :deep(.t-form__item) { margin-bottom: 0; }
 .interaction-task-item { background: var(--wt-bg-card); border: 1px solid var(--wt-border); border-radius: 8px; padding: 16px; }
 .interaction-task-step { background: var(--wt-color-bg-subtle); border-radius: 6px; padding: 12px; }
 .interaction-task-heading, .interaction-task-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.interaction-task-label { display: inline-flex; width: calc(100% - 12px); }
+.interaction-task-label { display: inline-flex; width: calc(100% - 12px); white-space: nowrap; }
 .interaction-task-add-step { justify-self: start; }
 .interaction-task-work { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 560px) {

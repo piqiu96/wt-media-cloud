@@ -31,6 +31,7 @@ func isolated(t *testing.T) *gorm.DB {
 	applyFileMigration(t, db, "20261130_127_publication_window_free_checks.sql")
 	applyFileMigration(t, db, "20261208_128_publication_batch_reservation.sql")
 	applyFileMigration(t, db, "20261208_132_publication_manual_claim.sql")
+	applyFileMigration(t, db, "20261208_137_publication_batch_source.sql")
 	return db
 }
 

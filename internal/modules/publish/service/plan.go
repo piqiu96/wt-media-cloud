@@ -500,17 +500,12 @@ func (s *Service) CopyPlan(a identity.PublicUser, id, revision uint64) (any, err
 	if p.Revision != revision || p.Status != "ended" {
 		return nil, ErrConflict
 	}
-	rows := []model.PlanStructureBatch{}
-	for _, b := range bs {
-		r := planBatchView(a, b)
-		rows = append(rows, model.PlanStructureBatch{PlanBatchSchedule: model.PlanBatchSchedule{Note: r.Note}, RowKey: r.RowKey, Name: b.Name, Platform: b.Platform, GroupOrder: r.GroupOrder, BatchOrder: r.BatchOrder, Targets: b.Targets})
-	}
 	for _, g := range p.Goals {
 		if e = s.checkBatchCategory(a, g.CategoryID); e != nil {
 			return nil, e
 		}
 	}
-	return map[string]any{"name": p.Name, "note": p.Note, "goals": p.Goals, "batches": rows}, nil
+	return map[string]any{"name": p.Name, "note": p.Note, "goals": p.Goals, "batches": copyPlanStructure(p, bs)}, nil
 }
 func (s *Service) ValidatePlan(a identity.PublicUser, in ValidatePlanInput) (PlanValidation, error) {
 	candidate := planModelForValidation(a, in.PlanInput)

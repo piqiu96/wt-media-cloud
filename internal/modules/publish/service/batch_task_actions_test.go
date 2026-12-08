@@ -45,3 +45,14 @@ func TestBatchFailedTaskJSONRetainsExplicitEmptyActions(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedBatchTaskWithUnsafeOriginalAttemptOmitsRetry(t *testing.T) {
+	team := identity.TeamID(7)
+	actor := identity.PublicUser{ID: 9, TeamID: &team, Role: identity.RoleOperator, Status: identity.UserStatusEnabled}
+	attemptID := uint64(15)
+	task := model.Task{OperatorID: 9, Status: model.StatusFailed, CurrentAttemptID: &attemptID, FailedAttemptUnsafe: true}
+	decorateBatchTask(actor, model.Batch{TeamID: 7, OperatorID: 9, ExecutionStatus: model.BatchRunning}, &task)
+	if task.AllowedActions == nil || len(*task.AllowedActions) != 0 {
+		t.Fatalf("unsafe original attempt projected batch actions: %v", task.AllowedActions)
+	}
+}

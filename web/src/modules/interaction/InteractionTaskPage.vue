@@ -48,7 +48,7 @@ const columns = [
   { colKey: 'id', title: '任务 ID', width: 150, ellipsis: true },
   { colKey: 'name', title: '任务名称', ellipsis: true, minWidth: 180 },
   { colKey: 'platform', title: '平台', width: 90 },
-  { colKey: 'status', title: '状态', width: 110 },
+  { colKey: 'status', title: '状态', width: 136 },
   { colKey: 'progress', title: '成功 / 总数', width: 115 },
   { colKey: 'created_at', title: '创建时间', width: 170 },
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '编辑', '执行', '取消'], { variant: 'text' }), fixed: 'right' },
@@ -57,7 +57,7 @@ const itemColumns = [
   { colKey: 'id', title: '明细 ID', width: 135, ellipsis: true },
   { colKey: 'work_id', title: '作品 ID', width: 150 },
   { colKey: 'steps', title: '执行步骤及结果', minWidth: 260 },
-  { colKey: 'status', title: '状态', width: 120 },
+  { colKey: 'status', title: '状态', width: 136 },
   { colKey: 'attempt_count', title: '尝试次数', width: 96 },
   { colKey: 'op', title: '操作', width: opColumnWidth(['重试', '放弃'], { variant: 'text' }), fixed: 'right' },
 ];
@@ -347,8 +347,8 @@ function resultOf(item, step) {
               <t-descriptions-item label="失败明细">{{ detail.failed_count }}</t-descriptions-item>
               <t-descriptions-item label="创建时间">{{ formatTime(detail.created_at) }}</t-descriptions-item>
             </ResourceDescriptions>
-            <FeedbackAlert v-if="detail.status === 'awaiting_human'" theme="warning" message="任务等待人工处理。请由所属运营在原电脑的桌面端核对执行现场。" />
-            <FeedbackAlert v-else-if="detail.status === 'queued'" theme="info" message="等待任务所属运营的桌面端 Agent 领取。" />
+            <FeedbackAlert v-if="detail.status === 'awaiting_human'" theme="warning" message="等待人工处理，请在桌面端原窗口核对" />
+            <FeedbackAlert v-else-if="detail.status === 'queued'" theme="info" message="任务已排队，等待桌面端执行" />
           </ResourceSection>
         </ResourceCard>
         <ResourceCard class="detail-card">

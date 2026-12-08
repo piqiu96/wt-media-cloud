@@ -34,6 +34,11 @@ func applyReplicationCommand(tx *gorm.DB, a identity.PublicUser, v model.Replica
 	if !ok || v.Operation != "" && !(action == "cancel" && v.Status == model.ReplicationMaterialPreparing) {
 		return ErrReplicationConflict
 	}
+	if action == "start" {
+		if _, err := ReadReplicationCoverTemplate(a, v.ContentPreset.CoverTemplateID, v.CategoryID, v.Platform); err != nil {
+			return err
+		}
+	}
 	updates := map[string]any{"status": next, "revision": v.Revision + 1, "updated_at": now, "error_message": ""}
 	switch action {
 	case "start", "retry-material":

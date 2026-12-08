@@ -35,6 +35,16 @@ func TestReviewingManualFourConclusionsRetainOriginalAttemptAndOccupancy(t *test
 				in.Evidence.NoPublishableWork = conclusion == model.StatusFailed
 			}
 			got, e := s.ResolveResult(v, 9, in, time.Now().UTC())
+			if conclusion == model.StatusFailed {
+				if !errors.Is(e, repo.ErrConflict) {
+					t.Fatalf("client assertion overrode an accepted receipt: %v", e)
+				}
+				current, err := s.Get(v.ID)
+				if err != nil || current.Status != v.Status || current.Revision != v.Revision {
+					t.Fatalf("rejected failure changed the accepted task: %s %v", current.Status, err)
+				}
+				return
+			}
 			if e != nil || got.Status != conclusion {
 				t.Fatalf("resolve %+v %v", got, e)
 			}

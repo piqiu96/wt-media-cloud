@@ -128,13 +128,22 @@ export async function prepareBatchCovers({ rows, platform, method, configs, over
 }
 
 export function batchSchedule(rows, start, end, overwrite = false) {
-  const first = Date.parse(publicationScheduleUTC(start));
-  const last = Date.parse(publicationScheduleUTC(end));
-  if (!Number.isFinite(first) || !Number.isFinite(last) || first <= Date.now() || last < first)
-    throw new Error('请选择未来的时间区间，结束时间须不早于开始时间');
+  const parse = (input, field) => {
+    try {
+      const value = Date.parse(publicationScheduleUTC(input));
+      if (Number.isFinite(value)) return value;
+    } catch {
+      // 共享转换严格验证日期，调度表单把错误定位到对应控件。
+    }
+    throw Object.assign(new Error('请选择有效的北京时间'), { field });
+  };
+  const first = parse(start, 'start');
+  if (first <= Date.now()) throw Object.assign(new Error('请选择未来的开始时间'), { field: 'start' });
+  const last = parse(end, 'end');
+  if (last < first) throw Object.assign(new Error('结束时间须不早于开始时间'), { field: 'end' });
   const targets = rows.filter(row => overwrite || !row.scheduled_publish_at);
   const minutes = (last - first) / 60_000;
-  if (minutes < targets.length - 1) throw new Error('请延长时间区间，确保各条发布时间至少相隔一分钟');
+  if (minutes < targets.length - 1) throw Object.assign(new Error('请延长时间区间，确保各条发布时间至少相隔一分钟'), { field: 'end' });
   return targets.map((row, index) => ({
     rowKey: row.row_key,
     time: new Date(first + Math.floor(index * minutes / Math.max(1, targets.length - 1)) * 60_000).toISOString(),

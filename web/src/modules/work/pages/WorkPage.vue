@@ -14,18 +14,21 @@ import { createWorkClient } from "../../../shared/api/work.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
 import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createFilesClient } from "../../../shared/api/files.js";
+import { useMediaQuery } from "../../../shared/composables/useMediaQuery.js";
 import { platformLabel } from "../../../shared/utils/platforms.js";
 import {
   publicationCreatedRangeParams,
   publicationScheduleInput,
   formatPublicationTime as date,
 } from "../../publication/dateTime.js";
+import { usePublicationPlatforms } from "../../publication/usePublicationPlatforms.js";
 import FileThumbnail from "../../../shared/ui/resource/FileThumbnail.vue";
 import ResourcePageHeader from "../../../shared/ui/resource/ResourcePageHeader.vue";
 import ResourceStatGrid from "../../../shared/ui/resource/ResourceStatGrid.vue";
 import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
+import ResourceForm from "../../../shared/ui/resource/ResourceForm.vue";
 import ResourceAdvancedToggle from "../../../shared/ui/resource/ResourceAdvancedToggle.vue";
 import ResourceDateRange from "../../../shared/ui/resource/ResourceDateRange.vue";
 import ResourceEmptyState from "../../../shared/ui/resource/ResourceEmptyState.vue";
@@ -65,12 +68,14 @@ const blank = () => ({
   has_pinned_comment: "",
   sort_by: "published_at",
 });
+const publicationPlatforms = usePublicationPlatforms();
+const wideWorkList = useMediaQuery("(min-width: 1920px)");
 const filters = ref(blank()),
   applied = ref({}),
   advanced = ref(false),
   rows = ref([]),
   page = ref(1),
-  pageSize = ref(20),
+  pageSize = ref(10),
   total = ref(0),
   loading = ref(false),
   error = ref(""),
@@ -139,10 +144,11 @@ const detailMetricColumns = [
   { colKey: "delta_view_6h", title: "6 小时播放增量" },
   metricColumns.at(-1),
 ];
+const listMetricColumns = metricColumns.filter(({ colKey }) => ["view", "like", "delta_view_24h"].includes(colKey));
 const workStatuses = {
   normal: { label: "正常", tone: "success" },
   suspected_abnormal: { label: "疑似异常", tone: "warning" },
-  unavailable: { label: "已下架或不可访问", tone: "danger" },
+  unavailable: { label: "已下架", tone: "danger" },
 };
 const workTags = { viral: "爆款", high_potential: "高潜", watch: "重点关注" };
 const statusOptions = Object.entries(workStatuses).map(([value, { label }]) => ({ value, label }));
@@ -281,10 +287,13 @@ async function refreshSelection() {
   refreshingSelection.value = true;
   error.value = "";
   try {
-    await client.refreshSelectedMetrics(ids);
+    const { queued_work_ids: queued, skipped_work_ids: skipped } = await client.refreshSelectedMetrics(ids);
     if (disposed) return;
     selectedRows.value = selectedRows.value.filter((id) => !ids.includes(String(id)));
-    feedback.toast.info("任务已提交");
+    const message = queued.length === 0
+      ? `未提交刷新，已跳过 ${skipped.length} 条`
+      : skipped.length ? `已提交 ${queued.length} 条，跳过 ${skipped.length} 条` : "任务已提交";
+    feedback.toast.info(message);
     await load();
   } catch (e) {
     if (!disposed) error.value = e.message;
@@ -346,10 +355,10 @@ async function pollMetrics() {
     }
   }
 }
-const columns = [
+const columns = computed(() => [
   { colKey: "row-select", type: "multiple", width: 44,
     checkProps: ({ row }) => ({ disabled: !metricsSupported(row) || refreshingSelection.value }) },
-  { colKey: "id", title: "作品 ID", width: 90 },
+  { colKey: "id", title: "作品 ID", width: 150 },
   { colKey: "title", title: "作品", width: 320 },
   { colKey: "platform", title: "平台", width: 100 },
   { colKey: "work_status", title: "作品状态", width: 140 },
@@ -362,10 +371,10 @@ const columns = [
   {
     colKey: "op",
     title: "操作",
-    width: opColumnWidth(["详情", "发首评/置顶"], { variant: "text" }),
-    fixed: "right",
+    width: opColumnWidth(["详情", "发起复刻", "发首评/置顶"], { variant: "text" }),
+    fixed: wideWorkList.value ? "right" : undefined,
   },
-];
+]);
 function params() {
   const range = publicationCreatedRangeParams(applied.value.published_range);
   return {
@@ -579,11 +588,8 @@ onMounted(() => {
               v-model="filters.platform"
               clearable
               placeholder="全部"
-              :options="[
-                { label: '百度', value: 'baidu' },
-                { label: 'B站', value: 'bilibili' },
-                { label: '小红书', value: 'xiaohongshu' },
-              ]"
+              :options="publicationPlatforms.options.value"
+              :loading="publicationPlatforms.loading.value"
           /></label>
           <label class="wt-filter-field"
             ><span class="wt-filter-field__label">发布账号</span
@@ -656,8 +662,8 @@ onMounted(() => {
             current: page,
             pageSize,
             total,
-            showJumper: true,
-            showPageSize: true,
+            showJumper: false,
+            pageSizeOptions: [10, 20, 50],
           }"
           @page-change="
             (p) => {
@@ -693,7 +699,15 @@ onMounted(() => {
             platformLabel(row.platform)
           }}</template>
           <template #work_status="{ row }"><ResourceStatusBadge v-bind="statusOf(row)" /></template>
-          <template #tags="{ row }">{{ tagsOf(row).join('、') || '—' }}</template>
+          <template #tags="{ row }">
+            <div v-if="tagsOf(row).length" class="work-tags">
+              <t-tag v-for="tag in tagsOf(row).slice(0, 2)" :key="tag" theme="default" variant="light-outline" size="small">{{ tag }}</t-tag>
+              <t-tooltip v-if="tagsOf(row).length > 2" :content="tagsOf(row).slice(2).join('、')">
+                <t-tag theme="default" variant="light-outline" size="small">+{{ tagsOf(row).length - 2 }}</t-tag>
+              </t-tooltip>
+            </div>
+            <span v-else>—</span>
+          </template>
           <template #account="{ row }"
             ><t-button
               variant="text"
@@ -710,7 +724,7 @@ onMounted(() => {
           <template #metrics="{ row }">
             <template v-if="metricsSupported(row)">
               <div class="work-metrics-grid">
-                <span v-for="col in metricColumns" :key="col.colKey"
+                <span v-for="col in listMetricColumns" :key="col.colKey"
                   ><span class="work-metrics-label">{{ col.title }}</span>
                   {{ metricValue(row, col.colKey) }}</span
                 >
@@ -756,10 +770,7 @@ onMounted(() => {
             </ResourceRowActions>
           </template>
           <template #empty
-            ><ResourceEmptyState
-              title="暂无已公开作品"
-              description="指定稿件核实公开后会进入作品列表，审核中稿件请在发布管理中处理。"
-          /></template>
+            ><ResourceEmptyState title="暂无已公开作品" /></template>
         </t-table>
       </ResourceCard>
     </template>
@@ -772,9 +783,9 @@ onMounted(() => {
     >
       <template #footer>
         <t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button>
-        <t-button v-if="canReplicateWork(detail)" @click="replicateWork(detail)">发起复刻</t-button>
+        <t-button v-if="canReplicateWork(detail)" theme="primary" @click="replicateWork(detail)">发起复刻</t-button>
         <span v-if="canOfferFirstComment(detail)" :title="firstCommentReason(detail) || undefined">
-          <t-button :disabled="Boolean(firstCommentReason(detail))" :aria-description="firstCommentReason(detail) || undefined"
+          <t-button theme="default" variant="outline" :disabled="Boolean(firstCommentReason(detail))" :aria-description="firstCommentReason(detail) || undefined"
             @click="openFirstComment(detail)">发首评/置顶</t-button>
         </span>
       </template>
@@ -864,6 +875,10 @@ onMounted(() => {
       </ResourceCard>
       <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
         <ResourceSection title="作品指标">
+          <template #actions>
+            <t-button theme="default" variant="outline" :loading="refreshing.includes(String(detail.id))"
+              @click="refreshMetrics(detail)">刷新指标</t-button>
+          </template>
           <ResourceStatGrid
             :items="
               detailMetricColumns.map((col) => ({
@@ -883,16 +898,6 @@ onMounted(() => {
               metricStatus(detail) || "已更新"
             }}</t-descriptions-item>
           </ResourceDescriptions>
-          <p v-if="detail.platform === 'bilibili'" class="work-metrics-status">
-            B站公开累计数据可能有延迟。
-          </p>
-          <t-button
-            theme="default"
-            variant="outline"
-            :loading="refreshing.includes(String(detail.id))"
-            @click="refreshMetrics(detail)"
-            >刷新指标</t-button
-          >
         </ResourceSection>
       </ResourceCard>
       <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
@@ -912,9 +917,6 @@ onMounted(() => {
                 >任务 {{ detail.publication_id }}</t-button
               ></t-descriptions-item
             >
-            <t-descriptions-item label="原尝试 ID">{{
-              detail.attempt_id
-            }}</t-descriptions-item>
             <t-descriptions-item label="成片 ID">{{
               detail.composite_output_id
             }}</t-descriptions-item>
@@ -924,10 +926,11 @@ onMounted(() => {
     </ResourceDetailPage>
     <ResourceOverlay v-model:visible="tagsVisible" title="编辑标签" :busy="savingTags" form-actions>
       <FeedbackAlert v-if="tagError" theme="error" :message="tagError" />
-      <label class="wt-filter-field">
-        <span class="wt-filter-field__label">表现标签</span>
-        <t-select v-model="tagInput" :options="tagOptions" :disabled="savingTags" multiple aria-label="表现标签" placeholder="选择标签" />
-      </label>
+      <ResourceForm @submit="saveTags">
+        <t-form-item label="表现标签">
+          <t-select v-model="tagInput" :options="tagOptions" :disabled="savingTags" multiple aria-label="表现标签" placeholder="选择标签" />
+        </t-form-item>
+      </ResourceForm>
       <template #footer>
         <t-button theme="default" variant="outline" :disabled="savingTags" @click="tagsVisible = false">取消</t-button>
         <t-button theme="primary" :loading="savingTags" @click="saveTags">保存</t-button>
@@ -948,6 +951,7 @@ onMounted(() => {
   </div>
 </template>
 <style scoped>
+.work-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .work-comments-summary { display: grid; gap: 4px; justify-items: start; }
 .work-page {
   min-width: 0;
@@ -986,14 +990,14 @@ onMounted(() => {
   font-variant-numeric: tabular-nums;
 }
 .work-metrics-label {
-  color: var(--wt-color-text-secondary, #64748b);
+  color: var(--wt-color-text-secondary);
 }
 .work-metrics-status {
   font-size: 12px;
-  color: var(--wt-color-text-secondary, #64748b);
+  color: var(--wt-color-text-secondary);
 }
 .work-field-error {
   font-size: 12px;
-  color: var(--wt-color-error, #d54941);
+  color: var(--wt-color-danger-text);
 }
 </style>

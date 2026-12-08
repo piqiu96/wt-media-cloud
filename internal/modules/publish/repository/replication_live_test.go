@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	filerepo "github.com/wt-media/wt-media-cloud/internal/modules/files/repository"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
 	outputmodel "github.com/wt-media/wt-media-cloud/internal/modules/production/model"
@@ -108,11 +110,16 @@ func TestReplicationBatchLiveReservationRaceAndStart(t *testing.T) {
 				Platforms: []string{"baidu"}, Video: outputmodel.ComposeOutputVideo{Status: "ready"}, FileSizeBytes: 3, SHA256: strings.Repeat("a", 64)}}, nil
 		},
 		File: func(_ context.Context, _ identity.PublicUser, id, _ int64) (filemodel.File, error) {
-			meta := `{"width":160,"height":90,"format":"png"}`
+			slot := "baidu-landscape"
 			if id == 2 {
-				meta = `{"width":300,"height":400,"format":"png"}`
+				slot = "baidu-portrait"
 			}
-			return filemodel.File{ID: id, Type: "image", SizeBytes: 3, SHA256: strings.Repeat("b", 64), MetadataJSON: []byte(meta)}, nil
+			spec, ok := files.PublicationCoverSlot(slot)
+			if !ok {
+				t.Fatalf("missing publication cover slot %q", slot)
+			}
+			meta, err := json.Marshal(filemodel.ImageMetadata{Width: spec.MinWidth, Height: spec.MinHeight, Format: "png"})
+			return filemodel.File{ID: id, Type: "image", SizeBytes: 3, SHA256: strings.Repeat("b", 64), MetadataJSON: meta}, err
 		},
 	}
 	ready, err := svc.ReadReplicationBatch(ctx, a, batchID)
@@ -209,14 +216,22 @@ func TestReplicationBatchLiveReservationRaceAndStart(t *testing.T) {
 	if _, err := svc.StartReplicationBatch(ctx, other, batchID, ready.Revision, "replication-start"); !errors.Is(err, repo.ErrNotFound) {
 		t.Fatalf("foreign operator can start replication: %v", err)
 	}
+	startPreview, err := svc.PreviewBatchExecution(ctx, a, batchID, service.BatchPreviewInput{
+		ExpectedRevision: ready.Revision, RowKeys: []string{row.RowKey},
+	})
+	if err != nil || !startPreview.CanStart {
+		t.Fatalf("original account and covers must pass execution preview: %+v, %v", startPreview, err)
+	}
 	account := svc.Account
 	svc.Account = func(actor identity.PublicUser, key string) (accounts.Account, error) {
 		v, err := account(actor, key)
 		v.PlatformAccountID = "rebound-uid"
 		return v, err
 	}
-	if _, err := svc.StartReplicationBatch(ctx, a, batchID, ready.Revision, "replication-start"); err == nil {
-		t.Fatal("replication was allowed to start with a rebound account")
+	_, err = svc.StartReplicationBatch(ctx, a, batchID, ready.Revision, "replication-start")
+	var conflict *repo.BatchExecutionConflict
+	if !errors.As(err, &conflict) || len(conflict.Issues) != 1 || conflict.Issues[0].RowKey != row.RowKey || conflict.Issues[0].Code != "execution_input_unavailable" {
+		t.Fatalf("rebound account must fail execution input validation for the replication row: %#v", err)
 	}
 	svc.Account = account
 	edited, err := s.GetBatch(batchID)

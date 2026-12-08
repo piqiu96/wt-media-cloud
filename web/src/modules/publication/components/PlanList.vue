@@ -22,7 +22,6 @@ const props = defineProps({
   total: Number,
   loading: Boolean,
   canCreate: Boolean,
-  progressLabel: Function,
 });
 const emit = defineEmits(["open", "query", "reset", "action"]);
 const count = (row) =>
@@ -70,7 +69,6 @@ const columns = [
   { colKey: "id", title: "计划ID", width: 190 },
   { colKey: "identity", title: "计划名称", width: 240 },
   { colKey: "status", title: "计划状态", width: 100 },
-  { colKey: "note", title: "当前进展", width: 230 },
   { colKey: "progress", title: "发布进度", width: 170 },
   { colKey: "batches", title: "批次进度", width: 100 },
   { colKey: "dates", title: "执行周期", width: 130 },
@@ -138,7 +136,7 @@ const columns = [
       :data="rows"
       :loading="loading"
       disable-data-page
-      :scroll="{ x: '1530px' }"
+      :scroll="{ x: '1301px' }"
       :columns="columns"
       table-layout="fixed"
       :hover="true"
@@ -173,17 +171,6 @@ const columns = [
           ends[row.end_reason] || row.end_reason
         }}</small></template
       >
-      <template #note="{ row }"
-        ><button
-          class="plan-list-link plan-list-note"
-          :title="progressLabel(row)"
-          @click="emit('open', 'detail', row.id)"
-        >
-          {{ progressLabel(row) }}</button
-        ><small v-if="row.end_note || row.current_batch_id" class="plan-list-secondary">{{
-          row.end_note || "当前批次 ID：" + row.current_batch_id
-        }}</small></template
-      >
       <template #progress="{ row }"
         ><div class="plan-list-progress">
           <span>{{ row.published_count }} / {{ count(row) }}</span
@@ -206,14 +193,10 @@ const columns = [
       >
       <template #operation="{ row }"
         ><ResourceRowActions
-          ><Button
-            v-for="(key, i) in operations(row)"
-            :key="key"
-            variant="text"
-            :class="{ 'is-primary': i === 0, 'is-danger': key === 'cancel' }"
-            @click="operation(row, key)"
-            >{{ labels[key] }}</Button
-          ></ResourceRowActions
+          ><template v-for="(key, i) in operations(row)" :key="key">
+            <Button variant="text" :class="{ 'is-primary': i === 0, 'is-danger': key === 'cancel' }"
+              @click="operation(row, key)">{{ labels[key] }}</Button>
+          </template></ResourceRowActions
         ></template
       >
       <template #empty
@@ -230,40 +213,12 @@ const columns = [
 </template>
 
 <style scoped>
-.plan-list-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--wt-primary);
-  font: inherit;
-  line-height: 22px;
-  text-align: left;
-  cursor: pointer;
-}
-.plan-list-link:hover {
-  color: var(--wt-primary-hover);
-}
-.plan-list-link:focus-visible {
-  outline: 2px solid var(--wt-primary);
-  outline-offset: 2px;
-}
-.plan-list-name,
-.plan-list-note,
-.plan-list-secondary {
+.plan-list-name {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-.plan-list-note.is-alert {
-  color: var(--wt-color-warning-text);
-}
-.plan-list-note.is-complete {
-  color: var(--wt-color-success-text);
-}
-.plan-list-note.is-neutral {
-  color: var(--wt-text-secondary);
 }
 .plan-list-progress {
   display: flex;

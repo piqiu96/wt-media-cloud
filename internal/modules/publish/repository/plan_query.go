@@ -86,7 +86,7 @@ func planPendingBatchIDs(tx *gorm.DB, id uint64, now time.Time) ([]uint64, error
 		model.Task
 		MatchedPublic bool `gorm:"column:matched_public"`
 	}
-	e := tx.Table("publication_task AS t").Select("t.id,t.batch_id,t.status,t.accepted_at,t.current_attempt_id,t.check_stopped_at,t.latest_manual_verification_json,t.revision,t.work_id,w.id IS NOT NULL AS matched_public").
+	e := tx.Table("publication_task AS t").Select("t.id,t.batch_id,t.status,t.accepted_at,t.scheduled_publish_at,t.current_attempt_id,t.check_stopped_at,t.latest_manual_verification_json,t.revision,t.work_id,w.id IS NOT NULL AS matched_public").
 		Joins("JOIN publication_batch b ON b.id=t.batch_id AND b.plan_id=?", id).
 		Joins("LEFT JOIN work w ON w.id=t.work_id AND w.publication_id=t.id AND w.attempt_id=t.current_attempt_id AND w.platform=t.platform AND w.operator_id=t.operator_id AND w.composite_output_id=t.composite_output_id").
 		Where("t.status IN ?", []model.Status{model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain, model.StatusReviewing, model.StatusScheduled, model.StatusPublished}).Find(&facts).Error

@@ -2,6 +2,7 @@
 import { ref, watch, onBeforeUnmount, computed } from "vue";
 import { createImageClient } from "../../../shared/api/image.js";
 import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredLabel.vue";
+import ResourceChoiceCards from "../../../shared/ui/resource/ResourceChoiceCards.vue";
 import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
@@ -291,38 +292,12 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="publication-cover-controls">
-    <div v-if="!templateOnly" class="quick-cover-methods" role="radiogroup" aria-label="封面来源">
-      <label
-        v-for="choice in [
-          {
-            value: 'image',
-            title: '使用现成封面',
-            note: '默认使用成片封面，可从图片库更换',
-          },
-          {
-            value: 'template',
-            title: '模板合成',
-            note: '选择模板、底图并填写封面文字',
-          },
-        ]"
-        :key="choice.value"
-        class="quick-cover-method"
-        :class="{ selected: config.method === choice.value }"
-      >
-        <input
-          type="radio"
-          :name="`${groupName}-cover-method-${aspect.join('-')}`"
-          :value="choice.value"
-          :checked="config.method === choice.value"
-          :disabled="disabled"
-          @change="update({ method: choice.value })"
-        />
-        <span
-          ><strong>{{ choice.title }}</strong
-          ><small>{{ choice.note }}</small></span
-        >
-      </label>
-    </div>
+    <ResourceChoiceCards v-if="!templateOnly" :model-value="config.method"
+      aria-label="封面来源" :name="`${groupName}-cover-method-${aspect.join('-')}`" :disabled="disabled"
+      :options="[
+        { value: 'image', label: '使用现成封面', description: '默认使用成片封面，可从图片库更换' },
+        { value: 'template', label: '模板合成', description: '选择模板、底图并填写封面文字' },
+      ]" @update:model-value="update({ method: $event })" />
     <template v-if="config.method === 'image'">
       <div v-if="!batchSettings" class="publication-cover-image-actions">
         <t-button
@@ -451,35 +426,6 @@ onBeforeUnmount(() => {
   min-width: 0;
   width: 100%;
 }
-.quick-cover-methods {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.quick-cover-method {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--td-component-border);
-  border-radius: var(--td-radius-default);
-  cursor: pointer;
-}
-.quick-cover-method.selected {
-  border-color: var(--td-brand-color);
-  background: var(--td-brand-color-light);
-}
-.quick-cover-method span {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.quick-cover-method strong {
-  font-weight: 500;
-  font-size: 14px;
-}
-.quick-cover-method small,
 .publication-cover-note {
   color: var(--td-text-color-secondary);
   font-size: 12px;
@@ -501,10 +447,5 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-@media (max-width: 600px) {
-  .quick-cover-methods {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

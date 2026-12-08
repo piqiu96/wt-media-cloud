@@ -147,7 +147,13 @@ func (s ExecutionStore) StartBatch(id uint64, actor int64, in model.BatchStartIn
 		if parent != nil && !model.PlanAcceptsScheduling(*parent) {
 			return BatchConflict(v, ErrParentBlocked)
 		}
-		out, err = s.startBatchTx(tx, v, actor, in, digest, prepared, now)
+		startedAt := now
+		if parent != nil && parent.StartedAt == nil {
+			// A structure edit can finish while the start request waits for the
+			// plan lock. Preserve those rows as part of the original plan.
+			startedAt = s.planNow(now).Truncate(time.Microsecond)
+		}
+		out, err = s.startBatchTx(tx, v, actor, in, digest, prepared, startedAt)
 		if err != nil || parent == nil {
 			return err
 		}

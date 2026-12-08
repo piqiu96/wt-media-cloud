@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createReplicationClient, replicationActions, replicationRequest, isReplicationID,
-  replicationInput, replicationFormErrors, eligibleReplicationAccounts, replicationLinks,
+  replicationInput, replicationFormErrors, eligibleReplicationAccounts, eligibleReplicationCover, replicationLinks,
+  replicationPublicationLocation, replicationReturn,
 } from './replication.js';
 
 const actor = { id: '9', role: 'operator', team_id: 5 };
@@ -67,7 +68,12 @@ describe('replication API and actions', () => {
     expect(keys('material_failed')).toEqual(['retry-material', 'upload-material', 'cancel']);
     expect(keys('composing')).toEqual([]);
     expect(keys('compose_partial', { composed_count: 1 })).toEqual(['degrade-to-publish', 'cancel']);
-    expect(actions('compose_partial')[0].disabled).toBe(true);
+    expect(actions('compose_partial', { composed_count: 1 })[0].disabled).toBe(false);
+    expect(actions('compose_partial', { items: [] })[0].disabled).toBe(true);
+    const items = [{ status: 'prepare_failed', composite_output_id: '8' }, { status: 'composed', composite_output_id: '9' }];
+    expect(actions('compose_partial', { items })[0].disabled).toBe(false);
+    expect(actions('compose_partial', { items: items.slice(0, 1) })[0].disabled).toBe(true);
+    expect(actions('compose_partial', { items, publication_batch_id: '4' })[0].disabled).toBe(true);
     expect(keys('compose_partial', {}, actor, { id: '5', status: 'compose_failed' })).toEqual(['retry-compose']);
     expect(keys('compose_partial', {}, actor, { id: '5', status: 'dropped' })).toEqual([]);
     expect(keys('publish_ready', { publication_batch_id: '4' })).toEqual(['publish', 'edit-batch']);
@@ -75,6 +81,17 @@ describe('replication API and actions', () => {
     expect(keys('completed')).toEqual([]);
     expect(actions('pending', { operator_id: '12' }).every(action => action.disabled)).toBe(true);
     expect(keys('pending', {}, { id: '9', role: 'admin' })).toEqual([]);
+  });
+
+  it('keeps publication return context on the replication route with independent detail and list offsets', () => {
+    const origin = { replication_id: task.id, keyword: '攻略', page: '2', page_size: '20', status: 'publishing' };
+    const { editBatch } = replicationLinks({ publication_batch_id: '4' });
+    const location = replicationPublicationLocation(editBatch, { ...origin, source_work_id: '5', id: '8' }, 170, 280);
+    expect(location.query).toMatchObject({ view: 'edit', id: '4' });
+    expect(replicationReturn(location.query.replication_return)).toEqual({
+      path: '/work-replication', query: origin, state: { replicationScroll: 170, replicationListScroll: 280 },
+    });
+    expect(replicationReturn('https://outside.test')).toBeNull();
   });
 
   it('links to existing batch, task, material and Work destinations', () => {
@@ -103,6 +120,21 @@ describe('replication editor', () => {
     expect(replicationFormErrors(internal, ids)).toEqual({});
     expect(replicationInput(internal)).not.toHaveProperty('source_url');
     expect(replicationInput(internal).source_work_id).toBe(task.id);
+  });
+
+  it('matches the published canvas against each platform’s existing cover slots', () => {
+    const template = (width, height, patch = {}) => ({ enabled: true, published_revision: 1,
+      canvas_width: width, canvas_height: height, published_config: { width, height }, ...patch });
+    const eligible = (width, height, platform, patch) => eligibleReplicationCover(template(width, height, patch), '2', platform);
+    expect(eligible(1080, 1080, 'baidu', { platform_codes: ['baidu'] })).toBe(false);
+    expect(eligible(1920, 1080, 'baidu')).toBe(true);
+    expect(eligible(1080, 1440, 'baidu')).toBe(true);
+    expect(eligible(1200, 900, 'bilibili')).toBe(true);
+    expect(eligible(1920, 1080, 'bilibili')).toBe(true);
+    expect(eligible(1200, 900, 'baidu')).toBe(false);
+    expect(eligible(1920, 1080, 'baidu', { published_config: { width: 1080, height: 1080 } })).toBe(false);
+    expect(eligible(1920, 1080, 'baidu', { platform_codes: ['bilibili'] })).toBe(false);
+    expect(eligible(1920, 1080, 'baidu', { category_ids: ['3'] })).toBe(false);
   });
 
   it('excludes other operators, mismatched platforms/categories and the original same-platform account', () => {

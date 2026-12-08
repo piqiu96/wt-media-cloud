@@ -1,6 +1,7 @@
 // Production Vue routes; synthetic Cloud and native draft boundaries, no platform posting.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { auditPageUI, assertOverlayClosed } from './lib/uiAudit.mjs';
 
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || 'http://127.0.0.1:5173';
 const browser = await chromium.launch({ channel: process.env.WT_MEDIA_BROWSER_CHANNEL || 'chrome', headless: true });
@@ -14,7 +15,7 @@ const form = () => ({name:'步骤异常走查', platform:'baidu', recommendation
     row_key:'row-one', input_revision:'1', field_revisions:{}, order:0, category_id:'12',media_account_id:'81',composite_output_id:'91',content:{description:'原有人工文案'},
   }]},execution_setting:{concurrency_limit:5,group_interval_seconds:0,between_group_policy:'pause_on_exception',exception_task_limit:3}});
 
-async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=false,conflict=false,deletable=false,fixedResources=false}={}) {
+async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=false,conflict=false,deletable=false,fixedResources=false,planned=false,validationFailure=false,stopped=false}={}) {
   const context = await browser.newContext({viewport:{width:1440,height:1000}});
   const page = await context.newPage(); page.setDefaultTimeout(6000);
   const errors=[], calls=[]; let saved, validationGate, deleted=false;
@@ -38,7 +39,13 @@ async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=
     };
     function assertRevision(expected,actual){if(expected!==actual)throw Error('草稿修订冲突');}
   },{draft});
-  const source=()=>({id:'5',revision:'4',...form(),operator_id:'71',team_id:'3',allowed_actions:deleted?['copy']:deletable?['edit','stop']:['edit'],execution_status:deleted?'cancelled':'not_started',configuration_status:'incomplete',source_type:fixedResources?'replication':undefined,readiness:{ready:false,issues:[],shortfalls:[]}});
+  const source=()=>({id:'5',revision:'4',...form(),operator_id:'71',team_id:'3',allowed_actions:deleted?['copy']:deletable?['edit','stop']:stopped?[]:['edit'],execution_status:deleted?'cancelled':stopped?'ended':'not_started',configuration_status:'incomplete',source_type:fixedResources?'replication':undefined,
+    ...(planned && {plan_id:'6', plan_name:'关联计划'}),
+    ...(deleted && {execution:{phase:'cancelled',stop_reason:'计划调整，取消此批次'}}),
+    ...(stopped && {execution:{phase:'ended',first_started_at:'2026-11-25T09:00:00Z',stopped_at:'2026-11-25T10:00:00Z',
+      stop_reason:'计划调整，终止后续派发',target_count:2,created_count:1,published_count:1,creation_shortfall:1,target_shortfall:1,
+      task_counts:{published:1},verification_required_count:0}}),
+    readiness:{ready:false,issues:[],shortfalls:[]}});
   await page.route('**/api/v1/**',async route=>{
     const request=route.request(),url=new URL(request.url()),path=url.pathname,input=request.postDataJSON();
     calls.push({path,method:request.method(),input});
@@ -46,12 +53,16 @@ async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=
     const reject=message=>route.fulfill({status:409,json:{errcode:18001,message,data:null,error:{code:'publication_conflict'}}});
     if(path==='/api/v1/auth/me')return send(actor);
     if(path==='/api/v1/categories')return send([category]);
-    if(path==='/api/v1/publication/account')return send({items:[account],total:1});
+    if(path==='/api/v1/publication/platform-rules')return send({revision:'1',platforms:[{platform:'baidu',name:'百家号',enabled:true}]});
+    if(path==='/api/v1/publication/copy-styles')return send({default_style:'concise',styles:[{key:'concise',label:'简洁直述',guide:'写清素材看点'}]});
+    if(path==='/api/v1/publication/generate')return reject('批量文案服务暂不可用');
+    if(path==='/api/v1/publication/account'||path==='/api/v1/media-accounts')return send({items:[account],total:1});
     if(path==='/api/v1/publication/output')return send({items:[output],total:1});
     if(path==='/api/v1/publication/resource')return inventoryFailure?route.abort('failed'):send({availability:'available',available_output_count:1,eligible_account_count:1,as_of:'2026-11-25T10:00:00Z'});
     if(path==='/api/v1/publication-batch/allocate')return send({config:{candidates:form().config.candidates},shortfalls:[]});
     if(path==='/api/v1/publication-batch/validate'){
       const gate=validationGate; if(gate)await gate;
+      if(validationFailure)return reject('批次检查暂不可用');
       return send({ready:false,issues:[{row_key:'row-one',message:'迟到的校验结果'}],shortfalls:[]});
     }
     if(path==='/api/v1/publication-batch/5/configuration')return conflict?reject('批次已被修改，请重新读取'):send({...source(),...input,revision:'5'});
@@ -61,7 +72,7 @@ async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=
       return send({batch_id:'5',revision:'5',execution:{phase:'cancelled'}});
     }
     if(path==='/api/v1/publication-batch/5')return send(saved||source());
-    if(path.endsWith('/record'))return send({items:[],total:0});
+    if(path.endsWith('/record')||path.endsWith('/task'))return send({items:[],total:0});
     if(path==='/api/v1/publication-batch'&&request.method()==='POST'){
       if(saveFailure)return reject('保存被拒绝，原配置保留');
       saved={...source(),...input};return send(saved);
@@ -93,7 +104,16 @@ try {
     await field(category.name+'发布目标').fill('');await field(category.name+'发布目标').press('Tab');
     await button('下一步').click();await page.getByText('发布目标须为非负整数',{exact:true}).waitFor();
     await field(category.name+'发布目标').fill('2');await field('均摊总条数').fill('3');
+    assert.equal(await button('刷新盘点').count(),0);
+    assert.equal(await button('检查资源冲突').count(),0);
+    const quantity = await page.locator('.batch-goal-field .t-input-number').boundingBox();
+    const distribute = await button('按库存均摊').boundingBox();
+    assert.ok(Math.abs(quantity.y + quantity.height - distribute.y - distribute.height) < 2);
+    assert.ok(distribute.x - quantity.x - quantity.width <= 16);
+    assert.equal(await button('按库存均摊').and(page.locator('.t-button--theme-default.t-button--variant-outline')).count(), 1);
+    assert.equal(await button('单号上限设置').and(page.locator('.t-button--theme-primary.t-button--variant-text')).count(), 1);
     await button('自动配对').click();await page.getByText('已配对 1 条候选',{exact:true}).waitFor();
+    await auditPageUI(page, {name:'publication-batch-wizard-step-1'});
     await s.nextToContent();await s.verifyContent();
     assert.equal(s.calls.some(c=>c.path==='/api/v1/publication-batch'&&c.method==='POST'),false);
     await button('上一步').click();
@@ -104,10 +124,55 @@ try {
     for (const action of ['批量 AI 生成文案', '批量配封面', '批量配置定时', '一键全部确认']) {
       await s.content().getByRole('button', { name: action, exact: true }).waitFor();
     }
+    await auditPageUI(page, {name:'publication-batch-wizard-step-2'});
+    await button('批量配置定时').click();
+    const scheduling = page.getByRole('dialog', { name: '批量配置定时' });
+    await scheduling.waitFor();
+    assert.equal(await scheduling.locator('.resource-date-time input').count(), 2);
+    assert.equal(await scheduling.locator('input[type="datetime-local"]').count(), 0);
+    await auditPageUI(page, {name:'publication-batch-schedule-dialog'});
+    const scheduleInputs = scheduling.locator('.resource-date-time input');
+    await scheduleInputs.nth(0).fill('2000-01-01 12:00');
+    await scheduleInputs.nth(0).press('Enter');
+    await scheduleInputs.nth(1).fill('2099-01-01 12:00');
+    await scheduleInputs.nth(1).press('Enter');
+    await scheduling.getByRole('button', { name: '保存', exact: true }).click();
+    await scheduling.getByText('请选择未来的开始时间', {exact:true}).waitFor();
+    await auditPageUI(page, {name:'publication-batch-schedule-validation'});
+    await assertOverlayClosed(page, {name:'publication-batch-schedule-validation', overlay:scheduling,
+      close:()=>scheduling.getByRole('button', { name: '取消', exact: true }).click()});
+    assert.equal(await page.getByText('请选择未来的开始时间', {exact:true}).count(), 0);
+    await button('批量 AI 生成文案').click();
+    await button('生成文案').click();
+    const runError = s.content().locator('.feedback-alert').filter({hasText:'批量文案服务暂不可用'});
+    await runError.waitFor();
+    assert.equal(await runError.evaluate(node => getComputedStyle(node).marginBottom), '12px');
+    await button('批量配置定时').click();
+    await scheduling.waitFor();
+    assert.equal(await scheduling.locator('.feedback-alert, .form-error').count(), 0);
+    await scheduling.getByRole('button', { name: '取消', exact: true }).click();
+    await runError.waitFor();
+    await s.content().getByRole('button', { name: '编辑', exact: true }).first().click();
+    const editing = page.getByRole('dialog', { name: '编辑发布内容' });
+    await editing.waitFor();
+    assert.equal(await editing.locator('.resource-date-time input').count(), 1);
+    await auditPageUI(page, {name:'publication-batch-candidate-dialog'});
+    await editing.getByRole('button', { name: '取消', exact: true }).click();
     await button('保存草稿').click();await page.getByText('已保存草稿，可在本机继续编辑',{exact:true}).waitFor();
     await page.reload();await s.verifyContent();
     assert.equal(await s.content().getByText('原有人工文案',{exact:true}).count(),1);
-    await button('下一步').click();await field('异常任务上限').fill('3');
+    await button('下一步').click();
+    await field('异常任务上限').fill('3');
+    await field('异常任务上限').press('Tab');
+    await button('检查当前配置').click();
+    await page.getByText('配置待完善', {exact:true}).waitFor();
+    assert.equal(await button('检查当前配置').count(), 0);
+    assert.deepEqual((await page.locator('.resource-detail-page__actions button').allTextContents()).map(text => text.trim()), ['上一步','保存','保存并发布']);
+    assert.equal(await page.locator('.resource-form-actions-scope .resource-detail-page__actions').count(), 1);
+    await auditPageUI(page, {name:'publication-batch-wizard-step-3'});
+    await field('异常任务上限').fill('4');
+    await field('异常任务上限').press('Tab');
+    await button('检查当前配置').waitFor();
     await button('上一步').click();await s.verifyContent();
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -122,7 +187,7 @@ try {
   {
     const f=form();f.config.candidates=[];f.execution_setting.exception_task_limit=null;
     const s=await scene({draft:{form:f,step:0},inventoryFailure:true});await s.page.goto(base+'/publish-batches?view=create');
-    await s.button('按库存均摊').click();await s.page.getByText('资源盘点尚未完整，请重新盘点后再按库存均摊。',{exact:true}).waitFor();
+    await s.button('按库存均摊').click();await s.page.getByText('资源盘点尚未完整，请稍后重试。',{exact:true}).waitFor();
     assert.equal(await s.field(category.name+'发布目标').inputValue(),'2');
     await s.nextToContent();await s.page.getByText('暂无候选，请先完成资源配对',{exact:true}).waitFor();
     await s.button('下一步').click();
@@ -137,6 +202,17 @@ try {
     await s.page.getByRole('heading',{name:f.name,exact:true}).waitFor();
     assert.equal(s.saved().targets[0].target_count,2);assert.equal(s.saved().config.candidates.length,0);
     await s.close();console.log('PASS inventory failure/zero candidates/incomplete save preserves original target and no task side effects');
+  }
+  {
+    const s=await scene({planned:true,validationFailure:true});
+    await s.page.goto(base+'/publish-batches?view=edit&id=5');
+    await s.nextToContent();
+    await s.button('下一步').click();
+    await s.page.getByText('批次检查暂不可用',{exact:true}).waitFor();
+    await s.button('检查当前配置').waitFor();
+    assert.deepEqual((await s.page.locator('.resource-detail-page__actions button').allTextContents()).map(text => text.trim()), ['上一步','保存']);
+    await auditPageUI(s.page, {name:'publication-batch-planned-review'});
+    await s.close();console.log('PASS failed checks can retry and planned batches keep a single save action');
   }
   {
     const s=await scene({draft:{form:form(),step:2},saveFailure:true});await s.page.goto(base+'/publish-batches?view=create');
@@ -184,6 +260,23 @@ try {
     await dialog.getByRole('button',{name:'删除',exact:true}).click();
     await s.page.getByText('批次已删除',{exact:true}).waitFor();
     assert.equal(s.calls.filter(call=>call.method==='DELETE').length,1);
+    await s.page.goto(base+'/publish-batches?view=detail&id=5');
+    const info=s.page.getByRole('region',{name:'批次信息'});
+    await info.getByText('取消原因',{exact:true}).waitFor();
+    await info.getByText('计划调整，取消此批次',{exact:true}).waitFor();
+    assert.equal(await info.getByText('此批次在开始发布前已取消。',{exact:true}).count(),0);
+    assert.equal(await s.page.locator('.feedback-alert').count(),0);
+    await auditPageUI(s.page, {name:'publication-batch-cancelled-detail'});
     await s.close();console.log('PASS deleting a draft uses the revision-guarded DELETE endpoint');
+  }
+  {
+    const s=await scene({stopped:true});
+    await s.page.goto(base+'/publish-batches?view=detail&id=5');
+    const info=s.page.getByRole('region',{name:'批次信息'});
+    await info.getByText('终止原因',{exact:true}).waitFor();
+    await info.getByText('计划调整，终止后续派发',{exact:true}).waitFor();
+    assert.equal(await s.page.locator('.feedback-alert.t-alert--warning').count(),0);
+    await auditPageUI(s.page, {name:'publication-batch-stopped-detail'});
+    await s.close();console.log('PASS started batch shows its stop reason in batch information');
   }
 } finally { await browser.close(); }

@@ -149,7 +149,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 				}
 				return err
 			}
-			if !safeFailedEditAttempt(old, attempt) {
+			if !safeFailedAttempt(old, attempt) {
 				return conflict
 			}
 		default:
@@ -301,8 +301,9 @@ func failedEditCandidate(v model.Task) bool {
 		v.PlatformWorkID == nil && v.WorkID == nil && v.PublishedAt == nil
 }
 
-func safeFailedEditAttempt(v model.Task, a model.Attempt) bool {
-	return a.PublicationID == v.ID && a.ExecutorUserID == v.OperatorID && safeDisposition(a) == model.StatusFailed
+func safeFailedAttempt(v model.Task, a model.Attempt) bool {
+	return a.PublicationID == v.ID && a.ExecutorUserID == v.OperatorID && a.Input.PlatformUID == v.PlatformAccountUID &&
+		!taskHasSubmission(v) && !attemptMayHaveSubmitted(a) && safeDisposition(a) == model.StatusFailed
 }
 
 func (s Store) populateTaskReadState(tasks []model.Task) error {
@@ -315,7 +316,8 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 		if manualClaimStatus(*v) && v.CurrentAttemptID == nil {
 			v.ManualPublishReady = manualClaimTaskReady(*v, now)
 		}
-		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman) {
+		v.FailedAttemptUnsafe = v.Status == model.StatusFailed && v.CurrentAttemptID != nil
+		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman || v.Status == model.StatusScheduled) {
 			id := *v.CurrentAttemptID
 			ids = append(ids, id)
 			byAttempt[id] = v
@@ -325,14 +327,21 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 		return nil
 	}
 	var attempts []model.Attempt
-	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note", "scene_closed_at").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
+	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note", "scene_closed_at", "manual_receipt_json").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
 		return err
 	}
 	for _, attempt := range attempts {
 		v := byAttempt[attempt.ID]
-		safelyFailed := safeFailedEditAttempt(*v, attempt)
-		v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
-		v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
+		if v.Status == model.StatusFailed {
+			safelyFailed := safeFailedAttempt(*v, attempt)
+			v.FailedAttemptUnsafe = !safelyFailed
+			v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
+			v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
+		}
+		if v.Status == model.StatusScheduled && attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID &&
+			attempt.Input.PlatformUID == v.PlatformAccountUID && safeDisposition(attempt) == model.StatusScheduled {
+			v.ScheduledResolveReady = scheduledReceiptMatches(*v, attempt)
+		}
 		if (v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman) &&
 			attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
 			v.ManualAttempt = !attempt.Input.AutomaticallySubmits()

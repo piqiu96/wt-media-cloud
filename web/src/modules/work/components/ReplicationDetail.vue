@@ -14,6 +14,7 @@ import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue';
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
+import ReplicationPublicationLink from './ReplicationPublicationLink.vue';
 import ReplicationProgress from './ReplicationProgress.vue';
 import { replicationActions, replicationHttpURL, replicationItemStatus, replicationLinks, replicationModes } from '../replication.js';
 
@@ -28,6 +29,8 @@ const rows = computed(() => [...(props.task.items || [])].sort((a, b) => a.item_
   .map(item => ({ ...item, links: replicationLinks(props.task, item) })));
 const publicationRows = computed(() => rows.value.filter(item => item.links.publication || item.links.work || item.status === 'publish_ready'));
 const actions = computed(() => replicationActions(props.task, props.actor));
+const primary = computed(() => actions.value.find(action =>
+  ['start', 'publish', 'retry-material', 'degrade-to-publish'].includes(action.key))?.key);
 const preview = ref(null), previewURL = ref(''), previewLoading = ref(false), previewError = ref('');
 let previewSequence = 0;
 const columns = [
@@ -66,8 +69,8 @@ function closePreview() {
 
 <template>
   <ResourceDetailPage :title="task.name" back-label="返回复刻任务列表" :busy="busy" @back="emit('back')">
-    <FeedbackAlert v-if="pending" theme="warning" message="操作结果待确认。核实时会重放本次请求。">
-      <template #operation><t-button size="small" variant="text" :disabled="busy" @click="emit('replay')">核实请求</t-button></template>
+    <FeedbackAlert v-if="pending" theme="warning" message="操作结果待确认">
+      <template #operation><t-button size="small" variant="text" :disabled="busy" @click="emit('replay')">核实结果</t-button></template>
     </FeedbackAlert>
     <ResourceCard class="detail-card">
       <ResourceSection title="任务信息">
@@ -124,7 +127,7 @@ function closePreview() {
               <ResourceStatusBadge v-bind="replicationItemStatus(row)" />
               <span v-if="row.error_message">{{ row.error_message }}</span>
               <span v-for="action in replicationActions(task, actor, row)" :key="action.key" :title="action.reason" >
-                <t-button variant="text" size="small" :disabled="busy || pending || action.disabled" :aria-description="action.reason || undefined" @click="emit('action', action.key, row)">{{ action.label }}</t-button>
+                <t-button theme="primary" variant="text" size="small" :disabled="busy || pending || action.disabled" :aria-description="action.reason || undefined" @click="emit('action', action.key, row)">{{ action.label }}</t-button>
               </span>
             </div>
           </template>
@@ -142,13 +145,13 @@ function closePreview() {
     <ResourceCard class="detail-card">
       <ResourceSection title="发布承接">
         <template v-if="links.batch" #actions>
-          <router-link :to="links.batch" @click="emit('navigate')">发布批次 {{ task.publication_batch_id }}</router-link>
+          <ReplicationPublicationLink :to="links.batch">发布批次 {{ task.publication_batch_id }}</ReplicationPublicationLink>
         </template>
         <div v-if="links.batch" class="replication-publication" role="list" aria-label="发布明细">
           <div v-for="row in publicationRows" :key="row.id" role="listitem">
             <span>{{ accountNames[row.media_account_id] || `账号 ${row.media_account_id}` }}</span>
             <ResourceStatusBadge v-bind="replicationItemStatus(row)" />
-            <router-link v-if="row.links.publication" :to="row.links.publication" @click="emit('navigate')">发布任务 {{ row.publication_task_id }}</router-link>
+            <ReplicationPublicationLink v-if="row.links.publication" :to="row.links.publication">发布任务 {{ row.publication_task_id }}</ReplicationPublicationLink>
             <router-link v-if="row.links.work" :to="row.links.work" @click="emit('navigate')">作品 {{ row.work_id }}</router-link>
           </div>
         </div>
@@ -158,12 +161,10 @@ function closePreview() {
     <template v-if="actions.length" #footer>
       <span v-if="waitingForPublish" class="resource-footer-status" role="status">发布任务已提交</span>
       <span v-for="action in actions" :key="action.key" :title="action.reason">
-        <router-link v-if="!action.disabled && !pending && !busy && ['edit-batch', 'process-batch'].includes(action.key)" custom
-          :to="action.key === 'edit-batch' ? links.editBatch : links.batch" v-slot="{ href, navigate }">
-          <t-button tag="a" theme="default" variant="outline" :href="href" @click="event => { emit('navigate'); navigate(event); }">{{ action.label }}</t-button>
-        </router-link>
-        <t-button v-else :theme="['start', 'publish', 'retry-material'].includes(action.key) ? 'primary' : 'default'"
-          :variant="['start', 'publish', 'retry-material'].includes(action.key) ? 'base' : 'outline'" :aria-description="action.reason || undefined"
+        <ReplicationPublicationLink v-if="!action.disabled && !pending && !busy && ['edit-batch', 'process-batch'].includes(action.key)" variant="outline"
+          :to="action.key === 'edit-batch' ? links.editBatch : links.batch">{{ action.label }}</ReplicationPublicationLink>
+        <t-button v-else :theme="action.key === primary ? 'primary' : 'default'"
+          :variant="action.key === primary ? 'base' : 'outline'" :aria-description="action.reason || undefined"
           :disabled="busy || pending || action.disabled || (waitingForPublish && action.key === 'publish')" @click="emit('action', action.key)">{{ action.label }}</t-button>
       </span>
     </template>

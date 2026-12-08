@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
+import { auditPageUI } from "./lib/uiAudit.mjs";
 const browser = await chromium.launch({
   channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome",
   headless: true,
@@ -26,6 +27,7 @@ let readScopes = [],
   saved,
   failedRead = true,
   running = false,
+  ended = false,
   updated,
   allowCreate = false,
   created;
@@ -64,6 +66,8 @@ const originalRows = [1, 2].map((i) => ({
     targets: [{ category_id: String(i), target_count: 1 }],
   },
 }));
+const endedPlan = { ...original, status: "ended", progress: "ended", end_reason: "achieved",
+  end_note: "原计划已完成", allowed_actions: ["copy"] };
 await page.route("**/api/v1/**", async (route) => {
   const req = route.request(),
     url = new URL(req.url()),
@@ -103,10 +107,16 @@ await page.route("**/api/v1/**", async (route) => {
   }
   if (p === "/api/v1/publication-plan/8") {
     const plan = running ? { ...original, status: "running", progress: "running", started_at: "2026-11-25T10:00:00Z",
-      allowed_actions: ["edit", "append"], goal_results: [{ ...original.goals[1], shortfall: 1 }] } : original;
+      allowed_actions: ["edit", "append"], goal_results: [{ ...original.goals[1], shortfall: 1 }] } : ended ? endedPlan : original;
     if (req.method() === "PUT") updated = req.postDataJSON();
     return send({ plan, batches: originalRows, issues: [] });
   }
+  if (p === "/api/v1/publication-plan/8/copy") return send({
+    name: original.name, goals: original.goals,
+    batches: originalRows.map(({ row_key, group_order, batch_order, batch }) => ({
+      row_key, group_order, batch_order, name: batch.name, platform: batch.platform, targets: batch.targets,
+    })),
+  });
   if (p === "/api/v1/publication-plan/validate") {
     saved = req.postDataJSON();
     return send({ valid: allowCreate, issues: allowCreate ? [] : [{ message: "走查校验未通过" }] });
@@ -116,7 +126,7 @@ await page.route("**/api/v1/**", async (route) => {
     created = req.postDataJSON();
     return send({ plan: original });
   }
-  if (p === "/api/v1/publication-plan") return send({ items: [], total: 0 });
+  if (p === "/api/v1/publication-plan") return send({ items: ended ? [endedPlan] : [], total: ended ? 1 : 0 });
   return send({ items: [], total: 0 });
 });
 const button = (name) => page.getByRole("button", { name, exact: true });
@@ -150,6 +160,7 @@ async function checkedArrangement() {
 try {
   await page.goto(base + "/publish-plans?view=create");
   await page.locator(".plan-editor-section").last().waitFor();
+  await auditPageUI(page, { name: "发布计划-新增" });
   const sections = await page
     .locator(".plan-editor-section")
     .evaluateAll(async (elements) => {
@@ -399,7 +410,9 @@ try {
   await page.goto(base + "/publish-plans?view=edit&id=8&append=1");
   await row(2).getByLabel("补量批次负责人", { exact: true }).click();
   await page.locator(".t-select-option").getByText(teammate.username, { exact: true }).click();
-  await row(2).getByLabel("补量批次计划日期", { exact: true }).fill("2026-11-26");
+  const plannedDate = row(2).getByRole("textbox", { name: "补量批次计划日期", exact: true });
+  await plannedDate.fill("2026-11-26");
+  await plannedDate.press("Enter");
   const submission = page.waitForResponse(response => response.request().method() === "PUT" &&
     new URL(response.url()).pathname === "/api/v1/publication-plan/8");
   await button("保存").click();
@@ -409,10 +422,27 @@ try {
   assert.equal(updated.batches[2].operator_id, teammate.id);
   assert.equal(updated.batches[2].planned_date, "2026-11-26");
   assert.deepEqual(updated.batches[2].targets, [{ category_id: "2", target_count: 1 }]);
+  running = false;
+  ended = true;
+  await page.goto(base + "/publish-plans");
+  await button("复制").waitFor();
+  assert.equal(await page.getByRole("columnheader", { name: "当前进展" }).count(), 0);
+  await auditPageUI(page, { name: "发布计划-列表" });
+  await button("详情").click();
+  await page.getByText("原计划已完成", { exact: true }).waitFor();
+  await auditPageUI(page, { name: "发布计划-详情" });
+  await button("返回").click();
+  await button("复制").click();
+  await row(1).waitFor();
+  assert.equal(await matrix().locator("tbody tr").count(), 2);
+  await auditPageUI(page, { name: "发布计划-复制" });
   assert.deepEqual(errors, []);
   console.log(
     "Plan editor: manual allocation, mixed one-item split, per-cell conservation, four inventory states, fixed rows, configured adjustment guard, makeup batch assignment and schedule PASS",
   );
+} catch (error) {
+  if (errors.length) console.error(errors);
+  throw error;
 } finally {
   await browser.close();
 }

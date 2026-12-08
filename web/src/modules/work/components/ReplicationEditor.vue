@@ -15,7 +15,7 @@ import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue';
 import { usePublicationPlatforms } from '../../publication/usePublicationPlatforms.js';
 import ReplicationField from './ReplicationField.vue';
 import {
-  createReplicationClient, eligibleReplicationAccounts, isReplicationID, replicationFormErrors,
+  createReplicationClient, eligibleReplicationAccounts, eligibleReplicationCover, isReplicationID, replicationDraftForm, replicationFormErrors,
   replicationInput, replicationLinks, replicationRequest, replicationTargetLimit, replicationWriteUncertain,
 } from '../replication.js';
 
@@ -25,22 +25,15 @@ const api = createReplicationClient();
 const compose = createComposeClient(), images = createImageClient(), accounts = createMediaAccountClient();
 const work = createWorkClient(), publications = createPublicationClient(), materials = createMaterialsClient();
 const platforms = usePublicationPlatforms();
-const internal = props.task?.mode === 'internal' || Boolean(props.sourceId);
-const form = ref({
-  name: props.task?.name ?? '', mode: internal ? 'internal' : 'external',
-  source_work_id: props.task?.source_work_id ?? props.sourceId ?? '', source_url: props.task?.source_url ?? '',
-  reference_title: props.task?.reference_title ?? '', category_id: props.task?.category_id ?? '', platform: props.task?.platform ?? '',
-  compose_strategy_id: props.task?.compose_strategy_id ?? '', target_count: props.task?.target_count ?? 1,
-  account_ids: [...(props.task?.items || [])].sort((a, b) => a.item_order - b.item_order).map(item => item.media_account_id),
-  content_preset: { copywriting_style_id: '', cover_template_id: '', ...props.task?.content_preset },
-});
+const form = ref(replicationDraftForm(props.task, props.sourceId));
+const internal = computed(() => form.value.mode === 'internal');
 const currentTask = ref(props.task), source = ref(null), sourceContext = ref({});
 const sourceLoading = ref(false), sourceError = ref(''), sourceReload = ref(0);
 const strategies = ref([]), eligible = ref([]), styles = ref([]), covers = ref([]);
 const defaultStyle = ref(''), catalogsLoading = ref(false), catalogError = ref(''), reload = ref(0);
 const errors = ref({}), saveError = ref(''), busy = ref(false), pending = ref(null), conflict = ref(false);
 watch(busy, value => emit('busy', value), { flush: 'sync' });
-const locked = computed(() => busy.value || Boolean(pending.value));
+const locked = computed(() => busy.value || Boolean(pending.value) || conflict.value);
 const options = rows => rows.map(row => ({ value: String(row.id), label: row.name }));
 const categoryOptions = computed(() => options(props.categories.filter(row => row.enabled && row.type === 'game' && (!props.actor.category_ids || props.actor.category_ids.map(String).includes(String(row.id))))));
 const strategyOptions = computed(() => options(strategies.value));
@@ -60,16 +53,19 @@ async function catalogPage(load) {
   }
 }
 
-watch(sourceReload, async (_, __, onCleanup) => {
-  if (!internal) return;
+watch([internal, () => form.value.source_work_id, sourceReload], async ([fromWork, sourceId], _, onCleanup) => {
+  source.value = null;
+  sourceContext.value = {};
+  sourceError.value = '';
+  sourceLoading.value = false;
+  if (!fromWork) return;
   let active = true;
   onCleanup(() => { active = false; });
   sourceLoading.value = true;
-  sourceError.value = '';
   try {
-    const original = await work.get(form.value.source_work_id);
+    const original = await work.get(sourceId);
     if (!active) return;
-    if (original.id !== form.value.source_work_id || !isReplicationID(original.category_id)) throw new Error('来源作品缺少有效类目');
+    if (original.id !== sourceId || !isReplicationID(original.category_id)) throw new Error('来源作品缺少有效类目');
     if (!props.task && !original.tags?.some(tag => tag.tag === 'viral')) throw new Error('请选择已标记为爆款的来源作品');
     const [publication, output] = await Promise.allSettled([
       isReplicationID(original.publication_id) ? publications.get(original.publication_id) : null,
@@ -113,7 +109,7 @@ watch([() => form.value.category_id, () => form.value.platform, source, reload],
   strategies.value = []; eligible.value = []; styles.value = []; covers.value = [];
   catalogError.value = '';
   catalogsLoading.value = false;
-  if (!category || !platform || (internal && !original)) return;
+  if (!category || !platform || (internal.value && !original)) return;
   catalogsLoading.value = true;
   try {
     const [strategyRows, accountRows, copy, coverRows] = await Promise.all([
@@ -127,7 +123,7 @@ watch([() => form.value.category_id, () => form.value.platform, source, reload],
       String(row.operator_id) === String(props.actor.id) && String(row.team_id) === String(props.actor.team_id));
     styles.value = copy.styles;
     defaultStyle.value = copy.default_style;
-    covers.value = coverRows.filter(row => row.enabled && row.published_revision > 0 && row.platform_codes?.includes(platform));
+    covers.value = coverRows.filter(row => eligibleReplicationCover(row, category, platform));
     eligible.value = eligibleReplicationAccounts(accountRows, form.value, props.actor, original);
   } catch (error) {
     if (active) catalogError.value = error.message || '复刻配置加载失败';
@@ -158,7 +154,7 @@ async function submit() {
     validateOption('platform', form.value.platform, platforms.options.value, '请选择已启用的发布平台');
     validateOption('compose_strategy_id', form.value.compose_strategy_id, strategyOptions.value, '请选择当前类目可用的合成策略');
     validateOption('copywriting_style_id', form.value.content_preset.copywriting_style_id, styleOptions.value, '请选择当前平台可用的文案风格');
-    validateOption('cover_template_id', form.value.content_preset.cover_template_id, coverOptions.value, '请选择当前类目可用的封面模板');
+    validateOption('cover_template_id', form.value.content_preset.cover_template_id, coverOptions.value, '请选择与目标平台封面比例匹配的模板');
     errors.value = errorsFound;
     if (Object.keys(errorsFound).length || catalogsLoading.value || catalogError.value || sourceLoading.value || sourceError.value) return;
     pending.value = replicationRequest(replicationInput(form.value), currentTask.value?.revision);
@@ -168,27 +164,33 @@ async function submit() {
   saveError.value = '';
   try {
     const saved = currentTask.value ? await api.update(currentTask.value.id, body) : await api.create(body);
-    if (!isReplicationID(saved?.id)) throw new Error('响应缺少任务 ID');
+    if (!isReplicationID(saved?.id)) throw new Error('保存结果待确认');
     pending.value = null;
     emit('saved', saved);
   } catch (error) {
     const uncertain = replicationWriteUncertain(error);
     if (!uncertain) pending.value = null;
     conflict.value = Boolean(currentTask.value && error.status === 409);
-    saveError.value = uncertain ? '保存结果待确认。重试会核实本次请求。' : error.message || '保存失败';
+    saveError.value = conflict.value ? '任务已被更新。读取最新版本会替换当前未保存的内容。'
+      : uncertain ? '保存结果待确认' : error.message || '保存失败';
   } finally {
     busy.value = false;
   }
 }
 async function refreshRevision() {
+  if (busy.value || !conflict.value) return;
   busy.value = true;
   try {
     const latest = await api.get(currentTask.value.id);
-    if (latest.status !== 'pending' || latest.operator_id !== String(props.actor.id) || !isReplicationID(latest.revision)) {
+    if (latest.id !== currentTask.value.id || latest.status !== 'pending' || latest.operator_id !== String(props.actor.id) || !isReplicationID(latest.revision)) {
       saveError.value = '任务已更新，当前状态无法保存。请返回详情。';
       return;
     }
+    form.value = replicationDraftForm(latest);
     currentTask.value = latest;
+    errors.value = {};
+    if (internal.value) sourceReload.value++;
+    reload.value++;
     conflict.value = false;
     saveError.value = '';
   } catch (error) {
@@ -200,7 +202,7 @@ async function refreshRevision() {
 async function close() {
   if (busy.value) return;
   if (pending.value && !await feedback.confirmWarning({
-    title: '退出复刻编辑', message: '保存结果待确认。退出后请先在复刻任务列表核对结果。', confirmText: '退出',
+    title: '退出复刻编辑', message: '请先在复刻任务列表核对保存结果。', confirmText: '退出',
   })) return;
   emit('close');
 }
@@ -253,7 +255,7 @@ async function close() {
               <t-select v-model="form.compose_strategy_id" :options="strategyOptions" filterable :loading="catalogsLoading" :disabled="locked || !form.category_id || !form.platform" @change="clearError('compose_strategy_id')" />
             </ReplicationField>
             <ReplicationField field="target_count" label="目标成片数" required :error="errors.target_count">
-              <t-input-number v-model="form.target_count" :min="1" :max="replicationTargetLimit" :disabled="locked" @change="clearError('target_count')" />
+              <t-input-number v-model="form.target_count" theme="normal" :min="1" :max="replicationTargetLimit" :disabled="locked" @change="clearError('target_count')" />
             </ReplicationField>
             <ReplicationField field="account_ids" label="发布账号" required class="resource-form-full" :error="errors.account_ids">
               <t-select v-model="form.account_ids" multiple filterable :options="accountOptions" :loading="catalogsLoading" :disabled="locked || !form.category_id || !form.platform" @change="clearError('account_ids')" />

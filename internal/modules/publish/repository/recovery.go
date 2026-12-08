@@ -2,9 +2,10 @@ package repository
 
 import (
 	"encoding/json"
+	"time"
+
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"gorm.io/gorm"
-	"time"
 )
 
 // Disposition refers to this original attempt, independent of the task's next
@@ -13,10 +14,24 @@ func safeDisposition(a model.Attempt) model.Status {
 	return attemptDisposition(a, true)
 }
 
+func attemptMayHaveSubmitted(a model.Attempt) bool {
+	return a.SubmitStartedAt != nil || a.ManualReceipt != nil ||
+		a.ResultStatus != nil && (a.ResultStatus.AwaitingPublicVerification() || *a.ResultStatus == model.StatusPublished)
+}
+
+func taskHasSubmission(v model.Task) bool {
+	return v.AcceptedAt != nil || v.PlatformSubmissionID != nil && *v.PlatformSubmissionID != "" ||
+		v.PlatformWorkID != nil || v.WorkID != nil || v.PublishedAt != nil
+}
+
 func attemptDisposition(a model.Attempt, requireClosed bool) model.Status {
 	if a.ResolvedAt != nil && a.ResolutionNote != nil {
 		var v model.ResultResolution
-		if json.Unmarshal([]byte(*a.ResolutionNote), &v) == nil && v.ValidManualFor(a.Input.PublicationPlatform()) && v.AttemptID == a.ID && (v.Conclusion == model.StatusFailed || v.Conclusion == model.StatusReviewing || v.Conclusion == model.StatusPublished) && v.Evidence.PlatformUID == a.Input.PlatformUID {
+		// 旧核实记录也不能覆盖原尝试已领取的提交许可或已受理结果。
+		if json.Unmarshal([]byte(*a.ResolutionNote), &v) == nil && v.ValidManualFor(a.Input.PublicationPlatform()) &&
+			v.AttemptID == a.ID && v.Evidence.PlatformUID == a.Input.PlatformUID && v.Conclusion != model.StatusUncertain &&
+			(v.HasVerificationEvidence() || a.SceneClosedAt != nil && (v.Conclusion == model.StatusPublished || v.Conclusion == model.StatusReviewing)) &&
+			(v.Conclusion != model.StatusFailed || !attemptMayHaveSubmitted(a)) {
 			return v.Conclusion
 		}
 	}
@@ -86,35 +101,77 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 		if actor != v.OperatorID && (!v.Status.AwaitingPublicVerification() || in.Conclusion != model.StatusPublished) {
 			return ErrNotFound
 		}
+		scheduledFailure := v.Status == model.StatusScheduled && in.Conclusion == model.StatusFailed
 		if v.Status == model.StatusScheduled && in.Conclusion != model.StatusPublished {
-			return ErrConflict
+			start := v.PublicCheckStart()
+			if !scheduledFailure || v.AcceptedAt == nil || start == nil || now.Before(start.Add(model.PublicCheckLifetime)) {
+				return ErrConflict
+			}
 		}
 		original := a
 		original.ResolvedAt = nil
 		original.ResolutionNote = nil
-		originalReviewing := safeDisposition(original) == model.StatusReviewing ||
-			!a.Input.AutomaticallySubmits() && a.SceneClosedAt != nil && safeDisposition(a) == model.StatusReviewing
+		disposition := safeDisposition(a)
+		manual := !a.Input.AutomaticallySubmits()
+		manualClosed := manual && a.SceneClosedAt != nil
+		originalReviewing := safeDisposition(original) == model.StatusReviewing || manualClosed && disposition == model.StatusReviewing
 		manualUnknown := v.LatestManualVerification != nil && v.LatestManualVerification.AttemptID == a.ID && v.LatestManualVerification.Conclusion == model.StatusUncertain
-		if a.PublicationID != v.ID || a.ExecutorUserID != v.OperatorID || in.Evidence.PlatformUID != a.Input.PlatformUID || a.Input.PlatformUID != v.PlatformAccountUID || (v.Status == model.StatusUncertain && !originalReviewing && !manualUnknown && (a.ResolvedAt != nil || a.Status != model.AttemptStatusInterrupted)) || (v.Status.AwaitingPublicVerification() && safeDisposition(a) != v.Status) {
+		if a.PublicationID != v.ID || a.ExecutorUserID != v.OperatorID || in.Evidence.PlatformUID != a.Input.PlatformUID || a.Input.PlatformUID != v.PlatformAccountUID || (v.Status == model.StatusUncertain && !originalReviewing && !manualUnknown && (a.ResolvedAt != nil || a.Status != model.AttemptStatusInterrupted)) || (v.Status.AwaitingPublicVerification() && disposition != v.Status) {
 			return ErrConflict
 		}
-		if !a.Input.AutomaticallySubmits() && in.Conclusion != model.StatusUncertain && a.SceneClosedAt == nil {
+		if manual && in.Conclusion != model.StatusUncertain && !manualClosed {
 			return ErrConflict
 		}
-		if !in.ValidManualFor(v.Platform) || in.Conclusion == model.StatusPublished && a.Input.PublicationPlatform() == "bilibili" && (a.Input.Content.Bilibili == nil || a.Input.Content.Bilibili.Visibility != "public") {
+		hasEvidence := in.HasVerificationEvidence()
+		publicSupplement := in.Conclusion == model.StatusPublished && !hasEvidence
+		reviewSupplement := in.Conclusion == model.StatusReviewing && !hasEvidence
+		firstReviewReceipt := reviewSupplement && v.Status == model.StatusUncertain && !taskHasSubmission(v) &&
+			a.Status == model.AttemptStatusInterrupted && a.ResultStatus != nil && *a.ResultStatus == model.StatusUncertain &&
+			a.ResultHash != nil && a.ResolvedAt == nil && a.SceneClosedAt != nil
+		if reviewSupplement {
+			if firstReviewReceipt {
+				input, err := s.readInput(tx, v)
+				if err != nil {
+					return err
+				}
+				if !sameCheckInput(input, a) {
+					return ErrInputChanged
+				}
+			} else if disposition != model.StatusReviewing || v.PlatformSubmissionID == nil || *v.PlatformSubmissionID != in.PlatformSubmissionID {
+				return ErrConflict
+			}
+		}
+		if publicSupplement && !disposition.AwaitingPublicVerification() && !manualClosed {
+			return ErrConflict
+		}
+		if in.Conclusion == model.StatusPublished && a.Input.PublicationPlatform() == "bilibili" && (a.Input.Content.Bilibili == nil || a.Input.Content.Bilibili.Visibility != "public") {
 			return ErrConflict
 		}
 		if v.PlatformSubmissionID != nil && *v.PlatformSubmissionID != "" && (in.Conclusion == model.StatusReviewing || in.Conclusion == model.StatusPublished) && *v.PlatformSubmissionID != in.PlatformSubmissionID {
 			return ErrConflict
 		}
-		// 结论保存后，旧客户端仍从核实记录读取结论对应的字段。
-		if in.Conclusion != model.StatusUncertain {
-			in.Evidence.SceneClosed = true
-			in.Evidence.NoPublishableWork = in.Conclusion == model.StatusFailed
-			in.Evidence.WorkMatched = in.Conclusion == model.StatusReviewing || in.Conclusion == model.StatusPublished
-			in.Evidence.PubliclyAccessible = in.Conclusion == model.StatusPublished
+		auditInfo := map[string]any{"revision": v.Revision + 1}
+		if scheduledFailure {
+			evidence, observationID, err := scheduledRejectionEvidence(tx, v, a)
+			if err != nil {
+				return err
+			}
+			auditInfo["observation_id"] = observationID
+			if in.Evidence.Basis != "" {
+				auditInfo["operator_note"] = in.Evidence.Basis
+			}
+			evidence.SceneClosed = true // 原尝试已通过上面的安全结案校验。
+			in.Evidence = evidence
+		} else if in.Conclusion == model.StatusFailed &&
+			(!hasEvidence || v.Status.AwaitingPublicVerification() || taskHasSubmission(v) || attemptMayHaveSubmitted(a)) {
+			return ErrConflict
 		}
+		auditInfo["verification"] = in
 		changes := map[string]any{"resolution_note": mustJSON(in)}
+		// 覆盖人工审核记录前保留已确认的现场结束事实，供原尝试回读。
+		if publicSupplement && a.SceneClosedAt == nil {
+			changes["scene_closed_at"] = now
+		}
 		latest := model.LatestManualVerification{VerifiedAt: now, Conclusion: in.Conclusion, AttemptID: a.ID, TaskRevision: v.Revision + 1}
 		updates := map[string]any{"updated_at": now, "latest_manual_verification_json": mustJSON(latest), "status": in.Conclusion, "manual_check_requested_at": nil, "check_retry_available": false}
 		if in.Conclusion == model.StatusUncertain || in.Conclusion == model.StatusFailed {
@@ -144,7 +201,7 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 				updates["accepted_at"] = now
 			}
 		}
-		if !a.Input.AutomaticallySubmits() && v.Status == model.StatusUncertain && in.Conclusion == model.StatusReviewing {
+		if firstReviewReceipt || manual && v.Status == model.StatusUncertain && in.Conclusion == model.StatusReviewing {
 			updates["next_check_at"] = now
 			updates["check_stopped_at"] = nil
 		}
@@ -174,15 +231,19 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 				return e
 			}
 		}
-		if e := updateAttempt(tx, a, changes); e != nil {
-			return e
-		}
-		if in.Conclusion != model.StatusUncertain {
-			if e := releasePublishUse(tx, a.ID, now); e != nil {
+		// 任务和审计可记录新的人工观察，原回执或现场证据仍供原尝试和平台核验回读。
+		keepAttemptResolution := reviewSupplement && !firstReviewReceipt || in.Conclusion == model.StatusUncertain && a.ResolvedAt != nil
+		if !keepAttemptResolution {
+			if e := updateAttempt(tx, a, changes); e != nil {
 				return e
 			}
+			if in.Conclusion != model.StatusUncertain {
+				if e := releasePublishUse(tx, a.ID, now); e != nil {
+					return e
+				}
+			}
 		}
-		if e := auditDetails(tx, actor, v.ID, "publication.resolve", map[string]any{"revision": v.Revision + 1, "verification": in}); e != nil {
+		if e := auditDetails(tx, actor, v.ID, "publication.resolve", auditInfo); e != nil {
 			return e
 		}
 		if e = advanceBatch(tx, parent, now); e != nil {
@@ -222,7 +283,7 @@ func (s ExecutionStore) Retry(candidate model.Task, revision uint64, actor int64
 		if e := tx.First(&a, *v.CurrentAttemptID).Error; e != nil {
 			return e
 		}
-		if a.PublicationID != v.ID || a.ExecutorUserID != v.OperatorID || safeDisposition(a) != model.StatusFailed {
+		if !safeFailedAttempt(v, a) {
 			return ErrConflict
 		}
 		// Keep the original immutable result and occupancy. Only the next claim

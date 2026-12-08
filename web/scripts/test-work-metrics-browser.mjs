@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { auditPageUI } from "./lib/uiAudit.mjs";
 
 const base = new URL(process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173");
 assert(["127.0.0.1", "localhost"].includes(base.hostname), "Use an isolated local Vue server");
@@ -35,6 +36,11 @@ try {
       id: "9", role: "operator", team_id: "7", status: "enabled", username: "operator", category_ids: ["1"],
     });
     if (path === "/api/v1/categories") return send([{ id: "1", name: "游戏", enabled: true }]);
+    if (path === "/api/v1/publication/platform-rules") return send({ revision: "1", platforms: [
+      { platform: "baidu", name: "百家号", enabled: true },
+      { platform: "bilibili", name: "B站", enabled: true },
+      { platform: "xiaohongshu", name: "小红书", enabled: false },
+    ] });
     if (path === "/api/v1/work") {
       reads.push(Object.fromEntries(url.searchParams));
       return send({ items: [work], total: 1 });
@@ -49,11 +55,13 @@ try {
     }
     if (path === `/api/v1/work/${workId}/metric-snapshots`) return send({ items: [
       { collected_at: published, delta_view_1h: 0, delta_view_6h: 0, delta_view_24h: 0 },
-      { collected_at: "2026-12-08T00:30:00Z", delta_view_1h: 12, delta_view_6h: 12, delta_view_24h: 12 },
+      { collected_at: "2026-12-08T00:30:00Z", delta_view_1h: 12, delta_view_6h: 24, delta_view_24h: 48 },
     ] });
     if (path === "/api/v1/work/metrics/refresh" && request.method() === "POST") {
       refreshes.push(request.postDataJSON());
-      return send({ queued_work_ids: [workId], skipped_work_ids: [] });
+      return send(refreshes.length === 1
+        ? { queued_work_ids: [], skipped_work_ids: [workId] }
+        : { queued_work_ids: [workId], skipped_work_ids: [] });
     }
     return send({ items: [], total: 0 });
   });
@@ -62,6 +70,14 @@ try {
   await row.getByText("疑似异常", { exact: true }).waitFor();
   await row.getByText("重点关注", { exact: true }).waitFor();
   assert.equal(await row.getByRole("button", { name: "刷新指标" }).count(), 0);
+  assert.equal(reads.at(-1).page_size, "10");
+  const platform = page.locator("label.wt-filter-field").filter({ hasText: "平台", visible: true }).first();
+  await platform.locator(".t-select").click();
+  await page.locator(".t-select-option").getByText("百家号", { exact: true }).waitFor();
+  assert.equal(await page.locator(".t-select-option").getByText("小红书", { exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
+  await page.locator(".t-select-option").getByText("百家号", { exact: true }).waitFor({ state: "hidden" });
+  await auditPageUI(page, { name: "作品列表" });
   const select = async (label, value) => {
     await page.locator("label.wt-filter-field").filter({ hasText: label, visible: true }).locator(".t-select").click();
     await page.locator(".t-select-option").filter({ hasText: value, visible: true }).click();
@@ -81,14 +97,37 @@ try {
   await row.locator("label.t-checkbox").click();
   assert(await row.getByRole("checkbox").isChecked());
   await page.getByRole("button", { name: "批量刷新指标", exact: true }).click();
-  await page.getByText("已请求更新，负责人登录桌面端后自动获取").waitFor();
-  assert.deepEqual(refreshes, [{ work_ids: [workId] }]);
+  const skippedNotice = page.getByText("未提交刷新，已跳过 1 条");
+  await skippedNotice.waitFor();
+  await skippedNotice.waitFor({ state: "hidden" });
+  await row.locator("label.t-checkbox").click();
+  await page.getByRole("button", { name: "批量刷新指标", exact: true }).click();
+  const queuedNotice = page.getByText("任务已提交", { exact: true });
+  await queuedNotice.waitFor();
+  await queuedNotice.waitFor({ state: "hidden" });
+  assert.deepEqual(refreshes, [{ work_ids: [workId] }, { work_ids: [workId] }]);
   await row.getByRole("button", { name: "详情", exact: true }).click();
-  await page.getByRole("img", { name: /播放增量随采集时间/ }).waitFor();
+  const chart = page.getByRole("img", { name: /播放增量随采集时间/ });
+  await chart.waitFor();
+  await auditPageUI(page, { name: "作品详情" });
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector(".work-trend canvas");
+    const width = canvas?.getBoundingClientRect().width || 0;
+    return width > 0 && Math.abs(canvas.width - width * devicePixelRatio) <= 1;
+  });
+  await chart.scrollIntoViewIfNeeded();
+  const chartBounds = await chart.boundingBox();
+  assert(chartBounds && chartBounds.y >= 0 && chartBounds.y + chartBounds.height <= 1000);
+  await auditPageUI(page, { name: "作品详情-窄屏趋势" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByText("查看趋势数据", { exact: true }).click();
-  assert.equal(await page.getByRole("cell", { name: "12", exact: true }).count(), 3);
+  for (const value of ["12", "24", "48"]) {
+    assert.equal(await page.getByRole("cell", { name: value, exact: true }).count(), 1);
+  }
   await page.getByRole("button", { name: "编辑标签", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "编辑标签" });
+  await auditPageUI(page, { name: "作品-编辑标签" });
   await editor.locator(".t-select").click();
   await page.locator(".t-select-option").filter({ hasText: "爆款", visible: true }).click();
   await editor.getByText("编辑标签", { exact: true }).click();

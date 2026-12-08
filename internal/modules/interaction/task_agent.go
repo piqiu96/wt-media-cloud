@@ -141,13 +141,14 @@ func claimTask(db *gorm.DB, actor identity.PublicUser, session string, platforms
 	if !canExecute(actor) || session == "" || len(platforms) == 0 {
 		return nil, nil
 	}
+	const claimLimit = 100
 	var candidates []struct {
 		ID, TaskID uint64
 	}
 	err := db.Table("interaction_task_item i").Select("i.id,i.task_id").Joins("JOIN interaction_task t ON t.id=i.task_id").
 		Where(`t.operator_id=? AND t.team_id=? AND t.platform IN ? AND
 		t.status IN ('queued','awaiting_human') AND i.status='queued' AND (i.not_before IS NULL OR i.not_before<=?)`, actor.ID, *actor.TeamID, platforms, now).
-		Order("i.task_id,i.item_order").Limit(100).Find(&candidates).Error
+		Order("i.not_before,i.task_id,i.item_order").Limit(claimLimit).Find(&candidates).Error
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +200,15 @@ func claimTask(db *gorm.DB, actor identity.PublicUser, session string, platforms
 		if err != nil || result != nil {
 			return result, err
 		}
+	}
+	if len(candidates) == claimLimit {
+		// 整页均不可领取时延后已检查的明细，下一次轮询可以推进到其余明细。
+		ids := make([]uint64, 0, len(candidates))
+		for _, candidate := range candidates {
+			ids = append(ids, candidate.ID)
+		}
+		return nil, db.Model(&TaskItem{}).Where("id IN ? AND status=? AND (not_before IS NULL OR not_before<=?)", ids, statusQueued, now).
+			UpdateColumn("not_before", now.Add(30*time.Second)).Error
 	}
 	return nil, nil
 }

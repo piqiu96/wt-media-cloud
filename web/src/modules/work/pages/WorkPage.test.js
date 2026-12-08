@@ -257,12 +257,23 @@ it("refreshes selected work IDs in a single request and retains selection on fai
   await state.refreshSelection();
   expect(state.selectedRows.value).toEqual(["1", "9007199254740993"]);
   expect(state.error.value).toBe("暂时无法更新");
-  mocks.work.refreshSelectedMetrics.mockResolvedValueOnce({});
+  mocks.work.refreshSelectedMetrics.mockResolvedValueOnce({ queued_work_ids: ["1", "9007199254740993"], skipped_work_ids: [] });
   await state.refreshSelection();
   expect(mocks.work.refreshSelectedMetrics).toHaveBeenLastCalledWith(["1", "9007199254740993"]);
   expect(mocks.toast.info).toHaveBeenCalledWith("任务已提交");
   expect(mocks.toast.success).not.toHaveBeenCalled();
   expect(state.selectedRows.value).toEqual([]);
+});
+
+it("reports skipped work separately from queued refreshes", async () => {
+  state.selectedRows.value = ["1", "2"];
+  mocks.work.refreshSelectedMetrics.mockResolvedValueOnce({ queued_work_ids: ["1"], skipped_work_ids: ["2"] });
+  await state.refreshSelection();
+  expect(mocks.toast.info).toHaveBeenLastCalledWith("已提交 1 条，跳过 1 条");
+  state.selectedRows.value = ["2"];
+  mocks.work.refreshSelectedMetrics.mockResolvedValueOnce({ queued_work_ids: [], skipped_work_ids: ["2"] });
+  await state.refreshSelection();
+  expect(mocks.toast.info).toHaveBeenLastCalledWith("未提交刷新，已跳过 1 条");
 });
 
 it("loads trends for the current work without displaying a previous response", async () => {

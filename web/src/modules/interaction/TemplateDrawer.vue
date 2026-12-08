@@ -232,7 +232,7 @@ onBeforeUnmount(() => { disposed = true })
     <FeedbackAlert v-if="teamError" theme="error" :message="`运营团队加载失败（${teamError}）`">
       <t-button variant="text" @click="loadTeams">重试</t-button>
     </FeedbackAlert>
-    <ResourceFilterBar>
+    <ResourceFilterBar class="template-filters">
       <label class="wt-filter-field">
         <span class="wt-filter-field__label">归属</span>
         <t-select v-model="filters.scope" :options="scopeOptions" placeholder="全部" clearable />
@@ -332,5 +332,7 @@ onBeforeUnmount(() => { disposed = true })
 </template>
 
 <style scoped>
+.template-filters :deep(.wt-filter-field) { flex-basis: 112px; }
+.template-filters .wt-filter-actions :deep(.t-button) { min-height: 36px; }
 .template-content { overflow-wrap: anywhere; white-space: pre-wrap; }
 </style>

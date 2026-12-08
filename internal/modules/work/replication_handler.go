@@ -42,6 +42,8 @@ func replicationHandler(handle func(*app.RequestContext, identity.PublicUser) (a
 			return
 		}
 		switch {
+		case errors.Is(err, service.ErrReplicationCoverTemplate):
+			api.FailureNamed(c, 400, errcode.WorkInvalid, service.ErrReplicationCoverTemplate.Error(), "work_replication_invalid")
 		case errors.Is(err, service.ErrInvalid):
 			api.FailureNamed(c, 400, errcode.WorkInvalid, "请检查复刻任务配置", "work_replication_invalid")
 		case errors.Is(err, service.ErrNotFound):

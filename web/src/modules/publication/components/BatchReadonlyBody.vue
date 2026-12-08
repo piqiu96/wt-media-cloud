@@ -115,8 +115,11 @@ onMounted(async () => {
           :key="item.label"
           :label="item.label"
           ><ResourceStatusBadge v-if="['配置状态','执行状态'].includes(item.label)" :label="item.value"/><template v-else>{{ item.value }}</template></t-descriptions-item
-        ></ResourceDescriptions>
-      <ResourceNotice v-if="cancelledBeforeStart"><span>此批次在开始发布前已取消。</span><p v-if="batch.execution?.stop_reason">{{batch.execution.stop_reason}}</p></ResourceNotice>
+        >
+          <t-descriptions-item v-if="batch.execution?.stop_reason?.trim()" :label="cancelledBeforeStart ? '取消原因' : '终止原因'">
+            {{ batch.execution.stop_reason }}
+          </t-descriptions-item>
+        </ResourceDescriptions>
       </ResourceSection
     ></ResourceCard
   ><BatchExecutionDetail

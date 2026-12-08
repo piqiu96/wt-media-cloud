@@ -43,7 +43,6 @@ import {
   planLabels,
   planRecordLabels,
   planRecordDescription,
-  planProgressLabels,
   readPlanDraftChoice,
 } from "../planPreparation.js";
 import {
@@ -188,7 +187,6 @@ const planStats = computed(() => [
 ]);
 const categoryName = (id) =>
   categories.value.find((c) => String(c.id) === id)?.name || "原类目暂不可用";
-const progressLabel = (p) => planProgressLabels[p.progress] || "等待状态更新";
 const memberName = (id) => {
   const member = members.value.find(user => String(user.id) === String(id));
   return member?.nickname || member?.username || id;
@@ -376,6 +374,9 @@ async function reload(background = false) {
           }
         }
         if (mode.value === "copy") {
+          const d = await api.get(String(route.query.id));
+          const c = await api.copy(d.plan.id, d.plan.revision);
+          if (run !== seq) return;
           if (local.payload) {
             const replace = await feedback.confirmWarning({
               title: "已有未完成的计划输入",
@@ -387,8 +388,6 @@ async function reload(background = false) {
             if (!replace) throw Error("已保留原续编，复制已取消");
             await draft.value.clear();
           }
-          const d = await api.get(String(route.query.id));
-          const c = await api.copy(d.plan.id, d.plan.revision);
           if (run !== seq) return;
           form.value = emptyPlan(c);
         } else if (local.payload) {
@@ -802,7 +801,6 @@ onBeforeUnmount(() => {
       :total="list.total"
       :loading="loading"
       :can-create="canPrepare"
-      :progress-label="progressLabel"
       @open="open"
       @action="actionFromList"
       @query="search"
@@ -857,9 +855,6 @@ onBeforeUnmount(() => {
       back-label="返回发布计划列表"
       @back="back"
     >
-      <ResourceNotice v-if="plan.end_note || plan.progress === 'waiting_verification'" :title="progressLabel(plan)">
-        {{ plan.end_note }}
-      </ResourceNotice>
       <ResourceCard
         ><ResourceSection title="计划信息"
           ><ResourceDescriptions
@@ -871,6 +866,7 @@ onBeforeUnmount(() => {
                 ...(plan.status === 'ended'
                   ? [{ label: '结束结果', value: endedLabel(plan) }]
                   : []),
+                ...(plan.end_note ? [{ label: '结束说明', value: plan.end_note, full: true }] : []),
                 { label: planOwnerName ? '负责人' : '负责人 ID', value: planOwnerName || plan.owner_id },
                 {
                   label: '执行周期',
@@ -898,6 +894,7 @@ onBeforeUnmount(() => {
               ]"
               :key="item.label"
               :label="item.label"
+              :full="item.full"
               ><ResourceStatusBadge
                 v-if="item.label === '计划状态'"
                 :label="item.value"

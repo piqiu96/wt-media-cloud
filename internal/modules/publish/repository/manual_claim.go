@@ -150,7 +150,7 @@ func manualClaimEligible(tx *gorm.DB, task model.Task, newUse uint64) error {
 		if err := tx.First(&attempt, *task.CurrentAttemptID).Error; err != nil {
 			return err
 		}
-		if attempt.PublicationID != task.ID || attempt.ExecutorUserID != task.OperatorID || safeDisposition(attempt) != model.StatusFailed {
+		if !safeFailedAttempt(task, attempt) {
 			return ErrConflict
 		}
 	}
