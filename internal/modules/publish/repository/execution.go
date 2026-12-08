@@ -245,6 +245,9 @@ func (s ExecutionStore) ClaimWithCapabilities(user int64, key string, agent mode
 					v.ScheduledPublishAt != nil && !slices.Contains(scheduledPlatforms, v.Platform) || !equalSchedule(v.ScheduledPublishAt, input.ScheduledPublishAt) || !canDispatch(parent, v) {
 					return ErrConflict
 				}
+				if e = requireSafeAttemptHistory(tx, v, 0); e != nil {
+					return e
+				}
 				a := model.Attempt{AdmissionSlot: use.WindowSlot, AutomaticSlot: &slot, AdmissionV2: true, ExecutionGroupNo: v.ExecutionGroupNo,
 					PublicationID: v.ID, AttemptNo: v.AttemptCount + 1, ExecutorUserID: user, ProfileID: input.ProfileID, ClaimRequestKey: key, Input: input,
 					Status: model.AttemptStatusRunning, Stage: model.AttemptStageClaimed, StartedAt: now, HeartbeatAt: now, Steps: []byte(`[]`), Evidence: []byte(`{}`)}

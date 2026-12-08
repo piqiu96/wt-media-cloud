@@ -24,6 +24,39 @@ func taskHasSubmission(v model.Task) bool {
 		v.PlatformWorkID != nil || v.WorkID != nil || v.PublishedAt != nil
 }
 
+// A cleared current_attempt_id does not erase the original submission risk.
+// Before granting an existing attempt permission, exclude that attempt itself.
+// A zero boundary checks the entire history before opening or releasing work.
+func requireSafeAttemptHistory(tx *gorm.DB, task model.Task, before uint32) error {
+	if taskHasSubmission(task) {
+		return ErrConflict
+	}
+	expected := task.AttemptCount
+	query := tx.Where("publication_id=?", task.ID)
+	if before != 0 {
+		expected = before - 1
+		query = query.Where("attempt_no < ?", before)
+	}
+	var attempts []model.Attempt
+	if err := query.Order("attempt_no").Find(&attempts).Error; err != nil {
+		return err
+	}
+	if len(attempts) != int(expected) {
+		return ErrConflict
+	}
+	for i, a := range attempts {
+		if a.AttemptNo != uint32(i+1) || (a.Status != model.AttemptStatusCompleted && a.Status != model.AttemptStatusInterrupted) ||
+			!safeFailedAttempt(task, a) {
+			return ErrConflict
+		}
+	}
+	if before == 0 && task.CurrentAttemptID != nil &&
+		(len(attempts) == 0 || attempts[len(attempts)-1].ID != *task.CurrentAttemptID) {
+		return ErrConflict
+	}
+	return nil
+}
+
 func attemptDisposition(a model.Attempt, requireClosed bool) model.Status {
 	if a.ResolvedAt != nil && a.ResolutionNote != nil {
 		var v model.ResultResolution
@@ -279,12 +312,8 @@ func (s ExecutionStore) Retry(candidate model.Task, revision uint64, actor int64
 		if !sameCandidate(v, candidate) || v.Revision != revision || v.Status != model.StatusFailed || v.CancelRequestedAt != nil || v.CurrentAttemptID == nil || v.AuthorizedAt == nil {
 			return &ConflictError{TaskID: v.ID, Revision: v.Revision}
 		}
-		var a model.Attempt
-		if e := tx.First(&a, *v.CurrentAttemptID).Error; e != nil {
+		if e := requireSafeAttemptHistory(tx, v, 0); e != nil {
 			return e
-		}
-		if !safeFailedAttempt(v, a) {
-			return ErrConflict
 		}
 		// Keep the original immutable result and occupancy. Only the next claim
 		// creates a new attempt; the old attempt stays available for exact read-back.

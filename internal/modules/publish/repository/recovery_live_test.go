@@ -188,6 +188,7 @@ func TestLiveResultResolutionAndRetryKeepOriginalAttemptAndOccupancy(t *testing.
 	if again.CurrentAttemptID == nil || *again.CurrentAttemptID != next.Attempt.ID || again.Status != "running" {
 		t.Fatalf("late result changed current: %+v", again)
 	}
+	beginRecoverySubmission(t, s, next, now)
 }
 func TestLiveResolvedFailureStillRechecksResourcesAndStopBeforeRetry(t *testing.T) {
 	s, c, _ := unresolvedPublication(t)
@@ -459,6 +460,199 @@ func TestLivePostSubmitFailureClaimsCannotReleaseOriginalOccupancy(t *testing.T)
 			}
 			if _, err = s.Create(task("duplicate-after-submit", v.CompositeOutputID, 1)); !errors.Is(err, repo.ErrOccupied) {
 				t.Fatalf("original output occupancy was lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestLiveLegacyRetryWithDetachedAttemptCannotBeClaimed(t *testing.T) {
+	for _, history := range []string{"accepted", "published", "submission-permitted", "result-unknown"} {
+		t.Run(history, func(t *testing.T) {
+			s, makeTask := executionStore(t)
+			now := time.Now().UTC()
+			v := makeTask("legacy-retry", 42, "legacy-uid")
+			if _, err := s.Start(v, v.Revision, 9, now); err != nil {
+				t.Fatal(err)
+			}
+			c, err := s.Claim(9, "original", now)
+			if err != nil || c == nil {
+				t.Fatalf("original claim: %v", err)
+			}
+			if history == "accepted" || history == "published" {
+				acceptanceReviewing(t, s, c, now)
+				status := model.StatusReviewing
+				if history == "published" {
+					status = model.StatusPublished
+				}
+				// Verify the historical result is sufficient even if the old
+				// permit time and the task's mirrored receipt are missing.
+				if err := s.DB.Model(&c.Attempt).UpdateColumns(map[string]any{"result_status": status, "submit_started_at": nil}).Error; err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				seq := uint64(1)
+				if history == "submission-permitted" {
+					beginRecoverySubmission(t, s, c, now)
+					seq = 3
+				}
+				raw := json.RawMessage(`{"status":"uncertain","error_code":"LOST_RESPONSE","evidence":{}}`)
+				hash, err := model.CompletionHash(seq, raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = s.Complete(c.Task, 9, model.Completion{AttemptID: c.Attempt.ID, Seq: seq, ResultHash: hash, Result: raw}, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			in := resolution(*c, c.Task)
+			if history == "result-unknown" {
+				in.Evidence.Reason, in.Evidence.Basis = "", ""
+			}
+			raw, err := json.Marshal(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DB.Model(&c.Attempt).UpdateColumns(map[string]any{"resolved_at": now, "resolved_by": 9, "resolution_note": string(raw)}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DB.Model(&model.ProfileUse{}).Where("attempt_id=?", c.Attempt.ID).Update("released_at", now).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DB.Model(&v).UpdateColumns(map[string]any{
+				"status": model.StatusQueued, "current_attempt_id": nil, "accepted_at": nil, "platform_submission_id": nil,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if next, err := s.Claim(9, "legacy-automatic-retry", now); err != nil || next != nil {
+				t.Fatalf("automatic claim reopened legacy retry: %+v %v", next, err)
+			}
+			for _, status := range []model.Status{model.StatusPending, model.StatusQueued} {
+				at := now.Add(2 * time.Hour).Truncate(time.Minute)
+				if err := s.DB.Model(&v).UpdateColumns(map[string]any{"status": status, "scheduled_publish_at": at}).Error; err != nil {
+					t.Fatal(err)
+				}
+				current, err := s.Get(v.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := model.ManualClaimRequest{ExpectedRevision: current.Revision, RequestKey: "legacy-manual-" + string(status), Capacity: acceptanceCapacity}
+				if next, err := s.ManualClaim(v.ID, 9, req, now); !errors.Is(err, repo.ErrConflict) || next != nil {
+					t.Fatalf("manual claim reopened legacy %s retry: %+v %v", status, next, err)
+				}
+			}
+			attempts, err := s.Attempt(v.ID)
+			if err != nil || len(attempts) != 1 || attempts[0].ID != c.Attempt.ID {
+				t.Fatalf("blocked claims changed original history: %+v %v", attempts, err)
+			}
+			var activeUses int64
+			if err := s.DB.Model(&model.ProfileUse{}).Where("publication_id=? AND released_at IS NULL", v.ID).Count(&activeUses).Error; err != nil || activeUses != 0 {
+				t.Fatalf("blocked claims left active reservations: %d %v", activeUses, err)
+			}
+			if _, err := s.Create(task("duplicate-legacy-retry", v.CompositeOutputID, 1)); !errors.Is(err, repo.ErrOccupied) {
+				t.Fatalf("legacy retry lost same-platform occupancy: %v", err)
+			}
+			other := makeTask("unrelated-task", 43, "legacy-uid")
+			if _, err := s.Start(other, other.Revision, 9, now); err != nil {
+				t.Fatal(err)
+			}
+			next, err := s.ClaimWithCapabilities(9, "claim-past-legacy-retry", acceptanceCapacity, []string{"baidu"}, []string{"baidu"}, now)
+			if err != nil || next == nil || next.Task.ID != other.ID {
+				t.Fatalf("blocked retry hid the unrelated queued task: %+v %v", next, err)
+			}
+		})
+	}
+}
+
+func TestLiveLegacyPreclaimedRetryCannotReceiveSubmissionPermission(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		name := "automatic"
+		if manual {
+			name = "manual"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, first, _ := unresolvedPublication(t)
+			now := time.Now().UTC()
+			v, err := s.Get(first.Task.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failed, err := s.ResolveResult(v, 9, resolution(first, v), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Retry(failed, failed.Revision, 9, now); err != nil {
+				t.Fatal(err)
+			}
+			second, err := s.Claim(9, "safe-intervening-retry", now)
+			if err != nil || second == nil {
+				t.Fatalf("safe retry claim: %+v %v", second, err)
+			}
+			failOriginalAttempt(t, s, second, now)
+			failed, err = s.Get(v.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var last *model.Claim
+			if manual {
+				last, err = s.ManualClaim(v.ID, 9, model.ManualClaimRequest{ExpectedRevision: failed.Revision, RequestKey: "preclaimed-manual",
+					Capacity: acceptanceCapacity}, now)
+			} else {
+				if _, err := s.Retry(failed, failed.Revision, 9, now); err != nil {
+					t.Fatal(err)
+				}
+				last, err = s.Claim(9, "preclaimed-automatic", now)
+			}
+			if err != nil || last == nil || last.Attempt.AttemptNo != 3 {
+				t.Fatalf("fixture did not claim the third attempt: %+v %v", last, err)
+			}
+			input := last.Attempt.Input
+			report := model.ExecutionReport{AttemptID: last.Attempt.ID, Seq: 1, Stage: model.AttemptStageReady, PlatformUID: input.PlatformUID,
+				BitProfileID: input.BitProfileID, VideoSHA256: input.VideoSHA256, CoverSHA256: input.CoverSHA256,
+				PortraitCoverSHA256: input.PortraitCoverSHA256, SpaceCoverSHA256: input.SpaceCoverSHA256}
+			if _, err := s.Report(last.Task, 9, report, true, now); err != nil {
+				t.Fatal(err)
+			}
+			// Simulate the older server having treated a permitted first attempt
+			// as safe before granting the two later claims.
+			if err := s.DB.Model(&first.Attempt).UpdateColumn("submit_started_at", now).Error; err != nil {
+				t.Fatal(err)
+			}
+			report.Seq, report.Stage = 2, model.AttemptStageSubmitting
+			ack, err := s.Report(last.Task, 9, report, true, now)
+			if !errors.Is(err, repo.ErrConflict) || ack.AllowSubmit || ack.AllowManualHandoff {
+				t.Fatalf("unsafe older history permitted submission or handoff: %+v %v", ack, err)
+			}
+			attempts, err := s.Attempt(v.ID)
+			if err != nil || len(attempts) != 3 || attempts[2].Stage != model.AttemptStageReady || attempts[2].SubmitStartedAt != nil {
+				t.Fatalf("denied report changed the submission gate: %+v %v", attempts, err)
+			}
+			result, err := json.Marshal(model.ExecutionResult{Status: model.StatusFailed, ErrorCode: "UNSUBMITTED_TEST",
+				Evidence: model.ResultEvidence{SceneClosed: true, NotSubmitted: true, PlatformUID: input.PlatformUID,
+					BitProfileID: input.BitProfileID, VideoSHA256: input.VideoSHA256, CoverSHA256: input.CoverSHA256,
+					PortraitCoverSHA256: input.PortraitCoverSHA256, SpaceCoverSHA256: input.SpaceCoverSHA256}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			hash, err := model.CompletionHash(2, result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Complete(last.Task, 9, model.Completion{AttemptID: last.Attempt.ID, Seq: 2, ResultHash: hash, Result: result}, now); err != nil {
+				t.Fatal(err)
+			}
+			failed, err = s.Get(v.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Retry(failed, failed.Revision, 9, now); !errors.Is(err, repo.ErrConflict) {
+				t.Fatalf("safe close of latest attempt reopened earlier unsafe submission: %v", err)
+			}
+			in := resolution(*last, failed)
+			if _, err := s.Abandon(failed, 9, model.Abandonment{AttemptID: last.Attempt.ID, ExpectedRevision: failed.Revision, Evidence: in.Evidence}, now); !errors.Is(err, repo.ErrConflict) {
+				t.Fatalf("safe close of latest attempt released earlier unsafe submission: %v", err)
+			}
+			if _, err := s.Create(task("duplicate-preclaimed-retry", v.CompositeOutputID, 1)); !errors.Is(err, repo.ErrOccupied) {
+				t.Fatalf("preclaimed retry lost same-platform occupancy: %v", err)
 			}
 		})
 	}

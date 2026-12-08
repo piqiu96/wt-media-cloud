@@ -90,6 +90,7 @@ func TestLiveManualClaimWaitsForAwaitingHumanAttemptToClose(t *testing.T) {
 	if err != nil || claim == nil || claim.Attempt.ID == original.Attempt.ID || claim.Attempt.Input.AutomaticallySubmits() {
 		t.Fatalf("manual claim after safe closure: %+v %v", claim, err)
 	}
+	beginRecoverySubmission(t, s, claim, now)
 }
 
 func TestLiveManualClaimHandoffAndClosure(t *testing.T) {

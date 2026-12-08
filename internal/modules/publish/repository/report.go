@@ -194,6 +194,11 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			}
 		}
 		allowed := r.Stage == model.AttemptStageSubmitting && !stoppedParent(parent) && v.Status == model.StatusRunning && v.AuthorizedAt != nil && v.CancelRequestedAt == nil && (v.NotBefore == nil || !v.NotBefore.After(now))
+		if allowed {
+			if e = requireSafeAttemptHistory(tx, v, a.AttemptNo); e != nil {
+				return e
+			}
+		}
 		previousStage := a.Stage
 		steps = append(steps, reportStep{Seq: r.Seq, Report: r, At: now})
 		a.Stage = r.Stage

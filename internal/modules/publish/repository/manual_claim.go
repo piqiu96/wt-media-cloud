@@ -145,23 +145,10 @@ func manualClaimEligible(tx *gorm.DB, task model.Task, newUse uint64) error {
 	if !manualClaimStatus(task) {
 		return ErrConflict
 	}
-	if task.CurrentAttemptID != nil {
-		var attempt model.Attempt
-		if err := tx.First(&attempt, *task.CurrentAttemptID).Error; err != nil {
-			return err
-		}
-		if !safeFailedAttempt(task, attempt) {
-			return ErrConflict
-		}
-	}
-	var count int64
-	if err := tx.Model(&model.Attempt{}).Where("publication_id=? AND (status IN ? OR (status=? AND resolved_at IS NULL))",
-		task.ID, []model.AttemptStatus{model.AttemptStatusRunning, model.AttemptStatusAwaitingHuman}, model.AttemptStatusInterrupted).Count(&count).Error; err != nil {
+	if err := requireSafeAttemptHistory(tx, task, 0); err != nil {
 		return err
 	}
-	if count != 0 {
-		return ErrConflict
-	}
+	var count int64
 	if err := tx.Model(&model.ProfileUse{}).Where("publication_id=? AND id<>? AND kind='publish' AND released_at IS NULL", task.ID, newUse).Count(&count).Error; err != nil {
 		return err
 	}
