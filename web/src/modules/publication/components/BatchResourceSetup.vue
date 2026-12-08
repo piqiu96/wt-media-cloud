@@ -35,7 +35,7 @@ const platforms = usePublicationPlatforms();
 async function changePlatform(platform) {
   if (platformFixed.value || platform === props.form.platform) return;
   if (props.form.config.accounts.length || props.form.config.output_ids.length || props.form.config.candidates.length) {
-    const accepted = await feedback.confirmWarning({ title: '切换发布平台？', message: '切换后需要重新选择账号、成片和候选内容，类目目标保持不变。', confirmText: '切换平台' });
+    const accepted = await feedback.confirmWarning({ title: '切换发布平台？', message: '切换平台后需要重新配置账号、成片和发布内容。', confirmText: '切换平台' });
     if (!accepted || platformFixed.value) return;
   }
   props.form.platform = platform;
@@ -95,7 +95,7 @@ async function checkResources() {
     const result=await batch.validate({...batchInput(props.form),...props.validationContext});
     const issues=(result.issues||[]).filter(issue=>['category_id','media_account_id','composite_output_id'].includes(issue.field));
     if(issues.length) error.value=[...new Set(issues.map(issue=>issue.message))].join('；');
-    else outcome.value='资源检查完成。文案、封面与执行设置仍需在后续步骤检查。';
+    else outcome.value='资源检查通过';
   });
 }
 function distributeInventory() {
@@ -243,17 +243,17 @@ function allocate() {
 
 <template>
   <div class="batch-stack">
-    <BatchSetupSection number="01" title="发布范围" help="选择单个平台与参与分配的类目。">
+    <BatchSetupSection number="01" title="发布范围">
       <div class="batch-form-grid batch-scope-grid">
         <label><span><em>*</em> 批次名称</span><t-input v-model="form.name" aria-label="批次名称" :maxlength="100" :disabled="fixed" placeholder="请输入批次名称"/></label>
         <FeedbackAlert v-if="platforms.error.value" theme="error" :message="platforms.error.value" /><label><span><em>*</em> 发布平台</span><t-select :value="form.platform" :options="platforms.options.value" aria-label="批次发布平台" :disabled="platformFixed || platforms.loading.value" @change="changePlatform"/></label>
       </div>
       <div class="batch-category-field"><label><span><em>*</em> 发布类目</span></label><t-checkbox-group :value="selectedCategories" :disabled="fixed||targetsFixed" @change="changeCategories"><t-checkbox v-for="c in categories" :key="c.value" :value="c.value" class="batch-category-chip" :disabled="hasCandidates(c.value)">{{c.label}}</t-checkbox></t-checkbox-group><small v-if="form.targets.some(t=>hasCandidates(t.category_id))" class="batch-muted">已有候选的类目需先移除对应候选再取消选择。</small></div>
     </BatchSetupSection>
-    <BatchSetupSection v-if="form.targets.length" number="02" title="类目数量与优先级" help="上方类目优先匹配；数量不足时保留原目标并显示缺口。">
+    <BatchSetupSection v-if="form.targets.length" number="02" title="类目数量与优先级">
       <div class="batch-goal-row">
         <label v-if="!targetsFixed" class="batch-goal-field"><span>均摊总条数</span>
-          <t-input-number v-model="form.recommendation_quantity" :min="1" :max="9999" :decimal-places="0" clearable :disabled="fixed" aria-label="均摊总条数" />
+          <t-input-number theme="normal" v-model="form.recommendation_quantity" :min="1" :max="9999" :decimal-places="0" clearable :disabled="fixed" aria-label="均摊总条数" />
         </label>
         <div class="batch-inline">
           <t-button v-if="!targetsFixed" variant="text" :disabled="fixed || resourceLoading || !(form.recommendation_quantity > 0)" @click="distributeInventory">按库存均摊</t-button>
@@ -261,9 +261,9 @@ function allocate() {
         </div>
       </div>
       <div class="batch-total-line"><div><small>类目数量合计</small><strong>{{form.targets.reduce((n,t)=>n+t.target_count,0)}} <span>条候选目标</span></strong></div><p v-if="inheritedTargets">目标来自计划</p><p v-else-if="copied">目标来自原批次</p><p v-else-if="form.recommendation_quantity>0">目标 {{form.recommendation_quantity}} 条 · {{targetTotal===form.recommendation_quantity?'已按目标分配':targetTotal<form.recommendation_quantity?'比目标少 '+(form.recommendation_quantity-targetTotal)+' 条':'超出目标 '+(targetTotal-form.recommendation_quantity)+' 条'}}</p></div>
-        <div v-if="form.targets.length" class="resource-data-table resource-embedded-table is-editable batch-target-container" role="region" aria-label="类目目标分配，可横向滚动" tabindex="0"><table><thead><tr><th>优先级</th><th>内容类目</th><th class="resource-table-number">可用账号</th><th class="resource-table-number">可用成片</th><th class="resource-table-number">本批次目标</th><th class="resource-table-number">预计分配</th><th class="resource-table-number">缺口</th></tr></thead><tbody><tr v-for="(target,index) in form.targets" :key="target.category_id" @dragover.prevent @drop.prevent="dropTarget($event,index)"><td><button class="batch-drag-handle" type="button" :draggable="!fixed&&!targetsFixed" :disabled="fixed||targetsFixed" :aria-label="'调整'+nameOf(target.category_id)+'优先级'" title="拖拽排序，或使用上下方向键" @dragstart="dragTarget($event,target.category_id)" @keydown.up.prevent="moveEntry(form.targets,index,-1)" @keydown.down.prevent="moveEntry(form.targets,index,1)"><MoveIcon/></button><span class="batch-priority">P{{index+1}}</span></td><td><strong>{{nameOf(target.category_id)}}</strong><small v-if="inventory[target.category_id]?.as_of" class="batch-muted batch-task-block">{{formatPublicationTime(inventory[target.category_id].as_of)}}</small></td><td class="resource-table-number"><t-button variant="text" size="small" :disabled="fixed" :aria-label="'查看'+nameOf(target.category_id)+'可用账号'" @click="showResources('account',target.category_id)">{{inventory[target.category_id]?.as_of?inventory[target.category_id].eligible_account_count:'—'}}</t-button></td><td class="resource-table-number"><t-button variant="text" size="small" :disabled="fixed" :aria-label="'查看'+nameOf(target.category_id)+'可用成片'" @click="showResources('output',target.category_id)">{{inventory[target.category_id]?.as_of?inventory[target.category_id].available_output_count:'—'}}</t-button><small class="batch-muted batch-task-block" v-if="inventory[target.category_id]?.error||inventory[target.category_id]?.unknown_output_count">{{displayAvailability(inventory[target.category_id])}}</small></td><td class="resource-table-number"><t-input-number v-model="target.target_count" :aria-label="nameOf(target.category_id)+'发布目标'" :min="0" :max="Number.MAX_SAFE_INTEGER" :decimal-places="0" :disabled="fixed||targetsFixed"/></td><td class="resource-table-number">{{shortfalls[index].candidate_count}}</td><td class="resource-table-number">{{shortfalls[index].shortfall}}</td></tr></tbody></table></div>
+        <div v-if="form.targets.length" class="resource-data-table resource-embedded-table is-editable batch-target-container" role="region" aria-label="类目目标分配，可横向滚动" tabindex="0"><table><thead><tr><th>优先级</th><th>内容类目</th><th class="resource-table-number">可用账号</th><th class="resource-table-number">可用成片</th><th class="resource-table-number">本批次目标</th><th class="resource-table-number">预计分配</th><th class="resource-table-number">缺口</th></tr></thead><tbody><tr v-for="(target,index) in form.targets" :key="target.category_id" @dragover.prevent @drop.prevent="dropTarget($event,index)"><td><button class="batch-drag-handle" type="button" :draggable="!fixed&&!targetsFixed" :disabled="fixed||targetsFixed" :aria-label="'调整'+nameOf(target.category_id)+'优先级'" title="拖拽排序，或使用上下方向键" @dragstart="dragTarget($event,target.category_id)" @keydown.up.prevent="moveEntry(form.targets,index,-1)" @keydown.down.prevent="moveEntry(form.targets,index,1)"><MoveIcon/></button><span class="batch-priority">P{{index+1}}</span></td><td><strong>{{nameOf(target.category_id)}}</strong><small v-if="inventory[target.category_id]?.as_of" class="batch-muted batch-task-block">{{formatPublicationTime(inventory[target.category_id].as_of)}}</small></td><td class="resource-table-number"><t-button variant="text" size="small" :disabled="fixed" :aria-label="'查看'+nameOf(target.category_id)+'可用账号'" @click="showResources('account',target.category_id)">{{inventory[target.category_id]?.as_of?inventory[target.category_id].eligible_account_count:'—'}}</t-button></td><td class="resource-table-number"><t-button variant="text" size="small" :disabled="fixed" :aria-label="'查看'+nameOf(target.category_id)+'可用成片'" @click="showResources('output',target.category_id)">{{inventory[target.category_id]?.as_of?inventory[target.category_id].available_output_count:'—'}}</t-button><small class="batch-muted batch-task-block" v-if="inventory[target.category_id]?.error||inventory[target.category_id]?.unknown_output_count">{{displayAvailability(inventory[target.category_id])}}</small></td><td class="resource-table-number"><t-input-number theme="normal" v-model="target.target_count" :aria-label="nameOf(target.category_id)+'发布目标'" :min="0" :max="Number.MAX_SAFE_INTEGER" :decimal-places="0" :disabled="fixed||targetsFixed"/></td><td class="resource-table-number">{{shortfalls[index].candidate_count}}</td><td class="resource-table-number">{{shortfalls[index].shortfall}}</td></tr></tbody></table></div>
     </BatchSetupSection>
-    <BatchSetupSection v-if="form.targets.length" number="03" title="账号与成片匹配" help="系统按顺序匹配，可人工调整；保存配置不创建正式任务。">
+    <BatchSetupSection v-if="form.targets.length" number="03" title="账号与成片匹配">
       <template #actions><t-button theme="primary" :loading="loading" :disabled="fixed" @click="allocate">自动配对</t-button><t-button variant="outline" theme="default" :loading="resourceLoading" :disabled="fixed" @click="checkResources">检查资源冲突</t-button><t-button variant="text" :disabled="fixed" @click="poolOpen=true">账号与本批上限</t-button></template>
       <FeedbackAlert v-if="error" theme="error" :message="error"/>
       <p v-if="outcome" role="status" class="batch-muted">{{outcome}}</p>
@@ -280,7 +280,7 @@ function allocate() {
                 :draggable="false" :remove-disabled="fixed || form.config.candidates.some(row => row.media_account_id === item.media_account_id)" @move="!fixed && moveEntry(accounts, index, $event)" @remove="accounts.splice(index, 1)">
                 {{ batchAccountName(catalog.accounts.get(item.media_account_id)) }}
               </ResourceReorderActions>
-              <label class="batch-inline">本批上限<t-input-number v-model="item.limit" aria-label="本批上限" :min="1" :max="Number.MAX_SAFE_INTEGER" :decimal-places="0" :disabled="fixed" /></label>
+              <label class="batch-inline">本批上限<t-input-number theme="normal" v-model="item.limit" aria-label="本批上限" :min="1" :max="Number.MAX_SAFE_INTEGER" :decimal-places="0" :disabled="fixed" /></label>
               <small v-if="catalog.accounts.get(item.media_account_id)?.reason" class="batch-muted">{{ catalog.accounts.get(item.media_account_id).reason }}</small>
             </div>
           </div>

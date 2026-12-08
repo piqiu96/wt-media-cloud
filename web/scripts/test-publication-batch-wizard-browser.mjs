@@ -14,7 +14,7 @@ const form = () => ({name:'步骤异常走查', platform:'baidu', recommendation
     row_key:'row-one', input_revision:'1', field_revisions:{}, order:0, category_id:'12',media_account_id:'81',composite_output_id:'91',content:{description:'原有人工文案'},
   }]},execution_setting:{concurrency_limit:5,group_interval_seconds:0,between_group_policy:'pause_on_exception',exception_task_limit:3}});
 
-async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=false,conflict=false,deletable=false}={}) {
+async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=false,conflict=false,deletable=false,fixedResources=false}={}) {
   const context = await browser.newContext({viewport:{width:1440,height:1000}});
   const page = await context.newPage(); page.setDefaultTimeout(6000);
   const errors=[], calls=[]; let saved, validationGate, deleted=false;
@@ -38,7 +38,7 @@ async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=
     };
     function assertRevision(expected,actual){if(expected!==actual)throw Error('草稿修订冲突');}
   },{draft});
-  const source=()=>({id:'5',revision:'4',...form(),operator_id:'71',team_id:'3',allowed_actions:deleted?['copy']:deletable?['edit','stop']:['edit'],execution_status:deleted?'cancelled':'not_started',configuration_status:'incomplete',readiness:{ready:false,issues:[],shortfalls:[]}});
+  const source=()=>({id:'5',revision:'4',...form(),operator_id:'71',team_id:'3',allowed_actions:deleted?['copy']:deletable?['edit','stop']:['edit'],execution_status:deleted?'cancelled':'not_started',configuration_status:'incomplete',source_type:fixedResources?'replication':undefined,readiness:{ready:false,issues:[],shortfalls:[]}});
   await page.route('**/api/v1/**',async route=>{
     const request=route.request(),url=new URL(request.url()),path=url.pathname,input=request.postDataJSON();
     calls.push({path,method:request.method(),input});
@@ -72,10 +72,10 @@ async function scene({draft=null,native=true,inventoryFailure=false,saveFailure=
   const button=name=>page.getByRole('button',{name,exact:true});
   const field=name=>page.locator(`[aria-label="${name}"] input,input[aria-label="${name}"]`).first();
   const content=()=>page.getByRole('region',{name:'内容配置',exact:true});
-  async function confirm(){await button('确认资源').click();await page.getByRole('dialog',{name:'确认资源',exact:true}).waitFor();await button('进入内容配置').click();await content().waitFor();}
-  async function verifyLocked(){await content().waitFor();assert.equal(await button('确认资源').count(),0);assert.equal(await button('上一步').count(),0);assert.equal(await button('返回内容配置').count(),0);assert.equal(await content().locator('.batch-content-more').count(),0);}
+  async function nextToContent(){await button('下一步').click();await content().waitFor();assert.equal(await page.getByRole('dialog',{name:'确认资源',exact:true}).count(),0);}
+  async function verifyContent(){await content().waitFor();assert.equal(await button('确认资源').count(),0);assert.equal(await button('上一步').count(),1);assert.equal(await content().locator('.batch-content-more').count(),0);}
   async function close(){assert.deepEqual(errors,[]);assert.equal(calls.some(c=>c.path==='/api/v1/publication'||c.path.endsWith('/start')),false,'wizard must never create tasks or start publishing');await context.close();}
-  return {page,button,field,content,confirm,verifyLocked,close,calls,source,
+  return {page,button,field,content,nextToContent,verifyContent,close,calls,source,
     validationDelay:()=>{let resolve;validationGate=new Promise(r=>resolve=r);return resolve;},saved:()=>saved};
 }
 
@@ -84,48 +84,51 @@ try {
   {
     const s=await scene();const {page,button,field}=s;
     await page.goto(base+'/publish-batches?view=create');
-    await button('确认资源').click();await page.getByText('请填写批次名称',{exact:true}).waitFor();
+    await button('下一步').click();await page.getByText('请填写批次名称',{exact:true}).waitFor();
     await field('批次名称').fill('新建确认边界');
     assert.equal(await page.getByText('请填写批次名称',{exact:true}).count(),0,'corrected name must clear its obsolete validation error');
-    await button('确认资源').click();
+    await button('下一步').click();
     await page.getByText('请至少添加一个目标类目',{exact:true}).waitFor();
     await page.locator('.batch-category-chip').filter({hasText:category.name}).click();
     await field(category.name+'发布目标').fill('');await field(category.name+'发布目标').press('Tab');
-    await button('确认资源').click();await page.getByText('发布目标须为非负整数',{exact:true}).waitFor();
+    await button('下一步').click();await page.getByText('发布目标须为非负整数',{exact:true}).waitFor();
     await field(category.name+'发布目标').fill('2');await field('均摊总条数').fill('3');
     await button('自动配对').click();await page.getByText('已配对 1 条候选',{exact:true}).waitFor();
-    await button('确认资源').click();const modal=page.getByRole('dialog',{name:'确认资源',exact:true});
-    await modal.getByText('目标缺口 1 条；可先保存待完善配置。',{exact:true}).waitFor();
+    await s.nextToContent();await s.verifyContent();
     assert.equal(s.calls.some(c=>c.path==='/api/v1/publication-batch'&&c.method==='POST'),false);
-    await button('继续调整').click();assert.equal(await field('批次名称').inputValue(),'新建确认边界');
-    await s.confirm();await s.verifyLocked();
+    await button('上一步').click();
+    assert.equal(await field('批次名称').inputValue(),'新建确认边界');
+    assert.equal(await field(category.name+'发布目标').inputValue(),'2');
+    assert.equal(await page.locator('.t-input-number button').count(),0);
+    await s.nextToContent();
     for (const action of ['批量 AI 生成文案', '批量配封面', '批量配置定时', '一键全部确认']) {
       await s.content().getByRole('button', { name: action, exact: true }).waitFor();
     }
     await button('保存草稿').click();await page.getByText('已保存草稿，可在本机继续编辑',{exact:true}).waitFor();
-    await page.reload();await s.verifyLocked();
+    await page.reload();await s.verifyContent();
     assert.equal(await s.content().getByText('原有人工文案',{exact:true}).count(),1);
     await button('下一步').click();await field('异常任务上限').fill('3');
-    await button('返回内容配置').click();await s.verifyLocked();
+    await button('上一步').click();await s.verifyContent();
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await s.close();console.log('PASS new scope/confirmation cancel/shortfall/native draft recovery/locked content/narrow viewport');
+    await s.close();console.log('PASS new scope/reversible steps/shortfall/native draft recovery/narrow viewport');
   }
   for(const step of [1,2]){
-    const s=await scene({draft:{form:form(),step}});await s.page.goto(base+'/publish-batches?view=create');
-    if(step===2)await s.button('返回内容配置').click();await s.verifyLocked();await s.close();
-    console.log('PASS legacy draft step '+step+' inherits confirmed resources');
+    const s=await scene({draft:{form:form(),step,resources_confirmed:true}});await s.page.goto(base+'/publish-batches?view=create');
+    if(step===2)await s.button('上一步').click();await s.verifyContent();
+    await s.button('上一步').click();assert.equal(await s.field('批次名称').inputValue(),form().name);await s.close();
+    console.log('PASS legacy draft step '+step+' can return to resource setup');
   }
   {
     const f=form();f.config.candidates=[];f.execution_setting.exception_task_limit=null;
     const s=await scene({draft:{form:f,step:0},inventoryFailure:true});await s.page.goto(base+'/publish-batches?view=create');
     await s.button('按库存均摊').click();await s.page.getByText('资源盘点尚未完整，请重新盘点后再按库存均摊。',{exact:true}).waitFor();
     assert.equal(await s.field(category.name+'发布目标').inputValue(),'2');
-    await s.confirm();await s.page.getByText('暂无候选，可先保存批次，再通过「编辑」补充资源',{exact:true}).waitFor();
+    await s.nextToContent();await s.page.getByText('暂无候选，请先完成资源配对',{exact:true}).waitFor();
     await s.button('下一步').click();
-    await s.page.getByRole('region',{name:'发布内容',exact:true}).getByText('暂无候选，可先保存批次，再通过「编辑」补充资源',{exact:true}).waitFor();
-    await s.page.getByText('草稿仅保存在本机，保存批次后进入批次详情。',{exact:true}).waitFor();
-    await s.page.getByText('（必填）',{exact:true}).waitFor();
+    await s.page.getByRole('region',{name:'发布内容',exact:true}).getByText('暂无候选，请先完成资源配对',{exact:true}).waitFor();
+    assert.equal(await s.page.getByText('草稿仅保存在本机，保存批次后进入批次详情。',{exact:true}).count(),0);
+    assert.equal(await s.page.getByText('（必填）',{exact:true}).count(),0);
     await s.button('保存').click();
     await s.page.getByText('请填写异常任务上限（正整数）',{exact:true}).first().waitFor();
     assert.equal(s.calls.some(c=>c.path==='/api/v1/publication-batch'&&c.method==='POST'),false);
@@ -138,7 +141,7 @@ try {
   {
     const s=await scene({draft:{form:form(),step:2},saveFailure:true});await s.page.goto(base+'/publish-batches?view=create');
     await s.button('保存').click();await s.page.getByText('保存被拒绝，原配置保留',{exact:true}).waitFor();
-    await s.button('返回内容配置').click();await s.verifyLocked();
+    await s.button('上一步').click();await s.verifyContent();
     await s.page.evaluate(()=>sessionStorage.setItem('wizard-write-failure','1'));
     await s.button('保存草稿').click();await s.page.getByText('本机草稿写入失败',{exact:true}).waitFor();
     await s.content().getByText('原有人工文案',{exact:true}).waitFor();
@@ -146,21 +149,28 @@ try {
   }
   {
     const s=await scene({conflict:true});await s.page.goto(base+'/publish-batches?view=edit&id=5');
-    await s.field('批次名称').fill('冲突前的人工修改');await s.confirm();
+    await s.field('批次名称').fill('冲突前的人工修改');await s.nextToContent();
     await s.button('下一步').click();await s.button('保存').click();
     await s.page.getByText('批次已被修改，请重新读取',{exact:true}).waitFor();
     assert.equal(await s.field('复查批次名称').inputValue(),'冲突前的人工修改');
-    await s.button('返回内容配置').click();await s.verifyLocked();await s.close();
+    await s.button('上一步').click();await s.verifyContent();await s.close();
     console.log('PASS saved batch opens editable resources; revision conflict retains current name/content');
   }
   {
-    const s=await scene({draft:{form:form(),step:1}});await s.page.goto(base+'/publish-batches?view=create');await s.verifyLocked();
+    const s=await scene({draft:{form:form(),step:1}});await s.page.goto(base+'/publish-batches?view=create');await s.verifyContent();
     const release=s.validationDelay(), requested=s.page.waitForRequest(r=>r.url().endsWith('/publication-batch/validate'));
     await s.button('下一步').click();await requested;
     await s.field('并发数').fill('4');await s.field('并发数').press('Tab');release();
     await s.page.waitForLoadState('networkidle');
     assert.equal(await s.page.getByText('迟到的校验结果',{exact:true}).count(),0,'changed input must discard obsolete review');
     await s.close();console.log('PASS late review cannot overwrite changed execution input');
+  }
+  {
+    const s=await scene({fixedResources:true});await s.page.goto(base+'/publish-batches?view=edit&id=5');
+    await s.content().waitFor();assert.equal(await s.button('上一步').count(),0);
+    await s.button('下一步').click();await s.button('上一步').click();
+    await s.content().waitFor();assert.equal(await s.button('上一步').count(),0);
+    await s.close();console.log('PASS replicated batch keeps its fixed resource pairing');
   }
   {
     const s=await scene({native:false});await s.page.goto(base+'/publish-batches?view=create');await s.field('批次名称').fill('Web刷新前输入');
@@ -172,7 +182,7 @@ try {
     await s.button('删除').click();
     const dialog=s.page.getByRole('dialog',{name:'删除',exact:true});
     await dialog.getByRole('button',{name:'删除',exact:true}).click();
-    await s.page.getByText('批次已删除，成片预占已释放',{exact:true}).waitFor();
+    await s.page.getByText('批次已删除',{exact:true}).waitFor();
     assert.equal(s.calls.filter(call=>call.method==='DELETE').length,1);
     await s.close();console.log('PASS deleting a draft uses the revision-guarded DELETE endpoint');
   }

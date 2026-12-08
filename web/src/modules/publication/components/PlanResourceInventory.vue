@@ -31,7 +31,6 @@ const stats = computed(() => [
     key: "accounts",
     label: "本人可用账号",
     value: "按类目查看",
-    description: "同一账号可覆盖多个类目，不重复汇总",
   },
   {
     key: "outputs",
@@ -44,12 +43,6 @@ const stats = computed(() => [
     label: "状态未知成片",
     value: total("unknown_output_count"),
     unit: "条",
-  },
-  {
-    key: "capacity",
-    label: "可安排量",
-    value: "容量未知",
-    description: "待逐批配置并核实真实额度",
   },
 ]);
 async function inspect() {
@@ -85,7 +78,6 @@ onBeforeUnmount(() => generation++);
   <ResourceCard class="plan-editor-section"
     ><ResourceSection
       title="资源盘点" variant="form"
-      description="盘点仅查看本人资源，不锁定账号或成片。账号可覆盖多个类目并顺序发布，类目账号数不可直接相加。"
     >
       <template #title-extra><span class="plan-section-number" aria-hidden="true">02</span></template>
       <div class="plan-section-tools">
@@ -112,7 +104,6 @@ onBeforeUnmount(() => generation++);
               <th class="resource-table-number">可用账号</th>
               <th class="resource-table-number">可用成片</th>
               <th class="resource-table-number">状态未知</th>
-              <th>可安排量</th>
               <th>盘点时间 / 提示</th>
             </tr>
           </thead>
@@ -132,7 +123,6 @@ onBeforeUnmount(() => generation++);
                 <td class="resource-table-number">
                   {{ g.resource.unknown_output_count }}
                 </td>
-                <td>待逐批配置核实</td>
                 <td>
                   {{ formatPublicationTime(g.resource.as_of)
                   }}<small v-if="!g.resource.eligible_account_count"
@@ -143,7 +133,7 @@ onBeforeUnmount(() => generation++);
                     v-if="g.target_count > g.resource.available_output_count"
                     >素材缺口
                     {{ g.target_count - g.resource.available_output_count }}
-                    条（目标保持 {{ g.target_count }} 条）</small
+                    条</small
                   ><small v-if="g.resource.gaps?.length">{{
                     g.resource.gaps
                       .map(
@@ -158,7 +148,7 @@ onBeforeUnmount(() => generation++);
                   }}</small>
                 </td></template
               >
-              <td v-else colspan="5">
+              <td v-else colspan="4">
                 {{
                   g.resource?.error
                     ? "盘点读取失败，请重新盘点"
@@ -172,7 +162,7 @@ onBeforeUnmount(() => generation++);
         </table>
       </div>
       <ResourceNotice v-else
-        >选择目标类目后显示对应本人资源。目标允许超过当前库存，计划目标不会随盘点自动减少。</ResourceNotice
+        >请先选择发布类目</ResourceNotice
       >
     </ResourceSection></ResourceCard
   >

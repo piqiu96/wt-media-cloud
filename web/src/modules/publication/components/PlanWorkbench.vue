@@ -1,7 +1,6 @@
 <script setup>
 // Structure adapted from PlanBasicForm, PlanGoalScope and plan/app.js; all data use the formal clients.
 import { computed, nextTick, ref, watch } from "vue";
-import "../batchNumberStepper.css";
 import { platformLabel } from '../../../shared/utils/platforms.js';
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
@@ -58,7 +57,7 @@ async function platformScope(values) {
     props.form.batches = props.form.batches.filter(b => values.includes(b.platform));
     reorder(props.form);
     selectedPlatforms.value = values;
-  }, removed, removed.length ? { title:'调整发布平台？', message:'移除平台对应的目标与批次安排会被清除，请保存后重新核对。', confirmText:'确认调整' } : null);
+  }, removed, removed.length ? { title:'调整发布平台？', message:'移除平台会清除对应的目标和批次。', confirmText:'确认调整' } : null);
 }
 const total = computed(() =>
   props.form.goals.reduce((n, g) => n + g.target_count, 0),
@@ -94,7 +93,7 @@ async function mutate(fn, rows = [], confirmation = null) {
         confirmation || {
           title: "调整已配置批次？",
           message:
-            "目标或批次安排改变后，原候选配置需要重新检查和确认。系统不会自动覆盖账号、成片与文案，请保存后逐批复核。",
+            "保存后请重新核对受影响的批次。",
           confirmText: "确认调整",
         },
       );
@@ -141,7 +140,7 @@ async function scope(values) {
       ? {
           title: "移除目标范围？",
           message:
-            "移除范围内的目标与批次分配将被清除，其他配置保留。已有资源配置须在保存后重新检查，空批次需删除或重新分配。",
+            "移除类目会清除对应的目标和批次分配。",
           confirmText: "确认移除",
         }
       : null,
@@ -197,7 +196,7 @@ async function batchPlatform(b, value) {
     reorder(props.form);
   }, [b], fact(b).configured ? {
     title: '切换已配置批次的平台？',
-    message: '保存计划后将清空该批次原平台的账号、成片、文案和封面配置。请按新平台重新配置；其他批次不受影响。',
+    message: '切换平台后，本批次的资源和内容需重新配置。',
     confirmText: '确认切换',
   } : null);
 }
@@ -215,7 +214,7 @@ function assign(batch, operator) {
   if (operator === String(batch.operator_id || props.ownerId)) return;
   return mutate(() => { batch.operator_id = operator; }, [batch], fact(batch).configured ? {
     title: "更换批次负责人？",
-    message: "保存后将清空原账号、成片和内容配置并释放预占，新负责人需要重新配置。",
+    message: "更换负责人后，本批次的资源和内容需重新配置。",
     confirmText: "更换负责人",
   } : null);
 }
@@ -263,8 +262,8 @@ function remove(i) {
     {
       title: "删除批次规划",
       message:
-        props.progressive ? "保存后会删除该批次、释放成片预占，并保留计划原目标。" :
-          "删除后，该批次目标回到待分配区，保存前需重新分配。",
+        props.progressive ? "保存后将删除该批次。" :
+          "删除后请重新分配该批次的目标。",
       confirmText: "确认删除",
     },
   );
@@ -317,7 +316,6 @@ function remove(i) {
     ><ResourceSection
       title="目标设定"
       variant="form"
-      description="按平台与类目设定目标；资源盘点仅供准备参考，当前库存不会限制或降低计划目标。"
     >
       <template #title-extra><span class="plan-section-number" aria-hidden="true">03</span></template>
       <div class="plan-goal-scope">
@@ -345,8 +343,7 @@ function remove(i) {
         /></label>
       </div>
       <div class="plan-section-split">
-        <strong>平台 × 类目目标分配矩阵</strong
-        ><span class="plan-muted">单元格仅展示对应组合目标数量</span>
+        <strong>平台 × 类目目标分配矩阵</strong>
       </div>
       <div
         v-if="form.goals.length"
@@ -367,7 +364,6 @@ function remove(i) {
                 {{ categoryName(g.category_id) }}
               </th>
               <th class="resource-table-number">平台合计</th>
-              <th>可安排量</th>
             </tr>
           </thead>
           <tbody>
@@ -378,7 +374,7 @@ function remove(i) {
                 :key="g.category_id"
                 class="resource-table-number"
               >
-                <t-input-number
+                <t-input-number theme="normal"
                   :value="goal(platform,g.category_id)?.target_count || 0" @change="value => { const target=goal(platform,g.category_id); if(target) target.target_count=value; }"
                   :disabled="fixed || progressive"
                   :min="1"
@@ -387,7 +383,6 @@ function remove(i) {
                 />
               </td>
               <td class="resource-table-number">{{ platformTotal(platform) }}</td>
-              <td>待逐批配置核实</td>
             </tr>
             <tr class="plan-detail-total">
               <td>类目合计</td>
@@ -399,7 +394,6 @@ function remove(i) {
                 {{ categoryTotal(g.category_id) }}
               </td>
               <td class="resource-table-number">{{ total }}</td>
-              <td>计划目标 {{ total }} 条</td>
             </tr>
           </tbody>
         </table>
@@ -411,7 +405,6 @@ function remove(i) {
     ><ResourceSection
       title="批次拆解"
       variant="form"
-      description="每批只发布一个平台，批次严格顺序执行。创建计划只生成待配置骨架，不创建发布任务。"
     >
       <template #title-extra><span class="plan-section-number" aria-hidden="true">04</span></template>
       <template #actions>
@@ -440,7 +433,6 @@ function remove(i) {
             </tr></tbody>
           </table>
         </div>
-        <p class="plan-muted">采用后替换下方当前安排，仍可调整批次和数量。</p>
       </section>
       <div class="plan-section-split">
         <strong>当前批次安排</strong><span class="plan-muted">{{ form.batches.length }} 批 · 共 {{ form.batches.reduce((n,b)=>n+sum(b),0) }} 条</span>
@@ -513,7 +505,7 @@ function remove(i) {
                 :key="g.category_id"
                 class="resource-table-number"
               >
-                <t-input-number
+                <t-input-number theme="normal"
                   :value="cell(b, g.category_id)"
                   :disabled="fixed || immutable(b) || !goal(b.platform, g.category_id)"
                   :min="0"
@@ -585,7 +577,7 @@ function remove(i) {
                 g.target_count,
             )
             .join("；")
-        }}。调整任意单元格不会自动修改其他格数量。</ResourceNotice
+        }}。</ResourceNotice
       >
     </ResourceSection></ResourceCard
   >

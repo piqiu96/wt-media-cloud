@@ -219,7 +219,6 @@ try {
   check(`${width}: video preview preserves input`, await description.inputValue() === '返回资源选择弹窗后应保留这段输入');
   const label = await style(page.locator('.quick-block label').first(), ['fontSize', 'fontWeight']);
   check(`${width}: form label`, label.fontSize === '13px' && label.fontWeight === '500');
-  check(`${width}: shared date picker`, await page.locator('.resource-date-time').count() === 1 && await page.locator('input[type="datetime-local"]').count() === 0);
   const backStyle = await style(page.locator('.resource-detail-page__back'), ['backgroundColor']);
   check(`${width}: solid secondary action`, backStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && backStyle.backgroundColor !== 'rgb(255, 255, 255)');
   await page.getByRole('button', { name: '选择图片', exact: true }).first().click();
@@ -254,11 +253,13 @@ try {
   await retryConfirm.getByRole('button', { name: '取消', exact: true }).click(); await retryConfirm.waitFor({ state: 'hidden' });
   check(`${width}: retry uses list and cancellation performs no write`, writes.length === 0);
   task.status = 'uncertain';
+  task.current_attempt_id = '3';
   await page.getByRole('button', { name: '查询', exact: true }).click();
-  await page.getByRole('button', { name: '核实结果', exact: true }).click();
-  const recovery = page.getByRole('dialog', { name: '核实发布结果', exact: true }); await recovery.waitFor();
-  await recovery.getByRole('button', { name: '保存核实结果', exact: true }).click();
-  await recovery.getByText('请选择核实结论，填写原因及实际核实依据（至少 10 字）。', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '补录结果', exact: true }).click();
+  const recovery = page.getByRole('dialog', { name: '补录结果', exact: true }); await recovery.waitFor();
+  check(`${width}: recovery uses the shared date picker`, await recovery.locator('.resource-date-time').count() === 1 && await recovery.locator('input[type="datetime-local"]').count() === 0);
+  await recovery.getByRole('button', { name: '保存', exact: true }).click();
+  await recovery.getByText('请输入作品链接', { exact: true }).waitFor();
   check(`${width}: verification preserves required validation`, writes.length === 0);
   const cancelStyle = await style(recovery.getByRole('button', { name: '取消', exact: true }), ['backgroundColor']);
   check(`${width}: verification uses scoped solid actions`, cancelStyle.backgroundColor !== 'rgba(0, 0, 0, 0)');

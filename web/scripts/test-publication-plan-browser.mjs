@@ -419,20 +419,20 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
     .fill("关闭仍保留的计划");
   await page.getByRole("button", { name: "返回", exact: true }).click();
   await page.getByRole("button", { name: "确认离开", exact: true }).click();
-  await page.getByRole("button", { name: "新建发布计划", exact: true }).click();
+  await page.getByRole("button", { name: "新增发布计划", exact: true }).click();
   let recovery = page
     .locator(".t-dialog")
     .filter({ hasText: "发现未完成的发布计划配置" });
   await recovery.locator(".t-dialog__close").click();
   assert.equal(new URL(page.url()).searchParams.has("view"), false);
-  await page.getByRole("button", { name: "新建发布计划", exact: true }).click();
+  await page.getByRole("button", { name: "新增发布计划", exact: true }).click();
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   assert.equal(
     await page.getByLabel("计划名称", { exact: true }).last().inputValue(),
     "关闭仍保留的计划",
   );
   await page.getByRole("button", { name: "返回", exact: true }).click();
-  await page.getByRole("button", { name: "新建发布计划", exact: true }).click();
+  await page.getByRole("button", { name: "新增发布计划", exact: true }).click();
   await page.getByRole("button", { name: "重新开始", exact: true }).click();
   assert.equal(
     await page.getByLabel("计划名称", { exact: true }).last().inputValue(),
@@ -457,7 +457,6 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
   await page.getByRole("button", { name: "AI 推荐拆批", exact: true }).click();
   await page.getByRole("button", { name: "采用建议", exact: true }).click();
   await page.getByRole("button", { name: "创建计划", exact: true }).click();
-  await page.getByRole("dialog", {name:"确认创建发布计划",exact:true}).getByRole("button",{name:"确认创建",exact:true}).click();
   await page.getByText("首次配置明确无效", { exact: false }).waitFor();
   assert.equal(
     await page.getByLabel("计划名称", { exact: true }).last().isEnabled(),
@@ -468,7 +467,6 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
     .last()
     .fill("修正后周期计划");
   await page.getByRole("button", { name: "创建计划", exact: true }).click();
-  await page.getByRole("dialog", {name:"确认创建发布计划",exact:true}).getByRole("button",{name:"确认创建",exact:true}).click();
   await page
     .getByRole("button", { name: "核对原创建请求", exact: true })
     .waitFor();

@@ -118,16 +118,12 @@ const heading = name => page.getByRole("heading", { name, exact: true });
 const input = label => page.locator(`[aria-label="${label}"] input, input[aria-label="${label}"]`).first();
 const tableRows = () => page.locator("tbody tr");
 const next = async () => {
-  if (await button("确认资源").count()) {
-    await button("确认资源").click();
-    await page.getByRole("dialog",{name:"确认资源",exact:true}).waitFor();
-    await button("进入内容配置").click();
-  } else await button("下一步").click();
+  await button("下一步").click();
 };
 try {
   await page.goto(new URL("/publish-batches", base).href);
   await heading("发布批次").waitFor();
-  await button("新建批次").click();
+  await button("新增批次").click();
   await input("批次名称").fill("浏览器批次");
   await page.locator(".batch-category-chip").filter({hasText:category.name}).click();
   assert.equal(await page.getByRole("checkbox", {name:category.name,exact:true}).isChecked(),true);
@@ -136,23 +132,11 @@ try {
   await page.locator('.batch-category-chip').filter({hasText:secondCategory.name}).click();
   await input(`${secondCategory.name}发布目标`).waitFor({state:'hidden'});
   await input(`${category.name}发布目标`).fill("2");
-  await input('目标数量').fill('2');
+  await input('均摊总条数').fill('2');
   const quantityControl = page.locator('.batch-goal-field .t-input-number');
-  const quantityGeometry = await quantityControl.evaluate(control => {
-    const box = control.getBoundingClientRect();
-    const children = [...control.children].map(child => child.getBoundingClientRect());
-    return { width: box.width, height: box.height, border: getComputedStyle(control).borderLeftWidth,
-      gaps: children.slice(1).map((child,index) => child.left - children[index].right) };
-  });
-  assert.equal(quantityGeometry.height,36,'numeric input must retain the prototype single joined 36px control');
-  assert.equal(quantityGeometry.border,'1px','one outer border must enclose minus, input and plus');
-  assert.ok(quantityGeometry.gaps.every(gap => Math.abs(gap) < 1),'stepper segments must have no gaps');
-  await input('目标数量').press('ArrowUp');
-  assert.equal(await input('目标数量').inputValue(),'3');
-  await input('目标数量').press('ArrowDown');
-  assert.equal(await input('目标数量').inputValue(),'2');
-  await button('采用系统推荐').click();
-  await page.getByText('已采用系统推荐，可继续调整类目数量和匹配。',{exact:true}).waitFor();
+  assert.equal(await quantityControl.locator("button").count(), 0, 'number fields have no stepper buttons');
+  await input('均摊总条数').press('Tab');
+  assert.equal(await input('均摊总条数').inputValue(),'2');
   assert.equal(await input(`${category.name}发布目标`).inputValue(),'2');
   assert.equal(await page.locator('.batch-section').count(),3,'resource preparation retains the prototype three-section frame');
 
@@ -170,7 +154,7 @@ try {
   );
   await input("本批上限").fill("2");
   await button("完成").click();
-  await button("重新自动匹配").click();
+  await button("自动配对").click();
   await page.getByText("已配对 2 条候选", { exact: true }).waitFor();
   const rowAccount=()=>page.locator('[aria-label="第1条发布账号"]').first();
   await rowAccount().click();
@@ -222,15 +206,7 @@ try {
   await contentTable.locator("tbody tr .t-checkbox").first().click();
   await button("重置").click();
   assert.equal(await contentTable.locator("tbody tr").count(), 2);
-  assert.equal(
-    (
-      await page
-        .getByRole("region", { name: "批量操作" })
-        .locator("strong")
-        .innerText()
-    ).trim(),
-    "1",
-  );
+  await page.getByText("已选 1 条", { exact: true }).waitFor();
   await page
     .locator(
       '[aria-label="搜索候选内容"] input,input[aria-label="搜索候选内容"]',
@@ -239,26 +215,14 @@ try {
     .fill(outputs[1].name);
   await button("查询").click();
   await contentTable.locator("tbody tr .t-checkbox").first().click();
-  assert.equal(
-    (
-      await page
-        .getByRole("region", { name: "批量操作" })
-        .locator("strong")
-        .innerText()
-    ).trim(),
-    "2",
-  );
+  await page.getByText("已选 2 条", { exact: true }).waitFor();
   assert.equal(await contentTable.locator('.batch-content-more').count(),0,'confirmed resource mapping has no content-stage mutation actions');
   await button("重置").click();
-  await page
-    .getByRole("region", { name: "批量操作" })
-    .getByRole("button", { name: "取消选择", exact: true })
-    .click();
+  await button("取消选择").click();
 
   const firstRow = tableRows().filter({ hasText: outputs[0].name });
   await firstRow.locator(".t-checkbox").click();
-  await button("批量配置").click();
-  await page.getByText("AI 文案", { exact: true }).click();
+  await button("批量 AI 生成文案").click();
   const copyPrompt = page.locator(".publication-copy-prompt");
   const guideInput = copyPrompt.locator("textarea");
   await page.waitForFunction(() => document.querySelector(".publication-copy-prompt textarea")?.value === "用短句写清素材看点。");
@@ -268,7 +232,7 @@ try {
   assert.equal(await guideInput.inputValue(), "用短句写清素材看点。");
   assert.equal(await resetGuide.count(), 0);
 
-  await button("预览配置").click();
+  await button("生成文案").click();
   await page.getByText("生成结果与请求的行或版本不一致", { exact: true }).waitFor();
   assert.equal(await page.getByText("迟到的文案", { exact: true }).count(), 0);
   await page.keyboard.press("Escape");
@@ -295,14 +259,13 @@ try {
   const assetRow = imagePicker.getByRole("row").filter({ hasText: libraryCover.name });
   await assetRow.waitFor({ timeout: 3000 });
   await assetRow.getByRole("button", { name: "选择", exact: true }).click();
-  await button("完成").click();
+  await button("保存").click();
   await next();
   await input("异常任务上限").fill("5");
-  await button("返回内容配置").click();
+  await button("上一步").click();
   await firstRow.locator(".t-checkbox").click();
-  await button("确认内容").click();
-  await button("确认已核对内容").click();
-  await page.getByText("已确认 0 条，1 条待完善。请查看对应候选。", { exact: true }).waitFor();
+  await button("一键全部确认").click();
+  await page.getByText("已确认 0 条，2 条待完善。请查看对应候选。", { exact: true }).waitFor();
   await next();
   await page
     .getByRole("region", { name: "准备结果" })
@@ -310,9 +273,8 @@ try {
     .last()
     .waitFor();
   await input("复查批次名称").fill("复查一致性名称");
-  await button("返回内容配置").click();
-  assert.equal(await button("返回内容配置").count(),0,'content stage cannot return to confirmed resources');
-  assert.equal(await button("确认资源").count(),0);
+  await button("上一步").click();
+  assert.equal(await button("上一步").count(),1,'content stage can return to resource setup');
   await next();
   assert.equal(await input("复查批次名称").inputValue(),"复查一致性名称");
   await input("复查批次名称").fill("浏览器批次");
@@ -343,21 +305,25 @@ try {
     .getByRole("button", { name: "编辑", exact: true })
     .first()
     .click();
+  const editor = page.getByRole("dialog", { name: "编辑发布内容" });
   const reviewingDescription = page.locator(
     '[aria-label="发布文案"] textarea,textarea[aria-label="发布文案"]',
   );
   await reviewingDescription.fill("复查编辑后的文案");
-  await button("完成").click();
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
   await reviewContents.getByText("复查编辑后的文案", { exact: true }).waitFor();
   await reviewContents
     .getByRole("button", { name: "编辑", exact: true })
     .first()
     .click();
   await reviewingDescription.fill("手动保留文案");
-  await button("完成").click();
-  await button("保存批次").click();
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
+  await button("保存").click();
   await heading("浏览器批次").waitFor();
-  await page.getByText("批次尚未开始，正式发布任务 0 条。", { exact: true }).waitFor();
+  await page.getByText("正式发布任务", { exact: true }).waitFor();
+  assert.equal(await page.getByText("批次尚未开始，正式发布任务 0 条。", { exact: true }).count(), 0);
   assert.equal(saved.config.candidates[0].content.description, "手动保留文案");
   assert.equal(saved.config.candidates[0].cover_title, "人工新标题");
   assert.equal(saved.config.candidates[0].content.cover_file_id, libraryCover.file_id);
@@ -372,7 +338,7 @@ try {
   await heading("发布批次").waitFor();
   await input("搜索批次").fill("浏览器");
   await button("查询").click();
-  await button("继续配置").click();
+  await button("编辑").click();
   await heading("编辑批次 · 浏览器批次").waitFor();
   await tableRows().filter({hasText:outputs[1].name}).getByRole("button",{name:"更换成片",exact:true}).click();
   await page.getByRole('dialog',{name:'选择成片',exact:true}).getByRole('row').filter({hasText:spareOutput.name}).getByRole('button',{name:'选择',exact:true}).click();
@@ -381,7 +347,7 @@ try {
   await next();
   await next();
   await page.getByText("目标 2 · 候选 1 · 缺口 1", { exact: true }).waitFor();
-  await button("保存修改").click();
+  await button("保存").click();
   await heading("浏览器批次").waitFor();
   assert.equal(saved.config.candidates.length, 1);
   assert.equal(saved.config.manual_pairs.some(pair=>pair.composite_output_id===spareOutput.composite_output_id),false,"removing a replaced row must clear its current manual pair");

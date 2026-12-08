@@ -276,7 +276,6 @@ async function back() {
   return router.push({ name: "PublishPlans", query: listQuery() });
 }
 async function reload(background = false) {
-  if (!background) creationReview.value = null;
   const run = ++seq;
   if (!background) loading.value = true;
   error.value = "";
@@ -461,7 +460,6 @@ async function saveDraft() {
     draftError.value = humanError(e);
   }
 }
-const creationReview = ref(null);
 async function reviewSave() {
   if (busy.value) return;
   if (mode.value === 'edit' || pendingCreate.value) return save();
@@ -470,14 +468,6 @@ async function reviewSave() {
   if (formProblem.value) return;
   const basis = JSON.stringify(form.value), run = seq;
   if (!await validate() || disposed || run !== seq || basis !== JSON.stringify(form.value)) return;
-  creationReview.value = { basis, name: form.value.name,
-    target: form.value.goals.reduce((n,g)=>n+g.target_count,0), batches: form.value.batches.length };
-}
-function confirmCreate() {
-  if (!creationReview.value || busy.value) return;
-  const basis = creationReview.value.basis;
-  creationReview.value = null;
-  if (basis !== JSON.stringify(form.value)) { error.value = '计划安排已变化，请重新检查后创建'; return; }
   return save();
 }
 async function save() {
@@ -846,11 +836,6 @@ onBeforeUnmount(() => {
         @discard="recommendation=null"
         @adopt="adopt"
       /><template #footer
-        ><span class="resource-footer-status plan-muted">{{
-          form.goals.length && form.batches.length && !planProblem(form, progressive)
-            ? "目标与批次分配已匹配"
-            : "完成目标与批次分配后创建计划"
-        }}</span
         ><t-button
           v-if="draft?.persistent"
           variant="outline"
@@ -900,7 +885,7 @@ onBeforeUnmount(() => {
                     ),
                   ].join('、'),
                 },
-                { label: '规划批次', value: plan.batch_count + ' 个原始批次' },
+                { label: '规划批次', value: plan.batch_count + ' 批' },
                 {
                   label: '创建时间',
                   value: formatPublicationTime(plan.created_at),
@@ -933,10 +918,10 @@ onBeforeUnmount(() => {
       <ResourceCard
         ><ResourceSection
           title="目标完成情况"
-          description="仅最终确认发布成功的任务计入达成量"
           ><ResourceStatGrid :items="planStats" />
           <ResourceProgress
             label="总体达成率"
+            help="按已公开的作品计算"
             :value-text="plan.published_count + ' / ' + count + ' 条 · '"
             :percentage="rate"
           />
@@ -992,9 +977,7 @@ onBeforeUnmount(() => {
               </tbody>
             </table>
           </div>
-          <p class="plan-muted">
-            只有核实公开并关联作品的任务计入成功；平台审核中不计入。
-          </p></ResourceSection
+          </ResourceSection
         ></ResourceCard
       >
       <ResourceCard
@@ -1163,8 +1146,8 @@ onBeforeUnmount(() => {
     ></ResourceOverlay>
     <ResourceOverlay :visible="!!operation" :title="planLabels[operation] || '计划操作'" :busy="busy"
       form-actions @update:visible="operation = ''">
-      <p v-if="operation === 'cancel'">终止全部所属批次的新派发，释放未启动批次的预占，在途任务进入安全收尾。终止后不可恢复。</p>
-      <p v-if="operation === 'finish'">按已核实的公开结果结束计划，保留原目标和实际缺口。</p>
+      <p v-if="operation === 'cancel'">终止后，尚未开始的批次将取消，正在发布的任务会继续，计划无法恢复。</p>
+      <p v-if="operation === 'finish'">按当前公开结果结束计划。</p>
       <label>说明<t-textarea v-model="reason" :maxlength="operation === 'finish' ? 2000 : 200" aria-label="操作说明" /></label>
       <template #footer>
         <t-button variant="outline" :disabled="busy" @click="operation = ''">取消</t-button>
@@ -1172,19 +1155,6 @@ onBeforeUnmount(() => {
           :disabled="(operation === 'cancel' || plan?.goal_results.some(g => g.shortfall > 0)) && !reason.trim()"
           @click="command">{{ planLabels[operation] }}</t-button>
       </template>
-    </ResourceOverlay>
-    <ResourceOverlay :visible="!!creationReview" title="确认创建发布计划" form-actions :width="640" :busy="busy"
-      @update:visible="value=>{if(!value)creationReview=null}">
-      <template v-if="creationReview">
-        <p class="plan-muted">确认后只保存计划与待配置批次，不创建正式发布任务，不占用账号或成片，也不会自动发布。</p>
-        <ResourceDescriptions>
-          <t-descriptions-item label="计划名称">{{creationReview.name}}</t-descriptions-item>
-          <t-descriptions-item label="计划目标">{{creationReview.target}} 条</t-descriptions-item>
-          <t-descriptions-item label="规划批次">{{creationReview.batches}} 批</t-descriptions-item>
-        </ResourceDescriptions>
-      </template>
-      <template #footer><t-button variant="outline" :disabled="busy" @click="creationReview=null">取消</t-button>
-        <t-button theme="primary" :loading="busy" @click="confirmCreate">确认创建</t-button></template>
     </ResourceOverlay>
   </div>
 </template>

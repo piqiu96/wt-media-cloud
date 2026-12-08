@@ -93,7 +93,7 @@ const verificationReason = task => task.status === PublicationStatus.Uncertain ?
 const cancelReason = task => task.current_attempt_id ? ownerReason(task) : "";
 function requireOwner(task) { if (!ownsTask(task)) throw new Error(ownerReason(task)); }
 async function refreshActor() { currentUser.value = await createSessionClient().me(); return currentUser.value; }
-const recoveryManagement = ref(false), recoveryEvidence = ref(null);
+const recoveryManagement = ref(false);
 const terminationManagement = ref(false), terminationEvidence = ref(null);
 const attempts = ref([]);
 const executionHistoryError = ref("");
@@ -255,7 +255,7 @@ const columns = computed(() => [
   { colKey: "content", title: "发布内容", width: 280 },
   { colKey: "platform", title: "平台 / 类目", width: 120 },
   { colKey: "account", title: "发布账号", width: 180 },
-  { colKey: "status", title: "状态", width: 120 },
+  { colKey: "status", title: "状态", width: 140 },
   { colKey: "created_at", title: "创建时间", width: 170 },
   { colKey: "op", title: "操作", width: taskOperationWidth.value, fixed: "right" },
 ]);
@@ -650,7 +650,7 @@ function taskActions(task, linkedDetail = false) {
   add("recheck", rechecking ? "检验中" : "人工检验",
     nativePublicationDesktop() && ownsTask(task) && (rechecking || checkRetryAvailable(task)),
     { reason: rechecking ? "正在核验原稿" : "", primary: true });
-  add("resolve", task.status === PublicationStatus.Reviewing || pendingManualResult(task) ? "补录结果" : "核实结果",
+  add("resolve", "补录结果",
     taskCan(task, "resolve", [PublicationStatus.Uncertain, PublicationStatus.Reviewing].includes(task.status)),
     { reason: verificationReason(task), primary: true });
   add("manual_publish", "手动发布", nativePublicationDesktop() && ownsTask(task) && taskCan(task, "manual_publish", false));
@@ -861,11 +861,6 @@ async function openVerification(row) {
     const task = await client.get(row.id);
     if (verificationReason(task)) throw new Error(verificationReason(task));
     recoveryManagement.value = !ownsTask(task);
-    recoveryEvidence.value = null;
-    if (recoveryManagement.value) {
-      recoveryEvidence.value = recordedPublicationEvidence(task, await client.attempt(task.id));
-      if (!recoveryEvidence.value?.scene_closed) throw new Error("原尝试缺少安全结束记录，请由任务所属运营先核实");
-    }
     if (!taskCan(task, "resolve", [PublicationStatus.Uncertain,PublicationStatus.Reviewing].includes(task.status))) throw new Error("任务状态已变化，请核对列表后操作");
     recoveryTask.value = JSON.parse(JSON.stringify(task));
     recoveryError.value = "";
@@ -884,10 +879,10 @@ async function saveVerification(input) {
     await client.resolve(task.id,input);
     recoveryVisible.value=false;
     await refreshActionResult();
-    feedback.toast.success('已保存核实结果，原尝试与资源占用保留');
+    feedback.toast.success('已保存');
   } catch(e) {
     // Preserve the form. A missing response is not a reason to resend a write.
-    recoveryError.value=e.message+'；请保留依据，关闭后在任务列表查询核对结果。';
+    recoveryError.value=e.message;
   } finally {busy.value=false;}
 }
 async function retryExecution(row) {
@@ -1670,7 +1665,7 @@ onMounted(async () => {
       <p>请保留原窗口，并等系统继续填表。处理期间请勿点击平台的发布按钮。</p>
       <template #footer><t-button theme="default" variant="outline" :disabled="busy" @click="humanVisible=false">暂不处理</t-button><t-button :loading="busy" @click="continueHumanScene">已经处理，继续原尝试</t-button></template>
     </ResourceOverlay>
-    <PublishingRecoveryDialog v-model:visible="recoveryVisible" :task="recoveryTask" :busy="busy" :error="recoveryError" :management="recoveryManagement" :saved-evidence="recoveryEvidence" @submit="saveVerification" />
+    <PublishingRecoveryDialog v-model:visible="recoveryVisible" :task="recoveryTask" :busy="busy" :error="recoveryError" :management="recoveryManagement" @submit="saveVerification" />
     <PublishingResourcePicker
       :visible="!!picker"
       :kind="picker"

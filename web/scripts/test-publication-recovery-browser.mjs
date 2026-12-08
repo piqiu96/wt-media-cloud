@@ -9,7 +9,7 @@ const base=process.env.WT_MEDIA_BROWSER_BASE_URL,stateFile=process.env.WT_MEDIA_
  conclusion=process.env.WT_MEDIA_BROWSER_RESOLVE,basis=process.env.WT_MEDIA_BROWSER_BASIS,
  retry=process.env.WT_MEDIA_BROWSER_RETRY==='1'
 assert(base&&stateFile&&evidence&&id,'Current service address, session, evidence directory and task ID are required')
-assert(!conclusion||['uncertain','failed'].includes(conclusion),'Unsupported verification conclusion')
+assert(!conclusion||conclusion==='failed','Unsupported verification conclusion')
 assert(!conclusion||(basis&&basis.trim().length>=10),'Actual verification evidence is required before a write')
 assert(!retry||!conclusion,'Resolve and retry require separate runs and read-back')
 const state=JSON.parse(await fs.readFile(stateFile,'utf8'))
@@ -45,22 +45,21 @@ try{
    assert.deepEqual(await get('/attempt'),original,'Retry must preserve the original attempts')
   }
  }else{
- await row.getByRole('button',{name:'核实结果',exact:true}).click()
- const dialog=page.getByRole('dialog',{name:'核实发布结果',exact:true})
+ await row.getByRole('button',{name:'补录结果',exact:true}).click()
+ const dialog=page.getByRole('dialog',{name:'补录结果',exact:true})
  await dialog.waitFor();await dialog.getByRole('button',{name:'取消',exact:true}).click();await dialog.waitFor({state:'hidden'})
  assert.deepEqual(await get(),before,'Cancel must not modify the task')
- await row.getByRole('button',{name:'核实结果',exact:true}).click()
- await dialog.getByRole('button',{name:'保存核实结果',exact:true}).click()
- await dialog.getByText('请选择核实结论，填写原因及实际核实依据（至少 10 字）。',{exact:true}).waitFor()
- assert.deepEqual(await get(),before,'Incomplete evidence must not modify the task')
+ await row.getByRole('button',{name:'补录结果',exact:true}).click()
+ await dialog.getByRole('button',{name:'保存',exact:true}).click()
+ await dialog.getByText('请输入作品链接',{exact:true}).waitFor()
+ assert.deepEqual(await get(),before,'Missing work link must not modify the task')
  await page.screenshot({path:path.join(evidence,'01-verification-validation.png'),fullPage:true})
  if(conclusion){
-  await dialog.locator('[aria-label="核实结论"]').click()
-  await page.getByText(conclusion==='failed'?'确认未发布':'仍无法判断',{exact:true}).last().click()
-  await dialog.locator('[aria-label="核实原因"] input').fill(conclusion==='failed'?'已核对原账号与原执行现场':'平台安全验证阻塞，尚不能核对原账号稿件')
-  await dialog.locator('[aria-label="核实依据"] textarea').fill(basis)
+  await dialog.locator('[aria-label="发布结果"]').click()
+  await page.getByText('未发布',{exact:true}).last().click()
+  await dialog.locator('[aria-label="备注"] textarea').fill(basis)
   const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===route+'/resolve')
-  await dialog.getByRole('button',{name:'保存核实结果',exact:true}).click()
+  await dialog.getByRole('button',{name:'保存',exact:true}).click()
   assert.equal((await response).status(),200);await dialog.waitFor({state:'hidden'})
   const after=await get(),attempts=await get('/attempt')
   assert.equal(after.status,conclusion);assert.equal(BigInt(after.revision),BigInt(before.revision)+1n)
@@ -72,11 +71,11 @@ try{
   assert.deepEqual(await get(),after)
  }
  }
- if(await page.getByRole('dialog',{name:'核实发布结果',exact:true}).isVisible()) await page.getByRole('button',{name:'取消',exact:true}).click()
+ if(await page.getByRole('dialog',{name:'补录结果',exact:true}).isVisible()) await page.getByRole('button',{name:'取消',exact:true}).click()
  await row.getByRole('button',{name:'详情',exact:true}).click()
  await page.getByRole('heading',{name:'发布任务详情',exact:true}).waitFor()
  await page.screenshot({path:path.join(evidence,'02-original-attempt-preserved.png'),fullPage:true})
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
  const current=await get();await fs.writeFile(path.join(evidence,'readback.json'),JSON.stringify({task_id:id,status:current.status,revision:current.revision,attempt_count:current.attempt_count,conclusion:conclusion||'read_only',page_errors:errors,platform_submit:false},null,2))
- console.log(JSON.stringify({status:current.status,attempt_count:current.attempt_count,cancel_unchanged:true,invalid_evidence_rejected:before.status==='uncertain',retry_cancelled:before.status==='failed',retry_confirmed:retry,original_preserved:true,page_errors:errors,platform_submit:false}))
+ console.log(JSON.stringify({status:current.status,attempt_count:current.attempt_count,cancel_unchanged:true,missing_work_link_rejected:before.status==='uncertain',retry_cancelled:before.status==='failed',retry_confirmed:retry,original_preserved:true,page_errors:errors,platform_submit:false}))
 }catch(e){await page.screenshot({path:path.join(evidence,'failure.png'),fullPage:true}).catch(()=>{});throw e}finally{await browser.close()}

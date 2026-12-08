@@ -4,6 +4,7 @@ import (
 	"errors"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
+	"strings"
 	"testing"
 	"time"
 )
@@ -12,11 +13,13 @@ type recoveryFake struct {
 	RecoveryRepository
 	task          model.Task
 	writes, reads int
+	resolved      model.ResultResolution
 }
 
 func (f *recoveryFake) Get(uint64) (model.Task, error) { return f.task, nil }
 func (f *recoveryFake) ResolveResult(v model.Task, a int64, in model.ResultResolution, n time.Time) (model.Task, error) {
 	f.writes++
+	f.resolved = in
 	return v, nil
 }
 func (f *recoveryFake) Retry(v model.Task, r uint64, a int64, n time.Time) (model.Task, error) {
@@ -44,7 +47,7 @@ func TestRecoveryRequiresCurrentScopeAndNeverUsesAnOldResultAsAuthorization(t *t
 		t.Fatal("foreign or disabled user reached write")
 	}
 	bad := in
-	bad.Evidence.Basis = ""
+	bad.Evidence.Basis = strings.Repeat("据", 2001)
 	if _, e := s.Resolve(owner, 1, bad); !errors.Is(e, ErrInvalid) {
 		t.Fatal(e)
 	}
@@ -112,5 +115,56 @@ func TestTerminationRechecksCurrentPermissionAndInput(t *testing.T) {
 	}
 	if f.writes != 2 {
 		t.Fatalf("writes=%d", f.writes)
+	}
+}
+
+func TestManualResolutionAcceptsMinimalInputsAndPreservesOriginalReceipt(t *testing.T) {
+	const baiduWork = "https://mbd.baidu.com/newspage/data/videolanding?nid=sv_7000395122085014122"
+	const baiduReceipt = "https://baijiahao.baidu.com/builder/preview/s?id=1882371730190912814"
+	const biliWork = "https://www.bilibili.com/video/av117590282275872"
+	at := time.Now().Add(-time.Minute)
+	owner := identity.PublicUser{ID: 3, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, CategoryIDs: []identity.CategoryID{4}}
+	for _, test := range []struct {
+		name, platform, existingReceipt, workURL, targetURL, inputReceipt, inputWorkID string
+		conclusion                                                                     model.Status
+		receipt, workID, canonical                                                     string
+		invalid                                                                        bool
+	}{
+		{name: "Baidu with captured receipt", platform: "baidu", existingReceipt: "1882371730190912814", workURL: baiduWork + "&share=1", conclusion: model.StatusPublished, receipt: "1882371730190912814", workID: "7000395122085014122", canonical: baiduWork},
+		{name: "Baidu historical attempt", platform: "baidu", workURL: baiduWork, conclusion: model.StatusPublished, workID: "7000395122085014122", canonical: baiduWork},
+		{name: "Bilibili BV", platform: "bilibili", workURL: "https://www.bilibili.com/video/BV135WM6uE4A/?spm_id_from=1", conclusion: model.StatusPublished, receipt: "117590282275872", workID: "117590282275872", canonical: biliWork},
+		{name: "Bilibili av", platform: "bilibili", workURL: biliWork, conclusion: model.StatusPublished, receipt: "117590282275872", workID: "117590282275872", canonical: biliWork},
+		{name: "Review via link", platform: "baidu", targetURL: baiduReceipt + "&share=1", conclusion: model.StatusReviewing, receipt: "1882371730190912814", canonical: baiduReceipt},
+		{name: "Review via receipt", platform: "baidu", inputReceipt: "1882371730190912814", conclusion: model.StatusReviewing, receipt: "1882371730190912814"},
+		{name: "Failed without note or assertions", platform: "baidu", conclusion: model.StatusFailed},
+		{name: "Review requires one input", platform: "baidu", conclusion: model.StatusReviewing, invalid: true},
+		{name: "Reject preview as work", platform: "baidu", workURL: baiduReceipt, conclusion: model.StatusPublished, invalid: true},
+		{name: "Reject duplicate nid", platform: "baidu", workURL: baiduWork + "&nid=sv_1", conclusion: model.StatusPublished, invalid: true},
+		{name: "Reject foreign host", platform: "bilibili", workURL: "https://www.bilibili.com.example/video/BV135WM6uE4A", conclusion: model.StatusPublished, invalid: true},
+		{name: "Reject different captured receipt", platform: "baidu", existingReceipt: "2", inputReceipt: "1", workURL: baiduWork, conclusion: model.StatusPublished, invalid: true},
+		{name: "Reject conflicting work ID", platform: "baidu", inputWorkID: "1", workURL: baiduWork, conclusion: model.StatusPublished, invalid: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := &recoveryFake{task: model.Task{ID: 1, OperatorID: 3, CategoryID: 4, TeamID: 1, Platform: test.platform, PlatformAccountUID: "original"}}
+			if test.existingReceipt != "" {
+				f.task.PlatformSubmissionID = &test.existingReceipt
+			}
+			s := RecoveryService{Repo: f}
+			in := model.ResultResolution{AttemptID: 2, ExpectedRevision: 3, Conclusion: test.conclusion, WorkURL: test.workURL, TargetURL: test.targetURL, PlatformSubmissionID: test.inputReceipt, PlatformWorkID: test.inputWorkID, Evidence: model.VerificationEvidence{PlatformUID: "original"}}
+			if test.conclusion == model.StatusPublished {
+				in.PublishedAt = &at
+			}
+			_, err := s.Resolve(owner, 1, in)
+			if test.invalid {
+				if !errors.Is(err, ErrInvalid) || f.writes != 0 {
+					t.Fatalf("invalid resolution reached write: %v", err)
+				}
+				return
+			}
+			got := f.resolved
+			if err != nil || f.writes != 1 || got.PlatformSubmissionID != test.receipt || got.PlatformWorkID != test.workID || (test.conclusion == model.StatusPublished && got.WorkURL != test.canonical) || (test.conclusion == model.StatusReviewing && got.TargetURL != test.canonical) {
+				t.Fatalf("unexpected resolution: %+v, error: %v", got, err)
+			}
+		})
 	}
 }

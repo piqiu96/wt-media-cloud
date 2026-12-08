@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
 const browser = await chromium.launch({
   channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome",
   headless: true,
@@ -25,7 +26,9 @@ let readScopes = [],
   saved,
   failedRead = true,
   running = false,
-  updated;
+  updated,
+  allowCreate = false,
+  created;
 const teammate = { ...actor, id: "11", category_ids: ["2"], username: "同组运营" };
 const original = {
   id: "8",
@@ -52,6 +55,7 @@ const originalRows = [1, 2].map((i) => ({
   group_order: 1,
   batch_order: i,
   configured: i === 2,
+  allowed_actions: i === 2 ? ["edit"] : [],
   batch: {
     id: String(i),
     name: i === 1 ? "已终止固定批" : "原已配置批",
@@ -105,7 +109,12 @@ await page.route("**/api/v1/**", async (route) => {
   }
   if (p === "/api/v1/publication-plan/validate") {
     saved = req.postDataJSON();
-    return send({ valid: true, issues: [] });
+    return send({ valid: allowCreate, issues: allowCreate ? [] : [{ message: "走查校验未通过" }] });
+  }
+  if (p === "/api/v1/publication-plan" && req.method() === "POST") {
+    assert.equal(allowCreate, true);
+    created = req.postDataJSON();
+    return send({ plan: original });
   }
   if (p === "/api/v1/publication-plan") return send({ items: [], total: 0 });
   return send({ items: [], total: 0 });
@@ -134,7 +143,8 @@ async function checkedArrangement() {
   );
   await button("创建计划").click();
   await response;
-  await page.getByRole("dialog", {name:"确认创建发布计划",exact:true}).getByRole("button",{name:"取消",exact:true}).click();
+  await page.getByText("走查校验未通过", { exact: true }).waitFor();
+  assert.equal(created, undefined);
   return structuredClone(saved);
 }
 try {
@@ -225,10 +235,10 @@ try {
   assert.match(await inventory.innerText(), /暂无可用账号/);
   assert.match(await inventory.innerText(), /部分成片状态未知/);
   assert.match(await inventory.innerText(), /2026/);
-  assert.equal(await page.getByText("容量未知", { exact: true }).count(), 1);
+  assert.equal(await page.getByText("容量未知", { exact: true }).count(), 0);
   await setNumber("A类目目标数", 6);
   await inventory
-    .getByText("素材缺口 2 条（目标保持 6 条）", { exact: true })
+    .getByText("素材缺口 2 条", { exact: true })
     .waitFor();
   await setNumber("A类目目标数", 1);
   await button("新增批次").click();
@@ -261,6 +271,7 @@ try {
   await button("确认移除").click();
   assert.equal(await num("批次 03D失败数量").count(), 0);
   assert.equal(await num("批次 03C未知数量").inputValue(), "1");
+  await mkdir("/private/tmp/chg109-production-frontend", { recursive: true });
   await page.screenshot({
     path: "/private/tmp/chg109-production-frontend/editor-matrix-1024.png",
     fullPage: true,
@@ -269,9 +280,14 @@ try {
     readScopes.every((id) => ["1", "2", "3", "4"].includes(id)),
     true,
   );
+  assert.equal(await page.getByText("可安排量", { exact: true }).count(), 0);
+  assert.equal(await page.locator(".t-input-number button").count(), 0);
+  allowCreate = true;
+  await button("创建计划").click();
+  await page.getByRole("heading", { name: "发布计划详情", exact: true }).waitFor();
+  assert.equal(created.name, "手工目标矩阵");
+  assert.equal(await page.getByRole("dialog", { name: "确认创建发布计划" }).count(), 0);
   // Fresh editor keeps cancelled rows anchored; existing configuration needs explicit approval.
-  await button("返回").click();
-  await button("确认离开").click();
   await page.goto(base + "/publish-plans?view=edit&id=8");
   await row(0).waitFor();
   assert.equal(

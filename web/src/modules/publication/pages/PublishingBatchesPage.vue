@@ -17,7 +17,7 @@ import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge
 import ResourceWizardSteps from "../../../shared/ui/resource/ResourceWizardSteps.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
 import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue";
-import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
+import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredLabel.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import { feedback } from "../../../shared/ui/feedback/index.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
@@ -40,7 +40,6 @@ import BatchExecutionControls from "../components/BatchExecutionControls.vue";
 import BatchReadonlyBody from "../components/BatchReadonlyBody.vue";
 import BatchFormalTasks from "../components/BatchFormalTasks.vue";
 import { batchPhases, batchTaskLocation, batchPendingCount } from "../batchExecution.js";
-import "../batchNumberStepper.css";
 import "../batchPreparation.css";
 import {planReturn} from "../planPreparation.js";
 
@@ -65,8 +64,6 @@ const recordPage = ref(1);
 const recordTab = ref("candidates");
 const formBaseline = ref("");
 const step = ref(0);
-const resourcesConfirmed = ref(false);
-const resourceReview = ref(null);
 const pending = ref(null);
 const recipes = ref({});
 const coverFiles = ref({});
@@ -264,7 +261,7 @@ function payload() {
   const coverKeys = Object.fromEntries((form.value?.config.candidates || [])
     .filter(row => Object.hasOwn(coverDraftKeys.value, row.row_key))
     .map(row => [row.row_key, coverDraftKeys.value[row.row_key]]));
-  return { form: form.value, recipes: recipes.value, cover_draft_keys: coverKeys, step: step.value, resources_confirmed: resourcesConfirmed.value, pending: pending.value };
+  return { form: form.value, recipes: recipes.value, cover_draft_keys: coverKeys, step: step.value, pending: pending.value };
 }
 function dirtyInput() {
   return view.value === "edit" ? { form: form.value, recipes: recipes.value } : payload();
@@ -301,11 +298,8 @@ function restore(value) {
       ? [[row.row_key, key]] : [];
   }));
   step.value = Math.max(0, Math.min(2, value.step || 0));
-  // Older drafts already beyond resources inherit the same one-way boundary.
-  resourcesConfirmed.value = value.resources_confirmed === true || step.value > 0;
-  if (resourcesConfirmed.value && step.value === 0) step.value = 1;
   pending.value = value.pending || null;
-  if (pending.value) { step.value = 2; resourcesConfirmed.value = true; }
+  if (pending.value) step.value = 2;
 }
 async function savedDetail(saved, startAfterSave = false) {
   allowLeave = true;
@@ -404,8 +398,6 @@ async function refresh() {
   coverDraftKeys.value = {};
   persisted.value = false;
   step.value = 0;
-  resourcesConfirmed.value = false;
-  resourceReview.value = null;
   routeDraftReady = false;
   try {
     const user = await session.me();
@@ -454,10 +446,7 @@ async function refresh() {
     }
     if (view.value === "edit") {
       form.value = emptyBatch(detail.value);
-      if (fixedResources.value) {
-        resourcesConfirmed.value = true;
-        step.value = 1;
-      }
+      if (fixedResources.value) step.value = 1;
       updateCoverResources(form.value, detail.value.readiness?.cover_resources);
     } else {
       const client = createPublicationDraftClient({ userId: user.id, draftType: "batch" });
@@ -552,7 +541,7 @@ async function save(startAfterSave = false) {
   const localProblem = batchFormProblem(form.value);
   if (!pending.value && localProblem) {
     formError.value = localProblem;
-    if (!resourcesConfirmed.value && (!form.value.name.trim() || !form.value.targets.length)) step.value = 0;
+    if (!fixedResources.value && (!form.value.name.trim() || !form.value.targets.length)) step.value = 0;
     return;
   }
   saving.value = true;
@@ -612,33 +601,18 @@ async function validate() {
   }
 }
 function goStep(next) {
-  if (freeze.value || resourceReview.value) return;
-  if (resourcesConfirmed.value && next < 1) return;
+  if (freeze.value) return;
+  if (fixedResources.value && next < 1) return;
   if (step.value === 0 && next === 1) {
     formError.value = batchResourceProblem(form.value);
     if (formError.value) {
       nextTick(() => stageHost.value?.querySelector(!form.value.name.trim() ? '[aria-label="批次名称"] input' : '.t-input-number input')?.focus());
       return;
     }
-    resourceReview.value = snapshot(form.value);
-    return;
   }
   formError.value = "";
   step.value = next;
   if (next === 2) validate();
-  nextTick(() => stageHost.value?.focus({ preventScroll: true }));
-}
-function confirmResources() {
-  if (!resourceReview.value || freeze.value || step.value !== 0) return;
-  if (JSON.stringify(form.value) !== JSON.stringify(resourceReview.value)) {
-    resourceReview.value = null;
-    formError.value = "资源配置已变化，请重新确认";
-    return;
-  }
-  resourcesConfirmed.value = true;
-  resourceReview.value = null;
-  step.value = 1;
-  formError.value = "";
   nextTick(() => stageHost.value?.focus({ preventScroll: true }));
 }
 async function guardNavigation(to, from) {
@@ -782,9 +756,9 @@ onBeforeUnmount(() => {
       </p>
       <ResourceCard><ResourceWizardSteps :steps="steps" :current="step" /></ResourceCard>
       <BatchResourceSetup v-if="step === 0" :form="form" :catalog="catalog" :categories="categoryOptions"
-         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :copied="view === 'copy'" :platform-locked="view === 'edit'" :disabled="freeze || !!resourceReview" @work="preparing = $event" />
+         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :copied="view === 'copy'" :platform-locked="view === 'edit'" :disabled="freeze" @work="preparing = $event" />
       <BatchCandidateWorkspace v-if="step === 1" :form="form" :catalog="catalog" :categories="categoryOptions"
-        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :resources-locked="resourcesConfirmed" :fixed-resources="fixedResources" :focus-key="issueRowKey"
+        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" resources-locked :focus-key="issueRowKey"
         :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review = null" @work="preparing = $event" />
       <template v-if="step === 2">
         <ResourceCard>
@@ -796,7 +770,7 @@ onBeforeUnmount(() => {
                 <span>目标 {{ entry.target_count }} · 候选 {{ entry.candidate_count }} · 缺口 {{ entry.shortfall }}</span>
               </li>
             </ul>
-            <p v-if="pending" class="batch-muted">原保存请求已保留，查询或重试期间配置保持原样。</p>
+            <p v-if="pending" class="batch-muted">上次保存结果待确认。</p>
             <div v-else class="batch-inline batch-section-actions">
               <t-button theme="default" variant="outline" :loading="validating" :disabled="freeze" @click="validate">检查当前配置</t-button>
               <span v-if="validating" role="status" class="batch-muted">正在检查资源和内容</span>
@@ -811,27 +785,26 @@ onBeforeUnmount(() => {
         <ResourceCard>
           <ResourceSection title="发布设置">
             <div class="batch-settings-grid">
-              <label>并发数<t-input-number v-model="form.execution_setting.concurrency_limit" :min="1" :decimal-places="0"
+              <label>并发数<t-input-number theme="normal" v-model="form.execution_setting.concurrency_limit" :min="1" :decimal-places="0"
                 aria-label="并发数" :disabled="freeze" @change="review = null" /></label>
-              <label>组间发布间隔（秒）<t-input-number v-model="form.execution_setting.group_interval_seconds" :min="0" :decimal-places="0"
+              <label>组间发布间隔（秒）<t-input-number theme="normal" v-model="form.execution_setting.group_interval_seconds" :min="0" :decimal-places="0"
                 aria-label="组间发布间隔（秒）" :disabled="freeze" @change="review = null" /></label>
               <label>组间处理<t-select v-model="form.execution_setting.between_group_policy" aria-label="组间处理" :options="groupPolicies"
                 :disabled="freeze" @change="review = null" /></label>
-              <label><span class="batch-field-title">异常任务上限<ResourceFieldHelp label="异常任务上限" content="异常任务达到该数量时，暂停发布，人工决定继续或终止。" /><span class="batch-muted">（必填）</span></span>
-                <t-input-number v-model="form.execution_setting.exception_task_limit" aria-label="异常任务上限" :min="1" :max="4294967295"
+              <label><span class="batch-field-title"><ResourceRequiredLabel>异常任务上限</ResourceRequiredLabel><ResourceFieldHelp label="异常任务上限" content="异常任务达到该数量时，暂停发布，人工决定继续或终止。" /></span>
+                <t-input-number theme="normal" v-model="form.execution_setting.exception_task_limit" aria-label="异常任务上限" :min="1" :max="4294967295"
                   :decimal-places="0" placeholder="输入正整数" :disabled="freeze" @change="review = null" />
               </label>
             </div>
           </ResourceSection>
         </ResourceCard>
-        <BatchCandidateWorkspace review-only :resources-locked="resourcesConfirmed" :form="form" :catalog="catalog" :categories="categoryOptions" :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review=null" @work="preparing=$event"/>
+        <BatchCandidateWorkspace review-only resources-locked :form="form" :catalog="catalog" :categories="categoryOptions" :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review=null" @work="preparing=$event"/>
       </template>
     </div>
     <template #footer>
-      <span v-if="isCreating" class="batch-footer-note batch-muted">{{ persisted ? "草稿仅保存在本机，保存批次后进入批次详情。" : "未保存的输入仅在当前页面会话保留。" }}</span>
       <t-button v-if="isCreating && persisted && !pending" theme="default" variant="outline" :disabled="freeze" @click="saveDraft">保存草稿</t-button>
-      <t-button v-if="step === 2 && !pending" theme="default" variant="outline" :disabled="freeze" @click="goStep(1)">返回内容配置</t-button>
-      <t-button v-if="step < 2" theme="primary" :disabled="freeze || !!resourceReview" @click="goStep(step + 1)">{{step === 0 ? '确认资源' : '下一步'}}</t-button>
+      <t-button v-if="step > (fixedResources ? 1 : 0) && !pending" theme="default" variant="outline" :disabled="freeze" @click="goStep(step - 1)">上一步</t-button>
+      <t-button v-if="step < 2" theme="primary" :disabled="freeze" @click="goStep(step + 1)">下一步</t-button>
       <t-button v-else :theme="pending ? 'primary' : 'default'" :variant="pending ? 'base' : 'outline'"
         :loading="saving" :disabled="preparing" @click="save()">
         {{ pending ? "查询或重试原请求" : "保存" }}
@@ -847,13 +820,4 @@ onBeforeUnmount(() => {
     <FeedbackAlert v-if="pageError || draftError" theme="error" :message="pageError || draftError" />
     <t-button v-if="pageError || draftError" theme="default" variant="outline" @click="refresh">重新读取</t-button>
   </ResourceDetailPage>
-  <ResourceOverlay :visible="!!resourceReview" title="确认资源" :width="560" @update:visible="!$event && (resourceReview = null)">
-    <div v-if="resourceReview" class="batch-stack">
-      <strong>已匹配 {{resourceReview.config.candidates.length}} 条候选</strong>
-      <p>确认后，本次配置及草稿续编不再返回资源配置；文案和封面仍可编辑。</p>
-      <p v-if="candidateShortfalls(resourceReview).some(row=>row.shortfall)" class="batch-muted">目标缺口 {{candidateShortfalls(resourceReview).reduce((sum,row)=>sum+row.shortfall,0)}} 条；可先保存待完善配置。</p>
-      <p class="batch-muted">此操作不创建正式任务、不占用成片。保存批次后，发布前可通过「编辑」重新调整资源。</p>
-    </div>
-    <template #footer><t-button theme="default" variant="outline" @click="resourceReview = null">继续调整</t-button><t-button theme="primary" @click="confirmResources">进入内容配置</t-button></template>
-  </ResourceOverlay>
 </template>

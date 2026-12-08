@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Task
-  version: 2026.12.08.2
+  version: 2026.12.09.1
   description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may cancel unclaimed tasks; stopping a claimed scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing results or abandon failed tasks only against the exact original recorded safe disposition, checked by the existing transaction. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. Baidu task preparation is available. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
 paths:
   /api/v1/publication/platform-rules:
@@ -248,9 +248,9 @@ paths:
       operationId: resolvePublication
       security: [{sessionCookie: []}]
       parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResultResolution'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ManualResultResolution'}}}}
       responses:
-        '200': {description: 'Revision-checked current-attempt verification, preserving the original result. The task owner may record all four conclusions for uncertain or reviewing; management of another owner remains limited to published supplement for reviewing. Every manual conclusion including uncertain updates latest_manual_verification and preserves the immutable original receipt/result and occupancy. Normal reviewing participates in plan handoff but blocks final finish; stopped/expired automatic checking without newer effective explicit manual verification blocks plan handoff as verification_required. Time expiry is computed at transaction current time, not delayed until sweep. Published requires exact public identity, actual published_at and explicit public/content evidence. A scheduled task accepts a published supplement against its original receipt. Work deduplication and task association are atomic. The original submission ID is preserved separately from public work ID. Failure requires explicit no-publishable-work and closed-scene evidence from the original account, not merely a missing submit flag.'}
+        '200': {description: 'Saves the conclusion against the current original attempt and revision. Management supplementation is limited to published results of eligible tasks. Public links are canonicalized and bound to the work ID. Existing submission IDs are preserved. Audit and work association are saved atomically.'}
         '409': {description: 'Stale revision/attempt, active scene, unsafe or unsupported conclusion. A definitive manual publication conclusion requires the original Agent to have acknowledged verified closure.'}
   /api/v1/publication/{id}/retry:
     post:
@@ -359,6 +359,53 @@ components:
         field_revisions: {type: object, additionalProperties: {type: string, pattern: '^(0|[1-9][0-9]*)$'}, description: Exactly the selected fields.}
         content: {type: object, additionalProperties: false, properties: {title: {type: string, maxLength: 1000}, description: {type: string, maxLength: 2000}, cover_title: {type: string, maxLength: 2000}, topics: {type: string, maxLength: 200}, tags: {type: string, maxLength: 2000, description: Bilibili tags use newline-separated strings for generation only. Adoption parses into the Content.bilibili.tags array after validation; never split or truncate silently.}}}
         instruction: {type: string, maxLength: 500}
+    ManualResultResolution:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, expected_revision, conclusion, evidence]
+      properties:
+        attempt_id: {$ref: '#/components/schemas/ID'}
+        expected_revision: {$ref: '#/components/schemas/ID'}
+        conclusion: {type: string, enum: [failed, uncertain, reviewing, published]}
+        platform_submission_id: {type: string, maxLength: 255, pattern: '^([1-9][0-9]*)?$'}
+        target_url: {type: string, maxLength: 2048, description: Review link from which the submission ID can be derived.}
+        platform_work_id: {type: string, maxLength: 255, pattern: '^([1-9][0-9]*)?$'}
+        work_url: {type: string, maxLength: 2048, description: Baidu public video URL or Bilibili BV or av video URL. Sharing query parameters are stripped.}
+        published_at: {type: [string, 'null'], format: date-time}
+        evidence:
+          type: object
+          additionalProperties: false
+          required: [platform_uid]
+          properties:
+            platform_uid: {type: string, minLength: 1, maxLength: 255}
+            reason: {type: string, maxLength: 200}
+            basis: {type: string, maxLength: 2000}
+            scene_closed: {type: boolean}
+            no_publishable_work: {type: boolean}
+            work_matched: {type: boolean}
+            publicly_accessible: {type: boolean}
+      allOf:
+        - if: {properties: {conclusion: {enum: [failed, uncertain]}}}
+          then:
+            properties:
+              platform_submission_id: {const: ''}
+              target_url: {const: ''}
+        - if: {properties: {conclusion: {const: reviewing}}}
+          then:
+            anyOf:
+              - {required: [platform_submission_id], properties: {platform_submission_id: {minLength: 1}}}
+              - {required: [target_url], properties: {target_url: {minLength: 1, format: uri}}}
+        - if: {properties: {conclusion: {const: published}}}
+          then:
+            required: [work_url, published_at]
+            properties:
+              work_url: {minLength: 1, format: uri}
+              published_at: {type: string, format: date-time}
+          else:
+            properties:
+              platform_work_id: {const: ''}
+              work_url: {const: ''}
+              published_at: {type: 'null'}
     ResultResolution:
       type: object
       additionalProperties: false

@@ -194,3 +194,28 @@ func TestLiveManualPublicResolutionEndsOutstandingCheck(t *testing.T) {
 		t.Fatalf("manual result left stale check state: %+v", done)
 	}
 }
+
+func TestLivePublicSupplementWithoutBaiduReceiptRecordsOnlyPublicIdentity(t *testing.T) {
+	s, c, _ := unresolvedPublication(t)
+	v, err := s.Get(c.Task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := publicResolution(c, v)
+	in.PlatformSubmissionID = ""
+	in.PlatformWorkID = ""
+	in.WorkURL += "&share=1"
+	in.Evidence = model.VerificationEvidence{PlatformUID: in.Evidence.PlatformUID}
+	normalized, ok := in.NormalizeManual(v.Platform, v.PlatformSubmissionID)
+	if !ok {
+		t.Fatal("minimal supplement was rejected")
+	}
+	saved, err := s.ResolveResult(v, 9, normalized, time.Now().UTC())
+	if err != nil || saved.PlatformSubmissionID != nil || saved.PlatformWorkID == nil || *saved.PlatformWorkID != "7000395122085014122" || saved.WorkID == nil {
+		t.Fatalf("incorrect task identity: %+v %v", saved, err)
+	}
+	var work workmodel.Work
+	if err := s.DB.First(&work, *saved.WorkID).Error; err != nil || work.PlatformSubmissionID != "" || work.WorkURL != normalized.WorkURL {
+		t.Fatalf("incorrect work identity: %+v %v", work, err)
+	}
+}

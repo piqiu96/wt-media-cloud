@@ -685,15 +685,14 @@ it('preserves draft text but blocks a member account restored into the senior ow
  await state.submit();expect(services.publication.create).not.toHaveBeenCalled();
 });
 
-it('management decisions reuse the exact saved attempt and refuse missing member proof',async()=>{
+it('lets management supplement an eligible work while requiring saved attempt proof for abandonment',async()=>{
  services.session.me.mockResolvedValue({id:'8',role:'senior_operator'});
  const member={...task('7'),status:'reviewing',current_attempt_id:'21',platform_account_uid:'uid9'};
  services.publication.get.mockResolvedValue(member);
- await state.openVerification(member);expect(state.recoveryVisible.value).toBe(false);
- const recorded={id:'21',publication_id:'7',executor_user_id:'9',status:'completed',result_hash:'hash',submit_started_at:'2026-11-23T01:00:00Z',input_snapshot:{platform_uid:'uid9'},evidence:{status:'reviewing',platform_work_id:'100',evidence:{scene_closed:true,platform_uid:'uid9',receipt_id:'100'}}};
- services.publication.attempt.mockResolvedValue([recorded]);
  await state.openVerification(member);
- expect(state.recoveryVisible.value).toBe(true);expect(state.recoveryManagement.value).toBe(true);expect(state.recoveryEvidence.value.scene_closed).toBe(true);
+ expect(state.recoveryVisible.value).toBe(true);expect(state.recoveryManagement.value).toBe(true);
+ expect(services.publication.attempt).not.toHaveBeenCalled();
+ const recorded={id:'21',publication_id:'7',executor_user_id:'9',status:'completed',result_hash:'hash',input_snapshot:{platform_uid:'uid9'}};
  const failed={...member,status:'failed'};services.publication.get.mockResolvedValue(failed);
  await state.openTermination(failed,'abandon');expect(state.terminationVisible.value).toBe(false);
  services.publication.attempt.mockResolvedValue([{...recorded,submit_started_at:null,evidence:{status:'failed',evidence:{scene_closed:true,platform_uid:'uid9',not_submitted:true}}}]);

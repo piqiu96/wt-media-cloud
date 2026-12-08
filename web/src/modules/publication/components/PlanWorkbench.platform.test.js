@@ -96,7 +96,7 @@ it('explains the resource reset and preserves a configured batch when platform c
   feedback.confirmWarning.mockResolvedValueOnce(false);
   await state.batchPlatform(form.batches[1], 'bilibili');
   expect(feedback.confirmWarning).toHaveBeenLastCalledWith(expect.objectContaining({
-    title: '切换已配置批次的平台？', message: expect.stringContaining('账号、成片、文案和封面'),
+    title: '切换已配置批次的平台？', message: '切换平台后，本批次的资源和内容需重新配置。',
   }));
   expect(form.batches[1].platform).toBe('baidu');
   expect(form.batches[1].targets).toEqual([{ category_id: '1', target_count: 1 }]);

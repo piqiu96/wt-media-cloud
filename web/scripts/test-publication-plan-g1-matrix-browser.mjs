@@ -143,7 +143,7 @@ await page.route("**/api/v1/**", async (route) => {
       items: [{ ...plan, goal_results: goalResults() }],
       total: 1,
     });
-  if (p === "/api/v1/publication-plan/3/structure" && m === "PUT") {
+  if (p === "/api/v1/publication-plan/3" && m === "PUT") {
     const input = r.postDataJSON();
     planPut++;
     assert.equal(input.expected_revision, plan.revision);
@@ -251,6 +251,7 @@ await page.route("**/api/v1/**", async (route) => {
       availability: "available",
       gaps: [],
     });
+  if (p === "/api/v1/publication/platform-rules") return send({ revision: "1", platforms: [{ platform: "baidu", name: "百家号", enabled: true }] });
   if (p === "/api/v1/publication-batch/validate")
     return send({
       ready: true,
@@ -363,9 +364,6 @@ try {
     calls.filter((c) => c.p === "/api/v1/publication-plan").at(-1).q.search,
     undefined,
   );
-  const startBeforeConfiguration=page.getByRole('row').filter({hasText:'矩阵计划'}).getByRole('button',{name:'执行',exact:true});
-  assert.equal(await startBeforeConfiguration.isDisabled(),true);
-  assert.equal(await startBeforeConfiguration.getAttribute('title'),'请先完成全部待执行批次配置');
   await page
     .locator("tr")
     .filter({ hasText: "矩阵计划" })
@@ -392,27 +390,25 @@ try {
   // Both inherited batch configurations use the original 107 page and save without a start/task call.
   for (let i = 0; i < 2; i++) {
     await planRow(i)
-      .getByRole("button", { name: "去配置", exact: true })
+      .getByRole("button", { name: "配置", exact: true })
       .click();
     assert.equal(
       await number((i === 0 ? "游戏" : "资讯") + "发布目标").isDisabled(),
       true,
     );
-    await button("确认资源").click();
-    await button("进入内容配置").click();
+    await button("下一步").click();
     await button("下一步").click();
     assert.equal(
       await button("开始发布").count(),
       0,
       "linked plan batch cannot offer independent start",
     );
-    await button("保存并返回计划").click();
+    await button("保存").click();
     await page
       .getByRole("heading", { name: "发布计划详情", exact: true })
       .waitFor();
   }
   assert.equal(batchPuts, 2);
-  assert.equal(await button("执行").count(), 1);
   assert.ok(
     batches.every(
       (b) =>

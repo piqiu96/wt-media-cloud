@@ -180,11 +180,8 @@ const columns = [
           @click="emit('open', 'detail', row.id)"
         >
           {{ progressLabel(row) }}</button
-        ><small class="plan-list-secondary">{{
-          row.end_note ||
-          (row.current_batch_id
-            ? "当前批次 ID：" + row.current_batch_id
-            : "按批次顺序推进")
+        ><small v-if="row.end_note || row.current_batch_id" class="plan-list-secondary">{{
+          row.end_note || "当前批次 ID：" + row.current_batch_id
         }}</small></template
       >
       <template #progress="{ row }"

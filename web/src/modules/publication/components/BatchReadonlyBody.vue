@@ -125,9 +125,7 @@ onMounted(async () => {
     @tasks="emit('tasks', $event)"
   /><ResourceCard v-if="!started"
     ><ResourceSection title="候选配置"
-      ><p v-if="batch.execution_status === 'not_started'" class="batch-muted">
-        批次尚未开始，正式发布任务 0 条。
-      </p>
+      >
       <ResourceDescriptions>
         <t-descriptions-item label="发布目标">{{target}} 条</t-descriptions-item>
         <t-descriptions-item label="候选">{{candidateCount === null ? '待刷新' : candidateCount+' 条'}}</t-descriptions-item>
@@ -140,8 +138,8 @@ onMounted(async () => {
         </t-table>
       </div>
       <slot name="candidates">
-        <ResourceEmptyState v-if="!configurationKnown" title="内容配置暂时无法读取" description="请重新读取批次详情，当前未将缺失内容视为零条。"/>
-        <ResourceEmptyState v-else-if="!candidateCount" title="尚未配置发布内容" :description="cancelledBeforeStart ? '批次已取消，不会生成发布任务。' : '该批次尚未保存发布内容；开始发布前需完成资源匹配及内容准备。'"/>
+        <ResourceEmptyState v-if="!configurationKnown" title="内容配置暂时无法读取" description="请重新读取批次详情"/>
+        <ResourceEmptyState v-else-if="!candidateCount" title="尚未配置发布内容"/>
         <BatchReadonlyCandidates v-else :batch="batch" :catalog="catalog" :category-name="categoryName"/>
       </slot>
     </ResourceSection>

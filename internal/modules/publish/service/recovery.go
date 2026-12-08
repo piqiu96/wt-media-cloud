@@ -43,7 +43,8 @@ func (s *RecoveryService) Resolve(actor identity.PublicUser, id uint64, in model
 		return model.Task{}, ErrNotFound
 	}
 
-	if in.PlatformCoverURL != "" || !in.ValidFor(v.Platform) {
+	in, valid := in.NormalizeManual(v.Platform, v.PlatformSubmissionID)
+	if !valid {
 		return model.Task{}, ErrInvalid
 	}
 	if v.Platform != "baidu" && v.Platform != "bilibili" {

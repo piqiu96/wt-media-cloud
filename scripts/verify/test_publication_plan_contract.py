@@ -41,7 +41,7 @@ class PublicationPlanContractTest(unittest.TestCase):
             "publication-plan.openapi.yaml": "2026.12.08.1",
             "publication-batch.openapi.yaml": "2026.12.08.4",
             "work-replication.openapi.yaml": "2026.12.08.4",
-            "publication.openapi.yaml": "2026.12.08.2",
+            "publication.openapi.yaml": "2026.12.09.1",
             "work.openapi.yaml": "2026.12.08.2",
             "cover-template.openapi.yaml": "2026.11.26.2",
         }
@@ -310,15 +310,22 @@ class PublicationPlanContractTest(unittest.TestCase):
         Draft202012Validator(actions).validate(["pause", "stop", "takeover"])
         self.assertFalse(Draft202012Validator(actions).is_valid(["authorize_other_user"]))
 
-    def test_manual_failure_requires_closed_scene_and_no_publishable_work(self):
-        resolve = {"attempt_id": "5", "expected_revision": "6", "conclusion": "failed",
-                   "evidence": {"platform_uid": "uid", "reason": "原稿被平台明确拒发", "basis": "核实原账号与指定原稿，平台已明确拒发且浏览器现场已经关闭", "scene_closed": True, "no_publishable_work": True}}
-        validator = self.schema("ResultResolution", "publication.openapi.yaml")
-        validator.validate(resolve)
-        for field in ["scene_closed", "no_publishable_work"]:
-            bad = copy.deepcopy(resolve)
-            bad["evidence"][field] = False
-            self.assertFalse(validator.is_valid(bad), field)
+    def test_manual_resolution_accepts_minimal_and_legacy_payloads(self):
+        inputs = {"attempt_id": "5", "expected_revision": "6", "evidence": {"platform_uid": "uid"}}
+        validator = self.schema("ManualResultResolution", "publication.openapi.yaml")
+        failed = dict(inputs, conclusion="failed")
+        validator.validate(failed)
+        validator.validate(dict(failed, evidence={"platform_uid": "uid", "basis": "备注", "scene_closed": False}))
+        for payload in [
+            dict(inputs, conclusion="reviewing", target_url="https://baijiahao.baidu.com/builder/preview/s?id=123"),
+            dict(inputs, conclusion="reviewing", platform_submission_id="123"),
+            dict(inputs, conclusion="published", work_url="https://www.bilibili.com/video/BV135WM6uE4A?share=1", published_at="2026-11-25T00:00:00Z"),
+        ]:
+            validator.validate(payload)
+        self.assertFalse(validator.is_valid(dict(inputs, conclusion="reviewing")))
+        self.assertFalse(validator.is_valid(dict(inputs, conclusion="published", work_url="https://www.bilibili.com/video/av123")))
+        self.assertFalse(validator.is_valid(dict(failed, evidence={"platform_uid": "uid", "basis": "据" * 2001})))
+        self.assertFalse(self.schema("ResultResolution", "publication.openapi.yaml").is_valid(failed))
 
     def test_actual_hertz_command_error_envelopes_validate(self):
         with tempfile.TemporaryDirectory(prefix="chg109-plan-error-") as directory:

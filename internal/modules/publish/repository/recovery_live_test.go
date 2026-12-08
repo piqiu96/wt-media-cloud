@@ -128,12 +128,8 @@ func TestLiveResultResolutionAndRetryKeepOriginalAttemptAndOccupancy(t *testing.
 	v, _ := s.Get(c.Task.ID)
 	now := time.Now().UTC()
 	in := resolution(c, v)
+	in.Evidence = model.VerificationEvidence{PlatformUID: in.Evidence.PlatformUID}
 	bad := in
-	bad.Evidence.SceneClosed = false
-	if _, e := s.ResolveResult(v, 9, bad, now); !errors.Is(e, repo.ErrConflict) {
-		t.Fatalf("open scene accepted: %v", e)
-	}
-	bad = in
 	bad.Evidence.PlatformUID = "foreign"
 	if _, e := s.ResolveResult(v, 9, bad, now); !errors.Is(e, repo.ErrConflict) {
 		t.Fatalf("foreign UID accepted: %v", e)

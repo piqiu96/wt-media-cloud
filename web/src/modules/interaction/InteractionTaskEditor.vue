@@ -5,8 +5,7 @@ import FormError from '../../shared/ui/feedback/FormError.vue';
 import FeedbackAlert from '../../shared/ui/feedback/FeedbackAlert.vue';
 import { feedback } from '../../shared/ui/feedback/index.js';
 import ResourceOverlay from '../../shared/ui/resource/ResourceOverlay.vue';
-import ResourceRequiredLabel from '../../shared/ui/resource/ResourceRequiredLabel.vue';
-import ResourceSection from '../../shared/ui/resource/ResourceSection.vue';
+import ResourceForm from '../../shared/ui/resource/ResourceForm.vue';
 import { canRunLocalAgent } from '../../utils.js';
 import { platformLabel } from '../../shared/utils/platforms.js';
 import TemplateDrawer from './TemplateDrawer.vue';
@@ -189,77 +188,79 @@ async function save() {
   <ResourceOverlay :visible="visible" :kind="work ? 'dialog' : 'drawer'" :title="title" :busy="busy || Boolean(templateStep)" form-actions
     @update:visible="emit('update:visible', $event)">
     <FeedbackAlert v-if="error" theme="error" :message="error" />
-    <div v-if="draft" class="interaction-task-fields">
+    <ResourceForm v-if="draft" class="interaction-task-fields" @submit="save">
       <template v-if="work">
         <p class="interaction-task-work">{{ work.title || `作品 ${work.id}` }}</p>
-        <label class="wt-filter-field">
-          <ResourceRequiredLabel class="wt-filter-field__label">评论正文</ResourceRequiredLabel>
+        <t-form-item required-mark>
+          <template #label><span class="interaction-task-label">评论正文
+            <t-button theme="primary" variant="text" size="small" aria-label="选用评论模板" :disabled="busy"
+              @click="templateStep = draft.items[0].actions[0]">选用评论模板</t-button>
+          </span></template>
           <t-textarea v-model="draft.items[0].actions[0].params.content" :disabled="busy" aria-label="评论正文"
             :aria-describedby="firstCommentError ? 'interaction-first-comment-error' : undefined" />
           <FormError id="interaction-first-comment-error" :message="firstCommentError" />
-        </label>
-        <div><t-button theme="default" variant="outline" size="small" :disabled="busy"
-          @click="templateStep = draft.items[0].actions[0]">选用评论模板</t-button></div>
+        </t-form-item>
         <t-checkbox v-model="pinFirstComment" :disabled="busy">同时置顶</t-checkbox>
       </template>
       <template v-else>
-        <label class="wt-filter-field">
-          <ResourceRequiredLabel class="wt-filter-field__label">任务名称</ResourceRequiredLabel>
-          <t-input v-model="draft.name" :disabled="busy" aria-label="任务名称" :aria-describedby="nameError ? 'interaction-name-error' : undefined" />
-          <FormError id="interaction-name-error" :message="nameError" />
-        </label>
-        <label class="wt-filter-field">
-          <ResourceRequiredLabel class="wt-filter-field__label">明细间隔（秒）</ResourceRequiredLabel>
-          <t-input-number v-model="draft.interval_seconds" :min="0" :max="interactionLimits.interval" :step="1" :disabled="busy" aria-label="明细间隔（秒）"
-            :aria-describedby="intervalError ? 'interaction-interval-error' : undefined" />
-          <FormError id="interaction-interval-error" :message="intervalError" />
-        </label>
-        <ResourceSection v-for="(item, itemIndex) in draft.items" :key="item.key" :title="`明细 ${itemIndex + 1}`" variant="form">
-          <div class="interaction-task-fields">
-            <label class="wt-filter-field">
-              <ResourceRequiredLabel class="wt-filter-field__label">作品</ResourceRequiredLabel>
-              <t-select :value="item.work_id" remote filterable clearable :options="optionsFor(item)" :disabled="busy" :loading="workLoading"
-                placeholder="输入作品名称或 ID" :aria-label="`明细 ${itemIndex + 1} 作品`"
-                :aria-describedby="workError ? `interaction-work-${item.key}-error` : undefined"
-                @search="searchWorks" @change="selectWork(item, $event)" />
-              <FormError v-if="workError" :id="`interaction-work-${item.key}-error`" :message="workError" />
-            </label>
-            <div v-for="(step, index) in item.actions" :key="step.key" class="interaction-task-step">
-              <label class="wt-filter-field">
-                <ResourceRequiredLabel class="wt-filter-field__label">步骤 {{ index + 1 }}</ResourceRequiredLabel>
-                <t-select :value="step.action" :options="actionsFor(item, step.action)" :disabled="busy" :aria-label="`步骤 ${index + 1} 动作`"
-                  @change="changeAction(item, index, $event)" />
-              </label>
-              <label v-if="producesComment(step.action)" class="wt-filter-field">
-                <ResourceRequiredLabel class="wt-filter-field__label">评论正文</ResourceRequiredLabel>
-                <t-textarea v-model="step.params.content" :disabled="busy" :aria-label="`步骤 ${index + 1} 评论正文`" />
-              </label>
-              <t-button v-if="producesComment(step.action)" theme="default" variant="outline" size="small" :disabled="busy"
-                @click="templateStep = step">选用评论模板</t-button>
-              <template v-if="targetsExistingComment(step.action)">
-                <label v-if="targetOptions(item, index).length > 1" class="wt-filter-field">
-                  <span class="wt-filter-field__label">目标评论</span>
-                  <t-select :value="step.params.target_from_step || 0" :options="targetOptions(item, index)" :disabled="busy"
-                    :aria-label="`步骤 ${index + 1} 目标评论`" @change="changeTarget(step, $event)" />
-                </label>
-                <label v-if="!step.params.target_from_step" class="wt-filter-field">
-                  <ResourceRequiredLabel class="wt-filter-field__label">平台评论 ID</ResourceRequiredLabel>
-                  <t-input v-model="step.params.target_comment_id" :disabled="busy" :aria-label="`步骤 ${index + 1} 平台评论 ID`" />
-                </label>
-              </template>
-              <t-button v-if="item.actions.length > 1" variant="text" :disabled="busy" @click="removeStep(item, index)">移除步骤 {{ index + 1 }}</t-button>
-            </div>
-            <div class="interaction-task-actions">
-              <t-button theme="default" variant="outline" :disabled="busy || item.actions.length >= interactionLimits.steps"
-                @click="item.actions.push(newStep())">添加步骤</t-button>
-              <t-button v-if="draft.items.length > 1" variant="text" :disabled="busy" @click="draft.items.splice(itemIndex, 1)">移除明细</t-button>
-            </div>
-          </div>
-        </ResourceSection>
-        <div><t-button theme="default" variant="outline" :disabled="busy || draft.items.length >= interactionLimits.items"
-          @click="draft.items.push(newItem())">添加明细</t-button></div>
+        <div class="interaction-task-basics">
+          <t-form-item label="任务名称" required-mark>
+            <t-input v-model="draft.name" :disabled="busy" aria-label="任务名称" :aria-describedby="nameError ? 'interaction-name-error' : undefined" />
+            <FormError id="interaction-name-error" :message="nameError" />
+          </t-form-item>
+          <t-form-item label="明细间隔（秒）" required-mark>
+            <t-input-number v-model="draft.interval_seconds" theme="normal" :min="0" :max="interactionLimits.interval" :step="1"
+              :disabled="busy" aria-label="明细间隔（秒）" :aria-describedby="intervalError ? 'interaction-interval-error' : undefined" />
+            <FormError id="interaction-interval-error" :message="intervalError" />
+          </t-form-item>
+        </div>
+        <section v-for="(item, itemIndex) in draft.items" :key="item.key" class="interaction-task-item">
+          <header class="interaction-task-heading">
+            <strong>明细 {{ itemIndex + 1 }}</strong>
+            <t-button v-if="draft.items.length > 1" variant="text" theme="danger" :disabled="busy"
+              @click="draft.items.splice(itemIndex, 1)">删除</t-button>
+          </header>
+          <t-form-item label="作品" required-mark>
+            <t-select :value="item.work_id" remote filterable clearable :options="optionsFor(item)" :disabled="busy" :loading="workLoading"
+              placeholder="输入作品名称或 ID" :aria-label="`明细 ${itemIndex + 1} 作品`"
+              :aria-describedby="workError ? `interaction-work-${item.key}-error` : undefined"
+              @search="searchWorks" @change="selectWork(item, $event)" />
+            <FormError v-if="workError" :id="`interaction-work-${item.key}-error`" :message="workError" />
+          </t-form-item>
+          <section v-for="(step, index) in item.actions" :key="step.key" class="interaction-task-step">
+            <header class="interaction-task-heading">
+              <strong>步骤 {{ index + 1 }}</strong>
+              <t-button v-if="item.actions.length > 1" variant="text" theme="danger" :disabled="busy"
+                @click="removeStep(item, index)">删除</t-button>
+            </header>
+            <t-form-item label="动作" required-mark>
+              <t-select :value="step.action" :options="actionsFor(item, step.action)" :disabled="busy" :aria-label="`步骤 ${index + 1} 动作`"
+                @change="changeAction(item, index, $event)" />
+            </t-form-item>
+            <t-form-item v-if="producesComment(step.action)" required-mark>
+              <template #label><span class="interaction-task-label">评论正文
+                <t-button theme="primary" variant="text" size="small" aria-label="选用评论模板" :disabled="busy"
+                  @click="templateStep = step">选用评论模板</t-button>
+              </span></template>
+              <t-textarea v-model="step.params.content" :disabled="busy" :aria-label="`步骤 ${index + 1} 评论正文`" />
+            </t-form-item>
+            <template v-if="targetsExistingComment(step.action)">
+              <t-form-item v-if="targetOptions(item, index).length > 1" label="目标评论">
+                <t-select :value="step.params.target_from_step || 0" :options="targetOptions(item, index)" :disabled="busy"
+                  :aria-label="`步骤 ${index + 1} 目标评论`" @change="changeTarget(step, $event)" />
+              </t-form-item>
+              <t-form-item v-if="!step.params.target_from_step" label="平台评论 ID" required-mark>
+                <t-input v-model="step.params.target_comment_id" :disabled="busy" :aria-label="`步骤 ${index + 1} 平台评论 ID`" />
+              </t-form-item>
+            </template>
+          </section>
+          <t-button class="interaction-task-add-step" theme="primary" variant="text" size="small"
+            :disabled="busy || item.actions.length >= interactionLimits.steps" @click="item.actions.push(newStep())">+ 添加步骤</t-button>
+        </section>
+        <t-button variant="dashed" block :disabled="busy || draft.items.length >= interactionLimits.items"
+          @click="draft.items.push(newItem())">+ 添加明细</t-button>
       </template>
-    </div>
+    </ResourceForm>
     <template #footer>
       <t-button theme="default" variant="outline" :disabled="busy" @click="emit('update:visible', false)">取消</t-button>
       <t-button :loading="busy" :disabled="busy" @click="save">保存</t-button>
@@ -271,10 +272,16 @@ async function save() {
 </template>
 
 <style scoped>
-.interaction-task-fields { display: grid; gap: 16px; }
-.interaction-task-fields .wt-filter-field { min-width: 0; width: 100%; }
-.interaction-task-step { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius, 6px); }
-.interaction-task-step > .t-button { justify-self: start; }
-.interaction-task-actions { display: flex; align-items: center; gap: 8px; }
+.interaction-task-fields, .interaction-task-item, .interaction-task-step { display: grid; gap: 16px; }
+.interaction-task-basics { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 16px; }
+.interaction-task-fields :deep(.t-form__item) { margin-bottom: 0; }
+.interaction-task-item { background: var(--wt-bg-card); border: 1px solid var(--wt-border); border-radius: 8px; padding: 16px; }
+.interaction-task-step { background: var(--wt-color-bg-subtle); border-radius: 6px; padding: 12px; }
+.interaction-task-heading, .interaction-task-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.interaction-task-label { display: inline-flex; width: calc(100% - 12px); }
+.interaction-task-add-step { justify-self: start; }
 .interaction-task-work { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .interaction-task-basics { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

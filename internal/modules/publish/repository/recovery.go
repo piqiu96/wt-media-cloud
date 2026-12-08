@@ -16,7 +16,7 @@ func safeDisposition(a model.Attempt) model.Status {
 func attemptDisposition(a model.Attempt, requireClosed bool) model.Status {
 	if a.ResolvedAt != nil && a.ResolutionNote != nil {
 		var v model.ResultResolution
-		if json.Unmarshal([]byte(*a.ResolutionNote), &v) == nil && v.ValidFor(a.Input.PublicationPlatform()) && v.AttemptID == a.ID && (v.Conclusion == model.StatusFailed || v.Conclusion == model.StatusReviewing || v.Conclusion == model.StatusPublished) && v.Evidence.PlatformUID == a.Input.PlatformUID {
+		if json.Unmarshal([]byte(*a.ResolutionNote), &v) == nil && v.ValidManualFor(a.Input.PublicationPlatform()) && v.AttemptID == a.ID && (v.Conclusion == model.StatusFailed || v.Conclusion == model.StatusReviewing || v.Conclusion == model.StatusPublished) && v.Evidence.PlatformUID == a.Input.PlatformUID {
 			return v.Conclusion
 		}
 	}
@@ -59,7 +59,7 @@ func (s ExecutionStore) OriginalAttempt(task, attempt uint64, user int64) (model
 	return state, nil
 }
 func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in model.ResultResolution, now time.Time) (model.Task, error) {
-	if !in.ValidFor(candidate.Platform) {
+	if !in.ValidManualFor(candidate.Platform) {
 		return model.Task{}, ErrConflict
 	}
 	var out model.Task
@@ -101,11 +101,18 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 		if !a.Input.AutomaticallySubmits() && in.Conclusion != model.StatusUncertain && a.SceneClosedAt == nil {
 			return ErrConflict
 		}
-		if !in.ValidFor(v.Platform) || in.Conclusion == model.StatusPublished && a.Input.PublicationPlatform() == "bilibili" && (a.Input.Content.Bilibili == nil || a.Input.Content.Bilibili.Visibility != "public") {
+		if !in.ValidManualFor(v.Platform) || in.Conclusion == model.StatusPublished && a.Input.PublicationPlatform() == "bilibili" && (a.Input.Content.Bilibili == nil || a.Input.Content.Bilibili.Visibility != "public") {
 			return ErrConflict
 		}
 		if v.PlatformSubmissionID != nil && *v.PlatformSubmissionID != "" && (in.Conclusion == model.StatusReviewing || in.Conclusion == model.StatusPublished) && *v.PlatformSubmissionID != in.PlatformSubmissionID {
 			return ErrConflict
+		}
+		// 结论保存后，旧客户端仍从核实记录读取结论对应的字段。
+		if in.Conclusion != model.StatusUncertain {
+			in.Evidence.SceneClosed = true
+			in.Evidence.NoPublishableWork = in.Conclusion == model.StatusFailed
+			in.Evidence.WorkMatched = in.Conclusion == model.StatusReviewing || in.Conclusion == model.StatusPublished
+			in.Evidence.PubliclyAccessible = in.Conclusion == model.StatusPublished
 		}
 		changes := map[string]any{"resolution_note": mustJSON(in)}
 		latest := model.LatestManualVerification{VerifiedAt: now, Conclusion: in.Conclusion, AttemptID: a.ID, TaskRevision: v.Revision + 1}
@@ -127,7 +134,9 @@ func (s ExecutionStore) ResolveResult(candidate model.Task, actor int64, in mode
 			updates["failure_message"] = in.Evidence.Reason
 		}
 		if in.Conclusion == model.StatusReviewing || in.Conclusion == model.StatusPublished {
-			updates["platform_submission_id"] = in.PlatformSubmissionID
+			if in.PlatformSubmissionID != "" {
+				updates["platform_submission_id"] = in.PlatformSubmissionID
+			}
 			if in.TargetURL != "" {
 				updates["target_url"] = in.TargetURL
 			}
