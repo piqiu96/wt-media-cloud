@@ -287,3 +287,25 @@ it("edits the tags of the displayed work and preserves inputs when saving fails"
   expect(state.tagsOf(state.detail.value)).toEqual(["重点关注"]);
   expect(state.tagsVisible.value).toBe(false);
 });
+
+it('limits first-comment entry to the work owner on a supported available work', () => {
+  const work = { id: '9007199254740993', operator_id: '7', platform: 'bilibili', work_status: 'normal' };
+  state.interactionActor.value = { id: 7, role: 'operator' };
+  state.openFirstComment(work);
+  expect(state.firstCommentWork.value).toEqual(work);
+  state.firstCommentWork.value = null;
+  state.openFirstComment({ ...work, operator_id: '8' });
+  state.openFirstComment({ ...work, work_status: 'unavailable' });
+  state.openFirstComment({ ...work, platform: 'xiaohongshu' });
+  expect(state.firstCommentWork.value).toBe(null);
+  state.interactionActor.value = { id: 7, role: 'admin' };
+  state.openFirstComment(work);
+  expect(state.firstCommentWork.value).toBe(null);
+});
+
+it('opens comment management filtered to the exact work and closes the preview', () => {
+  state.commentPreviewWork.value = { id: '9007199254740993' };
+  state.openCommentManagement();
+  expect(mocks.router.push).toHaveBeenCalledWith({ path: '/comments', query: { work_id: '9007199254740993' } });
+  expect(state.commentPreviewWork.value).toBe(null);
+});

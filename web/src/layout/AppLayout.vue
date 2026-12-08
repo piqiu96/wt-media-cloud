@@ -47,7 +47,10 @@ const menuItems = [
     { value: 'work-management', title: '作品管理', icon: 'video', children: [
       { title: '作品列表', path: '/work', icon: 'video' },
     ]},
-    { title: '互动管理', path: '/interact', icon: 'chat' },
+    { value: 'interaction', title: '互动管理', icon: 'chat', children: [
+      { title: '评论管理', path: '/comments', icon: 'chat' },
+      { title: '互动任务', path: '/interact', icon: 'view-list' },
+    ]},
   ] },
   { value: 'operation-resources', title: '运营资源', icon: 'folder', children: [
     { title: '浏览器窗口', path: '/browser-windows', icon: 'desktop' },

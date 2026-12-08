@@ -20,7 +20,7 @@ func Compatibility(ctx context.Context, c *hertzapp.RequestContext) {
 	api.Success(c, compatibility{
 		API:                          "cloud-agent",
 		MajorVersion:                 "v1",
-		ContractRevision:             "2026.12.08.2",
+		ContractRevision:             "2026.12.08.3",
 		MinimumAgentContractRevision: "2026.11.25.2",
 		CompatibleAgentMajorVersions: []string{"v1"},
 		Status:                       "compatible",

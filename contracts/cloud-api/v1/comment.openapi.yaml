@@ -1,0 +1,220 @@
+openapi: 3.1.0
+info:
+  title: WT Media Comments
+  version: 2026.12.08.3
+  description: 评论管理、异步互动任务入队和作品评论速览。Cloud ID 为十进制字符串，时间为 RFC3339。
+security: [{sessionCookie: []}]
+paths:
+  /api/v1/comment:
+    get:
+      operationId: listComments
+      description: 返回有权查看且未删除的评论，按未回复、爆款或高潜作品、评论时间倒序排列。
+      parameters:
+        - {in: query, name: work_id, schema: {$ref: '#/components/schemas/ID'}}
+        - {in: query, name: platform, schema: {$ref: '#/components/schemas/Platform'}}
+        - {in: query, name: media_account_id, schema: {$ref: '#/components/schemas/ID'}}
+        - {in: query, name: reply_status, schema: {$ref: '#/components/schemas/ReplyStatus'}}
+        - {in: query, name: is_pinned, schema: {type: boolean}}
+        - {in: query, name: keyword, schema: {type: string, maxLength: 100}, description: 匹配评论内容或评论人昵称。}
+        - {in: query, name: commented_from, schema: {type: string, format: date-time}, description: 含起始时间。}
+        - {in: query, name: commented_to, schema: {type: string, format: date-time}, description: 含结束时间。}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 评论分页。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [items, total]
+                        properties:
+                          items: {type: array, items: {$ref: '#/components/schemas/Comment'}}
+                          total: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/comment/sync:
+    post:
+      operationId: enqueueCommentSync
+      description: 立即请求同步符合筛选条件的本人作品。无筛选时匹配本人有权访问的所有受支持平台作品。有效租约继续执行。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                work_id: {$ref: '#/components/schemas/ID'}
+                platform: {$ref: '#/components/schemas/Platform'}
+                media_account_id: {$ref: '#/components/schemas/ID'}
+      responses:
+        '200':
+          description: 已登记同步请求的作品数，包含已有队列记录的作品。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [queued_count]
+                        properties:
+                          queued_count: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/comment/batch-action:
+    post:
+      operationId: enqueueCommentBatchAction
+      description: 以本人原发布账号创建已入队的互动任务，每个平台一条主任务，所有平台同事务提交。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [comment_ids, action, request_key]
+              properties:
+                comment_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: {$ref: '#/components/schemas/ID'}
+                action: {type: string, enum: [reply, pin, unpin, delete]}
+                content: {type: string, minLength: 1, maxLength: 1000, description: 回复时必填。}
+                pin_reply: {type: boolean, default: false, description: 回复成功后置顶这条新回复。}
+                request_key: {type: string, pattern: '^[!-~]{1,64}$', description: 重试时复用原请求键。}
+              if:
+                properties:
+                  action: {const: reply}
+              then:
+                required: [content]
+              else:
+                properties:
+                  content: false
+                  pin_reply: {const: false}
+      responses:
+        '200':
+          description: 已入队的互动任务 ID，按平台排序。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [task_ids]
+                        properties:
+                          task_ids:
+                            type: array
+                            minItems: 1
+                            items: {$ref: '#/components/schemas/ID'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: 请求键已用于其他评论或操作。}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/comment/{id}/ai-draft:
+    post:
+      operationId: draftCommentReply
+      description: 根据可见评论与作品标题为操作者生成草稿。
+      parameters: [{$ref: '#/components/parameters/ID'}]
+      responses:
+        '200':
+          description: 回复草稿。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [content]
+                        properties:
+                          content: {type: string, minLength: 1, maxLength: 1000}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/work/{id}/comment-preview:
+    get:
+      operationId: previewWorkComments
+      description: 按作品查看权限返回当前置顶及最新十条其他未删除的评论。
+      parameters: [{$ref: '#/components/parameters/ID'}]
+      responses:
+        '200':
+          description: 评论速览。暂无置顶时 pinned 为 null。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [pinned, items]
+                        properties:
+                          pinned:
+                            anyOf:
+                              - {$ref: '#/components/schemas/Comment'}
+                              - {type: 'null'}
+                          items:
+                            type: array
+                            maxItems: 10
+                            items: {$ref: '#/components/schemas/Comment'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
+  parameters:
+    ID: {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+  responses:
+    Invalid: {description: 请求参数不合法或作品平台不支持该操作。}
+    Unauthenticated: {description: 需要有效的 Cloud 用户会话。}
+    Forbidden: {description: 当前角色没有本机执行权限。}
+    NotFound: {description: 至少一项资源不存在或不在当前操作权限范围内。}
+    Unavailable: {description: 暂时无法读取、创建任务或生成草稿。}
+  schemas:
+    Envelope:
+      type: object
+      required: [errcode, message, data, logid]
+      properties:
+        errcode: {type: integer, const: 0}
+        message: {type: string}
+        data: {}
+        logid: {type: string}
+    ID: {type: string, pattern: '^[1-9][0-9]*$'}
+    Platform: {type: string, enum: [baidu, bilibili]}
+    ReplyStatus: {type: string, enum: [unreplied, replied, ignored]}
+    Comment:
+      type: object
+      required: [id, work_id, work_title, platform, media_account_id, account_name, author_name, content, commented_at, reply_status, is_pinned]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        work_id: {$ref: '#/components/schemas/ID'}
+        work_title: {type: string}
+        platform: {$ref: '#/components/schemas/Platform'}
+        media_account_id: {$ref: '#/components/schemas/ID'}
+        account_name: {type: string}
+        author_name: {type: string}
+        content: {type: string}
+        commented_at: {type: string, format: date-time}
+        reply_status: {$ref: '#/components/schemas/ReplyStatus'}
+        is_pinned: {type: boolean}

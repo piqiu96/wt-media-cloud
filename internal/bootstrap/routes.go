@@ -21,6 +21,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/image"
 	imagemodel "github.com/wt-media/wt-media-cloud/internal/modules/image/model"
 	imageservice "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/interaction"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	"github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production"
@@ -71,6 +72,10 @@ func registerModuleRoutes(engine *server.Hertz) {
 	image.RegisterRoutes(engine)
 	publish.RegisterRoutes(engine)
 	work.RegisterRoutes(engine)
+	interaction.RegisterTaskRoutes(engine)
+	interaction.RegisterAgentRoutes(engine)
+	interaction.RegisterCommentRoutes(engine, nil)
+	interaction.RegisterTemplateRoutes(engine)
 }
 
 func bootstrapIdentity(username, password string) error {

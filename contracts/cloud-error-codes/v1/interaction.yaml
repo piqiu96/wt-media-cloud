@@ -1,0 +1,16 @@
+schema_version: 1
+revision: "2026.12.08.3"
+errors:
+  interaction_invalid: {errcode: 21001, http_status: 400, retryable: false, message: Invalid interaction input.}
+  interaction_not_found: {errcode: 21002, http_status: 404, retryable: false, message: Interaction resource missing or inaccessible.}
+  interaction_conflict: {errcode: 21003, http_status: 409, retryable: false, message: Interaction revision or lease changed.}
+  interaction_unavailable: {errcode: 21004, http_status: 503, retryable: true, message: Interaction operation unavailable.}
+  comment_invalid: {errcode: 21001, http_status: 400, retryable: false, message: Invalid comment input.}
+  comment_forbidden: {errcode: 11003, http_status: 403, retryable: false, message: Comment operation is outside the actor scope.}
+  comment_not_found: {errcode: 21002, http_status: 404, retryable: false, message: Comment or work missing or inaccessible.}
+  comment_conflict: {errcode: 21003, http_status: 409, retryable: false, message: Comment request conflicts with a saved operation.}
+  comment_unavailable: {errcode: 21004, http_status: 503, retryable: true, message: Comment operation unavailable.}
+  comment_template_invalid: {errcode: 10001, http_status: 400, retryable: false, message: Invalid comment template.}
+  comment_template_forbidden: {errcode: 11003, http_status: 403, retryable: false, message: Comment template operation is outside the actor scope.}
+  comment_template_not_found: {errcode: 20101, http_status: 404, retryable: false, message: Comment template missing or inaccessible.}
+  comment_template_revision_conflict: {errcode: 20102, http_status: 409, retryable: false, message: Comment template revision changed.}

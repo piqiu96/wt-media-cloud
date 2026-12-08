@@ -12,6 +12,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/jobs"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	images "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/interaction"
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	publicationrepo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 	publishing "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
@@ -87,6 +88,9 @@ func runWorkerProcess() error {
 	})
 	runner.Register("publication-reconcile", 30*time.Second, func(context.Context) error {
 		return publishing.ExecutionStore().InterruptStale(time.Now().UTC())
+	})
+	runner.Register("interaction-unopened-scene-reconcile", 30*time.Second, func(ctx context.Context) error {
+		return interaction.ReconcileUnopenedScenes(ctx, time.Now().UTC())
 	})
 	registerFileJob(runner, "file-thumbnail", cfg.Scheduler.WorkerInterval.Duration, files.ThumbnailSweep())
 	registerFileJob(runner, "file-replaced-cover-cleanup", cfg.Scheduler.WorkerInterval.Duration, files.ReplacedCoverSweep())

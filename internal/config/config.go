@@ -794,6 +794,7 @@ func loadCloudFile(path string) (pkgconfig.File, error) {
 
 func clone(source Config) Config {
 	cloned := source
+	cloned.SConf.Interaction.EnabledPlatforms = slices.Clone(source.SConf.Interaction.EnabledPlatforms)
 	cloned.Work.Baidu = source.Work.Baidu.clone()
 	cloned.Work.Bilibili = source.Work.Bilibili.clone()
 	cloned.AIPrompt.Publish.Copywriting.Styles = slices.Clone(source.AIPrompt.Publish.Copywriting.Styles)

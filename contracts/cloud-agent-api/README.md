@@ -18,6 +18,7 @@
 | `v1/file-transfer.openapi.yaml` | `user_download` 文件下载任务的租约领取、心跳、进度、完成与取消确认 |
 | `v1/publications.openapi.yaml` | 本人发布任务与到期原稿核验的准入领取、有序进度/活动/预提交上报及 `ReportSafe` 结算（百度最低消费修订 `2026.11.25.2`，B 站能力提供方修订 `2026.11.26.2`，无预留逻辑核验与关窗前回执修订 `2026.11.30.2`） |
 | `v1/work-metrics.openapi.yaml` | 本人百度及 B 站作品指标采集（90 秒租约、Strict 领取、ReportSafe 回报；百度沿用授权账号的 Profile） |
+| `v1/interaction.openapi.yaml` | 本人互动步骤、评论同步、同 Profile 交接与关窗结算（`2026.12.08.3`） |
 
 ## 3. 发布准入与幂等结算要点
 
@@ -25,3 +26,9 @@
 - **平台能力过滤**：领取请求通过 `supported_platforms` 声明能力（省略时视为仅支持百度/百家号）；仅显式支持 B 站的消费端会分到 B 站任务，并校验冻结的空间封面摘要。
 - **Profile 互斥与未达响应结算**：发布与浏览器核验共用持久化的真实 Profile 占用锁。Agent 发送领取前先落盘请求键，开窗前落盘屏障、关窗后落盘证据；若网络中断导致响应未送达本地，Agent 带原请求键发送 `settle_unreceived: true` 完成幂等冲正或重放原回执。
 - **数据库加锁顺序**：准入与结算事务按 `batch -> actual Profile -> task -> attempt` 固定顺序加锁，仅对未产生授权与外部动作的数据库竞争做重试。
+
+## 4. 互动领取与回退
+
+- 新建互动和评论同步领取需要原桌面会话和 SQLite 已持久的 `request_key`。应答丢失且未写入本机租约时，Agent 可使用相同请求键通过 `settle_unreceived` 原子结算。Agent 在打开窗口前以原租约取得严格会话授权。窗口尚未授权的过期占用可由 worker 回收。授权后通过原租约与已核实的关窗证明结算。
+- `sconf/sconf.toml` 的 `interaction.enabled_platforms` 默认为空。获授权的人工真机复核通过后显式配置已验证的平台。关闭配置后仍保留 ReportSafe 结算和未收到领取的恢复路由。
+- 回退 Cloud 或 Agent 前先关闭新领取，等待本机队列结算和原窗口关闭，再在部署目标库检查 `SELECT COUNT(*) FROM publication_profile_use WHERE kind IN ('interaction','comment_sync') AND released_at IS NULL` 为 0。保留互动记录供审计；稽核未关闭记录后再回退。

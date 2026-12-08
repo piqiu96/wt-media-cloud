@@ -8,6 +8,8 @@ import {
   nextTick,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { createSessionClient } from "../../../shared/api/session.js";
+import { canRunLocalAgent } from "../../../utils.js";
 import { createWorkClient } from "../../../shared/api/work.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
 import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
@@ -31,6 +33,11 @@ import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import ResourceSelectionToolbar from "../../../shared/ui/resource/ResourceSelectionToolbar.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
+import WorkCommentPreviewDialog from "../components/WorkCommentPreviewDialog.vue";
+import InteractionTaskEditor from "../../interaction/InteractionTaskEditor.vue";
+import {
+  interactionCommentsPath, interactionTasksPath, interactionPlatforms, workInteractionReason,
+} from "../../interaction/InteractionTask.js";
 import WorkMetricTrend from "../components/WorkMetricTrend.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import ResourceDetailPage from "../../../shared/ui/resource/ResourceDetailPage.vue";
@@ -55,6 +62,7 @@ const blank = () => ({
   published_range: [],
   work_status: "",
   tag: "",
+  has_pinned_comment: "",
   sort_by: "published_at",
 });
 const filters = ref(blank()),
@@ -177,6 +185,33 @@ async function saveTags() {
     savingTags.value = false;
   }
 }
+const interactionActor = ref(null);
+const commentPreviewWork = ref(null), firstCommentWork = ref(null);
+const pinnedOptions = [{ value: "true", label: "已置顶" }, { value: "false", label: "未置顶" }];
+const canOfferFirstComment = row => canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform);
+const firstCommentReason = row => workInteractionReason(row, interactionActor.value);
+const commentCount = count => Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString("zh-CN") : "—";
+async function loadInteractionActor() {
+  try {
+    const actor = await createSessionClient().me();
+    if (!disposed) interactionActor.value = actor;
+  } catch {
+    // 会话不可用时不展示写入口，作品仍沿用原有读取与错误反馈。
+  }
+}
+function openFirstComment(row) {
+  if (canOfferFirstComment(row) && !firstCommentReason(row)) firstCommentWork.value = row;
+}
+function openCommentManagement() {
+  const work = commentPreviewWork.value;
+  if (!work) return;
+  commentPreviewWork.value = null;
+  return router.push({ path: interactionCommentsPath, query: { work_id: work.id } });
+}
+function openSavedInteraction(task) {
+  firstCommentWork.value = null;
+  return router.push({ path: interactionTasksPath, query: { interaction_task_id: task.id } });
+}
 const metricsSupported = (row) => ["bilibili", "baidu"].includes(row.platform);
 const refreshing = ref([]);
 const selectedRows = ref([]);
@@ -267,6 +302,8 @@ async function pollMetrics() {
     disposed ||
     loading.value ||
     detailLoading.value ||
+    commentPreviewWork.value ||
+    firstCommentWork.value ||
     (typeof document !== "undefined" && document.hidden)
   )
     return;
@@ -310,13 +347,14 @@ const columns = [
   { colKey: "work_status", title: "作品状态", width: 140 },
   { colKey: "tags", title: "表现标签", width: 160 },
   { colKey: "metrics", title: "作品指标", width: 250 },
+  { colKey: "comments", title: "评论", width: 186 },
   { colKey: "account", title: "发布账号", width: 180 },
   { colKey: "category", title: "内容类目", width: 130 },
   { colKey: "published_at", title: "平台发布时间", width: 180 },
   {
     colKey: "op",
     title: "操作",
-    width: opColumnWidth(["详情"], { variant: "text" }),
+    width: opColumnWidth(["详情", "发首评/置顶"], { variant: "text" }),
     fixed: "right",
   },
 ];
@@ -477,6 +515,7 @@ onMounted(() => {
   load();
   loadCatalog();
   searchAccount();
+  loadInteractionActor();
   const id = String(route.query.work_id || "");
   if (/^[1-9][0-9]*$/.test(id)) openDetail({ id });
 });
@@ -576,6 +615,10 @@ onMounted(() => {
           </div>
           <ResourceAdvancedToggle v-model="advanced" />
           <div v-if="advanced" class="wt-advanced-filters">
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">评论置顶</span>
+              <t-select v-model="filters.has_pinned_comment" :options="pinnedOptions" clearable placeholder="全部" aria-label="评论置顶" />
+            </label>
             <label class="wt-filter-field"
               ><span class="wt-filter-field__label">内容类目</span
               ><t-select
@@ -683,16 +726,26 @@ onMounted(() => {
             </template>
             <span v-else>—</span>
           </template>
+          <template #comments="{ row }">
+            <div class="work-comments-summary">
+              <ResourceNameLink v-if="interactionPlatforms.includes(row.platform)" @click="commentPreviewWork = row"
+                :aria-label="`评论速览 ${row.title}`">{{ commentCount(row.comment_count) }} 条评论 · {{ commentCount(row.unread_comment_count) }} 条未回复</ResourceNameLink>
+              <span v-else>—</span>
+              <ResourceStatusBadge v-if="row.has_pinned_comment" label="已置顶" tone="info" />
+            </div>
+          </template>
           <template #published_at="{ row }">{{
             date(row.published_at)
           }}</template>
-          <template #op="{ row }"
-            ><ResourceRowActions
-              ><t-button variant="text" size="small" @click="openDetail(row)"
-                >详情</t-button
-              ></ResourceRowActions
-            ></template
-          >
+          <template #op="{ row }">
+            <ResourceRowActions>
+              <t-button variant="text" size="small" @click="openDetail(row)">详情</t-button>
+              <span v-if="canOfferFirstComment(row)" :title="firstCommentReason(row) || undefined">
+                <t-button variant="text" size="small" :disabled="Boolean(firstCommentReason(row))"
+                  :aria-description="firstCommentReason(row) || undefined" @click="openFirstComment(row)">发首评/置顶</t-button>
+              </span>
+            </ResourceRowActions>
+          </template>
           <template #empty
             ><ResourceEmptyState
               title="暂无已公开作品"
@@ -708,7 +761,13 @@ onMounted(() => {
       :busy="detailLoading"
       @back="back"
     >
-      <template #footer><t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button></template>
+      <template #footer>
+        <t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button>
+        <span v-if="canOfferFirstComment(detail)" :title="firstCommentReason(detail) || undefined">
+          <t-button :disabled="Boolean(firstCommentReason(detail))" :aria-description="firstCommentReason(detail) || undefined"
+            @click="openFirstComment(detail)">发首评/置顶</t-button>
+        </span>
+      </template>
       <FeedbackAlert v-if="detailError" theme="error" :message="detailError"
         ><t-button variant="text" @click="retryDetail">重试打开作品</t-button
         ><t-button variant="text" @click="back"
@@ -776,6 +835,23 @@ onMounted(() => {
           </ResourceDescriptions></ResourceSection
         ></ResourceCard
       >
+      <ResourceCard v-if="interactionPlatforms.includes(detail.platform)" class="detail-card">
+        <ResourceSection title="作品评论">
+          <ResourceDescriptions>
+            <t-descriptions-item label="评论 / 未回复">
+              <ResourceNameLink @click="commentPreviewWork = detail" aria-label="评论速览">
+                {{ commentCount(detail.comment_count) }} / {{ commentCount(detail.unread_comment_count) }}
+              </ResourceNameLink>
+            </t-descriptions-item>
+            <t-descriptions-item label="评论置顶">
+              <ResourceStatusBadge :label="detail.has_pinned_comment ? '已置顶' : '未置顶'" :tone="detail.has_pinned_comment ? 'info' : 'neutral'" />
+            </t-descriptions-item>
+            <t-descriptions-item v-if="detail.has_pinned_comment && detail.pinned_comment_summary" label="置顶摘要" full>
+              {{ detail.pinned_comment_summary }}
+            </t-descriptions-item>
+          </ResourceDescriptions>
+        </ResourceSection>
+      </ResourceCard>
       <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
         <ResourceSection title="作品指标">
           <ResourceStatGrid
@@ -852,6 +928,9 @@ onMounted(() => {
       :images="previewImages"
       title="作品封面"
     />
+    <WorkCommentPreviewDialog :work="commentPreviewWork" @close="commentPreviewWork = null" @manage="openCommentManagement" />
+    <InteractionTaskEditor :visible="Boolean(firstCommentWork)" :work="firstCommentWork" :actor="interactionActor"
+      @update:visible="visible => { if (!visible) firstCommentWork = null }" @saved="openSavedInteraction" />
     <AccountSummaryDialog
       v-model:visible="accountSummaryVisible"
       :account-id="accountSummaryId"
@@ -859,6 +938,7 @@ onMounted(() => {
   </div>
 </template>
 <style scoped>
+.work-comments-summary { display: grid; gap: 4px; justify-items: start; }
 .work-page {
   min-width: 0;
 }

@@ -9,3 +9,7 @@ max_group_interval_seconds = 86400
 [publication_execution]
 automatic_slots = 5
 window_slots = 10
+
+[interaction]
+# 平台交互控件和回执通过真机复核后，再显式加入可领取的平台。
+enabled_platforms = []
