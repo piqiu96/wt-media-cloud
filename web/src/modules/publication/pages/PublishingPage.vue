@@ -88,9 +88,6 @@ async function publicationUser() {
 const ownsTask = task => canPublish.value && String(task?.operator_id) === String(currentUser.value?.id);
 const ownerReason = task => ownsTask(task) ? "" : "仅任务所属运营可操作，不能使用成员的浏览器现场";
 const humanReason = task => ownerReason(task) || (nativePublicationDesktop() ? "" : "请在原任务所属电脑的安装版中处理人工验证");
-const automaticScheduleReason = (task) => task.platform === "baidu" && task.scheduled_publish_at &&
-  [PublicationStatus.Pending, PublicationStatus.Queued, PublicationStatus.Failed].includes(task.status)
-    ? "百家号预约协议待核实，可使用手动发布" : "";
 const pendingManualResult = task => task.failure_code === "MANUAL_SUBMISSION_PENDING";
 const verificationReason = task => task.status === PublicationStatus.Uncertain ? ownerReason(task) : "";
 const cancelReason = task => task.current_attempt_id ? ownerReason(task) : "";
@@ -644,7 +641,7 @@ function taskActions(task, linkedDetail = false) {
   function add(key, label, show, { reason = "", primary = false, danger = false } = {}) {
     if (show) actions.push({ key, label, reason, primary, danger, disabled: busy.value || !!reason });
   }
-  add("start", "执行", canPublish.value && taskCan(task, "start", startable(task)), { reason: ownerReason(task) || automaticScheduleReason(task), primary: true });
+  add("start", "执行", canPublish.value && taskCan(task, "start", startable(task)), { reason: ownerReason(task), primary: true });
   add("resume", "去处理", canPublish.value && taskCan(task, "resume", task.status === PublicationStatus.AwaitingHuman), {
     reason: humanReason(task), primary: true,
   });
@@ -656,7 +653,7 @@ function taskActions(task, linkedDetail = false) {
     taskCan(task, "resolve", [PublicationStatus.Uncertain, PublicationStatus.Reviewing].includes(task.status)),
     { reason: verificationReason(task), primary: true });
   add("manual_publish", "手动发布", nativePublicationDesktop() && ownsTask(task) && taskCan(task, "manual_publish", false));
-  const retryReason = ownerReason(task) || automaticScheduleReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
+  const retryReason = ownerReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
   add("retry", "重试", canPublish.value && taskCan(task, "retry", retryable(task)), { reason: retryReason, primary: true });
   add("edit", "编辑", taskCan(task, "edit", editable(task)));
   add("cancel", "终止", taskCan(task, "cancel", cancellable(task)), { reason: cancelReason(task), danger: true });
@@ -780,7 +777,6 @@ async function startExecution(row) {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
-    if (automaticScheduleReason(task)) throw new Error(automaticScheduleReason(task));
     if (!taskCan(task, "start", startable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
     if (!(await feedback.confirmWarning({title:"确认执行发布",message:`将使用账号「${task.resources.account_name}」自动发布此任务。请确认文案、封面和声明；执行后不能再编辑。`,confirmText:"确认执行"}))) return;
     await client.start(task.id, {expected_revision: task.revision});
@@ -901,7 +897,6 @@ async function retryExecution(row) {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
-    if (automaticScheduleReason(task)) throw new Error(automaticScheduleReason(task));
     if (!taskCan(task, "retry", retryable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
     if (!(await feedback.confirmWarning({title:"重试任务",message:"确认原尝试无可发布稿件、执行现场已结束。将复查原账号、成片、封面与内容，沿用本任务重新执行；历史尝试与占用保留。",confirmText:"确认重试"}))) return;
     await client.retry(task.id, {expected_revision: task.revision});
@@ -1643,7 +1638,7 @@ onMounted(async () => {
           <div><dt>当前阶段</dt><dd>{{ publicationProgress.label }}</dd></div>
           <div v-if="publicationProgress.at"><dt>{{ publicationProgress.timeLabel }}</dt><dd>{{ formatDateTime(publicationProgress.at) }}</dd></div>
         </dl>
-        <FeedbackAlert v-if="automaticScheduleReason(detail) || detail.execution_block?.message" theme="info" :message="automaticScheduleReason(detail) || detail.execution_block.message" />
+        <FeedbackAlert v-if="detail.execution_block?.message" theme="info" :message="detail.execution_block.message" />
         <FeedbackAlert v-if="executionHistoryError" theme="warning" :message="'执行记录更新失败：' + executionHistoryError" />
         <PublishingExecutionHistory v-if="!executionHistoryError || attempts.length" :task="detail" :attempts="attempts" />
       </ResourceSection></ResourceCard>

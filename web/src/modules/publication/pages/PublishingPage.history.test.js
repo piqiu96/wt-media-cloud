@@ -818,12 +818,11 @@ it('exposes manual result supplementation after the provider confirms closure', 
 });
 
 
-it('gives an operator a visible reason when Baidu automatic scheduling is unavailable', () => {
+it('lets the owner start an eligible Baidu appointment or use manual handoff', () => {
   state.currentUser.value = { id: '9', role: 'operator' };
   const appointed = { ...task('12'), scheduled_publish_at: '2026-12-10T04:00:00Z', allowed_actions: ['start', 'manual_publish'] };
   const actions = state.taskActions(appointed);
-  expect(actions.find(action => action.key === 'start')).toEqual(expect.objectContaining({
-    disabled: true, reason: expect.stringContaining('预约协议待核实'),
-  }));
+  expect(actions.find(action => action.key === 'start')).toEqual(expect.objectContaining({ disabled: false }));
   expect(actions.find(action => action.key === 'manual_publish')?.disabled).toBe(false);
+  expect(state.taskActions({ ...appointed, allowed_actions: ['manual_publish'] }).some(action => action.key === 'start')).toBe(false);
 });
