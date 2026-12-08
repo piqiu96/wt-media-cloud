@@ -371,9 +371,11 @@ it('keeps abandonment evidence on failure and sends the frozen original attempt'
 
 it('uses the real output thumbnail by default and follows an output change without replacing a chosen image', async () => {
  await state.openCreate();
- state.setOutput({id:'10',material_title:'新成片',thumbnail:{file_id:'9007199254740993',resource_path:'/api/v1/file-resources/'+'a'.repeat(64),width:640,height:360}});
+ state.setOutput({id:'10',material_title:'新成片',thumbnail:{file_id:'9007199254740993',resource_path:'/api/v1/file-resources/'+'a'.repeat(64),width:720,height:405}});
  expect(state.form.value.content.cover_file_id).toBe('9007199254740993');
  expect(state.cover.value.origin).toBe('output');
+ state.setOutput({id:'11',thumbnail:{file_id:'21',width:640,height:360}});
+ expect(state.form.value.content.cover_file_id).toBe('');
  state.setOutput({id:'12',thumbnail:null});
  expect(state.form.value.content.cover_file_id).toBe('');
  state.cover.value={id:'88',image_asset_id:'3',origin:'image'};state.form.value.content.cover_file_id='88';

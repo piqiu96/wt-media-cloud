@@ -109,9 +109,23 @@ export function coverMatchesRatio(file, width, height) {
   );
 }
 
+export function coverProfileProblem(file, profile, platform = 'baidu') {
+  const [width, height] = profile.aspect;
+  if (!coverMatchesRatio(file, width, height)) return `请选择 ${width}:${height} 且不超过 5MB 的封面`;
+  const metadata = file?.metadata || file;
+  if (platform === 'bilibili' && !['png', 'jpeg'].includes(metadata?.format)) {
+    return 'B站封面仅支持PNG或JPEG图片';
+  }
+  const minimum = platform === 'baidu' && (width === 16 && height === 9 ? [720, 405]
+    : width === 3 && height === 4 ? [414, 552] : null);
+  if (minimum && (metadata.width < minimum[0] || metadata.height < minimum[1])) {
+    return `请选择至少 ${minimum[0]}×${minimum[1]} 像素的百家号封面`;
+  }
+  return '';
+}
+
 export function coverMatchesProfile(file, profile, platform = 'baidu') {
-  if (!coverMatchesRatio(file, ...profile.aspect)) return false;
-  return platform !== 'bilibili' || ['png', 'jpeg'].includes((file?.metadata || file)?.format);
+  return !coverProfileProblem(file, profile, platform);
 }
 
 export async function selectMatchingCover(client, category, profile, platform) {

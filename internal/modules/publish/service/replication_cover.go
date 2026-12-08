@@ -57,7 +57,12 @@ func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in Repl
 		if doc.BackgroundMode == "business" {
 			input.BackgroundOutputID = row.CompositeOutputID
 		}
-		fitted := fitReplicationCover(doc, spec.Width, spec.Height)
+		minimumUnits := 0
+		if in.Platform == "baidu" {
+			minWidth, _ := baiduCoverMinimum(spec.Width, spec.Height)
+			minimumUnits = minWidth / spec.Width
+		}
+		fitted := fitReplicationCover(doc, spec.Width, spec.Height, minimumUnits)
 		artwork, _, err := templates.Artwork.RenderDocument(ctx, a, fitted, row.CoverTitle, 0, false, input)
 		if err != nil {
 			return err
@@ -77,11 +82,11 @@ func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in Repl
 	return nil
 }
 
-func fitReplicationCover(doc render.Document, widthRatio, heightRatio int) render.Document {
-	if doc.Width*heightRatio == doc.Height*widthRatio {
+func fitReplicationCover(doc render.Document, widthRatio, heightRatio, minimumUnits int) render.Document {
+	if doc.Width*heightRatio == doc.Height*widthRatio && doc.Width >= minimumUnits*widthRatio {
 		return doc
 	}
-	units := max((doc.Width+widthRatio-1)/widthRatio, (doc.Height+heightRatio-1)/heightRatio)
+	units := max(minimumUnits, (doc.Width+widthRatio-1)/widthRatio, (doc.Height+heightRatio-1)/heightRatio)
 	// 让选中模板的全部图层保持在安全区内，并沿用渲染器的画布尺寸上限。
 	units = min(units, 4096/max(widthRatio, heightRatio))
 	width, height := units*widthRatio, units*heightRatio

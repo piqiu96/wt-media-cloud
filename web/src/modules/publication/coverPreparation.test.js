@@ -2,6 +2,7 @@ import { coverCropRect } from './coverCrop.js';
 import { expect, it } from "vitest";
 import {
   coverMatchesRatio,
+  coverProfileProblem,
   coverReference,
   coverRenderInput,
   coverResultMatches,
@@ -90,6 +91,13 @@ it("requires actual matching dimensions and refuses an oversized cover",()=>{
  expect(coverMatchesRatio({width:1280,height:720},3,4)).toBe(false);
  expect(coverMatchesRatio({metadata:{width:1280,height:720},size_bytes:5242881},16,9)).toBe(false);
  expect(coverMatchesRatio({},16,9)).toBe(false);
+});
+
+it('reports the observed Baidu minimum for each aspect ratio', () => {
+  expect(coverProfileProblem({width: 704, height: 396}, {aspect: [16, 9]})).toContain('720×405');
+  expect(coverProfileProblem({width: 720, height: 405}, {aspect: [16, 9]})).toBe('');
+  expect(coverProfileProblem({width: 411, height: 548}, {aspect: [3, 4]})).toContain('414×552');
+  expect(coverProfileProblem({width: 414, height: 552}, {aspect: [3, 4]})).toBe('');
 });
 
 it('selects the exact ratio and accepted format across image-library pages',async()=>{

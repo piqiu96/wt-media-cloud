@@ -205,7 +205,7 @@ it("keeps publication preview local and confirms the same render identity", asyn
     preview: input.preview_only, row_key: input.row_key, input_revision: input.input_revision,
     render_input_hash: hash,
     ...(input.preview_only ? { preview_image: "cG5n" } : {
-      file: {id: "71", resource_path: "/file"},
+      file: {id: "71", resource_path: "/file", metadata: { width: 720, height: 405 }},
       snapshot: { template_id: "8", published_revision: 2, title: "实际标题", background_output_id: "71" },
     }),
   }}));

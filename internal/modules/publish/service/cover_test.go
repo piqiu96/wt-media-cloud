@@ -84,7 +84,7 @@ func TestCreateAndEditRequireMatchingFrozenRenderedCover(t *testing.T) {
 func TestPlatformCoverFormatsKeepBaiduCompatibility(t *testing.T) {
 	for _, format := range []string{"png", "jpeg", "webp", ""} {
 		for _, ratio := range [][2]int{{4, 3}, {16, 9}} {
-			raw, _ := json.Marshal(filemodel.ImageMetadata{Width: ratio[0] * 100, Height: ratio[1] * 100, Format: format})
+			raw, _ := json.Marshal(filemodel.ImageMetadata{Width: ratio[0] * 200, Height: ratio[1] * 200, Format: format})
 			f := filemodel.File{Type: "image", SizeBytes: 100, MetadataJSON: raw}
 			want := format == "png" || format == "jpeg"
 			if (verifyPlatformCoverSpec("bilibili", f, ratio[0], ratio[1]) == nil) != want {
@@ -94,6 +94,39 @@ func TestPlatformCoverFormatsKeepBaiduCompatibility(t *testing.T) {
 				t.Fatalf("changed legacy Baidu metadata acceptance: %v", err)
 			}
 		}
+	}
+}
+
+func TestBaiduPublicationRejectsUndersizedCoversBeforeOccupyingOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		fileID        int64
+		width, height int
+		accepted      bool
+	}{
+		{"landscape at minimum", 5, 720, 405, true},
+		{"landscape below minimum", 5, 704, 396, false},
+		{"portrait at minimum", 6, 414, 552, true},
+		{"portrait below minimum", 6, 411, 548, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, actor, in := fixture()
+			read := s.File
+			s.File = func(ctx context.Context, a identity.PublicUser, id, category int64) (filemodel.File, error) {
+				f, err := read(ctx, a, id, category)
+				if id == tc.fileID {
+					f.MetadataJSON, _ = json.Marshal(filemodel.ImageMetadata{Width: tc.width, Height: tc.height, Format: "jpeg"})
+				}
+				return f, err
+			}
+			_, err := s.Create(context.Background(), actor, in)
+			if (err == nil) != tc.accepted {
+				t.Fatalf("Create returned %v for %d×%d cover", err, tc.width, tc.height)
+			}
+			if !tc.accepted && len(s.Repo.(*memoryTasks).items) != 0 {
+				t.Fatal("undersized cover occupied output")
+			}
+		})
 	}
 }
 
@@ -110,7 +143,7 @@ func TestBaiduCoverSpecRejectsWrongRatioMissingMetadataAndOversize(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			raw, _ := json.Marshal(filemodel.ImageMetadata{Width: tc.width, Height: tc.height, Format: "png"})
 			f := filemodel.File{Type: "image", SizeBytes: tc.size, MetadataJSON: raw}
-			if (verifyCoverSpec(f, 16, 9) == nil) != tc.valid {
+			if (verifyPlatformCoverSpec("baidu", f, 16, 9) == nil) != tc.valid {
 				t.Fatalf("spec validation mismatch: %s", tc.name)
 			}
 		})

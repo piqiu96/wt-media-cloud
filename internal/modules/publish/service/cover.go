@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
@@ -10,6 +11,34 @@ import (
 	image "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 )
+
+func baiduCoverMinimum(width, height int) (int, int) {
+	switch {
+	case width == 16 && height == 9:
+		return 720, 405
+	case width == 3 && height == 4:
+		return 414, 552
+	default:
+		return 0, 0
+	}
+}
+
+// CoverValidationMessage exposes the platform requirement without exposing file data.
+func CoverValidationMessage(err error) (string, bool) {
+	var dimensions *baiduCoverDimensionsError
+	if !errors.As(err, &dimensions) {
+		return "", false
+	}
+	return dimensions.Error(), true
+}
+
+type baiduCoverDimensionsError struct{ width, height int }
+
+func (e *baiduCoverDimensionsError) Error() string {
+	return fmt.Sprintf("请选择至少 %d×%d 像素的百家号封面", e.width, e.height)
+}
+
+func (e *baiduCoverDimensionsError) Unwrap() error { return ErrInvalid }
 
 func verifyCoverRender(file filemodel.File, content model.Content, outputID int64) (json.RawMessage, error) {
 	var metadata filemodel.ImageMetadata
@@ -54,12 +83,12 @@ func readCoverFile(ctx context.Context, a identity.PublicUser, id, categoryID in
 }
 
 // Dimensions come from decoding on upload/render, never from client claims.
-func verifyCoverSpec(file filemodel.File, width, height int) error {
+func readCoverSpec(file filemodel.File, width, height int) (filemodel.ImageMetadata, error) {
 	var metadata filemodel.ImageMetadata
 	if file.Type != "image" || file.SizeBytes <= 0 || file.SizeBytes > 5*1024*1024 || json.Unmarshal(file.MetadataJSON, &metadata) != nil || metadata.Width <= 0 || metadata.Height <= 0 || int64(metadata.Width)*int64(height) != int64(metadata.Height)*int64(width) {
-		return fmt.Errorf("%w: 封面必须为%d:%d且不超过5MB", ErrInvalid, width, height)
+		return metadata, fmt.Errorf("%w: 封面必须为%d:%d且不超过5MB", ErrInvalid, width, height)
 	}
-	return nil
+	return metadata, nil
 }
 
 func (s *Service) preparePortraitCover(ctx context.Context, a identity.PublicUser, content model.Content, categoryID, outputID int64, saved bool) (filemodel.File, json.RawMessage, error) {
@@ -77,17 +106,25 @@ func verifyPrimaryCover(platform string, f filemodel.File) error {
 	if platform == "bilibili" {
 		return verifyPlatformCoverSpec(platform, f, 4, 3)
 	}
-	return verifyCoverSpec(f, 16, 9)
+	return verifyPlatformCoverSpec(platform, f, 16, 9)
 }
 
 func verifyPlatformCoverSpec(platform string, f filemodel.File, width, height int) error {
-	if err := verifyCoverSpec(f, width, height); err != nil {
+	return verifyCoverSpecForExecution(platform, f, width, height, true)
+}
+
+func verifyCoverSpecForExecution(platform string, f filemodel.File, width, height int, checkBaiduMinimum bool) error {
+	metadata, err := readCoverSpec(f, width, height)
+	if err != nil {
 		return err
 	}
-	if platform == "bilibili" {
-		var metadata filemodel.ImageMetadata
-		if json.Unmarshal(f.MetadataJSON, &metadata) != nil || metadata.Format != "png" && metadata.Format != "jpeg" {
-			return fmt.Errorf("%w: B站封面仅支持PNG或JPEG", ErrInvalid)
+	if platform == "bilibili" && metadata.Format != "png" && metadata.Format != "jpeg" {
+		return fmt.Errorf("%w: B站封面仅支持PNG或JPEG", ErrInvalid)
+	}
+	if platform == "baidu" && checkBaiduMinimum {
+		minWidth, minHeight := baiduCoverMinimum(width, height)
+		if metadata.Width < minWidth || metadata.Height < minHeight {
+			return &baiduCoverDimensionsError{minWidth, minHeight}
 		}
 	}
 	return nil

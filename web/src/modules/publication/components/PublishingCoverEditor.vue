@@ -5,7 +5,7 @@ import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredL
 import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
-import { coverRenderInput, coverResultMatches, coverMatchesRatio } from "../coverPreparation.js";
+import { coverRenderInput, coverResultMatches, coverMatchesRatio, coverProfileProblem } from "../coverPreparation.js";
 const props = defineProps({
   config: Object,
   aspect: {type:Array, default:()=>[16,9]},
@@ -27,7 +27,11 @@ const emit = defineEmits([
 ]);
 const client = createImageClient();
 const candidate = ref(null);
-const outputMatches = computed(() => coverMatchesRatio(props.output?.thumbnail, ...props.aspect));
+const platform = computed(() => props.slot?.startsWith('bilibili-') ? 'bilibili' : 'baidu');
+const outputMatches = computed(() => {
+  const thumbnail = props.output?.thumbnail;
+  return thumbnail && !coverProfileProblem({ ...thumbnail, format: 'png' }, { aspect: props.aspect }, platform.value);
+});
 const canCropOutput = computed(() => props.cropExisting && !!props.output?.thumbnail?.resource_path && !outputMatches.value);
 const templates = ref([]),
   templateSearch = ref(""),
@@ -230,6 +234,10 @@ async function generate(confirm = false) {
     }
     if (!coverResultMatches(result, input))
       throw new Error("封面结果与当前配置不一致，请重新生成");
+    if (props.slot?.startsWith('baidu-')) {
+      const problem = coverProfileProblem(result.file, { aspect: props.aspect }, platform.value);
+      if (problem) throw new Error(problem);
+    }
     candidate.value = null;
     emit("rendered", result);
     progress.value = confirm ? "已确认封面" : "已生成实际封面，请预览并核对";

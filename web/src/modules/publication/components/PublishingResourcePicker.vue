@@ -1,6 +1,6 @@
 <script setup>
 import FileThumbnail from "../../../shared/ui/resource/FileThumbnail.vue";
-import { coverMatchesRatio, coverMatchesProfile } from "../coverPreparation.js";
+import { coverMatchesProfile, coverProfileProblem } from "../coverPreparation.js";
 import { OutputVideoStatus } from "../../compose/outputStatus.js";
 import { computed, onMounted, ref, watch } from "vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
@@ -108,8 +108,7 @@ function reason(row) {
       : row.deleted_at
         ? "文件正在删除"
         : canCrop(row) ? ""
-        : props.usage === "cover" && props.aspect && !coverMatchesRatio(row,...props.aspect) ? `需要${props.aspect.join(":")}且不超过5MB的图片`
-          : props.usage === 'cover' && props.platform === 'bilibili' && !['png','jpeg'].includes((row.metadata || row).format) ? 'B站封面仅支持PNG或JPEG图片' : '';
+        : props.usage === "cover" && props.aspect ? coverProfileProblem(row, { aspect: props.aspect }, props.platform) : '';
 }
 function select(row) {
   if (busy.value || reason(row)) return;

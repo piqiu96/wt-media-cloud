@@ -74,6 +74,10 @@ func fail(c *app.RequestContext, err error) {
 	if failBatchControl(c, err) {
 		return
 	}
+	if message, ok := service.CoverValidationMessage(err); ok {
+		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, message, "publication_invalid")
+		return
+	}
 	switch {
 	case errors.Is(err, images.ErrInvalid), errors.Is(err, service.ErrInvalid), errors.Is(err, files.ErrInvalid), errors.Is(err, production.ErrComposeOutputInvalid):
 		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, "请检查发布资源并确认文案、封面和声明", "publication_invalid")

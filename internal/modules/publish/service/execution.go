@@ -160,7 +160,14 @@ func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error)
 	if v.Platform == "bilibili" {
 		secondarySHA = snap.SpaceCoverSHA
 	}
-	if portrait.SHA256 != secondarySHA || len(portrait.SHA256) != 64 || verifyPlatformCoverSpec(v.Platform, portrait, width, height) != nil || verifyPrimaryCover(v.Platform, f) != nil {
+	primaryWidth, primaryHeight := 16, 9
+	if v.Platform == "bilibili" {
+		primaryWidth, primaryHeight = 4, 3
+	}
+	// 继续按原规格校验已经冻结的发布任务，避免升级影响在途任务的提交许可。
+	if portrait.SHA256 != secondarySHA || len(portrait.SHA256) != 64 ||
+		verifyCoverSpecForExecution(v.Platform, portrait, width, height, false) != nil ||
+		verifyCoverSpecForExecution(v.Platform, f, primaryWidth, primaryHeight, false) != nil {
 		return out, repository.ErrInputChanged
 	}
 	out = model.ExecutionInput{ProfileID: id, BitProfileID: p.BitProfileID, BitMainUserID: p.BitMainUserID, PlatformUID: v.PlatformAccountUID, Content: v.Content, VideoSHA256: o.SHA256, VideoSize: o.FileSizeBytes, CoverSHA256: f.SHA256, CoverSize: f.SizeBytes}

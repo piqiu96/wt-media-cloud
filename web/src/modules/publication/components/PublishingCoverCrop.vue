@@ -4,6 +4,7 @@ import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
 import { createFilesClient } from '../../../shared/api/files.js';
 import { coverCropRect, encodeCoverCrop } from '../coverCrop.js';
+import { coverProfileProblem } from '../coverPreparation.js';
 
 const props = defineProps({
   source: { type: Object, required: true },
@@ -36,7 +37,10 @@ async function load() {
       return;
     }
     try {
-      coverCropRect(bitmap.width, bitmap.height, props.aspect);
+      const rect = coverCropRect(bitmap.width, bitmap.height, props.aspect);
+      const platform = props.slot.startsWith('baidu-') ? 'baidu' : 'bilibili';
+      const problem = coverProfileProblem({ ...rect, format: 'jpeg' }, { aspect: props.aspect }, platform);
+      if (problem) throw new Error(problem);
       image.value = bitmap;
     } catch (cause) {
       bitmap.close();

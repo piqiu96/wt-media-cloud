@@ -373,8 +373,13 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 				resources.PortraitCoverResourcePath = files.AccessPath(file)
 			}
 		}
-		if len(file.SHA256) != 64 || verifyPlatformCoverSpec(platform, file, cover.width, cover.height) != nil {
-			issues = append(issues, batchIssue(row, cover.field, "cover_invalid", "封面必须是符合平台规格的正式图片"))
+		specErr := verifyPlatformCoverSpec(platform, file, cover.width, cover.height)
+		if len(file.SHA256) != 64 || specErr != nil {
+			message := "封面必须是符合平台规格的正式图片"
+			if validation, ok := CoverValidationMessage(specErr); ok {
+				message = validation
+			}
+			issues = append(issues, batchIssue(row, cover.field, "cover_invalid", message))
 			continue
 		}
 		if _, err = verifyCoverRender(file, model.Content{CoverRender: cover.ref}, row.CompositeOutputID); err != nil ||

@@ -8,7 +8,7 @@ import BilibiliContentFields from "./BilibiliContentFields.vue";
 import PublishingCoverEditor from "./PublishingCoverEditor.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
 import { createFilesClient } from "../../../shared/api/files.js";
-import { coverConfigFromReference, coverMatchesRatio, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
+import { coverConfigFromReference, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
 import { generationPatch, generationValues, platformCoverProfiles } from "../platformContent.js";
 import { publicationScheduleInput, publicationScheduleUTC } from '../dateTime.js';
 import { contentIssue, publicationTextLength } from "../eligibility.js";
@@ -73,7 +73,7 @@ function setRecipe(profile, config) {
 }
 function useOutput(profile) {
   const thumbnail = props.output?.thumbnail;
-  if (thumbnail?.file_id && coverMatchesRatio(thumbnail, ...profile.aspect)) {
+  if (thumbnail?.file_id && coverMatchesProfile({ ...thumbnail, format: "png" }, profile, props.platform)) {
     emit("cover", profile, thumbnail, undefined);
   }
 }

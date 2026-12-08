@@ -54,7 +54,7 @@ import { generationValues as platformGenerationValues, generationPatch, initialP
 import PublicationContentGenerator from "../components/PublicationContentGenerator.vue";
 import PublishingCoverEditor from "../components/PublishingCoverEditor.vue";
 import PublishingCoverCrop from "../components/PublishingCoverCrop.vue";
-import { emptyCoverConfig, coverConfigFromReference, coverReference, coverMatchesRatio, coverMatchesProfile } from "../coverPreparation.js";
+import { emptyCoverConfig, coverConfigFromReference, coverReference, coverMatchesProfile, coverProfileProblem } from "../coverPreparation.js";
 import PublishingExecutionHistory from "../components/PublishingExecutionHistory.vue";
 import PublishingTaskLog from "../components/PublishingTaskLog.vue";
 import { currentPublicationProgress } from "../executionPresentation.js";
@@ -544,7 +544,7 @@ async function restorePortraitCover(payload) {
         ...(origin === "cropped_output" && { origin, output_id: outputID }),
       };
     }
-    if (!coverMatchesRatio(portraitCover.value,...secondaryProfile.value.aspect)) throw new Error();
+    if (!coverMatchesProfile(portraitCover.value, secondaryProfile.value, form.value.platform)) throw new Error();
   } catch {
     draftResourceIssue.value.portrait_cover =
       "原竖版封面不可用，请重新选择或生成";
@@ -972,7 +972,7 @@ function setOutput(row) {
     clearRenderedCover();
   } else if (coverConfig.value.method === "image" && (!cover.value || cover.value.origin === "output")) {
     const thumbnail = row?.thumbnail;
-    cover.value = thumbnail?.file_id && coverMatchesRatio(thumbnail,...primaryProfile.value.aspect) ? { ...thumbnail, id: String(thumbnail.file_id), origin: "output", output_id: String(row.id), name: "成片封面" } : null;
+    cover.value = thumbnail?.file_id && coverMatchesProfile({ ...thumbnail, format: "png" }, primaryProfile.value, form.value.platform) ? { ...thumbnail, id: String(thumbnail.file_id), origin: "output", output_id: String(row.id), name: "成片封面" } : null;
     form.value.content.cover_file_id = cover.value ? cover.value.id : "";
     delete draftResourceIssue.value.cover;
   }
@@ -991,8 +991,8 @@ function updateCoverConfig(config) {
   if(config.method==="image")useOutputCover();
 }
 function useOutputCover() {
-  if(frozen.value || !output.value?.thumbnail?.file_id || !coverMatchesRatio(output.value.thumbnail,...primaryProfile.value.aspect))return;
-  const thumbnail=output.value.thumbnail;
+  const thumbnail=output.value?.thumbnail;
+  if(frozen.value || !thumbnail?.file_id || !coverMatchesProfile({ ...thumbnail, format: "png" }, primaryProfile.value, form.value.platform))return;
   const previous=reviewedInput();
   cover.value={...thumbnail,id:String(thumbnail.file_id),origin:"output",output_id:String(output.value.id),name:"成片封面"};
   form.value.content.cover_file_id=cover.value.id;
@@ -1032,7 +1032,7 @@ function updatePortraitConfig(config) {
 function choosePortraitOutput() {
   const image = output.value?.thumbnail;
   if (frozen.value || !image?.file_id) return;
-  if (coverMatchesRatio(image, ...secondaryProfile.value.aspect)) {
+  if (coverMatchesProfile({ ...image, format: "png" }, secondaryProfile.value, form.value.platform)) {
     usePortraitOutput();
   } else if (image.resource_path) {
     cropSource.value = { ...image, origin: "cropped_output", output_id: String(output.value.id) };
@@ -1040,7 +1040,7 @@ function choosePortraitOutput() {
 }
 function usePortraitOutput() {
   const image = output.value?.thumbnail;
-  if (frozen.value || !image?.file_id || !coverMatchesRatio(image, ...secondaryProfile.value.aspect)) return;
+  if (frozen.value || !image?.file_id || !coverMatchesProfile({ ...image, format: "png" }, secondaryProfile.value, form.value.platform)) return;
   setPortraitImage({ ...image, origin: "output", output_id: String(output.value.id) });
 }
 function setPortraitImage(image) {
@@ -1096,7 +1096,8 @@ function picked(row) {
     picker.value = "";
     return;
   } else {
-    if(!coverMatchesProfile(row,primaryProfile.value,form.value.platform)){feedback.toast.error(form.value.platform === 'bilibili' ? '请选择4:3、PNG或JPEG且不超过5MB的首页推荐封面' : '请选择16:9且不超过5MB的横版封面');return;}
+    const problem = coverProfileProblem(row, primaryProfile.value, form.value.platform);
+    if (problem) { feedback.toast.error(problem); return; }
     delete draftResourceIssue.value.cover;
     delete form.value.content.cover_render;
     coverConfig.value = {...coverConfig.value,method:"image"};

@@ -38,7 +38,7 @@ it('staggers blank schedules in Beijing time while preserving existing scheduled
 it('finalizes template covers as each row streams in and applies only the missing ratio', async () => {
   const row = {...candidate('one', {cover_file_id:'19'}), cover_title:'该行短题'};
   const hash = 'a'.repeat(64), applied = [];
-  const file = {id:'91',resource_path:'/api/v1/file-access/91',metadata:{width:300,height:400}};
+  const file = {id:'91',resource_path:'/api/v1/file-access/91',metadata:{width:414,height:552}};
   await actions.prepareBatchCovers({ rows:[row], platform:'baidu', method:'template',
     configs:{portrait:{template_id:'5',published_revision:1,background_mode:'solid'}},
     draftKey:()=> 'draft', outputFor:()=>null, current:()=>row,

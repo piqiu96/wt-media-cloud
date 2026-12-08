@@ -58,9 +58,9 @@ func replicationServiceFixture(t *testing.T) (*Service, identity.PublicUser, Rep
 		return identity.Category{ID: id, Enabled: true}, true, nil
 	}
 	svc.File = func(_ context.Context, _ identity.PublicUser, id, _ int64) (filemodel.File, error) {
-		meta := `{"width":160,"height":90}`
+		meta := `{"width":720,"height":405}`
 		if id == 2 {
-			meta = `{"width":300,"height":400}`
+			meta = `{"width":414,"height":552}`
 		}
 		return filemodel.File{ID: id, Type: "image", SizeBytes: 100, SHA256: strings.Repeat("a", 64), MetadataJSON: []byte(meta)}, nil
 	}
@@ -178,12 +178,20 @@ func TestReplicationProgressSeparatesPublicWorkAndUnresolvedRows(t *testing.T) {
 
 func TestReplicationCoverFitsSecondSlotWithoutCroppingTitle(t *testing.T) {
 	doc := render.DefaultDocument(1600, 900)
-	fitted := fitReplicationCover(doc, 3, 4)
+	fitted := fitReplicationCover(doc, 3, 4, 0)
 	if fitted.Width*4 != fitted.Height*3 || fitted.Layers[0].Y <= doc.Layers[0].Y || doc.Layers[0].Y != 576 {
 		t.Fatalf("fit = %+v, original = %+v", fitted, doc)
 	}
 	if _, issues, err := render.Render(context.Background(), fitted, "短标题", nil); err != nil || len(issues) != 0 {
 		t.Fatalf("render = %v, %v", issues, err)
+	}
+}
+
+func TestReplicationCoverFitsBaiduMinimumForSmallTemplate(t *testing.T) {
+	doc := render.DefaultDocument(640, 360)
+	fitted := fitReplicationCover(doc, 16, 9, 45)
+	if fitted.Width != 720 || fitted.Height != 405 || fitted.Layers[0].Y <= doc.Layers[0].Y {
+		t.Fatalf("fit = %+v, original = %+v", fitted, doc)
 	}
 }
 
