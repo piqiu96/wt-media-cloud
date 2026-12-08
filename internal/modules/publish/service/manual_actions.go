@@ -12,6 +12,12 @@ func canManualPublish(actor identity.PublicUser, task model.Task) bool {
 func decorateStandaloneManualActions(actor identity.PublicUser, task *model.Task) {
 	if task.ManualAttempt {
 		actions := []string{}
+		if task.Status == model.StatusAwaitingHuman && ownsPublication(actor, *task) {
+			actions = append(actions, "resume")
+			if task.CanCancel {
+				actions = append(actions, "cancel")
+			}
+		}
 		if task.ManualResolveReady && ownsPublication(actor, *task) {
 			actions = append(actions, "resolve")
 		}

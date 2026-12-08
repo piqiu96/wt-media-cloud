@@ -52,3 +52,23 @@ func TestManualPublicationActionProjection(t *testing.T) {
 		t.Fatalf("closed manual batch scene missing resolve: %v", *task.AllowedActions)
 	}
 }
+
+func TestManualAttemptCanResumeOriginalWindow(t *testing.T) {
+	team := identity.TeamID(7)
+	owner := identity.PublicUser{ID: 9, TeamID: &team, Role: identity.RoleOperator, Status: identity.UserStatusEnabled}
+	task := model.Task{OperatorID: 9, Platform: "baidu", Status: model.StatusAwaitingHuman, ManualAttempt: true}
+	decorateStandaloneManualActions(owner, &task)
+	if task.AllowedActions == nil || !slices.Equal(*task.AllowedActions, []string{"resume"}) {
+		t.Fatal("standalone manual attempt cannot resume its original window")
+	}
+	batch := model.Batch{OperatorID: 9, TeamID: 7, ExecutionStatus: model.BatchPaused}
+	decorateBatchTask(owner, batch, &task)
+	if task.AllowedActions == nil || !slices.Equal(*task.AllowedActions, []string{"resume"}) {
+		t.Fatal("manual attempt in paused batch cannot resume its original window")
+	}
+	task.ManualAttempt = false
+	decorateBatchTask(owner, batch, &task)
+	if slices.Contains(*task.AllowedActions, "resume") {
+		t.Fatal("automatic attempt resumed while the batch is paused")
+	}
+}

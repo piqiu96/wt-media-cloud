@@ -684,7 +684,7 @@ function detailTaskActions(task) {
   const actions = taskActions(task, true);
   const footerActions = detailReturn.value === "batch"
     ? actions
-    : actions.filter(action => action.key === "manual_publish" || (action.key === "resolve" && pendingManualResult(task)) ||
+    : actions.filter(action => ["manual_publish", "resume"].includes(action.key) || (action.key === "resolve" && pendingManualResult(task)) ||
       (task.status === PublicationStatus.Failed && editable(task) && ["edit", "retry"].includes(action.key)));
   return footerActions.sort((left, right) => Number(left.primary) - Number(right.primary));
 }
@@ -1662,11 +1662,12 @@ onMounted(async () => {
     </ResourceOverlay>
     <MediaPreview form-actions v-model:visible="preview" :images="previewImages" title="发布封面预览" />
     <PublishingTerminationDialog v-model:visible="terminationVisible" :task="terminationTask" :action="terminationAction" :busy="busy" :error="terminationError" :submitted="terminationSubmitted" :management="terminationManagement" :saved-evidence="terminationEvidence" @submit="saveTermination" />
-    <ResourceOverlay :visible="humanVisible" title="处理人工验证" :width="560" :busy="busy" form-actions @update:visible="humanVisible=$event">
+    <ResourceOverlay :visible="humanVisible" title="处理发布现场" :width="560" :busy="busy" form-actions @update:visible="humanVisible=$event">
       <FeedbackAlert v-if="humanError" theme="error" :message="humanError" />
-      <p>请在已打开的原账号页面完成登录或安全验证，然后继续原发布尝试。</p>
+      <p>请在已打开的原账号页面完成登录或安全验证。</p>
+      <p v-if="humanTask?.platform === 'baidu'">如果百家号恢复了旧草稿，请先保存需要保留的内容或放弃旧草稿，回到空白的视频投稿页，再点「已经处理，继续原尝试」。</p>
       <p v-if="humanTask">任务 {{humanTask.id}} · 账号 {{humanTask.resources?.account_name || humanTask.platform_account_uid}} · 原尝试 {{humanTask.current_attempt_id}}</p>
-      <p>请保留原页面，完成验证后不要自行点击平台的发布按钮。继续后会再次核对账号，并按原任务执行。</p>
+      <p>请保留原窗口，并等系统继续填表。处理期间请勿点击平台的发布按钮。</p>
       <template #footer><t-button theme="default" variant="outline" :disabled="busy" @click="humanVisible=false">暂不处理</t-button><t-button :loading="busy" @click="continueHumanScene">已经处理，继续原尝试</t-button></template>
     </ResourceOverlay>
     <PublishingRecoveryDialog v-model:visible="recoveryVisible" :task="recoveryTask" :busy="busy" :error="recoveryError" :management="recoveryManagement" :saved-evidence="recoveryEvidence" @submit="saveVerification" />

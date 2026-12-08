@@ -72,7 +72,7 @@ func (s ExecutionStore) ResumeWithCapacity(candidate model.Task, user int64, in 
 		if err != nil {
 			return err
 		}
-		if stoppedParent(parent) || parent != nil && parent.ExecutionStatus != model.BatchRunning {
+		if stoppedParent(parent) {
 			return ErrParentBlocked
 		}
 		if err = admissionOpen(tx); err != nil {
@@ -84,6 +84,10 @@ func (s ExecutionStore) ResumeWithCapacity(candidate model.Task, user int64, in 
 		v, a, err := s.humanScene(tx, candidate, user, in, true)
 		if err != nil {
 			return err
+		}
+		if parent != nil && parent.ExecutionStatus != model.BatchRunning &&
+			(parent.ExecutionStatus != model.BatchPaused || a.Input.AutomaticallySubmits()) {
+			return ErrParentBlocked
 		}
 		if v.Status == model.StatusRunning {
 			out = feedback(v, a)

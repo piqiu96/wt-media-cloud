@@ -316,7 +316,7 @@ func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
 			*v.AllowedActions = append(*v.AllowedActions, "retry")
 		}
 	case model.StatusAwaitingHuman:
-		if owner && !stopped && b.ExecutionStatus == model.BatchRunning {
+		if owner && !stopped && (b.ExecutionStatus == model.BatchRunning || v.ManualAttempt && b.ExecutionStatus == model.BatchPaused) {
 			*v.AllowedActions = append(*v.AllowedActions, "resume")
 		}
 	case model.StatusUncertain:

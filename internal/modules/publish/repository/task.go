@@ -315,7 +315,7 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 		if manualClaimStatus(*v) && v.CurrentAttemptID == nil {
 			v.ManualPublishReady = manualClaimTaskReady(*v, now)
 		}
-		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain) {
+		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman) {
 			id := *v.CurrentAttemptID
 			ids = append(ids, id)
 			byAttempt[id] = v
@@ -333,7 +333,8 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 		safelyFailed := safeFailedEditAttempt(*v, attempt)
 		v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
 		v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
-		if v.Status == model.StatusUncertain && attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
+		if (v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman) &&
+			attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
 			v.ManualAttempt = !attempt.Input.AutomaticallySubmits()
 			v.ManualResolveReady = v.ManualAttempt && attempt.SceneClosedAt != nil && attempt.Status == model.AttemptStatusInterrupted
 		}
