@@ -28,27 +28,38 @@ const PublicationCoverMaxBytes = 5 << 20
 var coverDraftKey = regexp.MustCompile(`^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 var ErrPrivateStorageUnavailable = errors.New("private file storage is not configured")
 
+type CoverDimensionsError struct {
+	MinWidth, MinHeight int
+}
+
+func (e *CoverDimensionsError) Error() string {
+	return fmt.Sprintf("请选择至少 %d×%d 像素的百家号封面", e.MinWidth, e.MinHeight)
+}
+
+func (e *CoverDimensionsError) Unwrap() error { return ErrInvalid }
+
 type publicationCoverStore interface {
 	SavePublicationCover(context.Context, model.File, string, model.ImageMetadata, func(model.File) (model.File, error)) (model.File, repository.ReplacedObject, error)
 	ForgetReplacedObject(context.Context, int64) error
 }
 
 type CoverSlot struct {
-	Platform      string
-	Label         string
-	Width, Height int
+	Platform            string
+	Label               string
+	Width, Height       int
+	MinWidth, MinHeight int
 }
 
 func PublicationCoverSlot(slot string) (CoverSlot, bool) {
 	switch slot {
 	case "baidu-landscape":
-		return CoverSlot{"baidu", "百度横版 16:9", 16, 9}, true
+		return CoverSlot{"baidu", "百度横版 16:9", 16, 9, 720, 405}, true
 	case "baidu-portrait":
-		return CoverSlot{"baidu", "百度竖版 3:4", 3, 4}, true
+		return CoverSlot{"baidu", "百度竖版 3:4", 3, 4, 414, 552}, true
 	case "bilibili-feed":
-		return CoverSlot{"bilibili", "B站首页推荐 4:3", 4, 3}, true
+		return CoverSlot{Platform: "bilibili", Label: "B站首页推荐 4:3", Width: 4, Height: 3}, true
 	case "bilibili-space":
-		return CoverSlot{"bilibili", "B站个人空间 16:9", 16, 9}, true
+		return CoverSlot{Platform: "bilibili", Label: "B站个人空间 16:9", Width: 16, Height: 9}, true
 	default:
 		return CoverSlot{}, false
 	}
@@ -101,6 +112,9 @@ func (s *Service) savePublicationCover(ctx context.Context, actor identity.Publi
 	info, err := readConfig(bytes.NewReader(data))
 	if err != nil || info.Width <= 0 || info.Height <= 0 || info.Width*spec.Height != info.Height*spec.Width {
 		return model.FileView{}, ErrInvalid
+	}
+	if info.Width < spec.MinWidth || info.Height < spec.MinHeight {
+		return model.FileView{}, &CoverDimensionsError{spec.MinWidth, spec.MinHeight}
 	}
 	if metadata.Format == "jpeg" {
 		if info.Width > 1920 || info.Height > 1920 {

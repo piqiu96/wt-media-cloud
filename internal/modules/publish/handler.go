@@ -74,8 +74,9 @@ func fail(c *app.RequestContext, err error) {
 	if failBatchControl(c, err) {
 		return
 	}
-	if message, ok := service.CoverValidationMessage(err); ok {
-		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, message, "publication_invalid")
+	var dimensions *files.CoverDimensionsError
+	if errors.As(err, &dimensions) {
+		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, dimensions.Error(), "publication_invalid")
 		return
 	}
 	switch {

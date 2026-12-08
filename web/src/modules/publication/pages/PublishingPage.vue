@@ -510,6 +510,7 @@ async function restorePortraitCover(payload) {
     ) {
       portraitCover.value = {
         ...output.value.thumbnail,
+        format: "png",
         id,
         origin: "output",
         output_id: form.value.composite_output_id,

@@ -13,32 +13,18 @@ import (
 )
 
 func baiduCoverMinimum(width, height int) (int, int) {
+	var slot string
 	switch {
 	case width == 16 && height == 9:
-		return 720, 405
+		slot = "baidu-landscape"
 	case width == 3 && height == 4:
-		return 414, 552
+		slot = "baidu-portrait"
 	default:
 		return 0, 0
 	}
+	spec, _ := files.PublicationCoverSlot(slot)
+	return spec.MinWidth, spec.MinHeight
 }
-
-// CoverValidationMessage exposes the platform requirement without exposing file data.
-func CoverValidationMessage(err error) (string, bool) {
-	var dimensions *baiduCoverDimensionsError
-	if !errors.As(err, &dimensions) {
-		return "", false
-	}
-	return dimensions.Error(), true
-}
-
-type baiduCoverDimensionsError struct{ width, height int }
-
-func (e *baiduCoverDimensionsError) Error() string {
-	return fmt.Sprintf("请选择至少 %d×%d 像素的百家号封面", e.width, e.height)
-}
-
-func (e *baiduCoverDimensionsError) Unwrap() error { return ErrInvalid }
 
 func verifyCoverRender(file filemodel.File, content model.Content, outputID int64) (json.RawMessage, error) {
 	var metadata filemodel.ImageMetadata
@@ -124,7 +110,7 @@ func verifyCoverSpecForExecution(platform string, f filemodel.File, width, heigh
 	if platform == "baidu" && checkBaiduMinimum {
 		minWidth, minHeight := baiduCoverMinimum(width, height)
 		if metadata.Width < minWidth || metadata.Height < minHeight {
-			return &baiduCoverDimensionsError{minWidth, minHeight}
+			return errors.Join(ErrInvalid, &files.CoverDimensionsError{MinWidth: minWidth, MinHeight: minHeight})
 		}
 	}
 	return nil

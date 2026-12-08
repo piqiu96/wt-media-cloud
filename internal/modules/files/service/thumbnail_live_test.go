@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"testing"
@@ -96,6 +97,21 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 		return current, info
 	}
 	original := save(color.Black)
+	var invalid bytes.Buffer
+	if err := png.Encode(&invalid, image.NewRGBA(image.Rect(0, 0, 411, 548))); err != nil {
+		t.Fatal(err)
+	}
+	meta := model.ImageMetadata{RenderVersion: "test", RenderInputHash: "test", RenderInput: json.RawMessage(`{}`)}
+	if _, err := svc.SavePublicationArtwork(ctx, actor, "ae4dc726-c92e-419d-83ee-b97bd33850ca", "baidu-portrait", invalid.Bytes(), meta); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("undersized render was not rejected: %v", err)
+	}
+	current, err := repo.Find(original.ID)
+	if err != nil || current.ObjectKey != original.ObjectKey || current.SHA256 != original.SHA256 {
+		t.Fatalf("rejected render changed the existing cover: %v", err)
+	}
+	if _, err := objects.Stat(ctx, original.ObjectLocation()); err != nil {
+		t.Fatalf("rejected render removed the existing cover: %v", err)
+	}
 	_, first := generate(original)
 	replacement := save(color.White)
 	if replacement.ID != original.ID || replacement.ThumbnailKey != nil {

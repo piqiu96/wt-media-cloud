@@ -376,8 +376,9 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		specErr := verifyPlatformCoverSpec(platform, file, cover.width, cover.height)
 		if len(file.SHA256) != 64 || specErr != nil {
 			message := "封面必须是符合平台规格的正式图片"
-			if validation, ok := CoverValidationMessage(specErr); ok {
-				message = validation
+			var dimensions *files.CoverDimensionsError
+			if errors.As(specErr, &dimensions) {
+				message = dimensions.Error()
 			}
 			issues = append(issues, batchIssue(row, cover.field, "cover_invalid", message))
 			continue
