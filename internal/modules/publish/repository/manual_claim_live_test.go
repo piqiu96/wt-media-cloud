@@ -12,6 +12,33 @@ import (
 	repo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 )
 
+func TestLiveUnclaimedQueuedBaiduAppointmentKeepsManualFallback(t *testing.T) {
+	s, makeTask := executionStore(t)
+	now := time.Now().UTC()
+	task := makeTask("manual-appointment", 42, "manual-uid")
+	at := now.Add(2 * time.Hour).Truncate(time.Minute)
+	if err := s.DB.Model(&task).Updates(map[string]any{
+		"scheduled_publish_at": at, "status": model.StatusQueued, "authorized_at": now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if automatic, err := s.ClaimWithCapabilities(9, "old-agent", acceptanceCapacity,
+		[]string{"baidu", "bilibili"}, []string{"bilibili"}, now); err != nil || automatic != nil {
+		t.Fatalf("older Agent received Baidu appointment: %+v %v", automatic, err)
+	}
+	pending, err := s.Get(task.ID)
+	if err != nil || !pending.ManualPublishReady {
+		t.Fatalf("queued appointment missing manual fallback: %+v %v", pending, err)
+	}
+	request := model.ManualClaimRequest{ExpectedRevision: pending.Revision, RequestKey: "manual-appointment",
+		Capacity: acceptanceCapacity}
+	claim, err := s.ManualClaim(task.ID, 9, request, now)
+	if err != nil || claim == nil || claim.Attempt.Input.AutomaticallySubmits() ||
+		claim.Attempt.Input.ScheduledPublishAt == nil || !claim.Attempt.Input.ScheduledPublishAt.Equal(at) {
+		t.Fatalf("queued appointment was not safely handed to the operator: %+v %v", claim, err)
+	}
+}
+
 func TestLiveManualClaimHandoffAndClosure(t *testing.T) {
 	s, makeTask := executionStore(t)
 	now := time.Now().UTC()

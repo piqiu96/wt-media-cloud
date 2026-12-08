@@ -142,7 +142,7 @@ func (s ExecutionStore) ManualClaim(id uint64, user int64, in model.ManualClaimR
 }
 
 func manualClaimEligible(tx *gorm.DB, task model.Task, newUse uint64) error {
-	if !manualClaimStatus(task.Status) {
+	if !manualClaimStatus(task) {
 		return ErrConflict
 	}
 	if task.CurrentAttemptID != nil {
@@ -171,6 +171,8 @@ func manualClaimEligible(tx *gorm.DB, task model.Task, newUse uint64) error {
 	return nil
 }
 
-func manualClaimStatus(status model.Status) bool {
-	return status == model.StatusPending || status == model.StatusFailed || status == model.StatusAwaitingHuman
+func manualClaimStatus(task model.Task) bool {
+	return task.Status == model.StatusPending || task.Status == model.StatusFailed || task.Status == model.StatusAwaitingHuman ||
+		(task.Status == model.StatusQueued && task.Platform == "baidu" && task.ScheduledPublishAt != nil &&
+			task.BatchID == nil && task.CurrentAttemptID == nil)
 }

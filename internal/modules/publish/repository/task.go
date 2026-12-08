@@ -312,10 +312,10 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 	for i := range tasks {
 		v := &tasks[i]
 		v.VerificationRequired = v.VerificationRequiredAt(now)
-		if manualClaimStatus(v.Status) && v.CurrentAttemptID == nil {
+		if manualClaimStatus(*v) && v.CurrentAttemptID == nil {
 			v.ManualPublishReady = manualClaimTaskReady(*v, now)
 		}
-		if v.CurrentAttemptID != nil && (manualClaimStatus(v.Status) || v.Status == model.StatusUncertain) {
+		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain) {
 			id := *v.CurrentAttemptID
 			ids = append(ids, id)
 			byAttempt[id] = v
@@ -342,7 +342,7 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 }
 
 func manualClaimTaskReady(task model.Task, now time.Time) bool {
-	return manualClaimStatus(task.Status) && task.CancelRequestedAt == nil && (task.NotBefore == nil || !task.NotBefore.After(now))
+	return manualClaimStatus(task) && task.CancelRequestedAt == nil && (task.NotBefore == nil || !task.NotBefore.After(now))
 }
 
 func audit(tx *gorm.DB, actor int64, task uint64, action string, revision uint64) error {
