@@ -172,7 +172,7 @@ func manualClaimEligible(tx *gorm.DB, task model.Task, newUse uint64) error {
 }
 
 func manualClaimStatus(task model.Task) bool {
-	return task.Status == model.StatusPending || task.Status == model.StatusFailed || task.Status == model.StatusAwaitingHuman ||
+	return task.Status == model.StatusPending || task.Status == model.StatusFailed ||
 		(task.Status == model.StatusQueued && task.Platform == "baidu" && task.ScheduledPublishAt != nil &&
 			task.BatchID == nil && task.CurrentAttemptID == nil)
 }

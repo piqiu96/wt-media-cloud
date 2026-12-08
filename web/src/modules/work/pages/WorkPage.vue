@@ -248,6 +248,7 @@ function metricStatus(row) {
         identity_mismatch: "作品或账号不匹配，更新失败",
         unavailable: "平台暂时无法提供指标",
         work_deleted: "平台作品已下架或不可访问",
+        work_provenance_unavailable: "缺少原投稿记录，无法自动采集",
         profile_unavailable: "发布账号的浏览器窗口暂不可用",
         invalid_response: "平台数据不完整，更新失败",
       }[m.last_error] || "更新失败，稍后自动重试"
@@ -262,7 +263,7 @@ async function refreshMetrics(row) {
   try {
     const metrics = await client.refreshMetrics(id);
     if (disposed) return;
-    feedback.toast.success("已请求更新，负责人登录桌面端后自动获取");
+    feedback.toast.info("任务已提交");
     rows.value = rows.value.map((r) =>
       String(r.id) === id ? { ...r, metrics } : r,
     );
@@ -283,7 +284,7 @@ async function refreshSelection() {
     await client.refreshSelectedMetrics(ids);
     if (disposed) return;
     selectedRows.value = selectedRows.value.filter((id) => !ids.includes(String(id)));
-    feedback.toast.success("已请求更新，负责人登录桌面端后自动获取");
+    feedback.toast.info("任务已提交");
     await load();
   } catch (e) {
     if (!disposed) error.value = e.message;

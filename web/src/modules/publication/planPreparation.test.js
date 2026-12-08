@@ -136,7 +136,14 @@ it("requires complete original first batch receipt and immutable confirmation", 
       sendPlanCommand({ start: async () => bad }, "1", op),
     ).rejects.toMatchObject({ outcomeUnknown: true });
 });
-import { planJournal } from "./planPreparation.js";
+import { planJournal, planRecordDescription } from "./planPreparation.js";
+
+it("shows the batch ID in audit records without a prefix", () => {
+  expect(planRecordDescription({
+    event: "publication_plan.batch_start",
+    details: { batch_id: "9007199254740993", created_count: 2 },
+  })).toBe("批次 9007199254740993 · 2 条任务");
+});
 it("keeps original command across tabs and only clears the exact owner command", async () => {
   const data = new Map(),
     storage = {

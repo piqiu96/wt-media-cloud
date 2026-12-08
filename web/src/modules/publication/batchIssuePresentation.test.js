@@ -28,6 +28,6 @@ describe('batch issue presentation', () => {
 import { planRecordDescription, planRecordLabels } from './planPreparation.js';
 it('describes real handoff receipts and tolerates missing history details',()=>{
  expect(planRecordLabels['publication_plan.handoff']).toBe('推进下一批');
- expect(planRecordDescription({event:'publication_plan.handoff',details:{result:{previous_batch_id:'3',current_batch_id:'4',decision:'automatic'}}})).toBe('批次 #3 → 批次 #4 · 自动推进');
+ expect(planRecordDescription({event:'publication_plan.handoff',details:{result:{previous_batch_id:'3',current_batch_id:'4',decision:'automatic'}}})).toBe('批次 3 → 批次 4 · 自动推进');
  expect(planRecordDescription({event:'publication_plan.handoff'})).toBe('');
 });

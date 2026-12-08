@@ -39,6 +39,59 @@ func TestLiveUnclaimedQueuedBaiduAppointmentKeepsManualFallback(t *testing.T) {
 	}
 }
 
+func TestLiveManualClaimWaitsForAwaitingHumanAttemptToClose(t *testing.T) {
+	s, makeTask := executionStore(t)
+	now := time.Now().UTC()
+	task := makeTask("awaiting-human", 42, "manual-uid")
+	if _, err := s.Start(task, task.Revision, 9, now); err != nil {
+		t.Fatal(err)
+	}
+	original, err := s.ClaimWithCapacity(9, "automatic-key", acceptanceCapacity, now)
+	if err != nil || original == nil {
+		t.Fatalf("claim original attempt: %+v %v", original, err)
+	}
+	if _, err := s.Report(original.Task, 9, model.ExecutionReport{
+		AttemptID: original.Attempt.ID, Seq: 1, Stage: model.AttemptStageAwaitingHuman, SceneParked: true,
+	}, true, now); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.Get(task.ID)
+	if err != nil || waiting.Status != model.StatusAwaitingHuman || waiting.ManualPublishReady {
+		t.Fatalf("parked attempt exposes manual handoff: %+v %v", waiting, err)
+	}
+	request := model.ManualClaimRequest{ExpectedRevision: waiting.Revision, RequestKey: "manual-after-close", Capacity: acceptanceCapacity}
+	if claim, err := s.ManualClaim(task.ID, 9, request, now); claim != nil ||
+		(!errors.Is(err, repo.ErrProfileUse) && !errors.Is(err, repo.ErrConflict)) {
+		t.Fatalf("manual claim while original window is parked: %+v %v", claim, err)
+	}
+	input := original.Attempt.Input
+	result, err := json.Marshal(model.ExecutionResult{Status: model.StatusFailed, ErrorCode: "UNSUBMITTED_TEST",
+		Evidence: model.ResultEvidence{SceneClosed: true, NotSubmitted: true, PlatformUID: input.PlatformUID,
+			BitProfileID: input.BitProfileID, VideoSHA256: input.VideoSHA256, CoverSHA256: input.CoverSHA256,
+			PortraitCoverSHA256: input.PortraitCoverSHA256, SpaceCoverSHA256: input.SpaceCoverSHA256}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := model.CompletionHash(2, result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Complete(waiting, 9, model.Completion{
+		AttemptID: original.Attempt.ID, Seq: 2, ResultHash: hash, Result: result,
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := s.Get(task.ID)
+	if err != nil || failed.Status != model.StatusFailed || !failed.ManualPublishReady {
+		t.Fatalf("safely closed attempt missing manual fallback: %+v %v", failed, err)
+	}
+	request.ExpectedRevision = failed.Revision
+	claim, err := s.ManualClaim(task.ID, 9, request, now)
+	if err != nil || claim == nil || claim.Attempt.ID == original.Attempt.ID || claim.Attempt.Input.AutomaticallySubmits() {
+		t.Fatalf("manual claim after safe closure: %+v %v", claim, err)
+	}
+}
+
 func TestLiveManualClaimHandoffAndClosure(t *testing.T) {
 	s, makeTask := executionStore(t)
 	now := time.Now().UTC()

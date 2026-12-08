@@ -364,13 +364,13 @@ export async function readPlanDraftChoice(client, choose) {
 export function planRecordDescription(record) {
   const details = record?.details;
   if (!details || typeof details !== 'object') return '';
-  if (record.event === "publication_plan.batch_start" && details.batch_id) return `批次 #${details.batch_id} · ${details.created_count} 条任务`;
+  if (record.event === "publication_plan.batch_start" && details.batch_id) return `批次 ${details.batch_id} · ${details.created_count} 条任务`;
   const result = details.result;
   if (record.event === 'publication_plan.handoff' && result) {
     const from = result.previous_batch_id, to = result.current_batch_id;
     if (!from || !to) return '';
     const decision = {automatic:'自动推进',continue:'人工确认继续',skip:'人工确认跳过'}[result.decision] || '按条件推进';
-    return `批次 #${from} → 批次 #${to} · ${decision}${details.reason ? ' · '+details.reason : ''}`;
+    return `批次 ${from} → 批次 ${to} · ${decision}${details.reason ? ' · '+details.reason : ''}`;
   }
   return typeof details.reason === 'string' ? details.reason : '';
 }

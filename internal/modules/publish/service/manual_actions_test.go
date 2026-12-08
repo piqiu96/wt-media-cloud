@@ -27,6 +27,16 @@ func TestManualPublicationActionProjection(t *testing.T) {
 	if slices.Contains(*task.AllowedActions, "manual_publish") {
 		t.Fatalf("foreign batch fallback exposed: %v", *task.AllowedActions)
 	}
+	task.Status, task.ManualPublishReady, task.AllowedActions = model.StatusAwaitingHuman, false, nil
+	decorateStandaloneManualActions(owner, &task)
+	if task.AllowedActions != nil && slices.Contains(*task.AllowedActions, "manual_publish") {
+		t.Fatalf("awaiting-human standalone fallback exposed: %v", *task.AllowedActions)
+	}
+	batch.ExecutionStatus = model.BatchRunning
+	decorateBatchTask(owner, batch, &task)
+	if task.AllowedActions == nil || !slices.Contains(*task.AllowedActions, "resume") || slices.Contains(*task.AllowedActions, "manual_publish") {
+		t.Fatalf("awaiting-human task must resume the original window: %v", task.AllowedActions)
+	}
 	task.Status, task.ManualPublishReady, task.ManualAttempt, task.CanCancel = model.StatusUncertain, false, true, false
 	decorateStandaloneManualActions(owner, &task)
 	if task.AllowedActions == nil || len(*task.AllowedActions) != 0 {

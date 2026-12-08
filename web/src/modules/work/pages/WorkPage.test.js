@@ -3,13 +3,14 @@ import { beforeEach, afterEach, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   work: { list: vi.fn(), get: vi.fn(), summary: vi.fn(), metricSnapshots: vi.fn(), refreshSelectedMetrics: vi.fn(), setTags: vi.fn() },
   router: { push: vi.fn(), replace: vi.fn() },
+  toast: { success: vi.fn(), info: vi.fn() },
   query: {},
 }));
 vi.mock("../../../shared/api/work.js", () => ({
   createWorkClient: () => mocks.work,
 }));
 vi.mock("../../../shared/ui/feedback/index.js", () => ({
-  feedback: { toast: { success: vi.fn() } },
+  feedback: { toast: mocks.toast },
 }));
 vi.mock("vue-router", () => ({
   useRoute: () => ({ query: mocks.query }),
@@ -157,6 +158,10 @@ it("distinguishes real zero, missing counters and unsupported platforms", () => 
       metrics: { status: "failed", last_error: "identity_mismatch" },
     }),
   ).toContain("不匹配");
+  expect(state.metricStatus({
+    platform: "baidu",
+    metrics: { status: "failed", last_error: "work_provenance_unavailable" },
+  })).toBe("缺少原投稿记录，无法自动采集");
 });
 it("queues refresh without discarding counters and reports Cloud failure", async () => {
   const old = {
@@ -173,6 +178,8 @@ it("queues refresh without discarding counters and reports Cloud failure", async
   await state.refreshMetrics(row);
   expect(state.rows.value[0].metrics.view).toBe(7);
   expect(state.detail.value.metrics.status).toBe("queued");
+  expect(mocks.toast.info).toHaveBeenCalledWith("任务已提交");
+  expect(mocks.toast.success).not.toHaveBeenCalled();
   mocks.work.refreshMetrics.mockRejectedValue(new Error("暂时无法更新"));
   await state.refreshMetrics(row);
   expect(state.detail.value.metrics.view).toBe(7);
@@ -253,6 +260,8 @@ it("refreshes selected work IDs in a single request and retains selection on fai
   mocks.work.refreshSelectedMetrics.mockResolvedValueOnce({});
   await state.refreshSelection();
   expect(mocks.work.refreshSelectedMetrics).toHaveBeenLastCalledWith(["1", "9007199254740993"]);
+  expect(mocks.toast.info).toHaveBeenCalledWith("任务已提交");
+  expect(mocks.toast.success).not.toHaveBeenCalled();
   expect(state.selectedRows.value).toEqual([]);
 });
 
