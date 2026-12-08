@@ -19,6 +19,7 @@ import (
 )
 
 func RegisterRoutes(h *server.Hertz) {
+	registerReplicationRoutes(h)
 	h.POST("/api/v1/work/:id/metrics/refresh", RefreshMetrics)
 	h.POST("/api/v1/work/metrics/refresh", BulkRefreshMetrics)
 	h.GET("/api/v1/work/:id/metric-snapshots", MetricSnapshots)

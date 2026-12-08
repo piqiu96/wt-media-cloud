@@ -39,7 +39,8 @@ class PublicationPlanContractTest(unittest.TestCase):
     def test_changed_openapi_documents_validate(self):
         versions = {
             "publication-plan.openapi.yaml": "2026.12.08.1",
-            "publication-batch.openapi.yaml": "2026.12.08.2",
+            "publication-batch.openapi.yaml": "2026.12.08.4",
+            "work-replication.openapi.yaml": "2026.12.08.4",
             "publication.openapi.yaml": "2026.12.08.2",
             "work.openapi.yaml": "2026.12.08.2",
             "cover-template.openapi.yaml": "2026.11.26.2",

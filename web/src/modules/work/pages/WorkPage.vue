@@ -199,6 +199,13 @@ async function loadInteractionActor() {
     // 会话不可用时不展示写入口，作品仍沿用原有读取与错误反馈。
   }
 }
+const canReplicateWork = row => Boolean(row?.id && row.tags?.some(tag => tag.tag === 'viral') &&
+  canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform));
+function replicateWork(row) {
+  if (!canReplicateWork(row)) return;
+  return router.push({ path: '/work-replication', query: { source_work_id: String(row.id) } });
+}
+
 function openFirstComment(row) {
   if (canOfferFirstComment(row) && !firstCommentReason(row)) firstCommentWork.value = row;
 }
@@ -740,6 +747,7 @@ onMounted(() => {
           <template #op="{ row }">
             <ResourceRowActions>
               <t-button variant="text" size="small" @click="openDetail(row)">详情</t-button>
+              <t-button v-if="canReplicateWork(row)" variant="text" size="small" @click="replicateWork(row)">发起复刻</t-button>
               <span v-if="canOfferFirstComment(row)" :title="firstCommentReason(row) || undefined">
                 <t-button variant="text" size="small" :disabled="Boolean(firstCommentReason(row))"
                   :aria-description="firstCommentReason(row) || undefined" @click="openFirstComment(row)">发首评/置顶</t-button>
@@ -763,6 +771,7 @@ onMounted(() => {
     >
       <template #footer>
         <t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button>
+        <t-button v-if="canReplicateWork(detail)" @click="replicateWork(detail)">发起复刻</t-button>
         <span v-if="canOfferFirstComment(detail)" :title="firstCommentReason(detail) || undefined">
           <t-button :disabled="Boolean(firstCommentReason(detail))" :aria-description="firstCommentReason(detail) || undefined"
             @click="openFirstComment(detail)">发首评/置顶</t-button>

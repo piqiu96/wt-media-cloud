@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createReplicationClient, replicationActions, replicationRequest, isReplicationID,
+  replicationInput, replicationFormErrors, eligibleReplicationAccounts, replicationLinks,
+} from './replication.js';
+
+const actor = { id: '9', role: 'operator', team_id: 5 };
+const task = { id: '9007199254740993', operator_id: '9', revision: '9007199254740995' };
+const form = {
+  name: '  攻略复刻  ', mode: 'external', source_url: 'https://www.douyin.com/video/123',
+  reference_title: '  攻略  ', category_id: '2', platform: 'bilibili', compose_strategy_id: '8',
+  target_count: 2, account_ids: ['3', '4'], content_preset: { copywriting_style_id: 'guide', cover_template_id: '6' },
+};
+const account = (id, overrides = {}) => ({
+  id, user_id: 9, team_id: 5, identification_status: 'identified', enabled: true, platform: 'bilibili', category_ids: [2],
+  platform_account_id: `uid-${id}`, ...overrides,
+});
+
+describe('replication API and actions', () => {
+  it('preserves decimal strings and exact request bodies for list, detail, create, edit and all controls', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ errcode: 0, data: task })));
+    const api = createReplicationClient({ fetch });
+    await api.list({ keyword: '攻略', platform: 'bilibili', mode: 'internal', status: 'pending', page: 2, page_size: 10 });
+    await api.get(task.id);
+    const input = replicationInput(form);
+    await api.create(replicationRequest(input, undefined, () => 'create-key'));
+    await api.update(task.id, replicationRequest(input, task.revision, () => 'update-key'));
+    for (const action of ['start', 'retry-material', 'upload-material', 'retry-compose', 'degrade-to-publish', 'publish', 'cancel']) {
+      const extras = action === 'retry-compose' ? { item_id: '11' } : action === 'upload-material' ? { file_id: '12' } : {};
+      const body = replicationRequest(extras, task.revision, () => 'control-key');
+      expect(await api.control(task.id, action, body)).toEqual(task);
+      expect(fetch.mock.lastCall[0]).toBe(`/api/v1/work-replication/${task.id}/${action}`);
+      expect(JSON.parse(fetch.mock.lastCall[1].body)).toEqual({ ...extras, expected_revision: task.revision, request_key: 'control-key' });
+      expect(fetch.mock.lastCall[1].method).toBe('POST');
+    }
+    const [[list], [detail], [create, createInit], [edit, editInit]] = fetch.mock.calls;
+    expect(Object.fromEntries(new URL(list, 'https://example.test').searchParams)).toEqual({
+      keyword: '攻略', platform: 'bilibili', mode: 'internal', status: 'pending', page: '2', page_size: '10',
+    });
+    expect(detail).toBe(`/api/v1/work-replication/${task.id}`);
+    expect(create).toBe('/api/v1/work-replication');
+    expect(createInit.method).toBe('POST');
+    expect(JSON.parse(createInit.body)).toEqual({ ...input, request_key: 'create-key' });
+    expect(edit).toBe(detail);
+    expect(editInit.method).toBe('PUT');
+    expect(JSON.parse(editInit.body)).toEqual({ ...input, expected_revision: task.revision, request_key: 'update-key' });
+    expect(['0', 12, '-2', '01', '1e3', ['2'], ' /2'].some(isReplicationID)).toBe(false);
+    expect(isReplicationID(task.id)).toBe(true);
+  });
+
+  it('freezes the original key, revision and payload for uncertain replay after refetch', () => {
+    const input = replicationInput(form);
+    const write = replicationRequest(input, task.revision, () => 'original-key');
+    input.account_ids.reverse();
+    input.content_preset.cover_template_id = '90';
+    expect(write.account_ids).toEqual(['3', '4']);
+    expect(write.content_preset.cover_template_id).toBe('6');
+    expect(write).toMatchObject({ request_key: 'original-key', expected_revision: '9007199254740995' });
+  });
+
+  it('offers only phase-appropriate, owner-authorized actions and per-item retry', () => {
+    const actions = (status, patch = {}, currentActor = actor, item) =>
+      replicationActions({ ...task, status, ...patch }, currentActor, item);
+    const keys = (...args) => actions(...args).map(action => action.key);
+    expect(keys('pending')).toEqual(['edit', 'start', 'cancel']);
+    expect(keys('material_preparing')).toEqual(['cancel']);
+    expect(keys('material_failed')).toEqual(['retry-material', 'upload-material', 'cancel']);
+    expect(keys('composing')).toEqual([]);
+    expect(keys('compose_partial', { composed_count: 1 })).toEqual(['degrade-to-publish', 'cancel']);
+    expect(actions('compose_partial')[0].disabled).toBe(true);
+    expect(keys('compose_partial', {}, actor, { id: '5', status: 'compose_failed' })).toEqual(['retry-compose']);
+    expect(keys('compose_partial', {}, actor, { id: '5', status: 'dropped' })).toEqual([]);
+    expect(keys('publish_ready', { publication_batch_id: '4' })).toEqual(['publish', 'edit-batch']);
+    expect(keys('publishing', { publication_batch_id: '4' })).toEqual(['process-batch']);
+    expect(keys('completed')).toEqual([]);
+    expect(actions('pending', { operator_id: '12' }).every(action => action.disabled)).toBe(true);
+    expect(keys('pending', {}, { id: '9', role: 'admin' })).toEqual([]);
+  });
+
+  it('links to existing batch, task, material and Work destinations', () => {
+    const links = replicationLinks({ material_id: '2', compose_batch_id: '3', publication_batch_id: '4', source_work_id: '5' });
+    expect(links.material).toEqual({ path: '/my-material', query: { material_id: '2' } });
+    expect(links.composeBatch).toEqual({ path: '/compose', query: { batch_id: '3' } });
+    expect(links.editBatch).toEqual({ path: '/publish-batches', query: { view: 'edit', id: '4' } });
+    expect(links.source).toEqual({ path: '/work', query: { work_id: '5' } });
+    expect(replicationLinks({}, { publication_task_id: '7', work_id: '8' }).publication).toEqual({ path: '/publish', query: { publication_id: '7' } });
+  });
+});
+
+describe('replication editor', () => {
+  const ids = ['3', '4'];
+  it('requires exactly one eligible distinct account per output and both content presets', () => {
+    expect(replicationFormErrors(form, ids)).toEqual({});
+    expect(replicationFormErrors({ ...form, account_ids: ['3', '3'] }, ids).account_ids).toBeTruthy();
+    expect(replicationFormErrors(form, ['3']).account_ids).toBeTruthy();
+    expect(replicationFormErrors({ ...form, target_count: 51 }, ids).target_count).toBeTruthy();
+    expect(replicationFormErrors({ ...form, source_url: 'javascript:alert(1)' }, ids).source_url).toBeTruthy();
+    expect(replicationFormErrors({ ...form, content_preset: {} }, ids)).toMatchObject({
+      copywriting_style_id: expect.any(String), cover_template_id: expect.any(String),
+    });
+    expect(replicationInput(form)).toMatchObject({ name: '攻略复刻', reference_title: '攻略' });
+    const internal = { ...form, mode: 'internal', source_work_id: task.id };
+    expect(replicationFormErrors(internal, ids)).toEqual({});
+    expect(replicationInput(internal)).not.toHaveProperty('source_url');
+    expect(replicationInput(internal).source_work_id).toBe(task.id);
+  });
+
+  it('excludes other operators, mismatched platforms/categories and the original same-platform account', () => {
+    const accounts = [account('1'), account('3'), account('4'), account('5', { user_id: '8' }),
+      account('6', { category_ids: [20] }), account('7', { platform: 'baidu' }), account('8', { enabled: false }),
+      account('10', { platform_account_id: 'uid-1' }), account('11', { platform_account_id: 'uid-3' })];
+    const source = { platform: 'bilibili', media_account_id: '1', platform_account_uid: 'uid-1' };
+    expect(eligibleReplicationAccounts(accounts, form, actor, source).map(row => row.id)).toEqual(ids);
+    expect(eligibleReplicationAccounts(accounts, { ...form, platform: 'baidu' }, actor, source).map(row => row.id)).toEqual(['7']);
+  });
+});

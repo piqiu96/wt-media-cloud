@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -130,6 +131,12 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 			}
 			input := CreateInput{Platform: b.Platform, CategoryID: row.CategoryID, MediaAccountID: row.MediaAccountID, CompositeOutputID: row.CompositeOutputID, Content: row.Content, NotBefore: row.NotBefore, ScheduledPublishAt: row.ScheduledPublishAt}
 			task, e := s.prepareTask(ctx, a, input, true)
+			if e == nil && b.SourceType == model.BatchSourceReplication {
+				expected := b.ReplicationAccounts[strconv.FormatUint(row.MediaAccountID, 10)]
+				if expected == "" || task.PlatformAccountUID != expected {
+					e = ErrInvalid
+				}
+			}
 			if e == nil {
 				task.RowKey = &row.RowKey
 				e = s.BatchExecutionRepo.ValidatePreparedTask(task)

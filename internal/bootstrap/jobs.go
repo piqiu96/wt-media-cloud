@@ -16,6 +16,7 @@ import (
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	publicationrepo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 	publishing "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
+	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
 	"github.com/wt-media/wt-media-cloud/internal/scheduler"
 	"gorm.io/gorm"
 )
@@ -56,6 +57,7 @@ func runWorkerProcess() error {
 
 	cfg := config.Get()
 	runner := scheduler.New()
+	runner.Register("work-replication", cfg.Scheduler.WorkerInterval.Duration, func(ctx context.Context) error { return work.RunReplication(ctx, replicationPublisher{}) })
 	runner.Register("discovery-worker", cfg.Scheduler.WorkerInterval.Duration, func(ctx context.Context) error {
 		return jobs.RunDiscoveryWorker(ctx, cfg.Scheduler.WorkerBatchSize)
 	})
@@ -95,7 +97,7 @@ func runWorkerProcess() error {
 	registerFileJob(runner, "file-thumbnail", cfg.Scheduler.WorkerInterval.Duration, files.ThumbnailSweep())
 	registerFileJob(runner, "file-replaced-cover-cleanup", cfg.Scheduler.WorkerInterval.Duration, files.ReplacedCoverSweep())
 	registerFileJob(runner, "file-original-retention", cfg.Scheduler.WorkerInterval.Duration, files.CoverReclaimSweep(func(tx *gorm.DB, id int64) (bool, error) {
-		for _, check := range []func(*gorm.DB, int64) error{images.CheckFileReferences, production.CheckOutputFileReferences} {
+		for _, check := range []func(*gorm.DB, int64) error{images.CheckFileReferences, production.CheckOutputFileReferences, work.CheckReplicationFileReferences} {
 			if err := check(tx, id); err != nil {
 				if errors.Is(err, files.ErrInUse) {
 					return false, nil

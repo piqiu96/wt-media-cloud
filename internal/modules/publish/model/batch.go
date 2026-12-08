@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type BatchTarget struct {
 	CategoryID  int64 `json:"category_id,string"`
@@ -81,14 +84,15 @@ type BatchReadiness struct {
 }
 
 const (
-	BatchIncomplete = "incomplete"
-	BatchReady      = "ready"
-	BatchNotStarted = "not_started"
-	BatchRunning    = "running"
-	BatchPaused     = "paused"
-	BatchStopping   = "stopping"
-	BatchEnded      = "ended"
-	BatchCancelled  = "cancelled"
+	BatchSourceReplication = "replication"
+	BatchIncomplete        = "incomplete"
+	BatchReady             = "ready"
+	BatchNotStarted        = "not_started"
+	BatchRunning           = "running"
+	BatchPaused            = "paused"
+	BatchStopping          = "stopping"
+	BatchEnded             = "ended"
+	BatchCancelled         = "cancelled"
 )
 
 type Batch struct {
@@ -115,6 +119,8 @@ type Batch struct {
 	OperatorID          int64                 `json:"operator_id,string"`
 	CreatedBy           int64                 `json:"created_by,string"`
 	Name                string                `json:"name"`
+	SourceType          string                `json:"source_type,omitempty" gorm:"->"`
+	ReplicationAccounts map[string]string     `json:"-" gorm:"->;column:replication_accounts_json;serializer:json"`
 	Platform            string                `json:"platform"`
 	Targets             []BatchTarget         `json:"targets" gorm:"column:targets_json;serializer:json"`
 	Config              BatchConfig           `json:"-" gorm:"column:config_json;serializer:json"`
@@ -147,6 +153,27 @@ type Batch struct {
 }
 
 func (Batch) TableName() string { return "publication_batch" }
+
+func (b Batch) AllowsReplicationEdit(targets []BatchTarget, config BatchConfig) bool {
+	if b.SourceType != BatchSourceReplication {
+		return true
+	}
+	if !slices.Equal(b.Targets, targets) || !slices.Equal(b.Config.Accounts, config.Accounts) ||
+		!slices.Equal(b.Config.OutputIDs, config.OutputIDs) || !slices.Equal(b.Config.ManualPairs, config.ManualPairs) || len(b.Config.Candidates) != len(config.Candidates) {
+		return false
+	}
+	pairs := make(map[string]BatchPair, len(b.Config.Candidates))
+	for _, row := range b.Config.Candidates {
+		pairs[row.RowKey] = row.BatchPair
+	}
+	for _, row := range config.Candidates {
+		if pair, found := pairs[row.RowKey]; !found || pair != row.BatchPair {
+			return false
+		}
+		delete(pairs, row.RowKey)
+	}
+	return true
+}
 
 type BatchDetail struct {
 	Batch

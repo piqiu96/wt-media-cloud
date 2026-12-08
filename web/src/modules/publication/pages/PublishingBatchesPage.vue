@@ -140,6 +140,7 @@ const canCopy = item => canPrepare.value && item?.allowed_actions?.includes("cop
 const formalTasks = computed(() => !!detail.value?.execution?.first_started_at);
 const taskAccountOptions = computed(() => [...new Set(detail.value?.config?.candidates?.map(row => row.media_account_id) || [])]
   .filter(id => catalog.accounts.has(id)).map(value => ({ value, label: batchAccountName(catalog.accounts.get(value)) })));
+const fixedResources = computed(() => view.value === "edit" && detail.value?.source_type === "replication");
 const isCreating = computed(() => view.value === "create" || view.value === "copy");
 const validationContext = computed(() => view.value === "edit" && detail.value
   ? { batch_id: detail.value.id, expected_revision: detail.value.revision } : {});
@@ -453,6 +454,10 @@ async function refresh() {
     }
     if (view.value === "edit") {
       form.value = emptyBatch(detail.value);
+      if (fixedResources.value) {
+        resourcesConfirmed.value = true;
+        step.value = 1;
+      }
       updateCoverResources(form.value, detail.value.readiness?.cover_resources);
     } else {
       const client = createPublicationDraftClient({ userId: user.id, draftType: "batch" });
@@ -779,7 +784,7 @@ onBeforeUnmount(() => {
       <BatchResourceSetup v-if="step === 0" :form="form" :catalog="catalog" :categories="categoryOptions"
          :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :copied="view === 'copy'" :platform-locked="view === 'edit'" :disabled="freeze || !!resourceReview" @work="preparing = $event" />
       <BatchCandidateWorkspace v-if="step === 1" :form="form" :catalog="catalog" :categories="categoryOptions"
-        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :resources-locked="resourcesConfirmed" :focus-key="issueRowKey"
+        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :resources-locked="resourcesConfirmed" :fixed-resources="fixedResources" :focus-key="issueRowKey"
         :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review = null" @work="preparing = $event" />
       <template v-if="step === 2">
         <ResourceCard>

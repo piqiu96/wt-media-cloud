@@ -544,6 +544,9 @@ func (s *Service) ValidateBatch(ctx context.Context, a identity.PublicUser, in V
 	if current.Platform != in.Platform {
 		return model.BatchReadiness{}, ErrInvalid
 	}
+	if !current.AllowsReplicationEdit(in.Targets, in.Config) {
+		return model.BatchReadiness{}, replicationBatchPairError()
+	}
 	reconcileBatchConfirmations(current.Config.Candidates, in.Config.Candidates)
 	return s.checkBatch(ctx, a, in.BatchInput, &current, false)
 }
@@ -663,6 +666,9 @@ func (s *Service) EditBatch(ctx context.Context, a identity.PublicUser, id uint6
 	}
 	if v.Platform != in.Platform {
 		return empty, ErrInvalid
+	}
+	if !v.AllowsReplicationEdit(in.Targets, in.Config) {
+		return empty, replicationBatchPairError()
 	}
 	reconcileBatchConfirmations(v.Config.Candidates, in.Config.Candidates)
 	readiness, err := s.checkBatch(ctx, a, in.BatchInput, &v, true)

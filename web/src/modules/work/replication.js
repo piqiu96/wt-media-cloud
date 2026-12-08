@@ -1,0 +1,171 @@
+import { createApiClient } from '../../shared/api/http.js';
+import { ACCOUNT_PLATFORMS } from '../../shared/utils/platforms.js';
+import { IdentificationStatus } from '../accounts/status.js';
+import { canRunLocalAgent } from '../../utils.js';
+
+export const replicationPath = '/work-replication';
+export const isReplicationID = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value);
+export const replicationModes = { internal: '内部同源', external: '外部链接' };
+export const replicationTargetLimit = 50;
+export const canWriteReplication = actor => canRunLocalAgent(actor) && Boolean(actor.team_id) && actor.status !== 'disabled';
+
+export function createReplicationClient({ fetch = globalThis.fetch } = {}) {
+  const api = createApiClient({ fetchImpl: fetch });
+  return {
+    list: params => api.get(replicationPath, params),
+    get: id => api.get(`${replicationPath}/${id}`),
+    create: body => api.post(replicationPath, body),
+    update: (id, body) => api.put(`${replicationPath}/${id}`, body),
+    control: (id, action, body) => api.post(`${replicationPath}/${id}/${action}`, body),
+  };
+}
+
+export function replicationRequest(input, revision, generateKey = () => crypto.randomUUID()) {
+  return {
+    ...JSON.parse(JSON.stringify(input)),
+    ...(revision === undefined ? {} : { expected_revision: revision }),
+    request_key: generateKey(),
+  };
+}
+
+// 应答缺失或服务端异常时，重试必须重放完整的原始请求。
+export function replicationWriteUncertain(error) {
+  return !error?.status || error.status >= 500 || [408, 429].includes(error.status);
+}
+
+const badge = (label, tone = 'neutral') => ({ label, tone });
+export const replicationStatuses = {
+  pending: badge('待开始'),
+  material_preparing: badge('素材准备中', 'info'),
+  material_failed: badge('素材准备失败', 'danger'),
+  composing: badge('合成与配内容中', 'info'),
+  compose_partial: badge('合成待处理（缺量）', 'warning'),
+  publish_ready: badge('待确认发布', 'warning'),
+  publishing: badge('发布中', 'info'),
+  completed: badge('已完成', 'success'),
+  partial_completed: badge('部分完成', 'warning'),
+  failed: badge('已失败', 'danger'),
+  cancelled: badge('已取消'),
+};
+const itemStatuses = {
+  pending: badge('待开始'), queued: badge('排队中', 'info'), running: badge('执行中', 'info'),
+  composing: badge('合成中', 'info'), composed: badge('合成成功', 'success'),
+  compose_failed: badge('合成失败', 'danger'), prepare_failed: badge('配内容失败', 'danger'),
+  publish_ready: badge('待确认发布', 'warning'), publishing: badge('发布中', 'info'),
+  awaiting_human: badge('等待人工', 'warning'), uncertain: badge('结果待确认', 'warning'),
+  scheduled: badge('已定时', 'info'), reviewing: badge('审核中', 'info'),
+  published: badge('已公开', 'success'), failed: badge('已失败', 'danger'),
+  cancelled: badge('已取消'), dropped: badge('已剔除'), abandoned: badge('已放弃'),
+};
+export const replicationStatus = status => Object.hasOwn(replicationStatuses, status) ? replicationStatuses[status] : badge('状态未知');
+export const replicationItemStatus = item => item.status === 'pending' && isReplicationID(item.publication_task_id)
+  ? badge('待执行') : Object.hasOwn(itemStatuses, item.status) ? itemStatuses[item.status] : badge('状态未知');
+export const replicationCounts = task => `目标 ${task.target_count} / 合成 ${task.composed_count} / 公开 ${task.published_count}`;
+
+const stageActions = {
+  pending: ['edit', 'start', 'cancel'],
+  material_preparing: ['cancel'],
+  material_failed: ['retry-material', 'upload-material', 'cancel'],
+  compose_partial: ['degrade-to-publish', 'cancel'],
+  publish_ready: ['publish', 'edit-batch'],
+  publishing: ['process-batch'],
+};
+const actionLabels = {
+  edit: '编辑', start: '执行', cancel: '取消', 'retry-material': '重试', 'upload-material': '上传素材',
+  'retry-compose': '重试', 'degrade-to-publish': '降量发布', publish: '发布', 'edit-batch': '编辑', 'process-batch': '去处理',
+};
+export function replicationActions(task, actor, item) {
+  if (!task || !canWriteReplication(actor)) return [];
+  const ownership = task.operator_id === String(actor.id) ? '' : '仅任务所属运营可操作';
+  const failed = row => ['compose_failed', 'prepare_failed'].includes(row?.status);
+  const canRetry = task.status === 'compose_partial' && isReplicationID(item?.id) &&
+    (failed(item) || item.status === 'composed' && !task.items?.some(failed));
+  const keys = item ? (canRetry ? ['retry-compose'] : []) : (stageActions[task.status] || []);
+  return keys.map(key => {
+    let reason = ownership;
+    if (!reason && !isReplicationID(task.revision)) reason = '任务版本不可用，请重新加载详情';
+    if (!reason && key === 'degrade-to-publish' && !task.items?.some(row => row.status === 'composed' && isReplicationID(row.composite_output_id))) reason = '至少需要一条成功成片';
+    if (!reason && ['publish', 'edit-batch', 'process-batch'].includes(key) && !isReplicationID(task.publication_batch_id)) reason = '关联发布批次尚未就绪';
+    return { key, label: actionLabels[key], reason, disabled: Boolean(reason) };
+  });
+}
+
+const entity = (path, key, id, extra = {}) => isReplicationID(id) ? { path, query: { ...extra, [key]: id } } : undefined;
+export function replicationLinks(task, item = {}) {
+  return {
+    source: entity('/work', 'work_id', task.source_work_id),
+    material: entity('/my-material', 'material_id', task.material_id),
+    composeBatch: entity('/compose', 'batch_id', task.compose_batch_id),
+    composeTask: entity('/compose', 'task_id', item.compose_task_id),
+    output: entity('/finished-media', 'output_id', item.composite_output_id),
+    batch: entity('/publish-batches', 'id', task.publication_batch_id, { view: 'detail' }),
+    editBatch: entity('/publish-batches', 'id', task.publication_batch_id, { view: 'edit' }),
+    publication: entity('/publish', 'publication_id', item.publication_task_id,
+      isReplicationID(task.publication_batch_id) ? { from_batch: task.publication_batch_id } : {}),
+    work: entity('/work', 'work_id', item.work_id),
+  };
+}
+
+export function replicationHttpURL(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+export function eligibleReplicationAccounts(accounts, form, actor, source) {
+  const original = source?.platform === form.platform ? source : null;
+  const seen = new Set();
+  return accounts.filter(account => {
+    const uid = account.platform_account_id;
+    if (!isReplicationID(account.id) || !account.enabled || account.identification_status !== IdentificationStatus.Identified || !uid ||
+      String(account.user_id) !== String(actor?.id) || String(account.team_id) !== String(actor?.team_id) ||
+      account.platform !== form.platform || !account.category_ids?.some(id => String(id) === form.category_id) ||
+      account.id === original?.media_account_id || (uid && uid === original?.platform_account_uid)) return false;
+    if (seen.has(uid)) return false;
+    seen.add(uid);
+    return true;
+  });
+}
+
+function validReplicationSource(value) {
+  if (value.length > 2048 || /\s/.test(value) || !replicationHttpURL(value)) return false;
+  const url = new URL(value);
+  if (url.port || url.hash) return false;
+  if (url.hostname === 'v.douyin.com') return Boolean(url.pathname.replaceAll('/', ''));
+  return ['www.douyin.com', 'douyin.com'].includes(url.hostname) && /^\/video\/[^/]+\/?$/.test(url.pathname);
+}
+
+export function replicationFormErrors(form, accountIDs) {
+  const errors = {};
+  const { name, mode, category_id, platform, compose_strategy_id, target_count, account_ids, content_preset } = form;
+  if (!name.trim() || [...name.trim()].length > 60) errors.name = '请输入 1 至 60 个字符的任务名称';
+  if (mode === 'external') {
+    if (!validReplicationSource(form.source_url.trim())) errors.source_url = '请输入抖音作品链接或短链接';
+    if ([...form.reference_title.trim()].length > 2000) errors.reference_title = '参考标题最多 2000 个字符';
+  } else if (!isReplicationID(form.source_work_id)) errors.source_work_id = '请选择来源作品';
+  if (!isReplicationID(category_id)) errors.category_id = '请选择类目';
+  if (!ACCOUNT_PLATFORMS.includes(platform)) errors.platform = '请选择目标平台';
+  if (!isReplicationID(compose_strategy_id)) errors.compose_strategy_id = '请选择合成策略';
+  if (!Number.isInteger(target_count) || target_count < 1 || target_count > replicationTargetLimit) errors.target_count = `请输入 1 至 ${replicationTargetLimit} 的整数`;
+  if (account_ids.length !== target_count || new Set(account_ids).size !== account_ids.length ||
+    account_ids.some(id => !isReplicationID(id) || !accountIDs.includes(id))) errors.account_ids = '请为每条目标成片选择一个不同的可用账号';
+  if (!content_preset.copywriting_style_id?.trim() || content_preset.copywriting_style_id.length > 64) errors.copywriting_style_id = '请选择文案风格';
+  if (!isReplicationID(content_preset.cover_template_id)) errors.cover_template_id = '请选择封面模板';
+  return errors;
+}
+
+export function replicationInput(form) {
+  const { name, mode, category_id, platform, compose_strategy_id, target_count, account_ids, content_preset } = form;
+  const reference = form.reference_title.trim();
+  return {
+    name: name.trim(), mode,
+    ...(mode === 'internal' ? { source_work_id: form.source_work_id } : {
+      source_url: form.source_url.trim(), ...(reference ? { reference_title: reference } : {}),
+    }),
+    category_id, platform, compose_strategy_id, target_count, account_ids: [...account_ids], content_preset: { ...content_preset },
+  };
+}

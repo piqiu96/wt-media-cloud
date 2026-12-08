@@ -46,6 +46,7 @@ const menuItems = [
     ] },
     { value: 'work-management', title: '作品管理', icon: 'video', children: [
       { title: '作品列表', path: '/work', icon: 'video' },
+      { title: '复刻任务', path: '/work-replication', icon: 'view-list' },
     ]},
     { value: 'interaction', title: '互动管理', icon: 'chat', children: [
       { title: '评论管理', path: '/comments', icon: 'chat' },

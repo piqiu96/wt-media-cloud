@@ -26,7 +26,7 @@ import { platformCoverProfiles, publicationTitle } from '../platformContent.js';
 import { contentIssues } from '../eligibility.js';
 import { formatPublicationTime } from '../dateTime.js';
 
-const props = defineProps({ form: Object, catalog: Object, categories: Array, actor: Object, recipes: Object, coverFiles: Object, coverDraftKey: Function, focusKey: String, validationContext: Object, disabled: Boolean, resourcesLocked: Boolean, resourceOnly: Boolean, embedded:Boolean, reviewOnly: Boolean, validationIssues: {type:Array,default:()=>[]} });
+const props = defineProps({ form: Object, catalog: Object, categories: Array, actor: Object, recipes: Object, coverFiles: Object, coverDraftKey: Function, focusKey: String, validationContext: Object, disabled: Boolean, resourcesLocked: Boolean, fixedResources: Boolean, resourceOnly: Boolean, embedded:Boolean, reviewOnly: Boolean, validationIssues: {type:Array,default:()=>[]} });
 const emit = defineEmits(["work", "changed"]);
 const compose = createComposeClient();
 const platforms = usePublicationPlatforms();
@@ -359,7 +359,7 @@ async function saveEditor() {
 <template>
   <component :is="embedded?'div':ResourceCard" :class="{'batch-content-card': !resourceOnly}">
     <component :is="embedded?'div':ResourceSection" :variant="resourceOnly?'detail':'form'" :title="resourceOnly ? '账号与成片匹配' : reviewOnly ? '发布内容' : '内容配置'">
-      <p v-if="resourcesLocked && !reviewOnly" class="batch-muted">资源已确认，本次仅配置文案与封面。需要调整资源时，可先保存批次，再通过「编辑」调整资源。</p>
+      <p v-if="resourcesLocked && !reviewOnly" class="batch-muted">{{ fixedResources ? "账号与成片沿用复刻任务的配对。" : "资源已确认，本次仅配置文案与封面。需要调整资源时，可先保存批次，再通过「编辑」调整资源。" }}</p>
       <div v-if="resourceOnly" class="batch-inline batch-section-actions">
         <t-button theme="default" variant="outline" :disabled="disabled || !form.targets.length" @click="openPair()">添加候选</t-button>
         <ResourceStatusBadge :label="'已匹配 '+rows.length+' / '+form.targets.reduce((n,t)=>n+t.target_count,0)"/><span class="batch-muted">账号 {{new Set(rows.map(r=>r.media_account_id)).size}} 个 · 成片 {{rows.length}} 条</span>

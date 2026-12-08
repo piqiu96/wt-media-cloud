@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Batch
-  version: 2026.12.08.2
+  version: 2026.12.08.4
   description: Session API for independently configured and started batches. Saving a draft reserves its outputs. Starting atomically replaces the batch reservations with formal task occupancy. Deleting an unstarted batch releases its reservations and preserves its history. Only the owning operator can execute a batch.
 security: [{sessionCookie: []}]
 paths:
@@ -569,6 +569,7 @@ components:
         platform: {$ref: '#/components/schemas/Platform'}
         targets: {$ref: '#/components/schemas/Targets'}
         candidate_count: {type: integer, minimum: 0}
+        source_type: {type: string, enum: [manual, replication], readOnly: true, description: Replication configurations retain their original account and output pairs.}
         plan_id: {type: [string, 'null'], pattern: '^[1-9][0-9]*$', readOnly: true, description: 'Only plan transaction writes association; external create/save cannot set or move it.'}
         plan_name: {type: [string, 'null'], readOnly: true}
         plan_configuration_frozen: {type: boolean, readOnly: true}

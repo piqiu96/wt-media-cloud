@@ -164,8 +164,17 @@ func CheckFileReferences(tx *gorm.DB, id int64) error {
 	if err != nil {
 		return err
 	}
+
 	if used {
 		return files.ErrInUse
 	}
 	return nil
+}
+
+func CheckReplicationFileReferences(tx *gorm.DB, id int64) error {
+	used, err := repository.ReplicationFileReferenced(tx, id)
+	if err == nil && used {
+		return files.ErrInUse
+	}
+	return err
 }

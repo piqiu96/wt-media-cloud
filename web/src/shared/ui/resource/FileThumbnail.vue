@@ -3,17 +3,21 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ImageIcon } from 'tdesign-icons-vue-next'
 import { createFilesClient } from '../../api/files.js'
 
-const props = defineProps({ id: [Number, String], asset: Boolean, sha256: String, preferredSrc: String, loadThumbnail: Function })
+const props = defineProps({ id: [Number, String], asset: Boolean, sha256: String, preferredSrc: String, retryKey: String, loadThumbnail: Function })
 const client = createFilesClient()
 const frame = ref(null), url = ref(''), visible = ref(false)
-const preferredFailed = ref(false)
+const preferredFailed = ref(false), retry = ref(0)
 watch(() => props.preferredSrc, () => { preferredFailed.value = false }, { flush: 'sync' })
 let observer
 function revoke() {
   if (url.value) URL.revokeObjectURL(url.value)
   url.value = ''
 }
-watch(() => [props.id, props.asset, visible.value, props.sha256, props.preferredSrc, preferredFailed.value], async ([id, asset, shown, , preferred, failed], _, onCleanup) => {
+// 临时读授权更新后只重试未加载的缩略图，避免轮询重复下载已展示的图片。
+watch(() => props.retryKey, () => {
+  if (!url.value && (!props.preferredSrc || preferredFailed.value)) retry.value++
+})
+watch(() => [props.id, props.asset, visible.value, props.sha256, props.preferredSrc, preferredFailed.value, retry.value], async ([id, asset, shown, , preferred, failed], _, onCleanup) => {
   revoke()
   if (!shown || !id || (preferred && !failed)) return
   const request = new AbortController()

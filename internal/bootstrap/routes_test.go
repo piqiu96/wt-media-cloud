@@ -51,6 +51,7 @@ func TestRegisterModuleRoutesReachesEveryModule(t *testing.T) {
 		{"workmetrics", consts.MethodPost, "/api/v1/cloud-agent/work-metrics/claim"},
 		{"workmetrics", consts.MethodPost, "/api/v1/cloud-agent/work-metrics/1/report"},
 		{"work", consts.MethodGet, "/api/v1/work"},
+		{"work", consts.MethodGet, "/api/v1/work-replication"},
 		{"work", consts.MethodGet, "/api/v1/work/summary"},
 		{"work", consts.MethodGet, "/api/v1/work/1"},
 		{"interaction", consts.MethodGet, "/api/v1/work/1/comment-preview"},

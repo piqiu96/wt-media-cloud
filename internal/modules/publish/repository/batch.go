@@ -166,6 +166,9 @@ func (s Store) EditBatch(v model.Batch, revision uint64) (model.Batch, error) {
 		if prior.PlanID != nil && (prior.Platform != v.Platform || !reflect.DeepEqual(prior.Targets, v.Targets)) {
 			return ErrConflict
 		}
+		if !prior.AllowsReplicationEdit(v.Targets, v.Config) {
+			return ErrConflict
+		}
 		if s.ReplaceCover != nil {
 			if err := s.keepBatchCoverIDs(tx, prior, &v); err != nil {
 				return err

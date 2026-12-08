@@ -114,6 +114,7 @@ func ConfigureFileReferences() {
 			{"成片封面", productionservice.CheckOutputFileReferences, false},
 			{"发布任务、批次或执行记录", publishservice.CheckFileReferences, true},
 			{"已发布作品", workservice.CheckFileReferences, false},
+			{"复刻任务", workservice.CheckReplicationFileReferences, false},
 		} {
 			if source.publication && !includePublications {
 				continue
@@ -142,7 +143,10 @@ func ConfigureFileReferences() {
 		if e := publishservice.CheckFileReferences(tx, id); e != nil {
 			return e
 		}
-		return workservice.CheckFileReferences(tx, id)
+		if e := workservice.CheckFileReferences(tx, id); e != nil {
+			return e
+		}
+		return workservice.CheckReplicationFileReferences(tx, id)
 	}, func(a identityservice.PublicUser, id int64) ([]imagemodel.Reference, error) {
 		rows, e := publishservice.ListFileReference(a, id)
 		if e != nil {
