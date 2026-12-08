@@ -81,7 +81,7 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
     const body = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : null;
     calls.push({ path, method, body, query: Object.fromEntries(url.searchParams) });
     const ok = data => route.fulfill({ json: { errcode: 0, data } });
-    if (coverResponse && path.startsWith('/file-access/')) return route.fulfill(coverResponse(path));
+    if (coverResponse && path.startsWith('/file-access/')) return route.fulfill(await coverResponse(path));
     const account = (id, info = {}) => ({ id, user_id: 9, team_id: 8, enabled: true, platform: 'bilibili', category_ids: [5],
       platform_account_id: `uid-${id}`, platform_name: `账号${id}`, identification_status: 'identified',
       browser_profile_id: '77', platform_login_status: 'normal', ...info });
@@ -280,20 +280,35 @@ test('material upload sends the returned file reference and revision', async t =
 
 test('failed cover loads recover on a new grant and in-place cover edits refresh the preview', async t => {
   const renewed = coverPath.replace('/22/', '/23/');
-  const replaced = coverPath.replace('/22/', '/24/');
+  const newerGrant = coverPath.replace('/22/', '/24/');
+  const replaced = coverPath.replace('/22/', '/25/');
   const initialTask = { ...baseTask, status: 'publish_ready', publication_batch_id: '88', items: [{ ...firstItem, cover_version: 'old' }] };
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTXcAAAAASUVORK5CYII=', 'base64');
-  const { page, setTask, errors, visit } = await fixture(t, { initialTask, coverResponse: path => path.includes('/31/22/')
-    ? { status: 403, json: { errcode: 1, message: '授权已过期' } }
-    : { status: 200, contentType: 'image/png', body: pixel } });
+  let finishRenewed;
+  const renewal = new Promise(resolve => { finishRenewed = resolve; });
+  t.after(() => finishRenewed());
+  const { page, calls, setTask, errors, visit } = await fixture(t, { initialTask, coverResponse: async path => {
+    if (path.includes('/31/22/')) return { status: 403, json: { errcode: 1, message: '授权已过期' } };
+    if (path.includes('/31/23/')) await renewal;
+    return { status: 200, contentType: 'image/png', body: pixel };
+  } });
   await page.clock.install();
   const responseFor = grant => page.waitForResponse(response => new URL(response.url()).pathname === `${grant}/image`);
   const expired = responseFor(coverPath);
   await visit(`/work-replication?replication_id=${taskId}`);
   assert.equal((await expired).status(), 403);
   setTask({ ...initialTask, items: [{ ...initialTask.items[0], cover_url: renewed }] });
+  const active = page.waitForRequest(request => new URL(request.url()).pathname === `${renewed}/image`);
   const retried = responseFor(renewed);
   await page.clock.fastForward(10_100);
+  await active;
+  setTask({ ...initialTask, items: [{ ...initialTask.items[0], cover_url: newerGrant, title: '更新授权后的标题' }] });
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/work-replication/${taskId}`) && response.request().method() === 'GET');
+  await page.clock.fastForward(10_100);
+  assert.equal((await (await refreshed).json()).data.items[0].cover_url, newerGrant);
+  await visible(page.getByText('更新授权后的标题'));
+  assert.equal(calls.filter(call => call.path.includes('/31/24/')).length, 0);
+  finishRenewed();
   assert.equal((await retried).status(), 200);
   await visible(page.locator('.replication-cover img'));
   setTask({ ...initialTask, revision: '11', items: [{ ...initialTask.items[0], cover_url: replaced, cover_version: 'new' }] });
