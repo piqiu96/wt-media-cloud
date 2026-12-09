@@ -314,11 +314,11 @@ useAutoRefresh(() => read({ quiet: true }), {
     <FeedbackAlert v-if="actorError || categoryError" theme="warning" :message="actorError || categoryError">
       <template #operation><t-button variant="text" size="small" @click="actorError ? loadActor() : loadCategories()">重试</t-button></template>
     </FeedbackAlert>
+    <FeedbackAlert v-else-if="!detailId && sourceId && actor && !canCreate" theme="warning" message="当前角色无权新增复刻任务" />
     <template v-if="!detailId">
       <ResourcePageHeader title="复刻任务">
         <template v-if="canCreate" #actions><t-button theme="primary" :disabled="Boolean(categoryError)" @click="createExternal">新增</t-button></template>
       </ResourcePageHeader>
-      <FeedbackAlert v-if="sourceId && actor && !canCreate" theme="warning" message="当前角色无权新增复刻任务" />
       <ResourceCard class="resource-list-panel">
         <ResourceFilterBar>
           <label class="wt-filter-field"><span class="wt-filter-field__label">关键词</span><t-input v-model="filters.keyword" aria-label="关键词" clearable :maxlength="100" @enter="submitFilters()" /></label>

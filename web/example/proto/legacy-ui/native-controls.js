@@ -1,4 +1,4 @@
-/* HTML参考专用选择器/菜单；真实产品使用TDesign Select/Dropdown。不含业务与联网。 */
+/* 仅为业务原型的原生选择器及场景菜单提供增强。 */
 (() => {
   'use strict';
   let sequence = 0, active = null;
@@ -31,7 +31,7 @@
   function enhanceSelect(select) {
     if (select.dataset.enhanced || select.multiple || select.size > 1) return;
     select.dataset.enhanced = 'true';
-    const id = select.id || 'example-select-' + ++sequence;
+    const id = select.id || 'prototype-select-' + ++sequence;
     select.id = id;
     const wrapper = document.createElement('div'); wrapper.className = 'ex-select';
     select.before(wrapper); wrapper.append(select);
@@ -119,7 +119,7 @@
     if (root.dataset.enhanced) return;
     root.dataset.enhanced='true';
     const trigger=root.querySelector('[data-menu-trigger]'),popup=root.querySelector('[data-menu-popup]');
-    popup.id ||= 'example-menu-'+ ++sequence; popup.setAttribute('popover','manual');popup.setAttribute('role','menu');
+    popup.id ||= 'prototype-menu-'+ ++sequence; popup.setAttribute('popover','manual');popup.setAttribute('role','menu');
     trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-controls',popup.id);
     all('button',popup).forEach(e=>e.setAttribute('role','menuitem'));
     const items=()=>all('[role="menuitem"]:not(:disabled)',popup);
@@ -143,8 +143,8 @@
   window.addEventListener('resize',()=>dismiss());
   window.addEventListener('hashchange',()=>dismiss());
   // Observe native reset's restored values, not the values during reset dispatch.
-  document.addEventListener('reset',event=>setTimeout(()=>{if(!event.defaultPrevented)all('select',event.target).forEach(e=>e.dispatchEvent(new Event('change',{bubbles:true})));},0));
+  document.addEventListener('reset',event=>setTimeout(()=>{if(!event.defaultPrevented)all('select[data-enhanced]',event.target).forEach(e=>e.dispatchEvent(new Event('change',{bubbles:true})));},0));
   document.addEventListener('close',()=>{if(active && !active.trigger.isConnected)dismiss();},true);
-  function enhance(root=document){if(!supported)return;all('select',root).forEach(enhanceSelect);all('[data-action-menu]',root).forEach(enhanceMenu);}
-  window.WTControls={enhance,dismiss}; enhance();
+  function enhance(root){if(!supported)return;all('select',root).forEach(enhanceSelect);all('[data-action-menu]',root).forEach(enhanceMenu);}
+  window.PrototypeControls={enhance,dismiss};
 })();

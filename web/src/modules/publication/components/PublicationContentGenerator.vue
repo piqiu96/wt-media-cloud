@@ -23,8 +23,8 @@ function open() {
 <template>
   <t-button class="publication-copy-trigger" theme="default" variant="outline" :disabled="disabled" @click="open">AI 填写</t-button>
   <ResourceOverlay :visible="visible" title="AI 填写发布文案" :width="680" @update:visible="visible = $event">
+    <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
     <div class="publication-generation">
-      <FeedbackAlert v-if="error" theme="error" :message="error" />
       <PublicationCopyPrompt v-if="visible" v-model="instruction" :platform="context.platform" :category-name="categoryName" :output-name="outputName" :disabled="busy" @ready="styleReady=$event" @style-change="invalidate">
         <template #fields><div class="copy-option-group"><strong>生成字段</strong><t-checkbox-group v-model="selected" :disabled="busy" :options="fields.map(value => ({ value, label: labels[value] }))" /></div></template>
       </PublicationCopyPrompt>

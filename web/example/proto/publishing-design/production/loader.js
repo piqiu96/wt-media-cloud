@@ -1,11 +1,11 @@
-import commonCSS from '../../../common/example.css?inline';
+import nativeSurfaceCSS from '../../legacy-ui/native-surface.css?inline';
 import workspaceCSS from './workspace.css?inline';
 import productionCSS from './runtime/production.css?inline';
 import { createProductionContext } from './context.js';
 let loading,style;
 export function loadProduction(services) {
  if(!loading)loading=(async()=>{
-   await import('../../../common/controls.js');await import('./assets/icons.js');
+   await import('../../legacy-ui/native-controls.js');await import('./assets/icons.js');
    await import('./assets/ui-controls.entry.js');await import('./assets/library-date-range.entry.js');
    await import('./runtime/data.js');await import('./runtime/production.js');
    const O=createProductionContext(window.CP,services);
@@ -15,7 +15,7 @@ export function loadProduction(services) {
    await import('./runtime/strategy-execution.js');await import('./runtime/tasks.js');await import('./runtime/outputs.js');
    await import('./runtime/library.js');await import('./runtime/mine-model.js');await import('./runtime/mine.js');
    style=document.createElement('style');style.dataset.productionStyles='';
-   style.textContent='@scope (.production-scope) {'+[commonCSS,workspaceCSS,productionCSS].join('\n').replace(/:root|(?<![\w-])body(?![\w-])/g,':scope')+'}';
+   style.textContent='@scope (.production-scope) {'+[nativeSurfaceCSS,workspaceCSS,productionCSS].join('\n').replace(/:root|(?<![\w-])body(?![\w-])/g,':scope')+'}';
    document.head.append(style);style.sheet.disabled=true;
    return O;
  })();

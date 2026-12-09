@@ -1,6 +1,0 @@
-.ex-shell > .ex-sidebar,
-.ex-main > .ex-topbar {
-  display: none;
-}
-
-.ex-shell > .ex-main { grid-column: 1 / -1; min-width: 0; }

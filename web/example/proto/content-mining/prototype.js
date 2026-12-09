@@ -102,7 +102,7 @@ function drawTable(){
  const check=$('#select-all');if(check){check.checked=rows.length>0&&rows.every(r=>selection.has(r.id));check.indeterminate=!check.checked&&rows.some(r=>selection.has(r.id))}enhance($('#pagination'));enhance($('#table'));requestAnimationFrame(()=>$('#table').classList.toggle('has-overflow',$('#table').scrollWidth>$('#table').clientWidth+1));
  strategyMenuLayer.replaceChildren(...document.querySelectorAll('#table [data-action-menu][data-enhanced] [data-menu-popup]'));
 }
-function enhance(root){window.WTControls?.enhance(root)}
+function enhance(root){window.PrototypeControls?.enhance(root)}
 function modal(title,body,footer='',kind='drawer'){
  const d=document.createElement('dialog');d.className='ex-overlay '+(kind==='drawer'?'ex-drawer':kind==='wide'?'wide':kind==='small'?'':'medium');d.setAttribute('aria-label',title);
  d.innerHTML=`<header class="ex-overlay-header"><h2>${title}</h2><button class="ex-close" data-action="close" aria-label="关闭">×</button></header><div class="ex-overlay-body">${body}</div>${footer?`<footer class="ex-overlay-footer">${footer}</footer>`:''}`;

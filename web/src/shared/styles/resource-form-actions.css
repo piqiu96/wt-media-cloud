@@ -1,63 +1,55 @@
-/* Explicit form surfaces share solid actions. Embedded tables retain row actions. */
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button:not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *, .resource-field-help *, .resource-field-help, .resource-advanced-toggle *, .resource-advanced-toggle, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle)) {
+/* 壳组件直接标识动作区，旧作用域继续覆盖还未迁入壳组件的操作栏。 */
+:is(
+  .resource-page-layout > .resource-page-header > .resource-page-header__actions,
+  .resource-filter-bar .wt-filter-actions,
+  .resource-overlay__footer,
+  .resource-detail-page__footer,
+  .resource-form .resource-form-actions,
+  .resource-empty-state__actions,
+  :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)) {
   min-height: 36px;
-  border-radius: 4px;
   padding-inline: 16px;
-  font-size: 14px;
+  border-radius: var(--wt-radius-sm, 4px);
+  border-color: transparent;
+  background: var(--wt-color-bg-secondary-action);
+  color: var(--wt-color-text-secondary-action);
   font-weight: 400;
-  background: var(--wt-color-bg-subtle);
-  border: 1px solid transparent;
-  color: var(--wt-text-primary);
-}
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button:not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *, .resource-field-help *, .resource-field-help, .resource-advanced-toggle *, .resource-advanced-toggle, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle)):hover:not(:disabled):not(.t-is-disabled) {
-  background: var(--wt-color-bg-hover);
-  color: var(--wt-text-primary);
-}
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button--theme-primary.t-button--variant-base:not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *)) {
-  background: var(--wt-primary);
-  color: var(--wt-color-text-inverse);
-  border-color: var(--wt-primary);
-}
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button--theme-primary.t-button--variant-base:hover:not(:disabled):not(.t-is-disabled):not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *)) {
-  background: var(--wt-primary-hover);
-  color: var(--wt-color-text-inverse);
-}
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button--theme-danger.t-button--variant-base:not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *)) {
-  background: var(--wt-danger);
-  color: var(--wt-color-text-inverse);
-  border-color: var(--wt-danger);
-}
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button--theme-danger.t-button--variant-base:hover:not(:disabled):not(.t-is-disabled):not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *)) {
-  background: var(--wt-color-danger-hover);
-  color: var(--wt-color-text-inverse);
-}
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button.is-danger:not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *)) { color: var(--wt-danger); background: var(--wt-danger-bg); }
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button:is(:disabled, .t-is-disabled):not(.t-is-loading):not(.t-button--variant-text):not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *, .resource-field-help *, .resource-field-help, .t-input-number *, .t-pagination *)) {
-  color: var(--wt-color-text-assist);
-  background: var(--wt-color-bg-subtle);
-  border-color: transparent;
-  cursor: not-allowed;
 }
 
-/* Disabled text actions keep their text-only treatment. */
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button--variant-text:is(:disabled, .t-is-disabled):not(.t-is-loading):not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *, .resource-field-help *, .resource-field-help, .t-input-number *, .t-pagination *)) {
-  color: var(--wt-color-text-assist);
-  background: transparent;
-  border-color: transparent;
+:is(
+  .resource-page-layout > .resource-page-header > .resource-page-header__actions,
+  .resource-filter-bar .wt-filter-actions,
+  .resource-overlay__footer,
+  .resource-detail-page__footer,
+  .resource-form .resource-form-actions,
+  .resource-empty-state__actions,
+  :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)):hover:not(:disabled, .t-is-disabled, .t-is-loading) {
+  background: var(--wt-color-bg-secondary-action-hover);
 }
 
-/* Keep keyboard focus visible after explicit surface backgrounds are applied. */
-:where(.resource-form-actions-scope) :is(.resource-overlay__footer, .resource-detail-page__footer, .resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-.t-button:focus-visible:not(:disabled):not(.t-is-disabled):not(:where(.resource-embedded-table *, .resource-notice__actions *, .t-alert__operation *, .t-message *, .resource-row-actions *, .resource-field-help *, .resource-field-help, .t-input-number *, .t-pagination *)) {
+:is(
+  .resource-page-layout > .resource-page-header > .resource-page-header__actions,
+  .resource-filter-bar .wt-filter-actions,
+  .resource-overlay__footer,
+  .resource-detail-page__footer,
+  .resource-form .resource-form-actions,
+  .resource-empty-state__actions,
+  :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)):is(:disabled, .t-is-disabled, .t-is-loading) {
+  color: var(--wt-color-text-assist);
+}
+
+:is(
+  .resource-page-layout > .resource-page-header > .resource-page-header__actions,
+  .resource-filter-bar .wt-filter-actions,
+  .resource-overlay__footer,
+  .resource-detail-page__footer,
+  .resource-form .resource-form-actions,
+  .resource-empty-state__actions,
+  :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)):focus-visible {
   outline: 2px solid var(--wt-primary);
   outline-offset: 2px;
 }

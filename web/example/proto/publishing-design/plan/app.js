@@ -253,7 +253,7 @@ function render(){
  if(state.toast&&(modal||drawer)){const toast=dom.querySelector('.toast');if(toast)(modal||drawer).append(toast);}
  dom.querySelectorAll('a[data-act]').forEach(el=>{el.tabIndex=0;el.setAttribute('role','button');});
  dom.querySelectorAll('.tagcheck').forEach(el=>{el.tabIndex=0;el.setAttribute('role','checkbox');el.setAttribute('aria-checked',String(el.classList.contains('selected')));el.setAttribute('aria-disabled',String(!!el.querySelector('input:disabled')));});
- window.WTControls?.enhance(host);
+ window.PrototypeControls?.enhance(host);
  dom.querySelectorAll('.drawer-body,.modal-body,.table-wrap').forEach((el,i)=>{if(scrolls[i]){el.scrollTop=scrolls[i][0];el.scrollLeft=scrolls[i][1];}});
  if(preserveEditor)window.scrollTo(...windowScroll);
  const focus=active?.isConnected?active:findFocus(key);

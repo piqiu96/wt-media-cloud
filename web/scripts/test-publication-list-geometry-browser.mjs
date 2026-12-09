@@ -170,8 +170,17 @@ try {
         table.boundingBox(),
       ]);
       const heading = await page.locator(".resource-page-header").boundingBox();
+      let firstBlock = outer;
+      if (categoryFailure) {
+        const alert = page.locator(".publication-batches-list-alert .feedback-alert");
+        assert.equal(await alert.count(), 1, "the list has one page-level alert");
+        await alert.getByRole("button", { name: "重试", exact: true }).waitFor();
+        firstBlock = await alert.boundingBox();
+        assert.ok(Math.abs(outer.y - firstBlock.y - firstBlock.height - 16) < 2,
+          "the list card starts one block gap after the alert");
+      }
       assert.ok(
-        Math.abs(outer.y - heading.y - heading.height - 20) < 2,
+        Math.abs(firstBlock.y - heading.y - heading.height - 20) < 2,
         `${kind}/${width}: page heading gap must not be doubled`,
       );
       assert.ok(

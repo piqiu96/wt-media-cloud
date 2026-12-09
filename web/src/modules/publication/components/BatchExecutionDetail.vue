@@ -6,7 +6,6 @@ import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
 import ResourceProgress from "../../../shared/ui/resource/ResourceProgress.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
-import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import { formatPublicationTime } from "../dateTime.js";
 import { batchPhases, batchProgress, batchPendingCount } from "../batchExecution.js";
 
@@ -47,10 +46,12 @@ const checkedCounts = computed(() => [
         <t-descriptions-item label="已定时待公开">{{ batch.execution?.task_counts?.scheduled ?? 0 }} 条</t-descriptions-item>
         <t-descriptions-item label="待平台公开">{{ counts.reviewing }} 条</t-descriptions-item>
         <t-descriptions-item v-if="execution.ended_at" label="结束时间">{{ formatPublicationTime(execution.ended_at) }}</t-descriptions-item>
+        <t-descriptions-item v-if="execution.pause?.reason" label="暂停原因" full>{{ execution.pause.reason }}</t-descriptions-item>
+        <t-descriptions-item v-if="execution.stopped_at" label="终止说明" full>
+          {{ execution.stop_reason || (phase === 'stopping' ? '后续派发已终止，在途任务等待原尝试结果。' : '后续派发已终止。') }}
+        </t-descriptions-item>
+        <t-descriptions-item v-if="execution.finish_reason" label="结束原因" full>{{ execution.finish_reason }}</t-descriptions-item>
       </ResourceDescriptions>
-      <FeedbackAlert v-if="execution.pause" theme="warning" :message="execution.pause.reason" />
-      <FeedbackAlert v-if="execution.stopped_at" :message="execution.stop_reason || (phase === 'stopping' ? '后续派发已终止，在途任务等待原尝试结果。' : '后续派发已终止。')" />
-      <FeedbackAlert v-if="execution.finish_reason" :message="execution.finish_reason" />
       <ResourceStatGrid :items="[
         {key:'target',label:'发布目标',value:counts.target},
         {key:'published',label:'已发布',value:counts.published,tone:'success'},

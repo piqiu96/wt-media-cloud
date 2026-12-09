@@ -73,7 +73,7 @@ function submit() {
 <template>
   <ResourceOverlay form-actions :visible="visible" title="补录结果" :width="520" :busy="busy"
     @update:visible="emit('update:visible', $event)">
-    <FeedbackAlert v-if="error && !Object.keys(fieldError).length" theme="error" :message="error" />
+    <template #alert><FeedbackAlert v-if="error && !Object.keys(fieldError).length" theme="error" :message="error" /></template>
     <ResourceForm @submit="submit">
       <t-form-item label="发布结果" required-mark>
         <t-select v-model="conclusion" aria-label="发布结果" :disabled="busy || supplement" :options="conclusions"

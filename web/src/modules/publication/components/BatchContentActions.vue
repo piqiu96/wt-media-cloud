@@ -144,6 +144,7 @@ onBeforeUnmount(() => controller?.abort());
   <p v-if="notice" class="batch-muted" role="status">{{ notice }}</p>
   <FeedbackAlert v-if="runError" class="batch-action-run-error" theme="error" :message="runError" />
   <ResourceOverlay v-if="mode" visible form-actions :title="actions[mode]" :width="mode === 'cover' && method === 'template' ? 640 : 560" @update:visible="!$event && close()">
+    <template #alert><FeedbackAlert v-if="modalError" theme="error" :message="modalError" /></template>
     <div class="batch-stack">
       <PublicationCopyPrompt v-if="mode === 'ai'" v-model="instruction" :platform="platform" :category-name="categories" @ready="ready = $event">
         <template #source><strong>{{ rows.length }} 条候选</strong></template>
@@ -178,7 +179,6 @@ onBeforeUnmount(() => controller?.abort());
         </ResourceForm>
       </template>
       <t-checkbox v-model="overwrite">覆盖已有{{ mode === 'ai' ? '文案' : mode === 'cover' ? '封面' : '定时' }}</t-checkbox>
-      <FeedbackAlert v-if="modalError" theme="error" :message="modalError" />
     </div>
     <template #footer>
       <t-button variant="outline" @click="close">取消</t-button>

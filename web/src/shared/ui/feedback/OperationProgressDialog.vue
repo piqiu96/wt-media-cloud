@@ -15,6 +15,7 @@ const props = defineProps({
   statusLabels: { type: Object, default: () => ({}) },
   retryLabel: { type: String, default: '重试失败项' },
   verifyLabel: { type: String, default: '核实待确认项' },
+  doneLabel: { type: String, default: '完成' },
 })
 
 const emit = defineEmits(['retry', 'verify', 'done'])
@@ -101,7 +102,7 @@ function badgeTone(status) {
       <t-space>
         <t-button v-if="failedCount" theme="default" variant="outline" @click="emit('retry')">{{ retryLabel }}（{{ failedCount }}）</t-button>
         <t-button v-if="unconfirmedCount" theme="default" variant="outline" @click="emit('verify')">{{ verifyLabel }}（{{ unconfirmedCount }}）</t-button>
-        <t-button theme="primary" @click="emit('done')">完成</t-button>
+        <t-button theme="primary" @click="emit('done')">{{ doneLabel }}</t-button>
       </t-space>
     </template>
   </ResourceOverlay>

@@ -39,11 +39,13 @@ onBeforeUnmount(() => { sequence++; });
 <template>
   <ResourceOverlay :visible="Boolean(work)" title="评论速览" @update:visible="emit('close')">
     <p v-if="work" class="work-comment-preview-title">{{ work.title }}</p>
-    <FeedbackAlert v-if="error" theme="error" :message="error">
-      <t-button variant="text" @click="load(work.id)">重试</t-button>
-    </FeedbackAlert>
-    <t-loading v-else-if="loading" text="正在加载评论" />
-    <ul v-else-if="comments.length" class="work-comment-preview-list">
+    <template #alert>
+      <FeedbackAlert v-if="error" theme="error" :message="error">
+        <t-button variant="text" @click="load(work.id)">重试</t-button>
+      </FeedbackAlert>
+    </template>
+    <t-loading v-if="!error && loading" text="正在加载评论" />
+    <ul v-else-if="!error && comments.length" class="work-comment-preview-list">
       <li v-for="comment in comments" :key="comment.id">
         <div class="work-comment-preview-meta">
           <strong>{{ comment.author_name }}</strong>
@@ -53,7 +55,7 @@ onBeforeUnmount(() => { sequence++; });
         <div class="work-comment-preview-content">{{ comment.content }}</div>
       </li>
     </ul>
-    <ResourceEmptyState v-else title="暂无已同步的评论" />
+    <ResourceEmptyState v-else-if="!error" title="暂无已同步的评论" />
     <template #footer>
       <t-button theme="default" variant="outline" @click="emit('close')">关闭</t-button>
       <t-button @click="emit('manage')">去评论管理</t-button>

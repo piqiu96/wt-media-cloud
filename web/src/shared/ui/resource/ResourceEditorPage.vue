@@ -5,6 +5,7 @@ defineEmits(['back'])
 </script>
 <template>
   <ResourceDetailPage class="resource-editor-page" :title="title" :hide-title="hideTitle" :busy="busy" :back-label="backLabel" @back="!busy && $emit('back')">
+    <template v-if="$slots.alert" #alert><slot name="alert" /></template>
     <div class="resource-editor-page__body" :aria-busy="busy"><slot /></div>
     <template v-if="$slots.footer" #footer><slot name="footer" /></template>
   </ResourceDetailPage>

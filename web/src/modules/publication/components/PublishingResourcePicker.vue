@@ -4,6 +4,7 @@ import { coverMatchesProfile, coverProfileProblem } from "../coverPreparation.js
 import { OutputVideoStatus } from "../../compose/outputStatus.js";
 import { computed, onMounted, ref, watch } from "vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
+import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
@@ -138,6 +139,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
     :footer="false"
     @update:visible="emit('update:visible', $event)"
   >
+    <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
     <ResourceFilterBar
       ><label class="wt-filter-field wt-filter-field--wide"
         ><span class="wt-filter-field__label">搜索名称或 ID</span><t-input
@@ -167,7 +169,6 @@ onMounted(() => { if (props.visible) resetPicker(); });
         >
       </div></ResourceFilterBar
     >
-    <FeedbackAlert v-if="error" theme="error" :message="error" />
     <div class="table-scroll-wrap resource-data-table resource-embedded-table is-flush">
       <t-table
         class="wt-resource-table"
@@ -180,7 +181,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
       >
         <template #name="{ row }">
           <span v-if="batch && kind === 'account'">{{ row.name }}</span>
-          <t-button v-else-if="kind === 'account'" theme="primary" variant="text" size="small" @click.stop="emit('view-account', String(row.id))">{{ row.platform_name || "未识别账号" }}</t-button>
+          <ResourceNameLink v-else-if="kind === 'account'" behavior="preview" @click.stop="emit('view-account', String(row.id))">{{ row.platform_name || "未识别账号" }}</ResourceNameLink>
           <template v-else>{{ row.name || row.file_name || "未命名" }}</template>
         </template>
         <template #scope="{ row }"

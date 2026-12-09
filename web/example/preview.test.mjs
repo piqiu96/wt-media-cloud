@@ -1,7 +1,7 @@
 import {createOperationsMiddleware} from './operations-preview.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, symlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
@@ -64,6 +64,35 @@ test('missing Workspace is explicit rather than silently serving a remote revisi
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/__docs/workspace/docs/design/README.md`)).status, 404)
   assert.equal(response.status, 503)
   assert.match(await response.text(), /未挂载/)
+})
+
+test('公共组件画廊深层链接在开发和构建预览均使用 Vue 入口', () => {
+  const run = createOperationsMiddleware()
+  for (const method of ['GET', 'HEAD']) {
+    for (const url of ['/example/common', '/example/common/?scene=detail&id=RES-001']) {
+      const request = { method, url }
+      run(request, {}, () => assert.equal(request.url, '/example/index.html'))
+    }
+  }
+  for (const [method, url] of [
+    ['GET', '/example/common/Gallery.vue'],
+    ['GET', '/example/common/index.html'],
+    ['POST', '/example/common/'],
+  ]) {
+    const request = { method, url }
+    run(request, {}, () => assert.equal(request.url, url))
+  }
+})
+
+test('原型和 Cloud Vue 入口按相同顺序加载正式样式', async () => {
+  async function stylesFrom(entry) {
+    const file = new URL(entry, import.meta.url)
+    const source = await readFile(file, 'utf8')
+    return Array.from(source.matchAll(/^import\s+['"]([^'"]+\.css)['"]/gm), ([, imported]) =>
+      imported.startsWith('.') ? new URL(imported, file).href : imported,
+    )
+  }
+  assert.deepEqual(await stylesFrom('./main.ts'), await stylesFrom('../src/apps/cloud/main.ts'))
 })
 
 test('工作台深层路径在开发和构建预览可解析，资源及API不被重写',()=>{

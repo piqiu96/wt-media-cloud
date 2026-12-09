@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
     :visible="true" form-actions :title="`裁剪封面 · ${aspect.join(':')}`" :width="640" :busy="saving"
     @update:visible="!$event && emit('close')"
   >
-    <FeedbackAlert v-if="error" theme="error" :message="error" />
+    <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
     <p v-if="loading" role="status">正在读取原图…</p>
     <t-button v-else-if="!image" variant="outline" @click="load">重新读取原图</t-button>
     <template v-else>

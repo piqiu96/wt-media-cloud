@@ -558,20 +558,13 @@ onMounted(() => {
         :active-key="todayActive ? 'today' : ''"
         @select="showToday"
       />
-      <FeedbackAlert v-if="detailError" theme="error" :message="detailError"
-        ><t-button variant="text" @click="retryDetail">重试打开作品</t-button
-        ><t-button variant="text" @click="back"
-          >返回作品列表</t-button
-        ></FeedbackAlert
-      >
-      <FeedbackAlert v-if="error" theme="error" :message="error"
-        ><t-button variant="text" @click="load">重试</t-button></FeedbackAlert
-      >
-      <FeedbackAlert v-if="catalogError" theme="error" :message="catalogError"
-        ><t-button variant="text" @click="loadCatalog"
-          >重试加载类目</t-button
-        ></FeedbackAlert
-      >
+      <FeedbackAlert v-if="detailError || error || catalogError" theme="error"
+        :message="[detailError, error, catalogError].filter(Boolean).join('；')">
+        <t-button v-if="detailError" variant="text" @click="retryDetail">重试打开作品</t-button>
+        <t-button v-if="detailError" variant="text" @click="back">返回作品列表</t-button>
+        <t-button v-if="error" variant="text" @click="load">重试</t-button>
+        <t-button v-if="catalogError" variant="text" @click="loadCatalog">重试加载类目</t-button>
+      </FeedbackAlert>
       <ResourceCard class="resource-list-panel">
         <ResourceFilterBar>
           <label class="wt-filter-field wt-filter-field--wide"
@@ -708,16 +701,11 @@ onMounted(() => {
             </div>
             <span v-else>—</span>
           </template>
-          <template #account="{ row }"
-            ><t-button
-              variant="text"
-              size="small"
-              @click="viewAccount(row.media_account_id)"
-              >{{
-                row.account_name || `账号 ${row.media_account_id}`
-              }}</t-button
-            ></template
-          >
+          <template #account="{ row }">
+            <ResourceNameLink behavior="preview" @click="viewAccount(row.media_account_id)">
+              {{ row.account_name || `账号 ${row.media_account_id}` }}
+            </ResourceNameLink>
+          </template>
           <template #category="{ row }">{{
             categoryName(row.category_id)
           }}</template>
@@ -789,13 +777,14 @@ onMounted(() => {
             @click="openFirstComment(detail)">发首评/置顶</t-button>
         </span>
       </template>
-      <FeedbackAlert v-if="detailError" theme="error" :message="detailError"
-        ><t-button variant="text" @click="retryDetail">重试打开作品</t-button
-        ><t-button variant="text" @click="back"
-          >返回作品列表</t-button
-        ></FeedbackAlert
-      >
-      <FeedbackAlert v-if="error" theme="error" :message="error" />
+      <template #alert>
+        <FeedbackAlert v-if="detailError || error || (metricsSupported(detail) && trendError)" theme="error"
+          :message="[detailError, error, metricsSupported(detail) && trendError].filter(Boolean).join('；')">
+          <t-button v-if="detailError" variant="text" @click="retryDetail">重试打开作品</t-button>
+          <t-button v-if="detailError" variant="text" @click="back">返回作品列表</t-button>
+          <t-button v-if="metricsSupported(detail) && trendError" variant="text" @click="loadTrend(String(detail.id))">重试</t-button>
+        </FeedbackAlert>
+      </template>
       <ResourceCard class="detail-card"
         ><ResourceSection title="作品信息"
           ><ResourceDescriptions>
@@ -810,15 +799,11 @@ onMounted(() => {
             <t-descriptions-item label="内容类目">{{
               categoryName(detail.category_id)
             }}</t-descriptions-item>
-            <t-descriptions-item label="发布账号"
-              ><t-button
-                variant="text"
-                @click="viewAccount(detail.media_account_id)"
-                >{{
-                  detail.account_name || `账号 ${detail.media_account_id}`
-                }}</t-button
-              ></t-descriptions-item
-            >
+            <t-descriptions-item label="发布账号">
+              <ResourceNameLink behavior="preview" @click="viewAccount(detail.media_account_id)">
+                {{ detail.account_name || `账号 ${detail.media_account_id}` }}
+              </ResourceNameLink>
+            </t-descriptions-item>
             <t-descriptions-item label="平台作品 ID">{{
               detail.platform_work_id
             }}</t-descriptions-item>
@@ -902,21 +887,16 @@ onMounted(() => {
       </ResourceCard>
       <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
         <ResourceSection title="播放增量趋势">
-          <FeedbackAlert v-if="trendError" theme="error" :message="trendError">
-            <t-button variant="text" @click="loadTrend(String(detail.id))">重试</t-button>
-          </FeedbackAlert>
-          <t-loading v-else-if="trendLoading" text="正在加载趋势" />
-          <WorkMetricTrend v-else :snapshots="metricSnapshots" />
+          <t-loading v-if="!trendError && trendLoading" text="正在加载趋势" />
+          <WorkMetricTrend v-else-if="!trendError" :snapshots="metricSnapshots" />
         </ResourceSection>
       </ResourceCard>
       <ResourceCard class="detail-card"
         ><ResourceSection title="来源信息"
           ><ResourceDescriptions>
-            <t-descriptions-item label="发布任务"
-              ><t-button variant="text" @click="sourceTask(detail)"
-                >任务 {{ detail.publication_id }}</t-button
-              ></t-descriptions-item
-            >
+            <t-descriptions-item label="发布任务">
+              <ResourceNameLink @click="sourceTask(detail)">任务 {{ detail.publication_id }}</ResourceNameLink>
+            </t-descriptions-item>
             <t-descriptions-item label="成片 ID">{{
               detail.composite_output_id
             }}</t-descriptions-item>
@@ -925,7 +905,7 @@ onMounted(() => {
       >
     </ResourceDetailPage>
     <ResourceOverlay v-model:visible="tagsVisible" title="编辑标签" :busy="savingTags" form-actions>
-      <FeedbackAlert v-if="tagError" theme="error" :message="tagError" />
+      <template #alert><FeedbackAlert v-if="tagError" theme="error" :message="tagError" /></template>
       <ResourceForm @submit="saveTags">
         <t-form-item label="表现标签">
           <t-select v-model="tagInput" :options="tagOptions" :disabled="savingTags" multiple aria-label="表现标签" placeholder="选择标签" />

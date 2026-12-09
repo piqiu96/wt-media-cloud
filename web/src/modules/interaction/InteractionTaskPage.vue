@@ -274,13 +274,13 @@ function resultOf(item, step) {
 
 <template>
   <div ref="pageRoot" class="wt-resource-page resource-visual-approved interaction-tasks" :class="{ 'resource-list-page': !requestedID }">
-    <FeedbackAlert v-if="actorError" theme="error" :message="actorError">
-      <t-button variant="text" @click="loadActor">重试读取当前用户</t-button>
-    </FeedbackAlert>
     <template v-if="!requestedID">
       <ResourcePageHeader title="互动任务">
         <template v-if="canCreate" #actions><t-button :disabled="busy" @click="createTask">新增</t-button></template>
       </ResourcePageHeader>
+      <FeedbackAlert v-if="actorError" theme="error" :message="actorError">
+        <t-button variant="text" @click="loadActor">重试读取当前用户</t-button>
+      </FeedbackAlert>
       <ResourceCard class="resource-list-panel">
         <ResourceFilterBar>
           <label class="wt-filter-field">
@@ -330,11 +330,16 @@ function resultOf(item, step) {
             @click="runAction(detail, 'start')">执行</t-button>
         </span>
       </template>
-      <FeedbackAlert v-if="detailError" theme="error" :message="detailError">
-        <t-button variant="text" @click="loadDetail(requestedID)">重试</t-button>
-      </FeedbackAlert>
-      <t-loading v-else-if="detailLoading && !detail" text="正在加载任务" />
-      <template v-else-if="detail">
+      <template #alert>
+        <FeedbackAlert v-if="detailError || actorError" theme="error" :message="[detailError, actorError].filter(Boolean).join('；')">
+          <t-button v-if="detailError" variant="text" @click="loadDetail(requestedID)">重试</t-button>
+          <t-button v-if="actorError" variant="text" @click="loadActor">重试读取当前用户</t-button>
+        </FeedbackAlert>
+        <FeedbackAlert v-else-if="detail?.status === 'awaiting_human'" theme="warning" message="等待人工处理，请在桌面端原窗口核对" />
+        <FeedbackAlert v-else-if="detail?.status === 'queued'" theme="info" message="任务已排队，等待桌面端执行" />
+      </template>
+      <t-loading v-if="!detailError && detailLoading && !detail" text="正在加载任务" />
+      <template v-else-if="!detailError && detail">
         <ResourceCard class="detail-card">
           <ResourceSection title="任务信息">
             <ResourceDescriptions>
@@ -347,8 +352,6 @@ function resultOf(item, step) {
               <t-descriptions-item label="失败明细">{{ detail.failed_count }}</t-descriptions-item>
               <t-descriptions-item label="创建时间">{{ formatTime(detail.created_at) }}</t-descriptions-item>
             </ResourceDescriptions>
-            <FeedbackAlert v-if="detail.status === 'awaiting_human'" theme="warning" message="等待人工处理，请在桌面端原窗口核对" />
-            <FeedbackAlert v-else-if="detail.status === 'queued'" theme="info" message="任务已排队，等待桌面端执行" />
           </ResourceSection>
         </ResourceCard>
         <ResourceCard class="detail-card">
@@ -392,7 +395,7 @@ function resultOf(item, step) {
     </ResourceDetailPage>
     <ResourceOverlay :visible="Boolean(humanScene)" title="处理人工验证" :busy="busy" form-actions
       @update:visible="humanScene = null">
-      <FeedbackAlert v-if="humanError" theme="error" :message="humanError" />
+      <template #alert><FeedbackAlert v-if="humanError" theme="error" :message="humanError" /></template>
       <p>请在原账号页面完成登录或安全验证，保留该页面，完成后继续原互动任务。</p>
       <p v-if="humanScene">任务 {{ humanScene.taskId }} · 明细 {{ humanScene.itemId }}</p>
       <template #footer>

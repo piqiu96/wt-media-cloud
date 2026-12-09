@@ -6,7 +6,7 @@ Object.assign(strategies.find(strategy=>strategy.id===3107),{
 });
 const miningInitial=JSON.parse(JSON.stringify({contents,strategies,tasks}));
 let miningSceneId='P01';
-function clearLayers(){document.querySelectorAll('dialog').forEach(d=>{d.close();d.remove()});window.WTControls?.dismiss()}
+function clearLayers(){document.querySelectorAll('dialog').forEach(d=>{d.close();d.remove()});window.PrototypeControls?.dismiss()}
 function resetMining(){closeDiscoveryPage();clearLayers();contents=JSON.parse(JSON.stringify(miningInitial.contents));strategies=JSON.parse(JSON.stringify(miningInitial.strategies));tasks=JSON.parse(JSON.stringify(miningInitial.tasks));Object.keys(demoFlags).forEach(k=>delete demoFlags[k]);Object.keys(viewStates).forEach(k=>delete viewStates[k]);selection.clear();sortState={key:'day',direction:'desc'};filters={};displayFields=new Set(['category','metrics','source','status','published']);role='senior';scene='normal';routeStrategy=null;pageSize=20;currentPage=1;importedCandidates.clear();contents[4].noCover=true;}
 function setReviewPage(target){page=target;history.replaceState(null,'',`?scene=${miningSceneId}#${target}`);render();$('.ex-sidebar-foot').innerHTML=role==='admin'?'跨团队管理<br><small>管理员工作空间</small>':'<span class="team-dot"></span>游戏运营一组<br><small>内容运营工作空间</small>';}
 function discoverySample() {

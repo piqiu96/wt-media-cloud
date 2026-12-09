@@ -783,7 +783,8 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div ref="overlayHost" class="plan-page" :class="{ 'resource-list-page': mode === 'list' }">
-    <FeedbackAlert v-if="formProblem || error" theme="error" :message="formProblem || error" />
+    <FeedbackAlert v-if="formProblem || error || (form && !loading && mode !== 'detail' && draftError)" theme="error"
+      :message="[formProblem || error, form && !loading && mode !== 'detail' && draftError].filter(Boolean).join('；')" />
     <t-button
       v-if="error && !form && !plan && mode !== 'list'"
       variant="outline"
@@ -814,11 +815,8 @@ onBeforeUnmount(() => {
       :title="mode === 'edit' ? '编辑发布计划' : '新建发布计划'"
       :busy="busy"
       @back="back"
-      ><FeedbackAlert
-        v-if="draftError"
-        theme="error"
-        :message="draftError"
-      /><PlanWorkbench
+    >
+      <PlanWorkbench
         :form="form"
         :categories="categories"
         :batch-facts="batchFacts"
@@ -1063,7 +1061,7 @@ onBeforeUnmount(() => {
                     >
                   </td>
                   <td>
-                    <div class="plan-inline">
+                    <ResourceRowActions class="plan-inline">
                       <t-button variant="text" @click="showBatch(r)"
                         >详情</t-button
                       ><t-button
@@ -1085,7 +1083,7 @@ onBeforeUnmount(() => {
                         @click="router.push(batchRoute(r))"
                         >去处理</t-button
                       >
-                    </div>
+                    </ResourceRowActions>
                   </td>
                 </tr>
               </tbody>

@@ -457,8 +457,8 @@ async function saveEditor() {
 
   <ResourceOverlay v-if="pairing && !reviewOnly" form-actions :visible="true" :title="pairing.row_key ? '调整候选配对' : '添加候选'"
     :width="640" @update:visible="!$event && (pairing = null)">
+    <template #alert><FeedbackAlert v-if="pairError" theme="error" :message="pairError" /></template>
     <div class="batch-stack">
-      <FeedbackAlert v-if="pairError" theme="error" :message="pairError" />
       <label>类目<t-select :value="pairing.category_id" aria-label="候选类目" :options="categories.filter(item => form.targets.some(target => target.category_id === item.value))"
         placeholder="选择目标类目" @change="selectPairCategory" /></label>
       <div class="batch-form-grid">
@@ -479,10 +479,10 @@ async function saveEditor() {
     :category="pairing.category_id" :team-id="String(actor.team_id || '')" :excluded-ids="picker === 'output' ? blockedOutputIds : []"
     @selected="choosePairResource" @update:visible="picker = ''" />
   <ResourceOverlay v-if="preview" visible :title="preview.label" :width="880" :footer="false" @update:visible="!$event && closePreview()">
+    <template #alert><FeedbackAlert v-if="!preview.loading && preview.error" theme="error" :message="preview.error" /></template>
     <p v-if="preview.loading" role="status">正在读取成片</p>
-    <FeedbackAlert v-else-if="preview.error" theme="error" :message="preview.error" />
-    <img v-else-if="preview.image && preview.url" :src="preview.url" class="batch-preview-image" alt="实际发布封面" @error="preview.error='封面暂时无法读取'"/>
-    <video v-else-if="preview.url" :src="preview.url" class="batch-preview-video" controls preload="metadata" @error="preview.error = '成片暂时无法读取'" />
+    <img v-else-if="!preview.error && preview.image && preview.url" :src="preview.url" class="batch-preview-image" alt="实际发布封面" @error="preview.error='封面暂时无法读取'"/>
+    <video v-else-if="!preview.error && preview.url" :src="preview.url" class="batch-preview-video" controls preload="metadata" @error="preview.error = '成片暂时无法读取'" />
   </ResourceOverlay>
 </template>
 

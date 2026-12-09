@@ -1,0 +1,387 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import { commonGalleryPath } from '../example/common/routes.js'
+import { assertOverlayClosed, auditPageUI } from './lib/uiAudit.mjs'
+
+const screenshots = '/tmp/wt-walkthrough'
+const screenshotsTaken = []
+const cacheDir = await mkdtemp(join(tmpdir(), 'wt-common-gallery-'))
+let server
+let browser
+
+async function audit(page, name) {
+  const path = await auditPageUI(page, { name: `common-${name}`, screenshotDir: screenshots })
+  screenshotsTaken.push([name, path])
+  console.log(`PASS ${path}`)
+}
+
+async function style(locator, property, expected) {
+  assert.equal(await locator.evaluate((element, name) => getComputedStyle(element)[name], property), expected)
+}
+
+async function expectWidth(locator, width) {
+  const element = await locator.elementHandle()
+  try {
+    await locator.page().waitForFunction(
+      ({ element, width }) => Math.round(element.getBoundingClientRect().width) === width,
+      { element, width },
+      { timeout: 3000 },
+    )
+  } finally {
+    await element.dispose()
+  }
+}
+
+async function writeIndex() {
+  const indexPath = join(screenshots, 'index.md')
+  let previous
+  try {
+    previous = await readFile(indexPath, 'utf-8')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    previous = '# 受控走查截图\n'
+  }
+  const heading = /^## 公共组件画廊$/m
+  const start = previous.search(heading)
+  const lines = [
+    '## 公共组件画廊',
+    '',
+    `本轮共 ${screenshotsTaken.length} 张，使用本地演示数据。`,
+    '',
+    ...screenshotsTaken.map(([name, path]) => `- [common-${name}](${path})`),
+    '',
+  ].join('\n')
+  if (start === -1) {
+    await writeFile(indexPath, `${previous.trimEnd()}\n\n${lines}`)
+    return
+  }
+  const nextSection = previous.slice(start + 1).search(/^## /m)
+  const remainder = nextSection === -1 ? '' : `\n${previous.slice(start + 1 + nextSection)}`
+  await writeFile(indexPath, `${previous.slice(0, start)}${lines}${remainder}`)
+}
+
+async function walkthrough(page, base) {
+  const scene = name => page.getByRole('navigation', { name: '画廊场景' }).getByRole('link', { name, exact: true })
+  const button = (name, root = page) => root.getByRole('button', { name, exact: true })
+  const overlay = name => page.getByRole('dialog', { name, exact: true })
+
+  await page.goto(`${base}/example/`)
+  await page.getByRole('link', { name: '公共组件画廊', exact: true }).click()
+  await page.waitForURL(`${base}${commonGalleryPath}/`)
+  await page.getByTestId('foundations-scene').waitFor()
+  const entity = page.getByTestId('foundations-detail')
+  await style(entity, 'fontWeight', '400')
+  await style(entity, 'paddingLeft', '0px')
+  await style(entity, 'paddingRight', '0px')
+  await style(entity, 'color', 'rgb(0, 82, 217)')
+  await style(button('管理列表'), 'backgroundColor', 'rgb(242, 244, 247)')
+  for (const [name, border] of [['表单示例', 'solid'], ['添加分类', 'dashed']]) {
+    const action = button(name)
+    await style(action, 'color', 'rgb(0, 82, 217)')
+    await style(action, 'borderTopColor', 'rgb(0, 82, 217)')
+    await style(action, 'borderTopStyle', border)
+    assert.notEqual(await action.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 82, 217)')
+  }
+  await audit(page, 'foundations')
+
+  await page.getByTestId('foundations-dialog').click()
+  const titleDialog = overlay('弹窗标题')
+  await titleDialog.waitFor()
+  await style(titleDialog.locator('.t-dialog__header'), 'fontWeight', '500')
+  await expectWidth(titleDialog, 560)
+  await audit(page, 'foundations-dialog')
+  await page.keyboard.press('Escape')
+  await titleDialog.waitFor({ state: 'hidden' })
+
+  await scene('管理列表').click()
+  await page.getByTestId('management-scene').waitFor()
+  const keyword = page.getByTestId('management-keyword').locator('input')
+  const table = page.getByTestId('management-table')
+  const selection = page.getByTestId('management-selection')
+  const pagination = page.getByTestId('management-pagination')
+  const dataState = page.getByTestId('management-data-state')
+  const tableViewport = table.locator('.t-table__content')
+  const row = id => page.getByTestId(`management-row-${id}`)
+  const detailLink = id => page.getByTestId(`management-detail-${id}`)
+  const previewLink = page.getByTestId('management-preview-101')
+  const preview = overlay('账号速览')
+  await detailLink(101).waitFor()
+  await style(previewLink, 'backgroundColor', 'rgb(242, 244, 247)')
+  await audit(page, 'management')
+  await previewLink.hover()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="management-preview-101"]')).backgroundColor === 'rgb(238, 244, 255)')
+  await previewLink.click()
+  await preview.waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('scene'), 'management')
+  await preview.getByText('星河游戏社', { exact: true }).waitFor()
+  await audit(page, 'entity-preview')
+  await button('关闭', preview).click()
+  await preview.waitFor({ state: 'hidden' })
+
+  await page.getByTestId('management-more-101').click()
+  await page.getByText('发布记录', { exact: true }).click()
+  const records = overlay('发布记录')
+  await button('关闭', records).click()
+  await records.waitFor({ state: 'hidden' })
+
+  const advanced = page.getByTestId('management-advanced-toggle').getByRole('button')
+  await advanced.click()
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'true')
+  await page.getByTestId('management-category').waitFor()
+  await pagination.locator('.t-pagination__select').click()
+  for (const size of [10, 20, 50]) await page.getByText(`${size} 条/页`, { exact: true }).last().waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await pagination.locator('.t-pagination__jump').count(), 0)
+  await pagination.getByText('2', { exact: true }).click()
+  await detailLink(111).waitFor()
+  await row(111).locator('.t-checkbox').click()
+  await selection.waitFor()
+  await audit(page, 'management-selection')
+
+  await detailLink(111).click()
+  await page.waitForURL(url => url.searchParams.get('scene') === 'detail' && url.searchParams.get('id') === '111')
+  const detail = page.locator('.resource-detail-page')
+  await detail.waitFor()
+  const footer = detail.locator('footer[aria-label="页面操作"]')
+  await button('返回', footer).waitFor()
+  const footerBox = await footer.boundingBox()
+  assert.ok(footerBox.y > 500 && footerBox.y + footerBox.height <= 1001)
+  await style(button('返回', footer), 'backgroundColor', 'rgb(242, 244, 247)')
+  await style(detail.locator('.t-descriptions__label').first(), 'whiteSpace', 'nowrap')
+  await audit(page, 'detail')
+  await page.locator('.common-gallery__content').evaluate(element => { element.scrollTop = element.scrollHeight })
+  await page.getByTestId('detail-record-info').waitFor()
+  await audit(page, 'detail-record-info')
+  const copyId = detail.getByRole('button', { name: /复制.*111/ })
+  await copyId.click()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '111')
+  await button('返回', footer).click()
+  await row(111).waitFor()
+  await selection.waitFor()
+  assert.equal(await row(111).getByRole('checkbox').isChecked(), true)
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'true')
+  await detailLink(119).scrollIntoViewIfNeeded()
+  const scrollBefore = await tableViewport.evaluate(element => element.scrollTop)
+  assert.ok(scrollBefore > 0)
+  await detailLink(119).click()
+  await detail.waitFor()
+  await page.goBack()
+  await row(111).waitFor()
+  assert.equal(await tableViewport.evaluate(element => element.scrollTop), scrollBefore)
+  assert.equal(await row(111).getByRole('checkbox').isChecked(), true)
+
+  await keyword.fill('没有匹配的批次')
+  await page.getByTestId('management-search').click()
+  const filteredEmpty = page.getByTestId('management-empty-filtered-empty')
+  await filteredEmpty.waitFor()
+  await audit(page, 'management-filtered-empty')
+  await button('重置筛选', filteredEmpty).click()
+  await table.waitFor()
+  assert.equal(await keyword.inputValue(), '')
+  for (const [state, label, actions] of [
+    ['empty', '无数据', 0],
+    ['error', '加载失败', 1],
+    ['forbidden', '无权限', 0],
+  ]) {
+    await dataState.click()
+    await page.locator('.t-select-option').getByText(label, { exact: true }).click()
+    const empty = page.getByTestId(`management-empty-${state}`)
+    await empty.waitFor()
+    assert.equal(await empty.getByRole('button').count(), actions)
+    assert.equal(await page.getByTestId('management-create').count(), state === 'forbidden' ? 0 : 1)
+    await audit(page, `management-${state}`)
+    if (state === 'error') {
+      await button('重试', empty).click()
+      await table.waitFor()
+    }
+  }
+  await dataState.click()
+  await page.locator('.t-select-option').getByText('有数据', { exact: true }).click()
+  await table.waitFor()
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await table.getByRole('columnheader', { name: '最近更新', exact: true }).waitFor({ state: 'hidden' })
+  assert.equal(await tableViewport.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true)
+  await audit(page, 'management-1024')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await detailLink(104).click()
+  await page.getByTestId('detail-task-failure').getByText('发布账号授权已过期').waitFor()
+  await audit(page, 'detail-failed')
+
+  await scene('表单与选择器').click()
+  await button('新增发布计划').waitFor()
+  await audit(page, 'forms')
+  await button('新增发布计划').click()
+  const plan = overlay('新增发布计划')
+  await plan.waitFor()
+  await expectWidth(plan, 560)
+  await button('保存', plan).click()
+  const planName = plan.getByRole('textbox', { name: '计划名称', exact: true })
+  const fieldError = plan.getByText('请输入计划名称', { exact: true })
+  await fieldError.waitFor()
+  assert.equal(await planName.getAttribute('aria-describedby'), await fieldError.getAttribute('id'))
+  await audit(page, 'forms-short-validation')
+  await assertOverlayClosed(page, { name: 'common-forms-short', overlay: plan, close: () => button('取消', plan).click() })
+  await button('新增发布计划').click()
+  await planName.fill('走查发布计划')
+  await button('保存', plan).click()
+  await page.getByText('最近保存的计划：走查发布计划').waitFor()
+  const planSaved = page.getByText('发布计划已保存', { exact: true })
+  await planSaved.waitFor()
+  await planSaved.waitFor({ state: 'hidden' })
+
+  await button('配置发布规则').click()
+  const rules = overlay('配置发布规则')
+  await rules.waitFor()
+  await style(rules.locator('.t-drawer__header'), 'fontWeight', '500')
+  await expectWidth(rules, 800)
+  await audit(page, 'forms-nested-drawer')
+  await rules.getByRole('button', { name: /收起/ }).first().click()
+  await rules.getByText('1 个时段 · 间隔 30 秒', { exact: true }).waitFor()
+  await audit(page, 'forms-nested-collapsed')
+  await button('取消', rules).click()
+  await rules.waitFor({ state: 'hidden' })
+
+  await button('选择素材').click()
+  const picker = overlay('选择素材')
+  await picker.waitFor()
+  await expectWidth(picker, 960)
+  await picker.getByRole('row').filter({ hasText: '活动封面' }).locator('.t-checkbox').click()
+  await picker.getByText('已选 1 项').waitFor()
+  await audit(page, 'forms-picker')
+  await picker.getByRole('textbox', { name: '素材名称', exact: true }).fill('没有这个素材')
+  await button('查询', picker).click()
+  await button('重置筛选', picker).waitFor()
+  await expectWidth(picker, 560)
+  assert.equal(await picker.getByTestId('forms-picker-hidden-selection').innerText(), '活动封面')
+  await audit(page, 'forms-picker-empty')
+  await button('重置筛选', picker).click()
+  await picker.getByRole('row').filter({ hasText: '活动封面' }).waitFor()
+  await button('清空', picker).click()
+  await picker.getByText('已选 0 项').waitFor()
+  await picker.getByRole('row').filter({ hasText: '活动预告' }).locator('.t-checkbox').click()
+  await button('确定', picker).click()
+  await page.getByText('已选素材：活动预告').waitFor()
+
+  await button('配置发布向导').click()
+  await page.getByRole('textbox', { name: '配置名称', exact: true }).fill('走查向导')
+  await button('保存草稿').click()
+  const draftSaved = page.getByText('草稿已保存', { exact: true })
+  await draftSaved.waitFor()
+  await draftSaved.waitFor({ state: 'hidden' })
+  await button('下一步').click()
+  await button('上一步').waitFor()
+  await audit(page, 'forms-wizard')
+  await button('下一步').click()
+  await detail.getByText('走查向导', { exact: true }).waitFor()
+  await button('保存', detail).click()
+  await button('配置发布向导').waitFor()
+  const configurationSaved = page.getByText('发布配置已保存', { exact: true })
+  await configurationSaved.waitFor()
+  await configurationSaved.waitFor({ state: 'hidden' })
+
+  await scene('反馈与进度').click()
+  const alert = page.locator('.feedback-alert')
+  await alert.getByText('素材同步失败').waitFor()
+  assert.equal(await alert.count(), 1)
+  await audit(page, 'feedback')
+  await button('重试', alert).click()
+  await alert.waitFor({ state: 'hidden' })
+  await button('保存配置').click()
+  const preferencesSaved = page.getByText('配置已保存', { exact: true })
+  await preferencesSaved.waitFor()
+  await audit(page, 'feedback-toast')
+  const toastBox = await page.locator('.t-message').filter({ hasText: '配置已保存' }).boundingBox()
+  const backLinkBox = await page.getByRole('link', { name: '返回原型工作台' }).boundingBox()
+  assert.ok(backLinkBox.x + backLinkBox.width < toastBox.x)
+  await preferencesSaved.waitFor({ state: 'hidden' })
+  await button('预览活动封面').click()
+  await page.getByRole('img', { name: '活动封面', exact: true }).waitFor()
+  await audit(page, 'feedback-media')
+  await page.getByRole('heading', { name: '操作反馈', exact: true }).click()
+  await page.getByRole('img', { name: '活动封面', exact: true }).waitFor({ state: 'hidden' })
+  await page.getByTestId('feedback-disabled-download').hover()
+  await page.getByText('素材正在归档，归档完成后可下载', { exact: true }).waitFor()
+  assert.ok(await button('下载原图').isDisabled())
+  await audit(page, 'feedback-disabled')
+
+  await button('批量检测').click()
+  const batch = overlay('批量检测进度')
+  await batch.waitFor()
+  const statusByRow = () => batch.locator('tbody .resource-status-badge').allTextContents()
+  const coverRow = batch.getByRole('row').filter({ hasText: '片尾画面' })
+  await coverRow.getByText('处理中', { exact: true }).waitFor()
+  assert.deepEqual(await statusByRow(), ['成功', '失败', '跳过', '待确认', '处理中', '未处理'])
+  await page.keyboard.press('Escape')
+  assert.equal(await batch.isVisible(), true)
+  assert.equal(await button('关闭', batch).count(), 0)
+  await audit(page, 'feedback-batch-running')
+  await batch.getByText('处理已中断', { exact: true }).waitFor()
+  assert.deepEqual(await statusByRow(), ['成功', '失败', '跳过', '待确认', '成功', '未处理'])
+  await audit(page, 'feedback-batch-result')
+  await button('重试失败项（1）', batch).click()
+  await batch.getByRole('row').filter({ hasText: '活动预告' }).getByText('成功', { exact: true }).waitFor()
+  await button('核实待确认项（1）', batch).click()
+  assert.deepEqual(await statusByRow(), ['成功', '成功', '跳过', '成功', '成功', '未处理'])
+  await button('关闭', batch).click()
+  await batch.waitFor({ state: 'hidden' })
+
+  await button('删除素材').click()
+  const danger = overlay('删除素材')
+  await danger.waitFor()
+  await expectWidth(danger, 440)
+  const finalDelete = button('删除', danger)
+  assert.match(await finalDelete.getAttribute('class'), /t-button--theme-danger/)
+  assert.match(await finalDelete.getAttribute('class'), /t-button--variant-base/)
+  await audit(page, 'feedback-danger')
+  await button('取消', danger).click()
+  await button('预览活动封面').waitFor()
+  await button('删除素材').click()
+  await finalDelete.click()
+  await page.getByText('暂无封面素材', { exact: true }).waitFor()
+  await page.getByText('素材已删除', { exact: true }).waitFor({ state: 'hidden' })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await scene('表单与选择器').click()
+  await button('新增发布计划').click()
+  await plan.waitFor()
+  await expectWidth(plan, 358)
+  await audit(page, 'forms-short-390')
+  await page.keyboard.press('Escape')
+  await plan.waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+}
+
+try {
+  const configFile = fileURLToPath(new URL('../vite.config.example.js', import.meta.url))
+  server = await createServer({ configFile, cacheDir, server: { port: 0, strictPort: false, open: false } })
+  await server.listen()
+  const base = new URL(server.resolvedUrls.local[0]).origin
+  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  const unexpected = []
+  page.on('pageerror', error => unexpected.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') unexpected.push(message.text())
+  })
+  page.on('request', request => {
+    if (/^\/api(?:\/|$)/.test(new URL(request.url()).pathname)) unexpected.push(request.url())
+  })
+  await walkthrough(page, base)
+  assert.deepEqual(unexpected, [])
+  await writeIndex()
+  console.log(`${screenshotsTaken.length} UI audit states passed`)
+} finally {
+  await browser?.close()
+  await server?.close()
+  await rm(cacheDir, { recursive: true, force: true })
+}

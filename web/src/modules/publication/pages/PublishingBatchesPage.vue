@@ -385,6 +385,11 @@ async function syncExecutionDetail(latest, background = false, reloadTasks = tru
   }
 }
 
+function retryListAlerts() {
+  if (platforms.error.value) void platforms.reload();
+  if (pageError.value || resourceError.value) void refresh();
+}
+
 async function refresh() {
   const run = ++epoch;
   // Consume this navigation's intent before any asynchronous detail read.
@@ -684,8 +689,13 @@ onBeforeUnmount(() => {
     <ResourcePageHeader title="发布批次">
       <template #actions><t-button v-if="canPrepare" theme="primary" @click="open('create')">新增批次</t-button></template>
     </ResourcePageHeader>
+    <div v-if="platforms.error.value || pageError || resourceError" class="publication-batches-list-alert">
+      <FeedbackAlert :theme="platforms.error.value || pageError ? 'error' : 'warning'"
+        :message="[platforms.error.value, pageError, resourceError].filter(Boolean).join('；')">
+        <t-button theme="primary" variant="text" :disabled="loading || platforms.loading.value" @click="retryListAlerts">重试</t-button>
+      </FeedbackAlert>
+    </div>
     <ResourceCard class="resource-list-card resource-list-panel">
-      <FeedbackAlert v-if="platforms.error.value" theme="error" :message="platforms.error.value" />
       <ResourceFilterBar>
         <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">搜索批次</span>
           <t-input v-model="listFilters.search" aria-label="搜索批次" placeholder="输入批次名称或批次 ID" :maxlength="100" clearable @enter="updateFilters()" />
@@ -703,8 +713,6 @@ onBeforeUnmount(() => {
           <t-button theme="default" variant="outline" :disabled="loading" @click="listFilters = {}; updateFilters()">重置</t-button>
         </div>
       </ResourceFilterBar>
-      <FeedbackAlert v-if="pageError" theme="error" :message="pageError" />
-      <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
       <div class="table-scroll-wrap resource-data-table">
         <t-table class="wt-resource-table" :columns="listColumns" :data="list.items || []" row-key="id" :loading="loading"
            :scroll="{ x: '1425px' }" :empty="pageError ? '读取失败' : '暂无匹配的发布批次'">
@@ -737,15 +745,18 @@ onBeforeUnmount(() => {
   </div>
 
   <ResourceDetailPage v-else-if="view === 'detail' && detail" :title="detail.name" :back-label="replicationBackLabel" :busy="executionBusy" @back="back">
-    <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
+    <template #alert>
+      <FeedbackAlert v-if="recordsError || resourceError" :theme="recordsError ? 'error' : 'warning'"
+        :message="[recordsError, resourceError].filter(Boolean).join('；')">
+        <t-button v-if="recordsError" variant="text" @click="loadRecords(detail.id, recordPage)">重新读取记录</t-button>
+      </FeedbackAlert>
+    </template>
     <BatchReadonlyBody :batch="detail" :category-name="categoryName" :task-link="taskLink" :resource-catalog="catalog" :coverURL="(row,key)=>savedCoverURL(row,platformCoverProfiles(detail.platform).find(p=>p.file.replace('_file_id','_resource_path')===key))" @tasks="showTaskStatus">
       <template #tasks><div ref="taskPanel">          <BatchFormalTasks ref="taskTable" :batch="detail" :account-options="taskAccountOptions" :account-name="accountName" :output-name="outputName"
             :task-link="taskLink" :scope="taskScope" active @scope="taskScope = $event"
             @refresh-summary="syncExecutionDetail(null, false, false)" />
 </div></template>
       <template #records>          <div class="batch-tab">
-            <FeedbackAlert v-if="recordsError" theme="error" :message="recordsError" />
-            <t-button v-if="recordsError" variant="text" @click="loadRecords(detail.id, recordPage)">重新读取</t-button>
             <div class="table-scroll-wrap resource-data-table">
               <t-table class="wt-resource-table" :columns="recordColumns" :data="records.items || []" row-key="id"
                 :loading="recordsLoading" :scroll="{ x: '600px' }" :empty="recordsError ? '读取失败' : '暂无操作记录'">
@@ -773,10 +784,12 @@ onBeforeUnmount(() => {
 
   <ResourceEditorPage v-else-if="form && !loading" class="resource-form-actions-scope" :title="currentStage" :back-label="replicationBackLabel || (view === 'edit' ? '返回批次详情' : '返回列表')"
     :busy="saving || preparing" @back="back">
+    <template #alert>
+      <FeedbackAlert v-if="resourceError || draftError || formError || (step === 2 && review?.error)"
+        :theme="draftError || (formError && !pending) ? 'error' : 'warning'"
+        :message="[resourceError, draftError, formError, step === 2 && review?.error].filter(Boolean).join('；')" />
+    </template>
     <div ref="stageHost" tabindex="-1" class="batch-stack batch-editor">
-      <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
-      <FeedbackAlert v-if="draftError" theme="error" :message="draftError" />
-      <FeedbackAlert v-if="formError" :theme="pending ? 'warning' : 'error'" :message="formError" />
       <p v-if="issueRowKey && form.config.candidates.some(row => row.row_key === issueRowKey)" class="batch-muted">
         {{ rowLabel(form.config.candidates.find(row => row.row_key === issueRowKey)) }}
       </p>
@@ -803,7 +816,6 @@ onBeforeUnmount(() => {
               <ResourceStatusBadge v-else-if="readiness" :tone="readiness.ready ? 'success' : 'warning'"
                 :label="readiness.ready ? '配置就绪' : '配置待完善'" />
             </div>
-            <FeedbackAlert v-if="review?.error" theme="warning" :message="review.error" />
             <p v-if="readiness?.issues?.some(issue=>issue.row_key)" class="batch-review-notice" role="status">当前有 {{new Set(readiness.issues.filter(issue=>issue.row_key).map(issue=>issue.row_key)).size}} 条候选待处理，请在下方发布内容中查看并编辑。</p>
             <ul v-if="readiness?.issues?.some(issue=>!issue.row_key)" class="batch-issues"><li v-for="(issue,index) in presentBatchIssues(readiness.issues.filter(issue=>!issue.row_key))" :key="index">{{issue.message}}</li></ul>
           </ResourceSection>
@@ -843,7 +855,14 @@ onBeforeUnmount(() => {
 
   <ResourceDetailPage v-else :title="view === 'detail' ? '发布批次详情' : '发布批次配置'" :back-label="replicationBackLabel" :busy="loading" @back="back">
     <p v-if="loading" role="status">正在读取批次</p>
-    <FeedbackAlert v-if="pageError || draftError" theme="error" :message="pageError || draftError" />
-    <t-button v-if="pageError || draftError" theme="default" variant="outline" @click="refresh">重新读取</t-button>
+    <template #alert>
+      <FeedbackAlert v-if="pageError || draftError" theme="error" :message="pageError || draftError">
+        <t-button variant="text" @click="refresh">重新读取</t-button>
+      </FeedbackAlert>
+    </template>
   </ResourceDetailPage>
 </template>
+
+<style scoped>
+.publication-batches-list-alert { margin-bottom: var(--wt-space-block); }
+</style>

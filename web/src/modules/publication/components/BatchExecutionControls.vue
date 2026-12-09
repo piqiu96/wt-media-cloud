@@ -272,9 +272,9 @@ function refreshStart() {
 
   <ResourceOverlay :visible="visible" :title="batchActionLabel(action,source || batch) || '批次操作'"
     form-actions :width="640" :busy="waiting" @update:visible="visible = $event">
+    <template #alert><FeedbackAlert v-if="source && error" :message="error" theme="warning" /></template>
     <div v-if="source" class="batch-stack">
       <strong>{{ source.name }}</strong>
-      <FeedbackAlert v-if="error" :message="error" theme="warning" />
       <p v-if="pending" class="batch-muted">上次操作结果待确认。</p>
       <template v-else-if="action === 'start'">
         <template v-if="originalPreview">

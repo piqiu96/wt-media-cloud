@@ -127,14 +127,20 @@ function close() {
     dialog-class-name="resource-overlay-dialog" :close-btn="!busy" :close-on-esc-keydown="false" :show-overlay="isTop" :z-index="zIndex"
     :close-on-overlay-click="false" :footer="showFooter" destroy-on-close @close="close">
     <template #closeBtn><button type="button" class="resource-overlay__close" :aria-label="`关闭${title}`"><CloseIcon aria-hidden="true" /></button></template>
-    <div ref="body" class="resource-overlay__body"><slot /></div>
+    <div ref="body" class="resource-overlay__body">
+      <slot name="alert" />
+      <slot />
+    </div>
     <template v-if="showFooter" #footer><div class="resource-overlay__footer"><slot name="footer" /></div></template>
   </t-dialog>
   <t-drawer v-else :visible="visible" :header="title" :size="size" :attach="attach" :show-in-attached-element="showInAttachedElement" class="resource-overlay-drawer" :class="{ 'resource-overlay-drawer--full-width': fullWidth, 'resource-form-actions-scope': formActions }"
     :close-btn="!busy" :close-on-esc-keydown="false" :show-overlay="isTop" :z-index="zIndex" :close-on-overlay-click="false"
     :footer="showFooter" destroy-on-close @close="close">
     <template #closeBtn><button type="button" class="resource-overlay__close" :aria-label="`关闭${title}`"><CloseIcon aria-hidden="true" /></button></template>
-    <div ref="body" class="resource-overlay__body"><slot /></div>
+    <div ref="body" class="resource-overlay__body">
+      <slot name="alert" />
+      <slot />
+    </div>
     <template v-if="showFooter" #footer><div class="resource-overlay__footer"><slot name="footer" /></div></template>
   </t-drawer>
 </template>
@@ -149,12 +155,12 @@ function close() {
 .resource-overlay__body :deep(.t-descriptions__content) { overflow-wrap: anywhere; }
 :global(.resource-overlay-context .t-dialog__position) { padding: 16px; height: 100%; }
 :global(.resource-overlay-dialog) { padding: 0; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border-radius: 8px; box-shadow: var(--wt-shadow-popup); }
-:global(.resource-overlay-dialog .t-dialog__header) { flex-shrink: 0; margin: 0; height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; border-bottom: 1px solid var(--wt-border); font-size: 18px; font-weight: 600; }
+:global(.resource-overlay-dialog .t-dialog__header) { flex-shrink: 0; margin: 0; height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; border-bottom: 1px solid var(--wt-border); font-size: var(--wt-font-size-dialog, 18px); font-weight: 500; }
 :global(.resource-overlay-dialog .t-dialog__body) { padding: 24px; overflow: auto; min-height: 0; }
 :global(.resource-overlay-dialog .t-dialog__footer) { flex-shrink: 0; margin: 0; padding: 16px 24px; box-sizing: border-box; width: 100%; border-top: 1px solid var(--wt-border); }
 :global(.resource-overlay-dialog .t-dialog__close) { top: 19px; right: 20px; }
 :global(.resource-overlay-drawer--full-width .t-drawer__body) { background: var(--wt-bg-page); }
-:global(.resource-overlay-drawer .t-drawer__header) { height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; font-size: 18px; font-weight: 600; border-bottom: 1px solid var(--wt-border); }
+:global(.resource-overlay-drawer .t-drawer__header) { height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; font-size: var(--wt-font-size-dialog, 18px); font-weight: 500; border-bottom: 1px solid var(--wt-border); }
 :global(.resource-overlay-drawer .t-drawer__body) { padding: 24px; overscroll-behavior: contain; }
 :global(.resource-overlay-drawer .t-drawer__footer) { padding: 16px 24px; box-sizing: border-box; }
 @media (max-width: 600px) {

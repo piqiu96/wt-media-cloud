@@ -226,12 +226,13 @@ onBeforeUnmount(() => { disposed = true })
     :visible="visible" :title="picking ? '选用评论模板' : '评论模板'" kind="drawer" :busy="busy"
     @update:visible="emit('update:visible', $event)"
   >
-    <FeedbackAlert v-if="categoryError" theme="error" :message="`类目加载失败（${categoryError}）`">
-      <t-button variant="text" @click="loadCategories">重试</t-button>
-    </FeedbackAlert>
-    <FeedbackAlert v-if="teamError" theme="error" :message="`运营团队加载失败（${teamError}）`">
-      <t-button variant="text" @click="loadTeams">重试</t-button>
-    </FeedbackAlert>
+    <template #alert>
+      <FeedbackAlert v-if="categoryError || teamError" theme="error"
+        :message="[categoryError && `类目加载失败（${categoryError}）`, teamError && `运营团队加载失败（${teamError}）`].filter(Boolean).join('；')">
+        <t-button v-if="categoryError" variant="text" @click="loadCategories">重试类目</t-button>
+        <t-button v-if="teamError" variant="text" @click="loadTeams">重试运营团队</t-button>
+      </FeedbackAlert>
+    </template>
     <ResourceFilterBar class="template-filters">
       <label class="wt-filter-field">
         <span class="wt-filter-field__label">归属</span>
@@ -290,7 +291,7 @@ onBeforeUnmount(() => { disposed = true })
     </t-table>
   </ResourceOverlay>
   <ResourceOverlay v-if="draft" :visible="true" :busy="busy" :title="editing ? '编辑评论模板' : '新增评论模板'" form-actions @close="draft = null">
-    <FeedbackAlert v-if="mutationError" theme="error" :message="mutationError" />
+    <template #alert><FeedbackAlert v-if="mutationError" theme="error" :message="mutationError" /></template>
     <ResourceForm>
       <t-form-item v-if="admin && !editing" label="运营团队" required-mark>
         <t-select v-model="teamId" :options="teamOptions" v-field="{ label: '运营团队', errorId: fields.team ? 'template-team-error' : '' }" :loading="teamsLoading" :disabled="busy" filterable @change="fields.team = ''" />
@@ -321,7 +322,7 @@ onBeforeUnmount(() => { disposed = true })
     </template>
   </ResourceOverlay>
   <ResourceOverlay v-if="confirmation" :visible="true" :busy="busy" :title="`${confirmation.label}模板`" form-actions @close="confirmation = null">
-    <FeedbackAlert v-if="mutationError" theme="error" :message="mutationError" />
+    <template #alert><FeedbackAlert v-if="mutationError" theme="error" :message="mutationError" /></template>
     <p v-if="confirmation.action === 'delete'">将永久删除模板「{{ confirmation.row.title }}」。已有评论与回复会保留，删除的模板无法恢复。</p>
     <p v-else>将{{ confirmation.label }}模板「{{ confirmation.row.title }}」。{{ confirmation.row.enabled ? '停用后将从可选模板中移除。' : '启用后将重新出现在可选模板中。' }}</p>
     <template #footer>

@@ -10,6 +10,7 @@ import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue';
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue';
 import ResourceDetailPage from '../../../shared/ui/resource/ResourceDetailPage.vue';
 import ResourceEmptyState from '../../../shared/ui/resource/ResourceEmptyState.vue';
+import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue';
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue';
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue';
@@ -69,9 +70,11 @@ function closePreview() {
 
 <template>
   <ResourceDetailPage :title="task.name" back-label="返回复刻任务列表" :busy="busy" @back="emit('back')">
-    <FeedbackAlert v-if="pending" theme="warning" message="操作结果待确认">
-      <template #operation><t-button size="small" variant="text" :disabled="busy" @click="emit('replay')">核实结果</t-button></template>
-    </FeedbackAlert>
+    <template #alert>
+      <FeedbackAlert v-if="pending" theme="warning" message="操作结果待确认">
+        <template #operation><t-button size="small" variant="text" :disabled="busy" @click="emit('replay')">核实结果</t-button></template>
+      </FeedbackAlert>
+    </template>
     <ResourceCard class="detail-card">
       <ResourceSection title="任务信息">
         <ResourceDescriptions>
@@ -119,7 +122,7 @@ function closePreview() {
           <template #content="{ row }">
             <div class="replication-item-stack">
               <span>{{ row.title || '—' }}</span>
-              <t-button v-if="replicationHttpURL(row.video_url) || row.links.output" variant="text" size="small" @click="openPreview(row)">预览成片</t-button>
+              <ResourceNameLink v-if="replicationHttpURL(row.video_url) || row.links.output" behavior="preview" @click="openPreview(row)">预览成片</ResourceNameLink>
             </div>
           </template>
           <template #status="{ row }">

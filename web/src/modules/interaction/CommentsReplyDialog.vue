@@ -77,8 +77,9 @@ function save() {
 
 <template>
   <ResourceOverlay :visible="true" :title="targets.length === 1 ? '回复评论' : '批量回复'" :busy="locked" form-actions @close="emit('close')">
-    <FeedbackAlert v-if="error" theme="error" :message="error" />
-    <FeedbackAlert v-if="draftError" theme="error" :message="draftError" />
+    <template #alert>
+      <FeedbackAlert v-if="error || draftError" theme="error" :message="[error, draftError].filter(Boolean).join('；')" />
+    </template>
     <p v-if="targets.length === 1" class="comment-reply-context">{{ first.content ? `${first.author_name}：${first.content}` : `评论 ${first.id}` }}</p>
     <p v-else class="comment-reply-context">已选 {{ targets.length }} 条评论，将发送相同回复</p>
     <ResourceForm>

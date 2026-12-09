@@ -376,6 +376,13 @@ function initializeCreate() {
 const validationField = ref("");
 const draftPersistent = ref(false), draftReady = ref(false);
 const draftResourceIssue = ref({}), draftConflict = ref(false);
+const formAlert = computed(() => [
+  (!validationField.value || form.value?.platform === 'bilibili') && formError.value,
+  draftResourceIssue.value.account,
+  draftResourceIssue.value.output,
+  draftResourceIssue.value.cover,
+  draftResourceIssue.value.portrait_cover,
+].filter(Boolean).join('；'));
 let draftClient = null;
 function draftPayload() {
   return capturePublicationDraft(form.value, schedule.value, cover.value, pendingRequest.value, coverConfig.value,portraitCover.value,portraitCoverConfig.value);
@@ -1397,7 +1404,7 @@ onMounted(async () => {
               </div></template
             >
             <template #platform="{row}">{{ platformLabel(row.platform) }}<small class="publication-sub">{{categoryName(row.category_id)}}</small></template><template #account="{ row }"
-              ><t-button v-if="row.media_account_id" theme="primary" variant="text" size="small" @click.stop="viewAccount(row.media_account_id)">{{ row.resources.account_name || "查看账号" }}</t-button><span v-else>—</span><small class="publication-sub">{{
+              ><ResourceNameLink v-if="row.media_account_id" behavior="preview" @click.stop="viewAccount(row.media_account_id)">{{ row.resources.account_name || "查看账号" }}</ResourceNameLink><span v-else>—</span><small class="publication-sub">{{
                 row.resources.account_owner || "—"
               }}</small></template
             >
@@ -1438,14 +1445,13 @@ onMounted(async () => {
       :back-label="editingFromDetail ? '返回发布任务详情' : source ? '返回成片管理' : '返回发布任务列表'"
       @back="back"
     >
-      <FeedbackAlert v-if="formError && (!validationField || form?.platform === 'bilibili')" theme="error" :message="formError" />
+      <template #alert><FeedbackAlert v-if="formAlert" theme="error" :message="formAlert" /></template>
       <t-button v-if="draftConflict" theme="default" variant="outline" :disabled="busy" @click="reloadDraft">读取最新草稿</t-button>
       <div class="quick-publish">
         <section class="resource-editor-section quick-block">
           <h3>
             <span>01</span>{{ editing ? "发布资源（已锁定）" : "选择发布平台与账号" }}
           </h3>
-          <FeedbackAlert v-if="draftResourceIssue.account || draftResourceIssue.output" theme="error" :message="[draftResourceIssue.account, draftResourceIssue.output].filter(Boolean).join('；')" />
           <FormError id="publication-resource-error" v-if="validationField === 'resource'" :message="formError" />
           <div class="quick-resource-grid">
             <label
@@ -1517,14 +1523,12 @@ onMounted(async () => {
             <label class="quick-field-heading"><ResourceRequiredLabel>发布封面</ResourceRequiredLabel><ResourceFieldHelp label="发布封面" :content="form.platform === 'bilibili' ? 'B站需要4:3首页推荐封面和16:9个人空间封面；PNG或JPEG，每张不超过5MB。' : '百度需要16:9横版和3:4竖版封面，每张不超过5MB。'" /></label>
             <h4>{{primaryProfile.label}}</h4>
             <FormError id="publication-cover-error" v-if="validationField === 'cover'" :message="formError" />
-            <FeedbackAlert v-if="draftResourceIssue.cover" theme="error" :message="draftResourceIssue.cover" />
             <div class="quick-cover-workspace">
               <div class="publication-cover-preview"><button v-if="cover?.resource_path" type="button" class="publication-image-button" aria-label="预览发布封面" @click="previewImage(cover.resource_path, cover.name)"><img :src="files.resourceURL(cover)" alt="当前发布封面" /><span>预览封面</span></button><div v-else class="publication-cover-empty">请选择图片或生成封面</div></div>
               <PublishingCoverEditor :draft-key="coverDraftKey" :slot="primarySlot" :config="coverConfig" :aspect="primaryProfile.aspect" :output="output" :category="form.category_id" :disabled="frozen" @update:config="updateCoverConfig" @rendered="useRenderedCover" @choose-image="chooseCoverImage('horizontal')" @use-output="useOutputCover" />
             </div>
             <h4>{{secondaryProfile.label}}</h4>
             <FormError id="publication-portrait-error" v-if="validationField === 'portrait'" :message="formError" />
-            <FeedbackAlert v-if="draftResourceIssue.portrait_cover" theme="error" :message="draftResourceIssue.portrait_cover" />
             <div class="quick-cover-workspace">
               <div class="publication-cover-preview"><button v-if="portraitCover?.resource_path" type="button" class="publication-image-button" :aria-label="'预览'+secondaryProfile.label" @click="previewImage(portraitCover.resource_path, portraitCover.name)"><img :src="files.resourceURL(portraitCover)" :alt="secondaryProfile.label" /><span>预览封面</span></button><div v-else class="publication-cover-empty">请选择图片或生成{{secondaryProfile.label}}</div></div>
               <PublishingCoverEditor :draft-key="coverDraftKey" :slot="secondarySlot" :config="portraitCoverConfig" :aspect="secondaryProfile.aspect" crop-existing :output="output" :category="form.category_id" :disabled="frozen" @update:config="updatePortraitConfig" @rendered="usePortraitArtwork" @choose-image="chooseCoverImage('portrait')" @use-output="choosePortraitOutput" />
@@ -1577,7 +1581,11 @@ onMounted(async () => {
       "
       @back="back"
     >
-      <FeedbackAlert v-if="error" theme="error" :message="error" />
+      <template #alert>
+        <FeedbackAlert v-if="error || executionHistoryError || detail.execution_block?.message"
+          :theme="error ? 'error' : executionHistoryError ? 'warning' : 'info'"
+          :message="[error, detail.execution_block?.message, executionHistoryError && ('执行记录更新失败：' + executionHistoryError)].filter(Boolean).join('；')" />
+      </template>
       <ResourceCard class="detail-card"><ResourceSection title="任务信息">
         <ResourceDescriptions>
           <t-descriptions-item label="任务 ID">{{ detail.id }}</t-descriptions-item>
@@ -1588,12 +1596,12 @@ onMounted(async () => {
           <t-descriptions-item label="发布平台">{{ platformLabel(detail.platform) }}</t-descriptions-item>
           <t-descriptions-item v-if="detail.execution_group_no" label="执行组">第 {{ detail.execution_group_no }} 组</t-descriptions-item>
           <t-descriptions-item label="内容类目">{{ categoryName(detail.category_id) }}</t-descriptions-item>
-          <t-descriptions-item label="发布账号"><t-button v-if="detail.media_account_id" theme="primary" variant="text" size="small" @click="viewAccount(detail.media_account_id)">{{ detail.resources.account_name || "查看账号" }}</t-button><span v-else>—</span></t-descriptions-item>
+          <t-descriptions-item label="发布账号"><ResourceNameLink v-if="detail.media_account_id" behavior="preview" @click="viewAccount(detail.media_account_id)">{{ detail.resources.account_name || "查看账号" }}</ResourceNameLink><span v-else>—</span></t-descriptions-item>
           <t-descriptions-item label="账号所属用户">{{ detail.resources.account_owner || detail.operator_id }}</t-descriptions-item>
           <t-descriptions-item label="真实 UID">{{ detail.platform_account_uid }}</t-descriptions-item>
           <t-descriptions-item v-if="detail.last_checked_at" label="最近核验">{{formatDateTime(detail.last_checked_at)}}</t-descriptions-item>
           <t-descriptions-item v-if="detail.platform_submission_id" label="投稿回执 ID">{{detail.platform_submission_id}}</t-descriptions-item>
-          <t-descriptions-item v-if="detail.work_id" label="关联作品"><t-button variant="text" @click="viewWork(detail.work_id)">作品 {{detail.work_id}}</t-button></t-descriptions-item>
+          <t-descriptions-item v-if="detail.work_id" label="关联作品"><ResourceNameLink @click="viewWork(detail.work_id)">作品 {{detail.work_id}}</ResourceNameLink></t-descriptions-item>
           <t-descriptions-item v-if="detail.published_at" label="平台实际发布时间">{{formatDateTime(detail.published_at)}}</t-descriptions-item>
           <t-descriptions-item label="成片" full>
             <ResourceNameLink v-if="detail.composite_output_id" @click="outputDetailVisible = true">
@@ -1635,8 +1643,6 @@ onMounted(async () => {
           <div><dt>当前阶段</dt><dd>{{ publicationProgress.label }}</dd></div>
           <div v-if="publicationProgress.at"><dt>{{ publicationProgress.timeLabel }}</dt><dd>{{ formatDateTime(publicationProgress.at) }}</dd></div>
         </dl>
-        <FeedbackAlert v-if="detail.execution_block?.message" theme="info" :message="detail.execution_block.message" />
-        <FeedbackAlert v-if="executionHistoryError" theme="warning" :message="'执行记录更新失败：' + executionHistoryError" />
         <PublishingExecutionHistory v-if="!executionHistoryError || attempts.length" :task="detail" :attempts="attempts" />
       </ResourceSection></ResourceCard>
       <PublishingTaskLog v-if="nativePublicationDesktop() && ownsTask(detail)" :task-id="String(detail.id)" :user-id="String(currentUser.id)" />
@@ -1652,13 +1658,14 @@ onMounted(async () => {
       </template>
     </ResourceDetailPage>
     <ResourceOverlay :visible="videoVisible" title="成片预览" :width="960" :footer="!!videoError" form-actions @update:visible="closeVideo">
-      <t-loading :loading="videoLoading"><video v-if="videoURL" class="publication-video" :src="videoURL" controls preload="metadata" @error="videoFailed" /><FeedbackAlert v-if="videoError" theme="error" :message="videoError" /></t-loading>
+      <template #alert><FeedbackAlert v-if="videoError" theme="error" :message="videoError" /></template>
+      <t-loading :loading="videoLoading"><video v-if="videoURL" class="publication-video" :src="videoURL" controls preload="metadata" @error="videoFailed" /></t-loading>
       <template #footer><t-button v-if="videoError" theme="default" variant="outline" @click="previewOutput">重试预览</t-button></template>
     </ResourceOverlay>
     <MediaPreview form-actions v-model:visible="preview" :images="previewImages" title="发布封面预览" />
     <PublishingTerminationDialog v-model:visible="terminationVisible" :task="terminationTask" :action="terminationAction" :busy="busy" :error="terminationError" :submitted="terminationSubmitted" :management="terminationManagement" :saved-evidence="terminationEvidence" @submit="saveTermination" />
     <ResourceOverlay :visible="humanVisible" title="处理发布现场" :width="560" :busy="busy" form-actions @update:visible="humanVisible=$event">
-      <FeedbackAlert v-if="humanError" theme="error" :message="humanError" />
+      <template #alert><FeedbackAlert v-if="humanError" theme="error" :message="humanError" /></template>
       <p>请在已打开的原账号页面完成登录或安全验证。</p>
       <p v-if="humanTask?.platform === 'baidu'">如果百家号恢复了旧草稿，请先保存需要保留的内容或放弃旧草稿，回到空白的视频投稿页，再点「已经处理，继续原尝试」。</p>
       <p v-if="humanTask">任务 {{humanTask.id}} · 账号 {{humanTask.resources?.account_name || humanTask.platform_account_uid}} · 原尝试 {{humanTask.current_attempt_id}}</p>

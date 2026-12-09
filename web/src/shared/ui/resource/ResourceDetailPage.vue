@@ -35,8 +35,13 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
 </script>
 <template>
   <section class="resource-detail-page" :class="{ 'has-footer': returnButton || !!$slots.footer }" :style="{ '--detail-footer-height': `${footerHeight}px` }" :aria-label="title" :aria-busy="busy">
-    <div v-if="!hideTitle" ref="heading" class="resource-detail-page__heading" tabindex="-1" :aria-label="title"><ResourcePageHeader :title="title" /></div>
-    <div class="resource-detail-page__content"><slot /></div>
+    <div v-if="!hideTitle || $slots.heading" ref="heading" class="resource-detail-page__heading" tabindex="-1" :aria-label="title">
+      <slot name="heading"><ResourcePageHeader :title="title" /></slot>
+    </div>
+    <div class="resource-detail-page__content">
+      <slot name="alert" />
+      <slot />
+    </div>
     <footer v-if="returnButton || $slots.footer" ref="footer" :style="footerBounds" class="resource-detail-page__footer" aria-label="页面操作">
       <Button v-if="returnButton" class="resource-detail-page__back" theme="default" variant="outline" :aria-description="backLabel" :disabled="busy" @click="emit('back')">返回</Button>
       <div v-if="$slots.footer" class="resource-detail-page__actions"><slot name="footer" /></div>

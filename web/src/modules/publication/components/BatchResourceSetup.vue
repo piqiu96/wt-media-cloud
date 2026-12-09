@@ -236,10 +236,11 @@ function allocate() {
 
 <template>
   <div class="batch-stack">
+    <FeedbackAlert v-if="platforms.error.value || error" theme="error" :message="[platforms.error.value, error].filter(Boolean).join('；')" />
     <BatchSetupSection number="01" title="发布范围">
       <div class="batch-form-grid batch-scope-grid">
         <label><span><em>*</em> 批次名称</span><t-input v-model="form.name" aria-label="批次名称" :maxlength="100" :disabled="fixed" placeholder="请输入批次名称"/></label>
-        <FeedbackAlert v-if="platforms.error.value" theme="error" :message="platforms.error.value" /><label><span><em>*</em> 发布平台</span><t-select :value="form.platform" :options="platforms.options.value" aria-label="批次发布平台" :disabled="platformFixed || platforms.loading.value" @change="changePlatform"/></label>
+        <label><span><em>*</em> 发布平台</span><t-select :value="form.platform" :options="platforms.options.value" aria-label="批次发布平台" :disabled="platformFixed || platforms.loading.value" @change="changePlatform"/></label>
       </div>
       <div class="batch-category-field"><label><span><em>*</em> 发布类目</span></label><t-checkbox-group :value="selectedCategories" :disabled="fixed||targetsFixed" @change="changeCategories"><t-checkbox v-for="c in categories" :key="c.value" :value="c.value" class="batch-category-chip" :disabled="hasCandidates(c.value)">{{c.label}}</t-checkbox></t-checkbox-group><small v-if="form.targets.some(t=>hasCandidates(t.category_id))" class="batch-muted">已有候选的类目需先移除对应候选再取消选择。</small></div>
     </BatchSetupSection>
@@ -258,7 +259,6 @@ function allocate() {
         <t-button theme="primary" :loading="loading" :disabled="fixed" @click="allocate">自动配对</t-button>
         <t-button theme="primary" variant="text" :disabled="fixed" @click="poolOpen=true">单号上限设置</t-button>
       </template>
-      <FeedbackAlert v-if="error" theme="error" :message="error"/>
       <p v-if="outcome" role="status" class="batch-muted">{{outcome}}</p>
       <BatchCandidateWorkspace embedded resource-only :form="form" :catalog="catalog" :categories="categories" :actor="actor" :recipes="recipes||{}" :cover-files="coverFiles||{}" :validation-context="validationContext" :disabled="fixed" @work="emit('work',$event)"/>
     </BatchSetupSection>

@@ -210,13 +210,16 @@ async function close() {
 
 <template>
   <ResourceOverlay visible kind="drawer" :width="800" form-actions :title="task ? '编辑复刻任务' : '新增复刻任务'" :busy="busy" @close="close">
-    <FeedbackAlert v-if="saveError" :theme="pending ? 'warning' : 'error'" :message="saveError" />
-    <FeedbackAlert v-if="sourceError" theme="error" :message="sourceError">
-      <template #operation><t-button size="small" variant="text" @click="sourceReload++">重试</t-button></template>
-    </FeedbackAlert>
-    <FeedbackAlert v-if="platforms.error.value || catalogError" theme="error" :message="platforms.error.value || catalogError">
-      <template #operation><t-button size="small" variant="text" @click="platforms.error.value ? platforms.reload() : reload++">重试</t-button></template>
-    </FeedbackAlert>
+    <template #alert>
+      <FeedbackAlert v-if="saveError || sourceError || platforms.error.value || catalogError"
+        :theme="sourceError || platforms.error.value || catalogError || !pending ? 'error' : 'warning'"
+        :message="[saveError, sourceError, platforms.error.value, catalogError].filter(Boolean).join('；')">
+        <template #operation>
+          <t-button v-if="sourceError" size="small" variant="text" @click="sourceReload++">重试读取来源</t-button>
+          <t-button v-if="platforms.error.value || catalogError" size="small" variant="text" @click="platforms.error.value ? platforms.reload() : reload++">重试</t-button>
+        </template>
+      </FeedbackAlert>
+    </template>
     <t-loading :loading="sourceLoading" size="small">
       <ResourceForm v-if="!internal || source" @submit="submit">
         <ResourceSection title="基础信息" variant="form">

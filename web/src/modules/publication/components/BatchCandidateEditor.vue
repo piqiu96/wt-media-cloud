@@ -107,8 +107,10 @@ function applyArtwork(profile, result) {
 <template>
   <ResourceOverlay form-actions :visible="true" :width="960" title="编辑发布内容" :busy="saving"
     @update:visible="!$event && emit('close')">
+    <template #alert>
+      <FeedbackAlert v-if="saveError || error" theme="error" :message="[saveError, error].filter(Boolean).join('；')" />
+    </template>
     <div class="batch-stack">
-      <FeedbackAlert v-if="saveError" theme="error" :message="saveError" />
       <div class="batch-content-source"><div><small>发布账号</small><strong>{{accountName}}</strong><span>{{platform === 'bilibili' ? 'B站' : '百家号'}}</span></div><div><small>发布成片</small><strong :title="outputName">{{outputName}}</strong><span>成片 ID：{{row.composite_output_id}}</span></div></div>
       <ResourceSection title="文案与创作声明" class="candidate-copy-section">
         <template #title-extra><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="disabled" @adopt="adopt" /></template>
@@ -132,7 +134,6 @@ function applyArtwork(profile, result) {
         <label v-if="platform === 'bilibili'">封面短标题<t-input :value="row.cover_title || ''" :maxlength="100" aria-label="封面短标题" :disabled="disabled" @change="emit('edit', { cover_title: $event })" /></label>
       </ResourceSection>
       <ResourceSection title="封面">
-        <FeedbackAlert v-if="error" theme="error" :message="error" />
         <div v-for="profile in coverProfiles" :key="profile.key" class="batch-cover-row">
           <h4>{{ profile.label }}</h4>
           <div class="batch-cover-panes">

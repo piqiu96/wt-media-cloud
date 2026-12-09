@@ -315,10 +315,10 @@ useAutoRefresh(() => load({ quiet: true }), {
         </span>
       </template>
     </ResourcePageHeader>
-    <FeedbackAlert v-if="accessError" theme="error" :message="`无法读取当前用户或账号（${accessError}）`">
-      <t-button variant="text" @click="loadAccess">重试</t-button>
+    <FeedbackAlert v-if="accessError || (restoreError && !operation)" theme="error"
+      :message="[accessError && `无法读取当前用户或账号（${accessError}）`, !operation && restoreError].filter(Boolean).join('；')">
+      <t-button v-if="accessError" variant="text" @click="loadAccess">重试</t-button>
     </FeedbackAlert>
-    <FeedbackAlert v-if="restoreError && !operation" theme="error" :message="restoreError" />
     <ResourceCard class="resource-list-panel">
       <ResourceFilterBar>
         <label class="wt-filter-field">
@@ -415,7 +415,7 @@ useAutoRefresh(() => load({ quiet: true }), {
       v-if="operation && operation.action !== 'reply'" :visible="true" :title="operation.targets.length > 1 ? `批量${currentAction}` : currentAction"
       :busy="busy || operationUncertain" form-actions @close="closeAction"
     >
-      <FeedbackAlert v-if="operationError" theme="error" :message="operationError" />
+      <template #alert><FeedbackAlert v-if="operationError" theme="error" :message="operationError" /></template>
       <p>{{ confirmation }}</p>
       <template #footer>
         <t-button theme="default" :disabled="busy || operationUncertain" @click="closeAction">取消</t-button>

@@ -133,7 +133,7 @@
   padding-top: 16px;
 }
 
-.wt-resource-page .t-button--theme-primary:not(.t-button--variant-text) {
+.wt-resource-page .t-button--theme-primary.t-button--variant-base {
   min-height: 36px;
   border-radius: var(--wt-radius-sm);
   background: var(--wt-primary);
@@ -141,7 +141,7 @@
   font-size: 14px;
 }
 
-.wt-resource-page .t-button--theme-primary:not(.t-button--variant-text):hover:not([disabled]) {
+.wt-resource-page .t-button--theme-primary.t-button--variant-base:hover:not([disabled]) {
   background: var(--wt-primary-hover);
   border-color: var(--wt-primary-hover);
 }
@@ -156,7 +156,7 @@
 }
 
 /* Preserve the disabled state after the shared button appearance overrides. */
-.wt-resource-page .t-button--theme-primary:not(.t-button--variant-text):not(.t-is-loading)[disabled] {
+.wt-resource-page .t-button--theme-primary.t-button--variant-base:not(.t-is-loading)[disabled] {
   background: var(--wt-color-bg-subtle);
   border-color: transparent;
   color: var(--wt-color-text-assist);

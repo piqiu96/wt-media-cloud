@@ -188,7 +188,7 @@ async function save() {
 <template>
   <ResourceOverlay :visible="visible" :kind="work ? 'dialog' : 'drawer'" :title="title" :busy="busy || Boolean(templateStep)" form-actions
     @update:visible="emit('update:visible', $event)">
-    <FeedbackAlert v-if="error" theme="error" :message="error" />
+    <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
     <ResourceForm v-if="draft" class="interaction-task-fields" @submit="save">
       <template v-if="work">
         <p class="interaction-task-work">{{ work.title || `作品 ${work.id}` }}</p>

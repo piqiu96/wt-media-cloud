@@ -38,7 +38,7 @@
     root.querySelectorAll('input[type="checkbox"]').forEach(input=>input.classList.add('ex-check'));
     root.querySelectorAll('[data-all]').forEach(input=>{const ids=input.dataset.all.split(',').filter(Boolean).map(Number);input.indeterminate=ids.some(id=>C.ui.selected.has(id))&&!ids.every(id=>C.ui.selected.has(id));});
     root.querySelectorAll('td:last-child').forEach(td=>{if([...td.children].some(x=>x.matches('.ex-text-button'))&&!td.querySelector(':scope > .ex-row-actions')){const row=document.createElement('div');row.className='ex-row-actions';row.append(...td.childNodes);td.append(row);}});
-    WTControls.enhance(root);
+    window.PrototypeControls.enhance(root);
     window.LibraryDateRange?.mount(root);C.enhanceHelp?.(root);
   };
   C.open = opts => {
@@ -50,7 +50,7 @@
     d.paint=()=>{
       // Rebuilding the body must not reset the user's position in a long form.
       const previous=d.querySelector(':scope > .ex-overlay-body'),top=previous?.scrollTop||0,left=previous?.scrollLeft||0;
-      WTControls.dismiss();const footer=opts.footer?.();d.innerHTML=`<header class="ex-overlay-header"><h2>${C.e(opts.title)}</h2>${C.btn('×',()=>C.close(d),'ex-close',false,`aria-label="关闭${C.e(opts.title)}"`)}</header><div class="ex-overlay-body cp-editor">${opts.body()}</div>${footer?`<footer class="ex-overlay-footer">${footer}</footer>`:''}`;C.enhance(d);opts.wire?.(d);
+      window.PrototypeControls.dismiss();const footer=opts.footer?.();d.innerHTML=`<header class="ex-overlay-header"><h2>${C.e(opts.title)}</h2>${C.btn('×',()=>C.close(d),'ex-close',false,`aria-label="关闭${C.e(opts.title)}"`)}</header><div class="ex-overlay-body cp-editor">${opts.body()}</div>${footer?`<footer class="ex-overlay-footer">${footer}</footer>`:''}`;C.enhance(d);opts.wire?.(d);
       const body=d.querySelector(':scope > .ex-overlay-body');body.scrollTop=top;body.scrollLeft=left;
     };
     d.addEventListener('cancel',e=>{e.preventDefault();C.close(d);});
@@ -62,7 +62,7 @@
   C.close = (d=C.dialogs.at(-1),force=false) => {
     if(!d)return;
     if(d.dirty&&!force){let confirm;confirm=C.open({title:'放弃未保存的修改？',body:()=>'<p>'+C.e(d.discardMessage||'本次输入还没有保存。')+'</p>',footer:()=>C.btn('继续编辑',()=>C.close(confirm,true))+C.btn('放弃修改',()=>{C.close(confirm,true);C.close(d,true);},'primary')});return;}
-    WTControls.dismiss();d.close();d.productionScope.remove();C.dialogs=C.dialogs.filter(x=>x!==d);
+    window.PrototypeControls.dismiss();d.close();d.productionScope.remove();C.dialogs=C.dialogs.filter(x=>x!==d);
     C.dialogs.forEach((x,i)=>x.classList.toggle('ex-underlay',i<C.dialogs.length-1));
     document.body.style.overflow=C.dialogs.length?'hidden':'';
   };
