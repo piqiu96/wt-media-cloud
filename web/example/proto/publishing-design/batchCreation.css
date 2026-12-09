@@ -43,7 +43,7 @@
   font-size: 12px;
   color: var(--batch-muted);
 }
-.batch-stagebar { padding: 20px 24px; margin: 0 0 var(--wt-space-block,16px); border: 1px solid var(--wt-color-border); border-radius: 8px; background: var(--wt-color-bg-container); }
+.batch-stagebar { margin: 0 0 var(--wt-space-block,16px); }
 .batch-draft-name { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
 .batch-section {
   margin-bottom: var(--wt-space-block,16px);
@@ -1018,9 +1018,6 @@
   .batch-current-cover {
     max-width: 220px;
   }
-  .batch-stagebar {
-    gap: 0;
-  }
   .batch-detail-actions {
     flex-wrap: wrap;
   }
@@ -1050,7 +1047,6 @@
   font-size: 34px;
 }
 /* Adapter for the shared section rhythm; the batch workflow owns its steps. */
-.batch-stagebar{margin-bottom:var(--wt-space-block,16px);}
 .batch-number{font-weight:500;}
 @media(max-width:680px){.batch-section{padding:20px 16px;}}
 

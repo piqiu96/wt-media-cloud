@@ -122,38 +122,47 @@ const wizardName = ref('')
 const wizardTime = ref('')
 const wizardError = computed(() => wizardSubmitted.value && !wizardName.value.trim() ? '请输入配置名称' : '')
 const wizardSteps = [{ title: '基础信息' }, { title: '发布时间' }, { title: '确认配置' }]
-const draftKey = 'wt-media.example.publish-wizard'
+const wizardStorageKey = 'wt-media.example.publish-wizard'
+const wizardStorage = ref(readWizardStorage())
+const publishPrompt = ref(false)
+
+function readWizardStorage() {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(wizardStorageKey))
+    if (typeof stored?.name === 'string') return { draft: stored, saved: null }
+    return { draft: stored?.draft ?? null, saved: stored?.saved ?? null }
+  } catch {
+    return { draft: null, saved: null }
+  }
+}
+
+function persistWizard(next, errorMessage) {
+  try {
+    sessionStorage.setItem(wizardStorageKey, JSON.stringify(next))
+  } catch {
+    feedback.toast.error(errorMessage)
+    return false
+  }
+  wizardStorage.value = next
+  return true
+}
 
 function openWizard() {
+  const draft = wizardStorage.value.draft
   wizardSubmitted.value = false
   wizardStep.value = 0
-  try {
-    const draft = JSON.parse(sessionStorage.getItem(draftKey))
-    wizardName.value = draft?.name ?? ''
-    wizardTime.value = draft?.time ?? ''
-  } catch {
-    wizardName.value = ''
-    wizardTime.value = ''
-  }
+  wizardName.value = typeof draft?.name === 'string' ? draft.name : ''
+  wizardTime.value = typeof draft?.time === 'string' ? draft.time : ''
   wizardVisible.value = true
 }
 
 function saveDraft() {
-  try {
-    sessionStorage.setItem(draftKey, JSON.stringify({ name: wizardName.value, time: wizardTime.value }))
-  } catch {
-    feedback.toast.error('草稿保存失败')
-    return
-  }
-  feedback.toast.success('草稿已保存')
-}
-
-function previousStep() {
-  if (wizardStep.value === 0) wizardVisible.value = false
-  else wizardStep.value--
+  const draft = { name: wizardName.value, time: wizardTime.value }
+  if (persistWizard({ ...wizardStorage.value, draft }, '草稿保存失败')) feedback.toast.success('草稿已保存')
 }
 
 function nextStep() {
+  if (wizardStep.value === wizardSteps.length - 1) return
   if (wizardStep.value === 0) {
     wizardSubmitted.value = true
     if (wizardError.value) return
@@ -162,24 +171,33 @@ function nextStep() {
 }
 
 function saveWizard() {
-  try {
-    sessionStorage.removeItem(draftKey)
-  } catch {
-    // Completing the current configuration does not depend on browser storage.
+  wizardSubmitted.value = true
+  if (wizardError.value) {
+    wizardStep.value = 0
+    return
   }
+  const saved = { name: wizardName.value.trim(), time: wizardTime.value, submitted: false }
+  if (!persistWizard({ draft: null, saved }, '配置保存失败')) return
   wizardVisible.value = false
-  feedback.toast.success('发布配置已保存')
+  publishPrompt.value = true
+}
+
+function submitPublication() {
+  const saved = { ...wizardStorage.value.saved, submitted: true }
+  if (!persistWizard({ ...wizardStorage.value, saved }, '发布提交失败')) return
+  publishPrompt.value = false
+  feedback.toast.info('发布任务已提交')
 }
 </script>
 
 <template>
-  <ResourceDetailPage v-if="wizardVisible" title="配置发布向导" :return-button="false">
-    <ResourceWizardSteps :steps="wizardSteps" :current="wizardStep" />
+  <ResourceDetailPage v-if="wizardVisible" title="配置发布向导" back-label="返回表单与选择器" @back="wizardVisible = false">
+    <ResourceWizardSteps :steps="wizardSteps" :current="wizardStep" @step-change="wizardStep = $event" />
     <ResourceCard>
       <ResourceSection :title="wizardSteps[wizardStep].title" variant="form">
         <ResourceForm v-if="wizardStep < 2" @submit="nextStep">
           <t-form-item v-if="wizardStep === 0" label="配置名称" required-mark>
-            <t-input v-model="wizardName" v-describe-input="{ label: '配置名称', error: wizardError && 'gallery-wizard-name-error' }" :status="wizardError ? 'error' : 'default'" />
+            <t-input v-model="wizardName" :maxlength="60" v-describe-input="{ label: '配置名称', error: wizardError && 'gallery-wizard-name-error' }" :status="wizardError ? 'error' : 'default'" />
             <FormError id="gallery-wizard-name-error" :message="wizardError" />
           </t-form-item>
           <t-form-item v-else label="计划发布时间">
@@ -193,10 +211,12 @@ function saveWizard() {
       </ResourceSection>
     </ResourceCard>
     <template #footer>
-      <t-button theme="default" class="resource-footer-status" @click="previousStep">{{ wizardStep === 0 ? '返回' : '上一步' }}</t-button>
-      <t-button theme="default" @click="saveDraft">保存草稿</t-button>
+      <t-button v-if="wizardStep > 0" theme="default" @click="wizardStep--">上一步</t-button>
       <t-button v-if="wizardStep < 2" theme="primary" @click="nextStep">下一步</t-button>
-      <t-button v-else theme="primary" @click="saveWizard">保存</t-button>
+      <template v-else>
+        <t-button theme="default" @click="saveDraft">保存草稿</t-button>
+        <t-button theme="primary" @click="saveWizard">保存</t-button>
+      </template>
     </template>
   </ResourceDetailPage>
 
@@ -212,10 +232,21 @@ function saveWizard() {
           <t-button theme="default" @click="openWizard">配置发布向导</t-button>
         </div>
         <p v-if="savedPlan">最近保存的计划：{{ savedPlan.name }}<template v-if="savedPlan.publishAt"> · {{ savedPlan.publishAt.replace('T', ' ') }}</template></p>
+        <p v-if="wizardStorage.saved" data-testid="forms-saved-wizard">
+          最近保存的配置：{{ wizardStorage.saved.name }} · {{ wizardStorage.saved.submitted ? '已提交发布' : '待发布' }}
+        </p>
         <p v-if="confirmedNames">已选素材：{{ confirmedNames }}</p>
       </ResourceSection>
     </ResourceCard>
   </ResourcePageLayout>
+
+  <ResourceOverlay v-model:visible="publishPrompt" title="保存成功">
+    <p class="forms-publish-prompt">是否立即提交发布任务？</p>
+    <template #footer>
+      <t-button theme="default" @click="publishPrompt = false">暂不</t-button>
+      <t-button theme="primary" @click="submitPublication">立即发布</t-button>
+    </template>
+  </ResourceOverlay>
 
   <ResourceOverlay v-model:visible="planVisible" title="新增发布计划" :width="560">
     <ResourceForm @submit="savePlan">
@@ -308,6 +339,7 @@ function saveWizard() {
 .forms-scene-selection-hidden { margin-inline-start: 8px; color: var(--wt-text-secondary); }
 .forms-scene-label { justify-content: space-between; }
 .forms-scene-error { margin-top: 0; }
+.forms-publish-prompt { margin: 0; }
 .forms-scene-rules { display: grid; gap: 16px; }
 .forms-scene-window { min-width: 0; }
 </style>

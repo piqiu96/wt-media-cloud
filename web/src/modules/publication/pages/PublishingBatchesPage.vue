@@ -793,7 +793,7 @@ onBeforeUnmount(() => {
       <p v-if="issueRowKey && form.config.candidates.some(row => row.row_key === issueRowKey)" class="batch-muted">
         {{ rowLabel(form.config.candidates.find(row => row.row_key === issueRowKey)) }}
       </p>
-      <ResourceCard><ResourceWizardSteps :steps="steps" :current="step" /></ResourceCard>
+      <ResourceWizardSteps :steps="steps" :current="step" :allow-step-jump="false" />
       <BatchResourceSetup v-if="step === 0" :form="form" :catalog="catalog" :categories="categoryOptions"
          :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :copied="view === 'copy'" :platform-locked="view === 'edit'" :disabled="freeze" @work="preparing = $event" />
       <BatchCandidateWorkspace v-if="step === 1" :form="form" :catalog="catalog" :categories="categoryOptions"

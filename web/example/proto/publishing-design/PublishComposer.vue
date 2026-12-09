@@ -783,7 +783,7 @@ defineExpose({
     :busy="busy || contentBusy || (!!createdResult && !resultSaved)"
   >
     <div ref="root" class="batch-create">
-      <ResourceWizardSteps v-if="state.step < 4 && !state.replicationId" class="batch-stagebar" :current="stage" :steps="stages.map(([title])=>({title}))" />
+      <ResourceWizardSteps v-if="state.step < 4 && !state.replicationId" class="batch-stagebar" :current="stage" :steps="stages.map(([title])=>({title}))" :allow-step-jump="false" />
       <ResourceNotice v-if="state.replicationId && state.step === 2">
         逐条核对标题、封面、创作声明和平台字段。合适的内容可以直接保存并确认。发布平台、类目、账号和成片在此只读。
       </ResourceNotice>

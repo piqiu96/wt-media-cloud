@@ -103,18 +103,18 @@ onBeforeUnmount(() => {
 
 <template>
   <ResourcePageLayout title="操作反馈">
-    <template #actions>
+    <template v-if="!loadFailed" #actions>
       <t-button theme="primary" @click="startBatch">批量检测</t-button>
     </template>
     <template v-if="loadFailed" #alert>
-      <FeedbackAlert theme="warning" message="素材同步失败">
+      <FeedbackAlert theme="error" message="操作反馈页面加载失败">
         <template #operation>
           <t-button theme="primary" variant="text" :loading="retryingLoad" @click="retryLoad">重试</t-button>
         </template>
       </FeedbackAlert>
     </template>
 
-    <ResourceCard>
+    <ResourceCard v-if="!loadFailed">
       <ResourceSection title="检测配置">
         <t-button theme="default" @click="feedback.toast.success('配置已保存')">保存配置</t-button>
       </ResourceSection>

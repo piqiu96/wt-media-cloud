@@ -69,10 +69,7 @@ function save() {
     <template v-if="batch">
       <ResourceCard>
         <ResourceSection title="发布进度">
-          <ResourceDescriptions class="detail-progress-status">
-            <t-descriptions-item label="批次状态"><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></t-descriptions-item>
-          </ResourceDescriptions>
-          <ResourceStatGrid :items="batchMetrics(batch)" />
+          <ResourceStatGrid :items="batchMetrics(batch)" inset />
         </ResourceSection>
         <ResourceSection title="发布任务">
           <t-table class="resource-data-table" data-testid="detail-task-table" row-key="id" :data="tasks" :columns="columns">
@@ -87,6 +84,7 @@ function save() {
         <ResourceSection title="基础与发布配置">
           <ResourceDescriptions>
             <t-descriptions-item label="批次名称">{{ batch.name }}</t-descriptions-item>
+            <t-descriptions-item label="批次状态"><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></t-descriptions-item>
             <t-descriptions-item label="批次 ID"><ResourceId :value="batch.id" label="批次 ID" /></t-descriptions-item>
             <t-descriptions-item label="发布平台">{{ platforms.find(item => item.value === batch.platform)?.label }}</t-descriptions-item>
             <t-descriptions-item label="发布账号">
@@ -131,7 +129,6 @@ function save() {
 </template>
 
 <style scoped>
-.detail-progress-status { margin-bottom: var(--wt-space-block); }
 .detail-record-info {
   margin-top: var(--wt-space-block);
   padding-top: var(--wt-space-block);

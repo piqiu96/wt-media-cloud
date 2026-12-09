@@ -6,6 +6,8 @@ import ResourceEmptyState from './ResourceEmptyState.vue'
 import ResourceForm from './ResourceForm.vue'
 import ResourceNameLink from './ResourceNameLink.vue'
 import ResourceOverlay from './ResourceOverlay.vue'
+import ResourceSection from './ResourceSection.vue'
+import ResourceWizardSteps from './ResourceWizardSteps.vue'
 
 vi.mock('tdesign-vue-next', async importOriginal => {
   const components = await importOriginal()
@@ -90,6 +92,34 @@ describe('resource shell slots', () => {
       actions: () => h('button', '取消修改'),
     })
     expectOrder(html, '表单字段', 'class="resource-form-actions"', '取消修改')
+  })
+
+  it.each(['form', 'detail'])('keeps %s section actions outside the heading and drops the retired title slot', async variant => {
+    const html = await render(ResourceSection, { title: '发布进度', variant }, {
+      'title-extra': () => h('span', '发布中'),
+      actions: () => h('button', '刷新'),
+      default: () => h('div', '批次状态'),
+    })
+    expectOrder(html, '<h3', '>发布进度', '</h3>', '刷新', '批次状态')
+    expect(html).not.toContain('发布中')
+  })
+})
+
+describe('resource wizard steps', () => {
+  const steps = [{ title: '基础信息' }, { title: '发布时间' }, { title: '确认配置' }]
+
+  it('provides a card with a current step, a completed step action and a compact progress bar', async () => {
+    const html = await render(ResourceWizardSteps, { steps, current: 1 })
+    expect(html).toContain('resource-card')
+    expect(html).toMatch(/<button\b[^>]*>[\s\S]*?基础信息[\s\S]*?<\/button>/)
+    expect(html).toMatch(/aria-current="step"[^>]*>发布时间/)
+    expect(html.match(/<button\b/g)).toHaveLength(1)
+    expect(html).toMatch(/role="progressbar"[^>]*aria-valuemax="3"[^>]*aria-valuenow="2"/)
+  })
+
+  it.each([[false, 0], ['all', 2]])('respects the %s jump mode', async (allowStepJump, count) => {
+    const html = await render(ResourceWizardSteps, { steps, current: 1, allowStepJump })
+    expect(html.match(/<button\b/g) || []).toHaveLength(count)
   })
 })
 
