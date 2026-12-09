@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | 视觉基础 | `?scene=foundations` | 正式主题 Token、TDesign 按钮、`ResourceNameLink`、`ResourceStatusBadge` 和 `ResourceOverlay` |
 | 管理列表 | `?scene=management` | `ResourcePageLayout`、`ResourceFilterBar`、TDesign Table、`ResourceSelectionToolbar`、`ResourceRowActions` 和 `ResourceEmptyState`。包含实体详情跳转、原地速览及四种空态 |
-| 详情页 | `?scene=detail` | `ResourceDetailPage`、`ResourceDetailHeader`、`ResourceDescriptions` 和 `ResourceRecordInfo`。包含可复制 ID、业务指标、关系表和固定底部操作 |
+| 详情页 | `?scene=detail` | `ResourceDetailPage` 默认标题和固定底部操作。`ResourceCard` 内用 `ResourceSection`、`ResourceStatGrid`、TDesign Table 和 `ResourceDescriptions` 展示发布进度、任务、配置及记录，支持用 `ResourceId` 复制 ID、用 `ResourceNameLink` 原地速览账号 |
 | 表单与选择器 | `?scene=forms` | `ResourceOverlay`、`ResourceForm`、`FormError`、`ResourceDateTime`、`ResourceRepeaterCard`、`ResourceFilterBar`、TDesign Table 和 `ResourceWizardSteps` |
 | 反馈与进度 | `?scene=feedback` | `feedback.toast`、`FeedbackAlert`、`OperationProgressDialog`、危险确认、媒体轻预览和禁用原因提示 |
 

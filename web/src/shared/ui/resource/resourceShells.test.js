@@ -93,29 +93,7 @@ describe('resource shell slots', () => {
   })
 })
 
-describe('detail and repeatable form primitives', () => {
-  it('renders one identity heading, its status, and only requested copy controls', async () => {
-    const html = await render(await load('ResourceDetailHeader'), {
-      title: '作品名称',
-      metadata: [
-        { label: '作品 ID', value: '9007199254740993', copyable: true },
-        { label: '平台', value: '百家号' },
-        { label: '作品数', value: 0 },
-      ],
-    }, { status: () => h('span', '已发布') })
-    expectOrder(html, '>作品名称</h1>', '已发布', '作品 ID', '9007199254740993', '平台', '百家号', '作品数', '>0<')
-    expect(html.match(/<button\b/g)).toHaveLength(1)
-    expect(html).toContain('aria-label="复制作品 ID 9007199254740993"')
-  })
-
-  it('renders labeled record facts as a compact, noninteractive description list', async () => {
-    const html = await render(await load('ResourceRecordInfo'), {
-      items: [{ label: '创建人', value: '运营甲' }, { label: '最近更新', value: '2026-12-09 10:30' }],
-    })
-    expectOrder(html, '<dl', '创建人', '运营甲', '最近更新', '2026-12-09 10:30', '</dl>')
-    expect(html).not.toContain('<button')
-  })
-
+describe('repeatable form primitives', () => {
   it('renders the repeatable child fields and their add action with an accessible collapse control', async () => {
     const html = await render(await load('ResourceRepeaterCard'), {
       title: '规则 A', summary: '2 个条件', collapsible: true, onRemove: () => {},

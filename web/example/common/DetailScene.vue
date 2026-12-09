@@ -2,32 +2,23 @@
 import { computed, onDeactivated, ref, watch } from 'vue'
 import ResourceCard from '../../src/shared/ui/resource/ResourceCard.vue'
 import ResourceDescriptions from '../../src/shared/ui/resource/ResourceDescriptions.vue'
-import ResourceDetailHeader from '../../src/shared/ui/resource/ResourceDetailHeader.vue'
 import ResourceDetailPage from '../../src/shared/ui/resource/ResourceDetailPage.vue'
 import ResourceEmptyState from '../../src/shared/ui/resource/ResourceEmptyState.vue'
 import ResourceForm from '../../src/shared/ui/resource/ResourceForm.vue'
+import ResourceId from '../../src/shared/ui/resource/ResourceId.vue'
+import ResourceNameLink from '../../src/shared/ui/resource/ResourceNameLink.vue'
 import ResourceOverlay from '../../src/shared/ui/resource/ResourceOverlay.vue'
-import ResourceRecordInfo from '../../src/shared/ui/resource/ResourceRecordInfo.vue'
 import ResourceSection from '../../src/shared/ui/resource/ResourceSection.vue'
 import ResourceStatGrid from '../../src/shared/ui/resource/ResourceStatGrid.vue'
 import ResourceStatusBadge from '../../src/shared/ui/resource/ResourceStatusBadge.vue'
 import FormError from '../../src/shared/ui/feedback/FormError.vue'
 import { feedback } from '../../src/shared/ui/feedback/index.js'
+import AccountPreviewDialog from './AccountPreviewDialog.vue'
 import { batchMetrics, batchStatuses, managementRows, platforms, updateBatch } from './managementData.js'
 
 const props = defineProps({ id: { type: [String, Number], default: '' } })
 const emit = defineEmits(['navigate'])
 const batch = computed(() => props.id === '' ? managementRows.value[0] : managementRows.value.find(row => row.id === String(props.id)))
-const metadata = computed(() => [
-  { label: '批次 ID', value: batch.value.id, copyable: true },
-  { label: '平台', value: platforms.find(item => item.value === batch.value.platform)?.label },
-  { label: '发布账号', value: batch.value.account },
-])
-const recordInfo = computed(() => [
-  { label: '创建人', value: batch.value.createdBy },
-  { label: '创建时间', value: batch.value.createdAt },
-  { label: '最近更新', value: batch.value.updatedAt },
-])
 const columns = [
   { colKey: 'id', title: '任务 ID', width: 104 },
   { colKey: 'title', title: '稿件名称', minWidth: 200 },
@@ -46,8 +37,14 @@ const tasks = computed(() => {
   })
 })
 const editing = ref(false), draftName = ref(''), nameError = ref('')
-watch(() => props.id, () => { editing.value = false })
-onDeactivated(() => { editing.value = false })
+const preview = ref(false)
+
+function closeOverlays() {
+  editing.value = false
+  preview.value = false
+}
+watch(() => props.id, closeOverlays)
+onDeactivated(closeOverlays)
 
 function openEditor() {
   draftName.value = batch.value.name
@@ -67,16 +64,12 @@ function save() {
 </script>
 
 <template>
-  <ResourceDetailPage :title="batch?.name || '发布批次详情'" :hide-title="Boolean(batch)" back-label="返回发布批次"
+  <ResourceDetailPage title="发布批次详情" back-label="返回发布批次"
     data-testid="detail-scene" @back="emit('navigate', 'management')">
-    <template v-if="batch" #heading>
-      <ResourceDetailHeader :title="batch.name" :metadata="metadata" data-testid="detail-header">
-        <template #status><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></template>
-      </ResourceDetailHeader>
-    </template>
     <template v-if="batch">
       <ResourceCard>
         <ResourceSection title="发布进度">
+          <template #title-extra><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></template>
           <ResourceStatGrid :items="batchMetrics(batch)" />
         </ResourceSection>
         <ResourceSection title="发布任务">
@@ -89,21 +82,35 @@ function save() {
         </ResourceSection>
       </ResourceCard>
       <ResourceCard>
-        <ResourceSection title="发布配置">
+        <ResourceSection title="基础与发布配置">
           <ResourceDescriptions>
+            <t-descriptions-item label="批次名称">{{ batch.name }}</t-descriptions-item>
+            <t-descriptions-item label="批次 ID"><ResourceId :value="batch.id" label="批次 ID" /></t-descriptions-item>
+            <t-descriptions-item label="发布平台">{{ platforms.find(item => item.value === batch.platform)?.label }}</t-descriptions-item>
+            <t-descriptions-item label="发布账号">
+              <ResourceNameLink behavior="preview" @click="preview = true">{{ batch.account }}</ResourceNameLink>
+            </t-descriptions-item>
             <t-descriptions-item label="内容类目">{{ batch.category }}</t-descriptions-item>
             <t-descriptions-item label="自动发布设置">{{ batch.autoPublish === null ? '尚未配置' : batch.autoPublish ? '已启用' : '已暂停' }}</t-descriptions-item>
             <t-descriptions-item label="本批次负责运营">{{ batch.owner }}</t-descriptions-item>
           </ResourceDescriptions>
         </ResourceSection>
+        <ResourceSection title="记录信息" variant="form" class="detail-record-info">
+          <ResourceDescriptions>
+            <t-descriptions-item label="创建人">{{ batch.createdBy }}</t-descriptions-item>
+            <t-descriptions-item label="创建时间">{{ batch.createdAt }}</t-descriptions-item>
+            <t-descriptions-item label="最近更新">{{ batch.updatedAt }}</t-descriptions-item>
+          </ResourceDescriptions>
+        </ResourceSection>
       </ResourceCard>
-      <ResourceRecordInfo :items="recordInfo" data-testid="detail-record-info" />
     </template>
     <ResourceEmptyState v-else variant="empty" title="发布批次不存在" />
     <template v-if="batch" #footer>
       <t-button theme="primary" variant="base" data-testid="detail-edit" @click="openEditor">编辑</t-button>
     </template>
   </ResourceDetailPage>
+
+  <AccountPreviewDialog v-if="preview && batch" :batch="batch" @close="preview = false" />
 
   <ResourceOverlay v-if="editing && batch" visible title="编辑批次" @close="editing = false">
     <ResourceForm @submit="save">
@@ -119,3 +126,17 @@ function save() {
     </template>
   </ResourceOverlay>
 </template>
+
+<style scoped>
+.detail-record-info {
+  padding-top: var(--wt-space-block);
+  border-top: 1px solid var(--wt-border);
+}
+.detail-record-info :deep(.resource-section__header h3) { font-size: var(--wt-font-size-body); }
+.detail-record-info :deep(.t-descriptions__label),
+.detail-record-info :deep(.t-descriptions__content) {
+  color: var(--wt-text-tertiary);
+  font-size: var(--wt-font-size-assist);
+  line-height: var(--wt-line-height-assist);
+}
+</style>

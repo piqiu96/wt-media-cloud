@@ -17,6 +17,7 @@ import ResourceStatusBadge from '../../src/shared/ui/resource/ResourceStatusBadg
 import { opColumnWidth } from '../../src/shared/ui/resource/opColumnWidth.js'
 import FormError from '../../src/shared/ui/feedback/FormError.vue'
 import { feedback } from '../../src/shared/ui/feedback/index.js'
+import AccountPreviewDialog from './AccountPreviewDialog.vue'
 import { batchStatuses, categories, createBatch, managementRows, platforms, updateBatch } from './managementData.js'
 
 const emit = defineEmits(['navigate'])
@@ -305,14 +306,7 @@ function saveConfiguration() {
       </template>
     </ResourceCard>
 
-    <ResourceOverlay v-if="preview" visible title="账号速览" @close="preview = null">
-      <ResourceDescriptions>
-        <t-descriptions-item label="发布账号">{{ preview.account }}</t-descriptions-item>
-        <t-descriptions-item label="发布平台">{{ platforms.find(item => item.value === preview.platform)?.label }}</t-descriptions-item>
-        <t-descriptions-item label="所属运营">{{ preview.owner }}</t-descriptions-item>
-      </ResourceDescriptions>
-      <template #footer><t-button theme="default" variant="base" @click="preview = null">关闭</t-button></template>
-    </ResourceOverlay>
+    <AccountPreviewDialog v-if="preview" :batch="preview" @close="preview = null" />
     <ResourceOverlay v-if="records" visible title="发布记录" @close="records = null">
       <ResourceDescriptions>
         <t-descriptions-item label="发布批次">{{ records.name }}</t-descriptions-item>
