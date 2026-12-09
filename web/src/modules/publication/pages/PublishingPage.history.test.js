@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const services = vi.hoisted(() => ({
   session: { me: vi.fn() },
+  files: { get: vi.fn() },
   draft: { get: vi.fn(), save: vi.fn(), clear: vi.fn(), remember: vi.fn(), persistent: false },
   chooseDraft: vi.fn(),
   images: { getImageAsset: vi.fn() },
@@ -21,7 +22,7 @@ vi.mock('../draftRecovery.js', async importOriginal => ({ ...(await importOrigin
 vi.mock('../../../shared/api/publication.js', () => ({ createPublicationClient: () => services.publication }));
 vi.mock('../../../shared/api/compose.js', () => ({ createComposeClient: () => services.compose }));
 vi.mock('../../../shared/api/mediaAccounts.js', () => ({ createMediaAccountClient: () => services.accounts }));
-vi.mock('../../../shared/api/files.js', () => ({ createFilesClient: () => ({}) }));
+vi.mock('../../../shared/api/files.js', () => ({ createFilesClient: () => services.files }));
 vi.mock('../../../shared/ui/feedback/index.js', () => ({ feedback: { toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() }, confirmWarning: vi.fn(async () => true) } }));
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ push: vi.fn() }), onBeforeRouteLeave: vi.fn() }));
 import PublishingPage from './PublishingPage.vue';
@@ -141,7 +142,7 @@ it('shows Edit for a safely failed task and reloads the same history after savin
   expect(services.publication.retry).not.toHaveBeenCalled();
 });
 
-it('keeps a newly created task history empty after returning from another task detail', async () => {
+it('offers execution after saving without carrying over another task history', async () => {
   await state.openDetail(task('A'));
   expect(state.attempts.value).toEqual(history);
   await state.back();
@@ -150,10 +151,12 @@ it('keeps a newly created task history empty after returning from another task d
   await state.submit();
   expect(services.publication.create).toHaveBeenCalledOnce();
   expect(state.formError.value).toBe('');
-  expect(state.view.value).toBe('detail');
-  expect(state.detail.value.id).toBe('C');
+  expect(state.view.value).toBe('list');
+  expect(state.readyTask.value.id).toBe('C');
+  expect(services.publication.start).not.toHaveBeenCalled();
   expect(state.attempts.value).toEqual([]);
-  await state.back();
+  state.closeReady();
+  expect(state.readyTask.value).toBeNull();
   await state.openDetail(task('A'));
   expect(state.attempts.value).toEqual(history);
 });
@@ -263,7 +266,8 @@ it('preserves uncertain creation and queries the original key before any repost'
   await state.submit();
   expect(services.publication.findByRequest).toHaveBeenCalledWith('request-C');
   expect(services.publication.create).toHaveBeenCalledTimes(1);
-  expect(state.view.value).toBe('detail');
+  expect(state.view.value).toBe('list');
+  expect(state.readyTask.value.id).toBe('C');
 });
 
 it('keeps the created task visible when clearing local input fails', async () => {
@@ -271,8 +275,8 @@ it('keeps the created task visible when clearing local input fails', async () =>
   state.form.value = { ...state.form.value, ...task('C') };
   services.draft.clear.mockRejectedValueOnce(new Error('本机保存冲突'));
   await state.submit();
-  expect(state.view.value).toBe('detail');
-  expect(state.detail.value.id).toBe('C');
+  expect(state.view.value).toBe('list');
+  expect(state.readyTask.value.id).toBe('C');
   expect(state.error.value).toContain('任务已创建');
   expect(state.pendingRequest.value).toBeNull();
 });
@@ -298,11 +302,9 @@ it('reselecting the same image preserves confirmation', async () => {
   await state.openCreate();
   state.form.value.content.cover_file_id = '11';
   state.form.value.content.confirmed = true;
-  state.picker.value = 'image';
-  state.picked({ id: '11',width:1280,height:720 });
+  state.applyCoverSelection(state.primaryProfile.value, { id: '11', width: 1280, height: 720 });
   expect(state.form.value.content.confirmed).toBe(true);
-  state.picker.value = 'image';
-  state.picked({ id: '12',width:1280,height:720 });
+  state.applyCoverSelection(state.primaryProfile.value, { id: '12', width: 1280, height: 720 });
   expect(state.form.value.content.confirmed).toBe(false);
 });
 
@@ -563,7 +565,7 @@ it('keeps the horizontal artwork when only the portrait configuration changes',a
  await state.openCreate();state.form.value.content.cover_file_id='11';
  state.cover.value={id:'11',origin:'template'};state.form.value.content.portrait_cover_file_id='12';
  state.form.value.content.confirmed=true;
- state.updatePortraitConfig({...state.portraitCoverConfig.value,method:'template',title:'新竖版标题'});
+ state.setCoverConfig(state.secondaryProfile.value, {...state.portraitCoverConfig.value,method:'template',title:'新竖版标题'});
  expect(state.form.value.content.cover_file_id).toBe('11');
  expect(state.form.value.content.portrait_cover_file_id).toBe('');
  expect(state.form.value.content.confirmed).toBe(false);
@@ -573,43 +575,26 @@ it('uses a matching Bilibili output thumbnail directly and clears a crop when it
   state.form.value.platform = 'bilibili';
   const thumbnail = { file_id: '13', width: 1280, height: 720, resource_path: '/source' };
   state.setOutput({ id: '131', thumbnail });
-  state.choosePortraitOutput();
-  expect(state.cropSource.value).toBeNull();
   expect(state.form.value.content.space_cover_file_id).toBe('13');
 
   state.setOutput({ id: '132', thumbnail: { ...thumbnail, file_id: '14', width: 960 } });
-  state.choosePortraitOutput();
-  state.useCroppedPortrait({ id: '15', metadata: { origin_type: 'publication_crop' } });
+  state.applyCoverSelection(state.secondaryProfile.value, { id: '15', origin: 'cropped_output', output_id: '132' });
   expect(state.form.value.content.space_cover_file_id).toBe('15');
   expect(state.draftPayload().space_cover_output_id).toBe('132');
   state.setOutput({ id: '133', thumbnail });
-  expect(state.form.value.content.space_cover_file_id).toBe('');
+  expect(state.form.value.content.space_cover_file_id).toBe('13');
 });
 
 it.each([
-  ['baidu', 'portrait_cover_file_id', 'portrait', 1280, 720],
-  ['bilibili', 'space_cover_file_id', 'space', 1200, 900],
-])('crops an off-ratio %s secondary cover without replacing the primary image', async (platform, field, prefix, width, height) => {
+  ['baidu', 'portrait_cover_file_id', 'portrait'],
+  ['bilibili', 'space_cover_file_id', 'space'],
+])('accepts the saved %s secondary crop without replacing the primary image', async (platform, field, prefix) => {
   await state.openCreate();
   state.form.value.platform = platform;
   state.form.value.content.cover_file_id = '11';
   state.form.value.content[field] = '12';
   state.form.value.content.confirmed = true;
-  const source = { id: '13', file_id: '13', width, height, resource_path: '/source' };
-
-  state.chooseCoverImage('portrait');
-  state.picked(source);
-  expect(state.cropSource.value).toEqual(source);
-  expect(state.form.value.content[field]).toBe('12');
-
-  state.cropSource.value = null;
-  expect(state.form.value.content[field]).toBe('12');
-  expect(state.form.value.content.confirmed).toBe(true);
-
-  state.chooseCoverImage('portrait');
-  state.picked(source);
-  state.useCroppedPortrait({ id: '14', resource_path: '/cropped', metadata: { origin_type: 'publication_crop' } });
-  expect(state.cropSource.value).toBeNull();
+  state.applyCoverSelection(state.secondaryProfile.value, { id: '14', resource_path: '/cropped', origin: 'publication_crop' });
   expect(state.form.value.content.cover_file_id).toBe('11');
   expect(state.form.value.content[field]).toBe('14');
   expect(state.form.value.content.confirmed).toBe(false);
@@ -826,4 +811,55 @@ it('lets the owner start an eligible Baidu appointment or use manual handoff', (
   expect(actions.find(action => action.key === 'start')).toEqual(expect.objectContaining({ disabled: false }));
   expect(actions.find(action => action.key === 'manual_publish')?.disabled).toBe(false);
   expect(state.taskActions({ ...appointed, allowed_actions: ['manual_publish'] }).some(action => action.key === 'start')).toBe(false);
+});
+
+
+it('uses the save confirmation and asks to publish only after creating the task', async () => {
+  await state.openCreate();
+  state.form.value = { ...state.form.value, ...task('C') };
+  state.form.value.content.confirmed = false;
+  services.publication.create.mockResolvedValueOnce(task('C'));
+  await state.submit();
+  expect(services.publication.create).toHaveBeenCalledWith(expect.objectContaining({
+    content: expect.objectContaining({ confirmed: true }),
+  }));
+  expect(services.publication.start).not.toHaveBeenCalled();
+  await state.publishReadyTask();
+  expect(services.publication.start).toHaveBeenCalledWith('C', { expected_revision: '1' });
+  expect(feedback.confirmWarning).not.toHaveBeenCalled();
+  expect(state.readyTask.value).toBeNull();
+  expect(state.view.value).toBe('list');
+});
+
+it('rechecks the saved revision before authorizing execution', async () => {
+  await state.openCreate();
+  state.form.value = { ...state.form.value, ...task('C') };
+  services.publication.create.mockResolvedValueOnce(task('C'));
+  await state.submit();
+  services.publication.get.mockResolvedValueOnce({ ...task('C'), revision: '2' });
+  await state.publishReadyTask();
+  expect(services.publication.start).not.toHaveBeenCalled();
+  expect(state.error.value).toContain('状态已变化');
+});
+
+
+it('restores a cropped primary cover from the same saved output', async () => {
+  const input = task('D');
+  services.chooseDraft.mockResolvedValue('continue');
+  services.draft.get.mockResolvedValue({ payload: { form: input, cover_origin: 'cropped_output', cover_output_id: input.composite_output_id } });
+  services.files.get.mockResolvedValue({ id: '11', metadata: { origin_type: 'publication_crop', width: 1280, height: 720 } });
+  await state.openCreate();
+  expect(state.cover.value).toMatchObject({ id: '11', origin: 'cropped_output', output_id: '10' });
+  expect(state.draftResourceIssue.value.cover).toBeUndefined();
+});
+
+
+it('preserves both template crop positions in the same publication draft', async () => {
+  await state.openCreate();
+  state.setCoverConfig(state.primaryProfile.value, { ...state.coverConfig.value, method: 'template', background_crop: { x: 0.1, y: 1 } });
+  state.setCoverConfig(state.secondaryProfile.value, { ...state.portraitCoverConfig.value, method: 'template', background_crop: { x: 0.8, y: 0 } });
+  expect(state.draftPayload()).toMatchObject({
+    cover_config: { background_crop: { x: 0.1, y: 1 } },
+    portrait_cover_config: { background_crop: { x: 0.8, y: 0 } },
+  });
 });

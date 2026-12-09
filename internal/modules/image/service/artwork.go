@@ -46,32 +46,34 @@ type ArtworkReference struct {
 }
 
 type ArtworkInput struct {
-	PublicationDraftKey     string `json:"publication_draft_key,omitempty"`
-	PublicationSlot         string `json:"publication_slot,omitempty"`
-	PublicationCategoryID   int64  `json:"publication_category_id,string,omitempty"`
-	PreviewOnly             bool   `json:"preview_only,omitempty"`
-	ExpectedRenderInputHash string `json:"expected_render_input_hash,omitempty"`
-	CategoryID              int64  `json:"-"`
-	Platform                string `json:"-"`
-	SpecWidth               int    `json:"-"`
-	SpecHeight              int    `json:"-"`
-	BackgroundOutputID      int64  `json:"background_output_id,string"`
-	TemplateID              uint64 `json:"template_id,string"`
-	PublishedRevision       uint32 `json:"expected_published_revision"`
-	Title                   string `json:"title"`
-	BackgroundImageAssetID  uint64 `json:"background_image_asset_id,string"`
-	RowKey                  string `json:"row_key"`
-	InputRevision           string `json:"input_revision"`
+	PublicationDraftKey     string                 `json:"publication_draft_key,omitempty"`
+	PublicationSlot         string                 `json:"publication_slot,omitempty"`
+	PublicationCategoryID   int64                  `json:"publication_category_id,string,omitempty"`
+	PreviewOnly             bool                   `json:"preview_only,omitempty"`
+	ExpectedRenderInputHash string                 `json:"expected_render_input_hash,omitempty"`
+	CategoryID              int64                  `json:"-"`
+	Platform                string                 `json:"-"`
+	SpecWidth               int                    `json:"-"`
+	SpecHeight              int                    `json:"-"`
+	BackgroundOutputID      int64                  `json:"background_output_id,string"`
+	TemplateID              uint64                 `json:"template_id,string"`
+	PublishedRevision       uint32                 `json:"expected_published_revision"`
+	Title                   string                 `json:"title"`
+	BackgroundImageAssetID  uint64                 `json:"background_image_asset_id,string"`
+	RowKey                  string                 `json:"row_key"`
+	InputRevision           string                 `json:"input_revision"`
+	BackgroundCrop          *render.BackgroundCrop `json:"background_crop,omitempty"`
 }
 type ArtworkSnapshot struct {
-	BackgroundOutputID     int64           `json:"background_output_id,string"`
-	TemplateID             uint64          `json:"template_id,string"`
-	PublishedRevision      uint32          `json:"published_revision"`
-	Document               render.Document `json:"document"`
-	Title                  string          `json:"title"`
-	BackgroundImageAssetID uint64          `json:"background_image_asset_id,string"`
-	BackgroundFileID       int64           `json:"background_file_id,string"`
-	RendererVersion        string          `json:"renderer_version"`
+	BackgroundOutputID     int64                  `json:"background_output_id,string"`
+	TemplateID             uint64                 `json:"template_id,string"`
+	PublishedRevision      uint32                 `json:"published_revision"`
+	Document               render.Document        `json:"document"`
+	Title                  string                 `json:"title"`
+	BackgroundImageAssetID uint64                 `json:"background_image_asset_id,string"`
+	BackgroundFileID       int64                  `json:"background_file_id,string"`
+	RendererVersion        string                 `json:"renderer_version"`
+	BackgroundCrop         *render.BackgroundCrop `json:"background_crop,omitempty"`
 }
 type ArtworkFile struct {
 	filemodel.FileView
@@ -100,6 +102,9 @@ func (s *ArtworkService) RenderDocument(ctx context.Context, a identity.PublicUs
 	}
 	if !utf8.ValidString(title) || strings.TrimSpace(title) == "" || utf8.RuneCountInString(title) > 2000 {
 		return result, nil, ErrInvalid
+	}
+	if input.BackgroundCrop != nil && (d.BackgroundMode != "business" || !input.BackgroundCrop.Valid()) {
+		return result, nil, fmt.Errorf("%w: 底图裁切位置无效", ErrInvalid)
 	}
 	fileService, e := s.FileService()
 	if e != nil {
@@ -145,14 +150,14 @@ func (s *ArtworkService) RenderDocument(ctx context.Context, a identity.PublicUs
 			return result, nil, e
 		}
 	}
-	result.Snapshot = ArtworkSnapshot{BackgroundOutputID: outputID, TemplateID: input.TemplateID, PublishedRevision: input.PublishedRevision, Document: d, Title: title, BackgroundImageAssetID: bgID, BackgroundFileID: backgroundFileID, RendererVersion: render.Version}
+	result.Snapshot = ArtworkSnapshot{BackgroundOutputID: outputID, TemplateID: input.TemplateID, PublishedRevision: input.PublishedRevision, Document: d, Title: title, BackgroundImageAssetID: bgID, BackgroundFileID: backgroundFileID, RendererVersion: render.Version, BackgroundCrop: input.BackgroundCrop}
 	// Resource paths are presentation data, not render input identity.
 	result.Snapshot.Document.Image = ""
 	result.RenderInputHash = templateHash(result.Snapshot)
 	if inHash := input.ExpectedRenderInputHash; inHash != "" && inHash != result.RenderInputHash {
 		return result, nil, ErrConflict
 	}
-	data, issues, e := render.Render(ctx, d, title, background)
+	data, issues, e := render.RenderWithBackgroundCrop(ctx, d, title, background, input.BackgroundCrop)
 	if e != nil {
 		return result, issues, fmt.Errorf("%w: %s", ErrInvalid, e)
 	}

@@ -33,7 +33,7 @@ paths:
                 file: {type: string, format: binary, description: Supported image/video within the configured upload byte limit.}
       responses:
         '201': {description: Verified OperationsFile. Allocation or upload alone is never success.}
-        '400': {description: Missing/invalid name, empty or unsupported/unreadable media.}
+        '400': {description: "Missing/invalid name, empty or unsupported/unreadable media."}
         '413': {description: Upload exceeds the configured limit.}
         '503': {description: Storage or persistence failed; no upload success claimed.}
   /api/v1/files/publication-cover-crop:
@@ -49,7 +49,7 @@ paths:
               required: [draft_key, slot, file]
               properties:
                 draft_key: {type: string, format: uuid}
-                slot: {type: string, enum: [baidu-portrait, bilibili-space]}
+                slot: {type: string, enum: [baidu-landscape, baidu-portrait, bilibili-feed, bilibili-space]}
                 file: {type: string, format: binary, description: JPEG within the selected slot aspect and 5 MiB.}
       responses:
         '200': {description: Verified private OperationsFile. An unreferenced draft slot keeps its file ID.}
@@ -134,7 +134,7 @@ paths:
       responses:
         '200': {description: WebP list thumbnail with private cache and ETag.}
         '304': {description: Cached thumbnail matches the object ETag.}
-        '404': {description: Thumbnail pending, missing, or outside actor scope.}
+        '404': {description: "Thumbnail pending, missing, or outside actor scope."}
   /api/v1/image-asset/{id}/thumbnail:
     get:
       operationId: readImageLibraryThumbnail
@@ -144,7 +144,7 @@ paths:
       responses:
         '200': {description: WebP list thumbnail authorized by image-library scope.}
         '304': {description: Cached thumbnail matches the object ETag.}
-        '404': {description: Thumbnail pending, missing, or outside image-library scope.}
+        '404': {description: "Thumbnail pending, missing, or outside image-library scope."}
   /api/v1/file-access/{file_id}/{expires}/{signature}:
     get:
       operationId: openProtectedCover
@@ -156,7 +156,7 @@ paths:
         - {in: query, name: download, schema: {type: string, enum: ['1']}}
       responses:
         '307': {description: Short-lived grant for the authorized object.}
-        '404': {description: Invalid or expired access, or unavailable object.}
+        '404': {description: "Invalid or expired access, or unavailable object."}
   /api/v1/file-access/{file_id}/{expires}/{signature}/image:
     get:
       operationId: readProtectedCoverPixels
@@ -231,4 +231,4 @@ components:
         team_name: {type: string}
         created_at: {type: string, format: date-time}
         public_url: {type: string, description: Empty if the file has no public URL. Otherwise the permanent public HTTPS bucket URL from the persisted object location. Contains no signature; readable by anyone holding it. Display rename leaves it unchanged. Deleting removes the origin object; cached copies follow cache policy.}
-        resource_path: {type: string, description: Stable opaque Cloud path, never an expiring S3 signature.}
+        resource_path: {type: string, description: "Stable opaque Cloud path, never an expiring S3 signature."}

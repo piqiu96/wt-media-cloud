@@ -1,7 +1,7 @@
 // Exercises the production Cloud UI with isolated synthetic responses.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { auditPageUI } from "./lib/uiAudit.mjs";
+import { auditPageUI, createFixtureCoverPng, isolatePublicationPage } from './lib/publicationBrowser.mjs';
 
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173";
 const browser = await chromium.launch({ channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome", headless: true });
@@ -17,15 +17,18 @@ const secondCategory={id:"13",name:"第二测试类目",enabled:true};
 const account = { id: "9007199254740993", name: "由我发布", platform: "baidu", category_ids: ["12"], eligible: true };
 const alternateAccount={...account,id:"9007199254741001",name:"由我发布备用"};
 const outputs = [
-  { composite_output_id: "9007199254740995", id: 1, name: "合成测试成片 A" },
-  { composite_output_id: "9007199254740997", id: 2, name: "合成测试成片 B" },
+  { composite_output_id: "9007199254740995", id: 1, name: "合成测试成片 A", material_title: "原素材标题 A",
+    thumbnail: { file_id: "907", width: 1280, height: 720, resource_path: "/api/v1/file-resources/" + "a".repeat(64) } },
+  { composite_output_id: "9007199254740997", id: 2, name: "合成测试成片 B", material_title: "原素材标题 B" },
 ].map(item => ({ ...item, category_id: "12", team_id: "3", occupied: false, platforms: ["baidu"], video: { status: "ready" }, media: {duration_ms:30000} }));
 const spareOutput={...outputs[1],id:3,composite_output_id:"9007199254741011",name:"替换后的测试成片 C"};
 const now = "2026-11-25T10:00:00Z";
-const template = { id: "903", name: "合成横版模板", canvas_width: 1280, canvas_height: 720,
-  enabled: true, published_revision: 2, published_config: { backgroundMode: "solid" } };
-const libraryCover = { id: "904", file_id: "905", name: "合成现成封面", metadata: { width: 1280, height: 720 },
+const libraryCover = { id: "904", file_id: "905", name: "合成现成封面", width: 1280, height: 720,
+  metadata: { width: 1280, height: 720 }, category_ids: [category.id],
   resource_path: "/api/v1/file-resources/" + "c".repeat(64) };
+const coverPng = await createFixtureCoverPng(page);
+const portraitPath = "/api/v1/file-resources/" + "d".repeat(64);
+const cropRequests = [];
 
 function readiness(input) {
   const included = input.config.candidates;
@@ -42,15 +45,27 @@ function batch(input, revision) {
 }
 function packet(data) {return { errcode: 0, message: "success", data, logid: "test" };}
 
+await isolatePublicationPage(page, base);
 await page.route("**/api/v1/**", async route => {
   const request = route.request();
   const url = new URL(request.url());
   const params = url.searchParams;
   const resource = url.pathname;
   const method = request.method();
+  function send(data) { return route.fulfill({ json: packet(data) }); }
+  if (resource === portraitPath && cropRequests.length) {
+    return route.fulfill({ contentType: "image/jpeg", body: cropRequests.at(-1).bytes });
+  }
+  if (resource.includes("/file-resources/") || resource.endsWith("/thumbnail")) {
+    return route.fulfill({ contentType: "image/png", body: coverPng });
+  }
+  if (resource === "/api/v1/files/publication-cover-crop" && method === "POST") {
+    const form = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
+    cropRequests.push({ slot: form.get("slot"), bytes: Buffer.from(await form.get("file").arrayBuffer()) });
+    return send({ id: "910", resource_path: portraitPath, metadata: { width: 540, height: 720, format: "jpeg" } });
+  }
   const input = request.postDataJSON();
   recordedCalls.push({ resource, method, params, input });
-  function send(data) { return route.fulfill({ json: packet(data) }); }
   switch (resource) {
     case "/api/v1/auth/me": return send(actor);
     case "/api/v1/categories": return send([category,secondCategory]);
@@ -71,22 +86,7 @@ await page.route("**/api/v1/**", async route => {
         category_id: "12", media_account_id: account.id, composite_output_id: item.composite_output_id,
         row_key: `candidate-${index}`, input_revision: "1", field_revisions: {}, order: index, content: {},
       })) }, shortfalls: [] });
-    case "/api/v1/cover-template": return send({ items: [template], total: 1 });
-    case "/api/v1/cover-template/903": return send(template);
     case "/api/v1/image-asset": return send({ items: [libraryCover], total: 1 });
-    case "/api/v1/cover/render": {
-      const { row_key, input_revision, template_id, expected_published_revision, title } = input;
-      const artwork = input.preview_only ? {
-        row_key, input_revision, preview: true, preview_image: 'cHJldmlldw==', render_input_hash: 'b'.repeat(64),
-      } : {
-        row_key, input_revision, preview: false, render_input_hash: "b".repeat(64),
-        snapshot: { template_id, published_revision: expected_published_revision, title },
-        file: { id: "906", metadata: { width: 1280, height: 720 },
-          resource_path: "/api/v1/file-resources/" + "d".repeat(64) },
-      };
-      const body = `event: item_result\ndata: ${JSON.stringify({ result: { artwork } })}\n\nevent: done\ndata: {"total":1,"success":1,"failed":0}\n\n`;
-      return route.fulfill({ status: 200, contentType: "text/event-stream", body });
-    }
     case "/api/v1/publication-batch/validate": return send(readiness(input));
     case "/api/v1/publication/generate": {
       const fields = input.items[0].field_revisions;
@@ -172,6 +172,12 @@ try {
 
   const contentTable = page.getByRole("region", { name: "内容配置" });
   await contentTable.getByText("成片 ID：9007199254740995 · 时长：30.0 秒",{exact:true}).waitFor();
+  const autoRow = contentTable.getByRole("row").filter({ hasText: outputs[0].name });
+  await autoRow.getByText(outputs[0].material_title, { exact: true }).waitFor();
+  await autoRow.getByRole("button", { name: /^预览横版封面/ }).waitFor();
+  await autoRow.getByRole("button", { name: /^预览竖版封面/ }).waitFor();
+  assert.deepEqual(cropRequests.map(crop => crop.slot), ["baidu-portrait"]);
+  await auditPageUI(page, { name: "publication-batch-prefilled-content" });
   for (const title of ["发布内容", "发布账号", "发布成片", "配置状态"])
     await contentTable
       .getByRole("columnheader", { name: title, exact: true })
@@ -240,97 +246,41 @@ try {
   await page.keyboard.press("Escape");
   await firstRow.getByRole("button", { name: "编辑" }).click();
   await page.locator('[aria-label="发布文案"] textarea, textarea[aria-label="发布文案"]').fill("手动保留文案");
-  const horizontal = page.locator(".batch-cover-row").filter({ hasText: "横版封面 · 16:9" });
-  await input("封面短标题").fill("原生成标题");
-  await horizontal.getByText("模板合成", { exact: true }).click();
-  await horizontal.getByPlaceholder("搜索并选择封面模板").click();
-  await page.locator(".t-select-option").getByText(/合成横版模板/).click();
-  await horizontal.getByRole("button", { name: "生成预览", exact: true }).click();
-  const adopt = horizontal.getByRole("button", { name: "确认封面", exact: true });
-  await adopt.waitFor();
-  await input("封面短标题").fill("人工新标题");
-  await input("封面短标题").press("Tab");
-  assert.equal(await adopt.count(), 0, "修改短标题后不应继续提供旧封面的采用入口");
-  await horizontal.getByRole("button", { name: "生成预览", exact: true }).click();
-  await adopt.click();
-  await horizontal.getByAltText("已采用横版封面 · 16:9").waitFor();
-
-  await horizontal.getByText("使用现成封面", { exact: true }).click();
-  await horizontal.getByRole("button", { name: "选择图片", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "编辑发布内容", exact: true });
+  const coverPanel = drawer.getByTestId("publication-cover-panel");
+  const horizontal = coverPanel.getByTestId("publication-cover-horizontal");
+  await horizontal.getByRole("button", { name: "从图片库更换", exact: true }).click();
   const imagePicker = page.getByRole("dialog", { name: "选择发布封面", exact: true });
-  const assetRow = imagePicker.getByRole("row").filter({ hasText: libraryCover.name });
-  await assetRow.waitFor({ timeout: 3000 });
-  await assetRow.getByRole("button", { name: "选择", exact: true }).click();
-  await button("保存").click();
+  await imagePicker.getByRole("button", { name: new RegExp(libraryCover.name) }).click();
+  await imagePicker.waitFor({ state: "hidden" });
+  await horizontal.getByRole("img").waitFor();
+  await auditPageUI(page, { name: "publication-batch-drawer-cover" });
+  await drawer.getByRole("button", { name: "保存并下一条", exact: true }).click();
+  await drawer.getByText(outputs[1].name, { exact: true }).waitFor();
+  await drawer.getByRole("button", { name: "取消", exact: true }).click();
+  await firstRow.getByText("手动保留文案", { exact: true }).waitFor();
   await next();
   await input("异常任务上限").fill("5");
   await button("上一步").click();
-  await firstRow.locator(".t-checkbox").click();
-  await button("一键全部确认").click();
-  await page.getByText("已确认 0 条，2 条待完善。请查看对应候选。", { exact: true }).waitFor();
+  assert.equal(await button("一键全部确认").count(), 0, "incomplete rows must not offer bulk confirmation");
   await next();
-  await page
-    .getByRole("region", { name: "准备结果" })
-    .getByLabel("复查批次名称")
-    .last()
-    .waitFor();
-  await input("复查批次名称").fill("复查一致性名称");
-  await button("上一步").click();
-  assert.equal(await button("上一步").count(),1,'content stage can return to resource setup');
-  await next();
-  assert.equal(await input("复查批次名称").inputValue(),"复查一致性名称");
-  await input("复查批次名称").fill("浏览器批次");
+  await heading("配置摘要").waitFor();
   const settings = await page.locator(".batch-settings-grid > label").all();
   const widths = await Promise.all(settings.map(async setting =>
     (await setting.locator(".t-input-number, .t-input").first().boundingBox()).width));
   assert.equal(widths.length, 4);
   assert.ok(Math.max(...widths) - Math.min(...widths) < 2, `Execution settings must be equal width: ${widths}`);
-  const reviewContents = page.getByRole("region", { name: "发布内容" });
-  assert.equal(await reviewContents.locator(".t-checkbox").count(), 0);
-  assert.equal(
-    await reviewContents.locator(".batch-content-filters").count(),
-    0,
-  );
-  assert.equal(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth > innerWidth,
-    ),
-    false,
-  );
-  assert.equal(
-    await reviewContents
-      .getByRole("button", { name: "调整配对", exact: true })
-      .count(),
-    0,
-  );
-  assert.equal(await reviewContents.locator(".batch-content-more").count(), 0);
-  await reviewContents.getByText("手动保留文案", { exact: true }).waitFor();
-  await reviewContents
-    .getByRole("button", { name: "编辑", exact: true })
-    .first()
-    .click();
-  const editor = page.getByRole("dialog", { name: "编辑发布内容" });
-  const reviewingDescription = page.locator(
-    '[aria-label="发布文案"] textarea,textarea[aria-label="发布文案"]',
-  );
-  await reviewingDescription.fill("复查编辑后的文案");
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await editor.waitFor({ state: "hidden" });
-  await reviewContents.getByText("复查编辑后的文案", { exact: true }).waitFor();
-  await reviewContents
-    .getByRole("button", { name: "编辑", exact: true })
-    .first()
-    .click();
-  await reviewingDescription.fill("手动保留文案");
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await editor.waitFor({ state: "hidden" });
-  await button("保存").click();
+  assert.equal(await page.locator(".batch-editor table").count(), 0);
+  await button("保存草稿").click();
+  await heading("发布批次").waitFor();
+  const savedRow = page.getByRole("row").filter({ hasText: "浏览器批次" });
+  await savedRow.getByRole("button", { name: "详情", exact: true }).click();
   await heading("浏览器批次").waitFor();
   await page.getByText("正式发布任务", { exact: true }).waitFor();
   assert.equal(await page.getByText("批次尚未开始，正式发布任务 0 条。", { exact: true }).count(), 0);
   assert.equal(saved.config.candidates[0].content.description, "手动保留文案");
-  assert.equal(saved.config.candidates[0].cover_title, "人工新标题");
   assert.equal(saved.config.candidates[0].content.cover_file_id, libraryCover.file_id);
+  assert.equal(saved.config.candidates[0].content.portrait_cover_file_id, "910");
   assert.equal(saved.targets[0].target_count, 2);
   const originalRowKey = saved.config.candidates[0].row_key;
   assert.equal(recordedCalls.filter(call => call.method === "POST" && call.resource === "/api/v1/publication-batch").length, 1);
@@ -351,16 +301,14 @@ try {
   await page.locator(".resource-feedback-dialog").getByRole("button", { name: "移除" }).click();
   await next();
   await next();
-  await page.getByText("目标 2 · 候选 1 · 缺口 1", { exact: true }).waitFor();
-  await button("保存").click();
-  await heading("浏览器批次").waitFor();
+  await page.getByText(`${category.name}缺少 1 条候选`, { exact: true }).waitFor();
+  await button("保存草稿").click();
+  await heading("发布批次").waitFor();
   assert.equal(saved.config.candidates.length, 1);
   assert.equal(saved.config.manual_pairs.some(pair=>pair.composite_output_id===spareOutput.composite_output_id),false,"removing a replaced row must clear its current manual pair");
   assert.equal(saved.config.candidates[0].row_key, originalRowKey);
   assert.equal(saved.targets[0].target_count, 2);
   assert.equal(saved.revision, "2");
-  await button("返回").click();
-  await heading("发布批次").waitFor();
   assert.equal(new URL(page.url()).searchParams.get("search"), "浏览器");
   assert.deepEqual(exceptions, []);
   assert.equal(recordedCalls.some(call => call.method === "POST" && call.resource === "/api/v1/publication"), false);

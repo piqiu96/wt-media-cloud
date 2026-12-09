@@ -6,17 +6,32 @@ import PublishingResourcePicker from './PublishingResourcePicker.vue'
 vi.mock('../../../shared/ui/resource/ResourceOverlay.vue', () => ({
   default: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }),
 }))
-vi.mock('tdesign-vue-next', async (importOriginal) => ({
-  ...await importOriginal(),
-  // Exercise the picker's real row slots with the recovery row returned by files.list.
-  Table: defineComponent({ setup: (_, { slots }) => () => {
-    const row = { id: 1, name: '封面', deleted_at: '2026-11-19T03:00:00Z', resource_path: '', public_url: '' }
-    return h('div', [slots.scope?.({ row }), slots.op?.({ row })])
-  } }),
+vi.mock('../../../shared/ui/resource/FileThumbnail.vue', () => ({
+  default: defineComponent({ setup: () => () => h('img', { src: '/image-preview' }) }),
 }))
 
-it('renders an unavailable recovery image without requesting its removed preview URL', async () => {
-  const html = await renderToString(createSSRApp(PublishingResourcePicker, { visible: true, kind: 'image', category: '1' }))
+function renderPicker(rows) {
+  const component = {
+    ...PublishingResourcePicker,
+    setup(props, context) {
+      const state = PublishingResourcePicker.setup(props, context)
+      state.rows.value = rows
+      return state
+    },
+  }
+  return renderToString(createSSRApp(component, { visible: true, kind: 'image', category: '1' }))
+}
+
+it('renders a disabled card for a deleting image without loading its preview', async () => {
+  const html = await renderPicker([{ id: '1', name: '归档封面', deleted_at: '2026-11-19T03:00:00Z' }])
   expect(html).toContain('文件正在删除')
-  expect(html).not.toContain('<img')
+  expect(html).toMatch(/class="publication-image-option" disabled/)
+  expect(html).not.toContain('/image-preview')
+})
+
+it('shows the image grid with preview, dimensions and category', async () => {
+  const html = await renderPicker([{ id: '1', name: '发布封面', width: 1280, height: 720, category_ids: [] }])
+  expect(html).toContain('publication-image-grid')
+  expect(html).toContain('/image-preview')
+  expect(html).toContain('1280 × 720 · 通用')
 })

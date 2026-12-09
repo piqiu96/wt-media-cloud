@@ -8,6 +8,7 @@ import { MoveIcon } from "tdesign-icons-vue-next";
 import BatchSetupSection from "./BatchSetupSection.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceReorderActions from "../../../shared/ui/resource/ResourceReorderActions.vue";
+import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredLabel.vue";
 import { formatPublicationTime } from "../dateTime.js";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
@@ -237,12 +238,12 @@ function allocate() {
 <template>
   <div class="batch-stack">
     <FeedbackAlert v-if="platforms.error.value || error" theme="error" :message="[platforms.error.value, error].filter(Boolean).join('；')" />
-    <BatchSetupSection title="发布范围">
+    <BatchSetupSection title="基础信息">
       <div class="batch-form-grid batch-scope-grid">
-        <label><span><em>*</em> 批次名称</span><t-input v-model="form.name" aria-label="批次名称" :maxlength="100" :disabled="fixed" placeholder="请输入批次名称"/></label>
-        <label><span><em>*</em> 发布平台</span><t-select :value="form.platform" :options="platforms.options.value" aria-label="批次发布平台" :disabled="platformFixed || platforms.loading.value" @change="changePlatform"/></label>
+        <label><ResourceRequiredLabel>批次名称</ResourceRequiredLabel><t-input v-model="form.name" aria-label="批次名称" :maxlength="100" :disabled="fixed" /></label>
+        <label><ResourceRequiredLabel>发布平台</ResourceRequiredLabel><t-select :value="form.platform" :options="platforms.options.value" aria-label="批次发布平台" :disabled="platformFixed || platforms.loading.value" @change="changePlatform"/></label>
       </div>
-      <div class="batch-category-field"><label><span><em>*</em> 发布类目</span></label><t-checkbox-group :value="selectedCategories" :disabled="fixed||targetsFixed" @change="changeCategories"><t-checkbox v-for="c in categories" :key="c.value" :value="c.value" class="batch-category-chip" :disabled="hasCandidates(c.value)">{{c.label}}</t-checkbox></t-checkbox-group><small v-if="form.targets.some(t=>hasCandidates(t.category_id))" class="batch-muted">已有候选的类目需先移除对应候选再取消选择。</small></div>
+      <div class="batch-category-field"><ResourceRequiredLabel>发布类目</ResourceRequiredLabel><t-checkbox-group aria-label="发布类目" :value="selectedCategories" :disabled="fixed||targetsFixed" @change="changeCategories"><t-checkbox v-for="c in categories" :key="c.value" :value="c.value" class="batch-category-chip" :disabled="hasCandidates(c.value)">{{c.label}}</t-checkbox></t-checkbox-group><small v-if="form.targets.some(t=>hasCandidates(t.category_id))" class="batch-muted">已有候选的类目需先移除对应候选再取消选择。</small></div>
     </BatchSetupSection>
     <BatchSetupSection v-if="form.targets.length" title="类目数量与优先级">
       <div v-if="!targetsFixed" class="batch-goal-row">

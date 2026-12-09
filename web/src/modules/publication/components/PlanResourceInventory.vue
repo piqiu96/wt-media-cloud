@@ -23,28 +23,14 @@ const all = computed(() =>
 // The existing endpoint supplies resource counts, not platform quotas or per-account limits.
 const known = (r) => r && !r.error && !!r.as_of;
 const total = (field) =>
-  all.value.length && all.value.every((g) => known(g.resource))
-    ? all.value.reduce((n, g) => n + Number(g.resource[field] || 0), 0)
-    : "—";
-const stats = computed(() => [
-  {
-    key: "accounts",
-    label: "本人可用账号",
-    value: "按类目查看",
-  },
-  {
-    key: "outputs",
-    label: "可用成片",
-    value: total("available_output_count"),
-    unit: "条",
-  },
-  {
-    key: "unknown",
-    label: "状态未知成片",
-    value: total("unknown_output_count"),
-    unit: "条",
-  },
-]);
+  all.value.reduce((n, g) => n + Number(g.resource[field] || 0), 0);
+const stats = computed(() => {
+  if (!all.value.length || !all.value.every((g) => known(g.resource))) return [];
+  return [
+    { key: "outputs", label: "可用成片", value: total("available_output_count"), unit: "条" },
+    { key: "unknown", label: "状态未知成片", value: total("unknown_output_count"), unit: "条" },
+  ];
+});
 async function inspect() {
   const run = ++generation;
   loading.value = true;
@@ -88,7 +74,7 @@ onBeforeUnmount(() => generation++);
           >重新盘点</t-button
         >
       </template>
-      <ResourceStatGrid :items="stats" />
+      <ResourceStatGrid v-if="stats.length" :items="stats" />
       <div
         v-if="all.length"
         class="plan-detail-table resource-data-table resource-embedded-table is-summary"

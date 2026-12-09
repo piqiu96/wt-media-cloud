@@ -13,6 +13,7 @@ import ResourceEditorPage from "../../../shared/ui/resource/ResourceEditorPage.v
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
+import ResourceAuditStrip from "../../../shared/ui/resource/ResourceAuditStrip.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceStatGrid from "../../../shared/ui/resource/ResourceStatGrid.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
@@ -59,6 +60,7 @@ const actor = ref(null),
   categories = ref([]),
   members = ref([]),
   list = ref({ items: [], total: 0 }),
+  listFailure = ref(""),
   filters = ref({}),
   detail = ref(null),
   form = ref(null),
@@ -79,6 +81,7 @@ const drawerBounds = ref({}),
   draft = ref(null),
   baseline = ref(""),
   pendingCreate = ref(null),
+  savedPlan = ref(null),
   recordPage = ref(1);
 let preparedDraft = null;
 let requestedAction = null;
@@ -214,6 +217,9 @@ const listQuery = () =>
       typeof route.query[k] === "string" ? [[k, route.query[k]]] : [],
     ),
   );
+const hasListFilters = computed(() =>
+  ["search", "status", "platform", "category_id"].some(key => Boolean(route.query[key])),
+);
 function humanError(e) {
   return (
     e?.details?.issues
@@ -300,6 +306,7 @@ async function reload(background = false) {
       if (run === seq) {
         list.value = r;
         filters.value = listQuery();
+        listFailure.value = "";
       }
     } else if (mode.value === "detail") {
       const d = await api.get(String(route.query.id));
@@ -310,7 +317,8 @@ async function reload(background = false) {
         const action = requestedAction.action;
         requestedAction = null;
         if (action === "cancel") await prepare(action);
-        else if (action === "execute") pendingFocus = true;
+        else if (action === "execute" && d.plan.status === "not_started" && permitted("execute"))
+          pendingFocus = true;
       }
     } else if (!background) {
       form.value = null;
@@ -399,7 +407,10 @@ async function reload(background = false) {
       else setBaseline();
     }
   } catch (e) {
-    if (run === seq) error.value = humanError(e);
+    if (run === seq) {
+      error.value = humanError(e);
+      if (mode.value === "list") listFailure.value = e.status === 403 ? "forbidden" : "error";
+    }
   } finally {
     if (run === seq) {
       loading.value = false;
@@ -460,7 +471,7 @@ async function saveDraft() {
   }
 }
 async function reviewSave() {
-  if (busy.value) return;
+  if (busy.value || savedPlan.value) return;
   if (mode.value === 'edit' || pendingCreate.value) return save();
   error.value = "";
   formProblem.value = planProblem(form.value, progressive.value);
@@ -526,8 +537,13 @@ async function save() {
     }
     pendingCreate.value = null;
     setBaseline();
-    allowLeave = true;
-    await open("detail", r.plan.id);
+    if (r.plan.status === "not_started" && r.plan.allowed_actions?.includes("execute")) {
+      savedPlan.value = r.plan;
+    } else {
+      allowLeave = true;
+      await back();
+      feedback.toast.success("计划已保存");
+    }
   } catch (e) {
     // Only a first command that was never sent, or an explicit rejection of that
     // first POST, may return to editable input. Previously unknown commands stay.
@@ -547,6 +563,23 @@ async function save() {
       humanError(e) +
       (pendingCreate.value ? "；原请求已保留，请核对创建结果后继续" : "");
   } finally {
+    busy.value = false;
+  }
+}
+async function closeSavedPlan(execute = false) {
+  if (!savedPlan.value || busy.value) return;
+  busy.value = true;
+  allowLeave = true;
+  try {
+    const failure = await (execute ? actionFromList(savedPlan.value, "execute") : back());
+    if (!failure) savedPlan.value = null;
+  } catch (e) {
+    error.value = humanError(e);
+  } finally {
+    if (savedPlan.value) {
+      allowLeave = false;
+      requestedAction = null;
+    }
     busy.value = false;
   }
 }
@@ -734,7 +767,7 @@ watch(
 );
 async function guardNavigation() {
   if (allowLeave) return true;
-  if (busy.value || pendingCreate.value) return false;
+  if (busy.value || pendingCreate.value || savedPlan.value) return false;
   if (dirty.value && !allowLeave)
     return await feedback.confirmWarning({
       title: "离开当前配置？",
@@ -783,7 +816,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div ref="overlayHost" class="plan-page" :class="{ 'resource-list-page': mode === 'list' }">
-    <FeedbackAlert v-if="formProblem || error || (form && !loading && mode !== 'detail' && draftError)" theme="error"
+    <FeedbackAlert v-if="(mode !== 'list' || !listFailure) && (formProblem || error || (form && !loading && mode !== 'detail' && draftError))" theme="error"
       :message="[formProblem || error, form && !loading && mode !== 'detail' && draftError].filter(Boolean).join('；')" />
     <t-button
       v-if="error && !form && !plan && mode !== 'list'"
@@ -802,9 +835,13 @@ onBeforeUnmount(() => {
       :total="list.total"
       :loading="loading"
       :can-create="canPrepare"
+      :filtered="hasListFilters"
+      :category-filter-active="!!route.query.category_id"
+      :failure="listFailure"
       @open="open"
       @action="actionFromList"
       @query="search"
+      @retry="reload()"
       @reset="
         filters = {};
         search(1);
@@ -812,7 +849,7 @@ onBeforeUnmount(() => {
     />
     <ResourceEditorPage
       v-else-if="form && !loading && mode !== 'detail'"
-      :title="mode === 'edit' ? '编辑发布计划' : '新建发布计划'"
+      :title="mode === 'edit' ? '编辑发布计划' : '新增发布计划'"
       :busy="busy"
       @back="back"
     >
@@ -824,7 +861,7 @@ onBeforeUnmount(() => {
         :members="members"
         :can-assign="actor?.role === 'senior_operator'"
         :owner-id="mode === 'edit' ? plan?.owner_id : actor?.id"
-        :disabled="busy || !!pendingCreate"
+        :disabled="busy || !!pendingCreate || !!savedPlan"
         :suggestion="recommendation?.batches"
         :recommending="recommending"
         :recommendation-error="recommendationError"
@@ -835,15 +872,11 @@ onBeforeUnmount(() => {
         ><t-button
           v-if="draft?.persistent"
           variant="outline"
-          :disabled="busy || !!pendingCreate"
+          :disabled="busy || !!pendingCreate || !!savedPlan"
           @click="saveDraft"
           >保存草稿</t-button
-        ><t-button :loading="busy" @click="reviewSave">{{
-          pendingCreate
-            ? "核对原创建请求"
-            : mode === "edit"
-              ? "保存"
-              : "创建计划"
+        ><t-button :loading="busy" :disabled="!!savedPlan" @click="reviewSave">{{
+          pendingCreate ? "核对原创建请求" : "保存"
         }}</t-button></template
       ></ResourceEditorPage
     >
@@ -855,10 +888,10 @@ onBeforeUnmount(() => {
     >
       <ResourceCard
         ><ResourceSection title="计划信息"
-          ><ResourceDescriptions
+          ><ResourceDescriptions :columns="2"
             ><t-descriptions-item
               v-for="item in [
-                { label: '计划名称', value: plan.name },
+                { label: '计划名称', value: plan.name, full: true },
                 { label: '计划编号', value: plan.id },
                 { label: '计划状态', value: planStates[plan.status] },
                 ...(plan.status === 'ended'
@@ -866,29 +899,19 @@ onBeforeUnmount(() => {
                   : []),
                 ...(plan.end_note ? [{ label: '结束说明', value: plan.end_note, full: true }] : []),
                 { label: planOwnerName ? '负责人' : '负责人 ID', value: planOwnerName || plan.owner_id },
-                {
-                  label: '执行周期',
-                  value: plan.date_start + ' ~ ' + plan.date_end,
-                },
-                { label: '发布平台', value: [...new Set(plan.goals.map(g => g.platform))].map(platformLabel).join('、') || '—' },
+                { label: '执行周期', period: true },
+                { label: '发布平台', value: [...new Set(plan.goals.map(g => g.platform))].map(code => platformLabel(code)).join('、') || '—' },
+                { label: '规划批次', value: plan.batch_count + ' 批' },
                 {
                   label: '发布类目',
+                  full: true,
                   value: [
                     ...new Set(
                       plan.goals.map((g) => categoryName(g.category_id)),
                     ),
                   ].join('、'),
                 },
-                { label: '规划批次', value: plan.batch_count + ' 批' },
-                {
-                  label: '创建时间',
-                  value: formatPublicationTime(plan.created_at),
-                },
-                {
-                  label: '最近更新',
-                  value: formatPublicationTime(plan.updated_at),
-                },
-                { label: '备注', value: plan.note || '—' },
+                { label: '备注', value: plan.note || '—', full: true },
               ]"
               :key="item.label"
               :label="item.label"
@@ -903,13 +926,20 @@ onBeforeUnmount(() => {
                       ? 'neutral'
                       : 'info'
                 "
-              /><template v-else>{{
+              /><template v-else-if="item.period">
+                <span class="plan-period-date">{{ plan.date_start }}</span>
+                <span> ~ </span>
+                <span class="plan-period-date">{{ plan.date_end }}</span>
+              </template><template v-else>{{
                 item.value
               }}</template></t-descriptions-item
-            ></ResourceDescriptions
-          ></ResourceSection
-        ></ResourceCard
-      >
+            ></ResourceDescriptions>
+            <ResourceAuditStrip :items="[
+              { label: '创建时间', value: formatPublicationTime(plan.created_at) },
+              { label: '最近更新', value: formatPublicationTime(plan.updated_at) },
+            ]" />
+          </ResourceSection>
+        </ResourceCard>
       <ResourceCard
         ><ResourceSection
           title="目标完成情况"
@@ -1117,10 +1147,18 @@ onBeforeUnmount(() => {
         <t-button v-if="permitted('edit')" variant="outline" :disabled="busy" @click="open('edit', plan.id)">编辑</t-button>
         <t-button v-if="permitted('append')" variant="outline" :disabled="busy" @click="open('edit', plan.id, { append: '1' })">追加补量批次</t-button>
         <t-button v-for="action in Object.keys(planLabels).filter(permitted)" :key="action"
-          :theme="action === 'cancel' ? 'danger' : 'primary'" :variant="action === 'cancel' ? 'text' : 'base'"
+          :theme="action === 'cancel' ? 'danger' : 'primary'" :variant="action === 'cancel' ? 'outline' : 'base'"
           :disabled="busy" @click="prepare(action)">{{ planLabels[action] }}</t-button>
       </template>
     </ResourceDetailPage>
+    <ResourceOverlay :visible="!!savedPlan" title="发布计划已保存" :width="440" :busy="busy"
+      @update:visible="closeSavedPlan(false)">
+      可前往批次排期配置并发布。
+      <template #footer>
+        <t-button theme="default" variant="outline" :disabled="busy" @click="closeSavedPlan(false)">返回列表</t-button>
+        <t-button theme="primary" :loading="busy" @click="closeSavedPlan(true)">去执行</t-button>
+      </template>
+    </ResourceOverlay>
     <div class="plan-drawer-host" :style="drawerBounds"></div>
     <ResourceOverlay
       :visible="!!preview"

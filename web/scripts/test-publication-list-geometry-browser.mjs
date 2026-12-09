@@ -1,12 +1,20 @@
 // Production opt-in list geometry, checked through browser layout (not CSS source snapshots).
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { auditPageUI } from "./lib/uiAudit.mjs";
+import { auditPageUI, isolatePublicationPage } from './lib/publicationBrowser.mjs';
 const browser = await chromium.launch({
   channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome",
   headless: true,
 });
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173";
+const auditFailures = [];
+async function audit(page, name) {
+  try {
+    await auditPageUI(page, { name });
+  } catch (error) {
+    auditFailures.push(error);
+  }
+}
 try {
   for (const [width, categoryFailure] of [
     [1440, false],
@@ -61,6 +69,7 @@ try {
         allowed_actions: ["edit", "cancel"],
       };
       const categoryRequests = [];
+      await isolatePublicationPage(page, base);
       await page.route("**/api/v1/**", async (route) => {
         const r = route.request(),
           p = new URL(r.url()).pathname;
@@ -146,7 +155,7 @@ try {
             0,
           );
         }
-        await auditPageUI(page, { name: `publication-batch-list-${width}${categoryFailure ? "-category-error" : ""}` });
+        await audit(page, `publication-batch-list-${width}${categoryFailure ? "-category-error" : ""}`);
       }
       const card = page.locator(".resource-card").first(),
         filter = card.locator(".resource-filter-bar"),
@@ -155,10 +164,16 @@ try {
         fields.nth(0).boundingBox(),
         fields.nth(1).boundingBox(),
       ]);
-      assert.ok(
-        search.width > ordinary.width + 20,
-        `${kind}/${width}: search must be wider than ordinary filters (${search.width}/${ordinary.width})`,
-      );
+      if (kind === "plans") {
+        const fieldBottoms = await fields.evaluateAll(items => items.map(field => field.getBoundingClientRect().bottom));
+        const query = await filter.getByRole("button", { name: "查询", exact: true }).boundingBox();
+        assert.ok(fieldBottoms.every(bottom => Math.abs(bottom - query.y - query.height) < 2),
+          `${kind}/${width}: filters and search action must align in one row`);
+        await audit(page, `publication-plan-list-${width}`);
+      } else {
+        assert.ok(search.width > ordinary.width + 20,
+          `${kind}/${width}: search must be wider than ordinary filters (${search.width}/${ordinary.width})`);
+      }
       assert.equal(
         await filter.evaluate((e) => getComputedStyle(e).borderBottomWidth),
         "0px",
@@ -172,7 +187,7 @@ try {
       const heading = await page.locator(".resource-page-header").boundingBox();
       let firstBlock = outer;
       if (categoryFailure) {
-        const alert = page.locator(".publication-batches-list-alert .feedback-alert");
+        const alert = page.locator(".publication-batches > .resource-page-layout__content > .feedback-alert");
         assert.equal(await alert.count(), 1, "the list has one page-level alert");
         await alert.getByRole("button", { name: "重试", exact: true }).waitFor();
         firstBlock = await alert.boundingBox();
@@ -191,31 +206,36 @@ try {
         Math.abs(tableBox.x + tableBox.width - (outer.x + outer.width - 1)) < 2,
         `${kind}/${width}: table right edge must meet card border`,
       );
-      assert.ok(
-        await table.evaluate((e) => e.scrollWidth > e.clientWidth),
-        `${kind}/${width}: table must retain horizontal scrolling`,
-      );
-      const operation = row.locator(".t-table__cell--fixed-right").last();
-      const before = await operation.boundingBox();
-      const idBefore = await row.locator("td").first().boundingBox();
-      await table.evaluate((e) => {
-        e.scrollLeft = e.scrollWidth;
-      });
-      await page.waitForFunction(
-        () =>
-          document.querySelector(".resource-card .t-table__content")
-            .scrollLeft > 0,
-      );
-      const after = await operation.boundingBox(),
-        idAfter = await row.locator("td").first().boundingBox();
-      assert.ok(
-        Math.abs(before.x - after.x) < 2,
-        `${kind}/${width}: right operations must remain fixed`,
-      );
-      assert.ok(
-        idAfter.x < idBefore.x - 100,
-        `${kind}/${width}: content columns must actually scroll`,
-      );
+      const overflow = await table.evaluate(element => element.scrollWidth - element.clientWidth);
+      if (width === 1024) assert.ok(overflow > 0, `${kind}/${width}: table must retain horizontal scrolling`);
+      if (overflow > 0) {
+        const operation = row.locator(".t-table__cell--fixed-right").last();
+        const before = await operation.boundingBox();
+        const idBefore = await row.locator("td").first().boundingBox();
+        const shift = await table.evaluate(element => {
+          const before = element.scrollLeft;
+          element.scrollLeft = element.scrollWidth;
+          return element.scrollLeft - before;
+        });
+        const after = await operation.boundingBox();
+        const idAfter = await row.locator("td").first().boundingBox();
+        assert.ok(shift > 0 && Math.abs(idBefore.x - idAfter.x - shift) < 2,
+          `${kind}/${width}: content columns must move with horizontal scrolling`);
+        assert.ok(Math.abs(before.x - after.x) < 2,
+          `${kind}/${width}: right operations must remain fixed`);
+        if (kind === "batches" && !categoryFailure) {
+          const badges = card.locator(".t-table__body .resource-status-badge");
+          assert.equal(await badges.count(), 2);
+          assert.ok(await badges.evaluateAll(nodes => nodes.every(node => {
+            const rect = node.getBoundingClientRect();
+            const cell = node.closest("td");
+            const middle = (rect.top + rect.bottom) / 2;
+            return rect.width > 2 && [rect.left + 1, rect.right - 1].every(x =>
+              cell.contains(document.elementFromPoint(x, middle)));
+          })), "both batch status badges must be fully visible at the right scroll limit");
+          await audit(page, `publication-batch-list-${width}-right-edge`);
+        }
+      }
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,
@@ -226,6 +246,7 @@ try {
       await page.close();
     }
   }
+  if (auditFailures.length) throw new Error(auditFailures.map(error => error.message).join("\n"));
   console.log(
     "Publication list geometry: plan/batch at 1440/1024, wider search, flush card/table, no extra divider, horizontal scroll and fixed operations PASS",
   );

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onDeactivated, ref, watch } from 'vue'
+import ResourceAuditStrip from '../../src/shared/ui/resource/ResourceAuditStrip.vue'
 import ResourceCard from '../../src/shared/ui/resource/ResourceCard.vue'
 import ResourceDescriptions from '../../src/shared/ui/resource/ResourceDescriptions.vue'
 import ResourceDetailPage from '../../src/shared/ui/resource/ResourceDetailPage.vue'
@@ -82,11 +83,11 @@ function save() {
             <t-descriptions-item label="负责运营">{{ batch.owner }}</t-descriptions-item>
           </ResourceDescriptions>
         </ResourceSection>
-        <dl class="detail-audit-strip" aria-label="记录信息" tabindex="0">
-          <div><dt>创建人</dt><dd>{{ batch.createdBy }}</dd></div>
-          <div><dt>创建时间</dt><dd>{{ batch.createdAt }}</dd></div>
-          <div><dt>最近更新</dt><dd>{{ batch.updatedAt }}</dd></div>
-        </dl>
+        <ResourceAuditStrip :items="[
+          { label: '创建人', value: batch.createdBy },
+          { label: '创建时间', value: batch.createdAt },
+          { label: '最近更新', value: batch.updatedAt },
+        ]" />
       </ResourceCard>
       <ResourceCard class="detail-progress-card">
         <ResourceSection title="发布进度">
@@ -126,27 +127,6 @@ function save() {
 </template>
 
 <style scoped>
-.detail-audit-strip {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin: var(--wt-space-block) 0 0;
-  padding: 10px 16px;
-  border-radius: var(--wt-radius-md);
-  background: var(--wt-color-bg-subtle);
-  color: var(--wt-text-tertiary);
-  font-size: var(--wt-font-size-assist);
-  line-height: var(--wt-line-height-assist);
-  white-space: nowrap;
-  overflow-x: auto;
-}
-.detail-audit-strip > div { display: flex; flex: none; gap: 6px; }
-.detail-audit-strip dd { margin: 0; font-variant-numeric: tabular-nums; }
-.detail-audit-strip > div + div::before {
-  content: '·';
-  margin-inline-end: 6px;
-  color: var(--wt-color-text-assist);
-}
 .detail-progress-card :deep(.resource-section + .resource-section) { margin-top: var(--wt-space-card); }
 .detail-progress-card :deep(.resource-stat-grid) { margin-bottom: 0; }
 </style>

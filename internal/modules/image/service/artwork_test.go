@@ -91,6 +91,28 @@ func TestArtworkReferenceRejectsChangedInputAndPreview(t *testing.T) {
 	}
 }
 
+func TestArtworkCropParticipatesInVerifiedRenderIdentity(t *testing.T) {
+	snapshot := ArtworkSnapshot{TemplateID: 8, PublishedRevision: 2, Title: "实际标题", BackgroundOutputID: 71, BackgroundFileID: 81, RendererVersion: render.Version, Document: render.DefaultDocument(128, 128)}
+	uncroppedHash := templateHash(snapshot)
+	snapshot.BackgroundCrop = &render.BackgroundCrop{X: 0.9, Y: 0.25}
+	croppedHash := templateHash(snapshot)
+	if croppedHash == uncroppedHash {
+		t.Fatal("crop was omitted from the saved render identity")
+	}
+	raw, _ := json.Marshal(snapshot)
+	metadata := filemodel.ImageMetadata{RenderVersion: render.Version, RenderInputHash: croppedHash, RenderInput: raw, Width: 128, Height: 128, Format: "png"}
+	f := filemodel.File{ID: 91, Type: "image", SizeBytes: 10, SHA256: strings.Repeat("a", 64)}
+	f.MetadataJSON, _ = json.Marshal(metadata)
+	ref := ArtworkReference{TemplateID: 8, PublishedRevision: 2, Title: snapshot.Title, BackgroundOutputID: 71, RenderInputHash: croppedHash}
+	if _, err := VerifyArtwork(f, ref); err != nil {
+		t.Fatalf("cropped artwork could not be read back: %v", err)
+	}
+	ref.RenderInputHash = uncroppedHash
+	if _, err := VerifyArtwork(f, ref); err == nil {
+		t.Fatal("artwork accepted a previous crop identity")
+	}
+}
+
 type assignedImageFile struct {
 	files.Repository
 	file filemodel.File

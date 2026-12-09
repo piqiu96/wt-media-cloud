@@ -120,8 +120,10 @@ function inspectPage(maxRowHeight) {
     const height = row.getBoundingClientRect().height
     if (height > maxRowHeight) findings.push(`${describe(row)}: row height ${px(height)} > ${px(maxRowHeight)}`)
     for (const cell of row.cells) {
-      if (!cell.matches('td') || !visible(cell)) continue
+      const cellVisible = visible(cell)
+      if (!cell.matches('td') || !cellVisible) continue
       const bounds = cell.getBoundingClientRect()
+      const scroller = cell.closest('.t-table__content')
       const table = cell.closest('.t-table') ?? cell.closest(tableSelector)
       if (!fixedByTable.has(table)) {
         fixedByTable.set(table, find(table, fixedSelector).filter(node =>
@@ -141,6 +143,11 @@ function inspectPage(maxRowHeight) {
           if (fixed.contains(node) || cell.matches(fixedSelector)) continue
           const fixedRect = visible(fixed)
           if (!fixedRect) continue
+          // A whole cell beyond the scrollable viewport is unreachable until scrolling.
+          // Keep auditing partially covered cells and cells that cannot scroll clear.
+          const scrollRemaining = scroller ? scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft : 0
+          if (cellVisible.left >= fixedRect.left - tolerance && cellVisible.right <= fixedRect.right + tolerance &&
+            scrollRemaining > tolerance && scrollRemaining >= bounds.right - fixedRect.left - tolerance) continue
           const overlap = clip(rendered, fixedRect)
           if (overlap.right - overlap.left <= tolerance || overlap.bottom - overlap.top <= tolerance) continue
           const x = (overlap.left + overlap.right) / 2, y = (overlap.top + overlap.bottom) / 2

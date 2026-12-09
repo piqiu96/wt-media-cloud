@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { auditPageUI } from "./lib/uiAudit.mjs";
+import { auditPageUI, isolatePublicationPage } from './lib/publicationBrowser.mjs';
 
 const browser = await chromium.launch({ channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome" });
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173";
@@ -29,6 +29,7 @@ try {
       resources: { account_name: "本人账号" },
     };
     page.on("pageerror", error => errors.push(error.message));
+    await isolatePublicationPage(page, base);
     await page.route("**/api/v1/**", async route => {
       const req = route.request(), path = new URL(req.url()).pathname;
       const send = data => route.fulfill({ json: { errcode: 0, message: "success", data, logid: "supplement" } });

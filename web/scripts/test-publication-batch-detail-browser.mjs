@@ -1,7 +1,7 @@
 // Production batch detail, synthetic read-only Cloud facts; never posts or starts tasks.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { auditPageUI } from './lib/uiAudit.mjs';
+import { auditPageUI, isolatePublicationPage } from './lib/publicationBrowser.mjs';
 const base=process.env.WT_MEDIA_BROWSER_BASE_URL||'http://127.0.0.1:5173';
 const browser=await chromium.launch({channel:process.env.WT_MEDIA_BROWSER_CHANNEL||'chrome',headless:true});
 const longName='原型批次详情长成片名称，用于验证完整内容可读、两行收敛和容器不被撑开。'.repeat(5);
@@ -31,6 +31,7 @@ try {
       execution_setting:{concurrency_limit:5,group_interval_seconds:0,between_group_policy:'auto_continue',exception_task_limit:5},
       execution:{phase:scene.state,first_started_at:scene.started?'2026-11-25T10:00:00Z':null,stopped_at:scene.state==='cancelled'?'2026-11-25T10:00:00Z':null,
         stop_reason:scene.state==='cancelled'?'验收记录取消':null,target_count:scene.target,created_count:scene.started?1:0,published_count:scene.state==='ended'?1:0,creation_shortfall:scene.started?1:null,target_shortfall:scene.target-1,task_counts:scene.started?{[scene.state==='ended'?'published':'running']:1}:{},verification_required_count:0}};
+    await isolatePublicationPage(page, base);
     await page.route('**/api/v1/**',async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;calls.push({path,method:req.method()});
       assert.equal(req.method(),'GET','detail views may only read facts');
@@ -50,6 +51,12 @@ try {
     });
     await page.goto(base+'/publish-batches?view=detail&id=1');
     await page.getByRole('heading',{name:batch.name,exact:true}).waitFor();
+    const firstSection=page.locator('.resource-detail-page .resource-section').first();
+    await firstSection.getByRole('heading',{name:'批次信息',exact:true}).waitFor();
+    assert.equal(await firstSection.locator('.resource-descriptions').getAttribute('data-columns'),'2');
+    const auditStrip=firstSection.locator('.resource-audit-strip');
+    assert.deepEqual(await auditStrip.locator('dt').allTextContents(),['创建时间','最近更新']);
+    assert.equal(await auditStrip.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(246, 248, 251)');
     const candidateSection=page.getByRole('region',{name:'候选配置',exact:true});
     if(scene.started){
       assert.equal(await candidateSection.count(),0,'started batches use formal tasks, never candidate previews');

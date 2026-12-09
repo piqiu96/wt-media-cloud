@@ -159,6 +159,7 @@
   line-height: var(--wt-line-height-table);
   font-weight: 500;
 }
+.plan-period-date { white-space: nowrap; }
 .plan-detail-table {
   overflow-x: auto;
   max-width: 100%;

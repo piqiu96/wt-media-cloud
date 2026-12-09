@@ -118,5 +118,9 @@ function captureCoverConfig(config) {
       typeof result[key] === "number"
         ? Number(config[key] || 0)
         : String(config[key] ?? result[key]);
+  const crop = config.background_crop;
+  if (crop && [crop.x, crop.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) {
+    result.background_crop = { x: crop.x, y: crop.y };
+  }
   return result;
 }

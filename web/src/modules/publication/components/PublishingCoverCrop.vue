@@ -5,51 +5,52 @@ import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
 import { createFilesClient } from '../../../shared/api/files.js';
 import { coverCropRect, encodeCoverCrop } from '../coverCrop.js';
 import { coverProfileProblem } from '../coverPreparation.js';
+import { publicationCropRect, readCoverBitmap, writePublicationCover } from '../publicationCoverEdits.js';
 
 const props = defineProps({
   source: { type: Object, required: true },
   aspect: { type: Array, required: true },
   draftKey: { type: String, required: true },
   slot: { type: String, required: true },
+  initialPosition: Object,
+  positionOnly: Boolean,
 });
-const emit = defineEmits(['close', 'saved']);
+const emit = defineEmits(['close', 'saved', 'adjusted', 'busy-change']);
 const files = createFilesClient();
 const image = shallowRef(null);
 const canvas = ref(null);
-const position = ref({ x: 0.5, y: 0.5 });
+const position = ref({ ...props.initialPosition || { x: 0.5, y: 0.5 } });
 const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
 const crop = computed(() => image.value && coverCropRect(image.value.width, image.value.height, props.aspect, position.value));
-const controller = new AbortController();
+let controller;
 let drag;
 let encodedCrop;
 
 async function load() {
+  controller?.abort();
+  const request = new AbortController();
+  controller = request;
+  image.value?.close();
+  image.value = null;
+  encodedCrop = null;
   loading.value = true;
   error.value = '';
   try {
-    const data = await files.readImage(props.source, { signal: controller.signal });
-    if (controller.signal.aborted) return;
-    const bitmap = await createImageBitmap(new Blob([data]));
-    if (controller.signal.aborted) {
-      bitmap.close();
-      return;
-    }
+    const bitmap = await readCoverBitmap(files, props.source, request.signal);
     try {
-      const rect = coverCropRect(bitmap.width, bitmap.height, props.aspect);
-      const platform = props.slot.startsWith('baidu-') ? 'baidu' : 'bilibili';
-      const problem = coverProfileProblem({ ...rect, format: 'jpeg' }, { aspect: props.aspect }, platform);
-      if (problem) throw new Error(problem);
+      if (props.positionOnly) coverCropRect(bitmap.width, bitmap.height, props.aspect);
+      else publicationCropRect(bitmap, { aspect: props.aspect }, props.slot.startsWith('baidu-') ? 'baidu' : 'bilibili');
       image.value = bitmap;
     } catch (cause) {
       bitmap.close();
       throw cause;
     }
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = cause.message || '读取封面失败，请重试';
+    if (!request.signal.aborted) error.value = cause.message || '读取封面失败，请重试';
   } finally {
-    loading.value = false;
+    if (controller === request) loading.value = false;
   }
 }
 
@@ -105,35 +106,52 @@ function endDrag(event) {
 
 async function save() {
   if (!crop.value || saving.value) return;
+  if (props.positionOnly) {
+    emit('adjusted', { ...position.value });
+    return;
+  }
+  const request = controller;
+  const { draftKey, slot, aspect } = props;
+  const current = () => !request.signal.aborted && draftKey === props.draftKey && slot === props.slot;
   saving.value = true;
   error.value = '';
   const rect = crop.value;
   const cropKey = `${rect.x}:${rect.y}`;
   try {
     if (encodedCrop?.key !== cropKey) {
-      const blob = await encodeCoverCrop(image.value, rect, props.aspect);
-      if (controller.signal.aborted) return;
+      const blob = await encodeCoverCrop(image.value, rect, aspect);
+      if (!current()) return;
       encodedCrop = { key: cropKey, blob };
     }
-    const file = await files.savePublicationCrop(props.draftKey, props.slot, encodedCrop.blob);
-    if (!controller.signal.aborted) emit('saved', file);
+    const file = await writePublicationCover(draftKey, slot, current, () => files.savePublicationCrop(draftKey, slot, encodedCrop.blob));
+    if (!current()) return;
+    if (!file?.id || !file.resource_path) throw new Error('裁切封面未保存，请重试');
+    const problem = coverProfileProblem(file, { aspect }, slot.startsWith('baidu-') ? 'baidu' : 'bilibili');
+    if (problem) throw new Error(problem);
+    emit('saved', file);
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = cause.message || '保存裁剪封面失败，请重试';
+    if (current()) error.value = cause.message || '保存裁切封面失败，请重试';
   } finally {
     saving.value = false;
   }
 }
 
 onMounted(load);
+watch(() => [props.source, props.aspect.join(':'), props.draftKey, props.slot], () => {
+  position.value = { ...props.initialPosition || { x: 0.5, y: 0.5 } };
+  load();
+}, { flush: 'sync' });
+watch(saving, value => emit('busy-change', value), { flush: 'sync' });
 onBeforeUnmount(() => {
-  controller.abort();
+  controller?.abort();
   image.value?.close();
+  if (saving.value) emit('busy-change', false);
 });
 </script>
 
 <template>
   <ResourceOverlay
-    :visible="true" form-actions :title="`裁剪封面 · ${aspect.join(':')}`" :width="640" :busy="saving"
+    :visible="true" form-actions :title="`${positionOnly ? '调整裁切' : '裁剪封面'} · ${aspect.join(':')}`" :width="640" :busy="saving"
     @update:visible="!$event && emit('close')"
   >
     <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>

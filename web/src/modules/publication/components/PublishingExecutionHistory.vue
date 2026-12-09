@@ -67,10 +67,12 @@ watch(() => props.task.id, () => { selectedKey.value = null; });
 .history-drawer-layer { position:fixed; inset:0; z-index:1800; pointer-events:none; }
 @container (max-width: 600px) {
   .history-table colgroup, .history-table thead { display:none; }
-  .history-table, .history-table tbody, .history-table tr, .history-table td { display:block; width:100%; box-sizing:border-box; }
-  .history-table tr { padding:16px 0; border-bottom:1px solid var(--wt-border); }
+  .history-table, .history-table tbody, .history-table td { display:block; width:100%; box-sizing:border-box; }
+  .history-table tr { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px 12px; padding:8px 0; border-bottom:1px solid var(--wt-border); }
   .history-table tr:last-child { border-bottom:0; }
-  .history-table td { padding:0; border:0; }
-  .history-table td + td { margin-top:12px; }
+  .history-table td { min-width:0; padding:0; border:0; }
+  .history-table td:first-child { grid-row:span 2; }
+  .history-number { margin-bottom:2px; }
+  .history-summary { margin-top:4px; line-height:20px; }
 }
 </style>

@@ -1,15 +1,17 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { formatDurationMs } from "../../../shared/utils/units.js";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
+import ResourceDateTime from "../../../shared/ui/resource/ResourceDateTime.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
 import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
+import FormError from "../../../shared/ui/feedback/FormError.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
 import BatchCandidateEditor from "./BatchCandidateEditor.vue";
 import BatchContentActions from "./BatchContentActions.vue";
@@ -20,15 +22,18 @@ import { createFilesClient } from "../../../shared/api/files.js";
 import { feedback } from "../../../shared/ui/feedback/index.js";
 import { batchAccountName, batchOutputID, batchOutputName, batchOutputProblem } from "../useBatchResourceCatalog.js";
 import { batchInput, editCandidate, moveEntry, newCandidate, pairOf, replaceCandidatePair, reviewSelectedConfirmations, snapshot } from "../batchPreparation.js";
-import { coverConfigFromReference, emptyCoverConfig } from "../coverPreparation.js";
+import { coverConfigFromReference, coverMatchesProfile, coverProfileProblem, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
+import { coverCropRect, encodeCoverCrop } from "../coverCrop.js";
+import { writePublicationCover } from "../publicationCoverEdits.js";
 import { presentBatchIssues, localContentIssue } from "../batchIssuePresentation.js";
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
-import { platformCoverProfiles, publicationTitle } from '../platformContent.js';
-import { contentIssues } from '../eligibility.js';
-import { formatPublicationTime } from '../dateTime.js';
+import { platformCoverProfiles, publicationTitle, titleField } from '../platformContent.js';
+import { contentIssues, publicationTextLength } from '../eligibility.js';
+import { formatPublicationTime, publicationScheduleInput, publicationScheduleUTC } from '../dateTime.js';
+import { publicationTitleForOutput } from '../title.js';
 import { useMediaQuery } from "../../../shared/composables/useMediaQuery.js";
 
-const props = defineProps({ form: Object, catalog: Object, categories: Array, actor: Object, recipes: Object, coverFiles: Object, coverDraftKey: Function, focusKey: String, validationContext: Object, disabled: Boolean, resourcesLocked: Boolean, resourceOnly: Boolean, embedded:Boolean, reviewOnly: Boolean, validationIssues: {type:Array,default:()=>[]} });
+const props = defineProps({ form: Object, catalog: Object, categories: Array, actor: Object, recipes: Object, coverFiles: Object, coverDraftKey: Function, focusKey: String, validationContext: Object, disabled: Boolean, resourcesLocked: Boolean, resourceOnly: Boolean, embedded:Boolean, reviewOnly: Boolean, preparedSources: Set, validationIssues: {type:Array,default:()=>[]} });
 const emit = defineEmits(["work", "changed"]);
 const compose = createComposeClient();
 const platforms = usePublicationPlatforms();
@@ -36,6 +41,8 @@ const batch = createPublicationBatchClient();
 const files = createFilesClient();
 const selection = ref([]);
 const editing = ref(null);
+const inline = ref(null);
+const contentTable = ref(null);
 const contentActions = ref(null);
 const batchErrors = ref({});
 const checking = ref(false);
@@ -45,13 +52,26 @@ const preview = ref(null);
 const replacingKey=ref('');
 const replacing=computed(()=>rows.value.find(row=>row.row_key===replacingKey.value));
 const pairError = ref("");
-const confirmationFeedback = ref(null);
 const confirmationRows = ref({});
+const defaultsController = new AbortController();
+const preparingDefaults = ref(false);
 let previewSequence = 0;
 const resourceCategory=ref('');
 const activeResourceCategory=computed({get:()=>props.form.targets.some(t=>t.category_id===resourceCategory.value)?resourceCategory.value:props.form.targets[0]?.category_id,set:value=>{resourceCategory.value=value}});
 const resourceRows=computed(()=>rows.value.filter(row=>row.category_id===activeResourceCategory.value));
 const narrowViewport = useMediaQuery("(max-width: 680px)");
+function describeInlineError(wrapper, { value }) {
+  const input = wrapper.querySelector("input");
+  if (!input) return;
+  if (value) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", "batch-inline-copy-error");
+  } else {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+  }
+}
+const vInlineError = { mounted: describeInlineError, updated: describeInlineError };
 const resourceColumns = [
  {colKey:'order',title:'序号',width:72},{colKey:'account',title:'发布账号',width:180},{colKey:'video',title:'成片资源',width:280},{colKey:'source',title:'匹配来源',width:110},{colKey:'resourceStatus',title:'资源检查',width:160},{colKey:'op',title:'操作',width:220,fixed:'right'},
 ];
@@ -61,7 +81,6 @@ const coverProfiles = computed(() => platformCoverProfiles(props.form.platform))
 const active = computed(() => editing.value?.row);
 const selected = computed(() => rows.value.filter(row => selection.value.includes(row.row_key)));
 const scopedRows = computed(() => selected.value.length ? selected.value : rows.value);
-const pendingConfirmations = computed(() => rows.value.some(row => !row.content.confirmed));
 const outputFor = row => props.catalog.outputs.get(row?.composite_output_id);
 const accountName = row => batchAccountName(props.catalog.accounts.get(row?.media_account_id));
 const categoryName = id => props.categories.find(item => item.value === id)?.label || "原类目暂不可用";
@@ -77,6 +96,7 @@ const rowIssues=row=>{
  return presentBatchIssues(issues,props.form.platform).map(issue=>issue.message);
 };
 const rowState=row=>rowIssues(row).length ? rowIssues(row).every(v=>/确认/.test(v))?'待确认':'待完善' : '已就绪';
+const pendingConfirmations = computed(() => rows.value.some(row => !row.content.confirmed && rowState(row) === '待确认'));
 const filteredRows=computed(()=>rows.value.filter(row=>
  (!applied.value.search||[publicationTitle(props.form.platform,row.content),outputName(row),accountName(row),row.composite_output_id].join(' ').includes(applied.value.search))&&
  (!applied.value.category||row.category_id===applied.value.category)&&(!applied.value.status||rowState(row)===applied.value.status)));
@@ -86,7 +106,7 @@ const columns=computed(()=>[
  {colKey:'content',title:'发布内容',width:300},
  {colKey:'account',title:'发布账号',width:140},
  {colKey:'video',title:'发布成片',width:200},
- {colKey:'schedule',title:'平台定时发布时间',width:170},
+ {colKey:'schedule',title:'平台定时发布时间',width:236},
  {colKey:'status',title:'配置状态',width:220},
  {colKey:'op',title:'操作',width:opColumnWidth(props.reviewOnly || props.resourcesLocked
    ? ['编辑'] : ['编辑', '调整配对', '上移', '下移', '移除'], { variant: 'text' }),
@@ -203,10 +223,16 @@ function acceptPair() {
   config.manual_pairs.push(pair);
   if (!current) rows.value.push(newCandidate(pair,props.form.platform,platforms.ruleFor(props.form.platform)));
   else {
-    const updated = replaceCandidatePair(current, pair);
+    let updated = replaceCandidatePair(current, pair);
     if (current.composite_output_id !== updated.composite_output_id || current.category_id !== updated.category_id) {
       delete props.recipes[current.row_key];
       delete props.coverFiles[current.row_key];
+      const field_revisions = { ...updated.field_revisions };
+      for (const profile of coverProfiles.value) delete field_revisions[profile.file];
+      updated = { ...updated, field_revisions };
+      const platform = props.form.platform;
+      const title = publicationTitleForOutput(publicationTitle(platform, updated.content), outputFor(current), output);
+      if (title !== publicationTitle(platform, updated.content)) updated = editCandidate(updated, { [titleField(platform)]: title }, platform);
     }
     rows.value.splice(index, 1, updated);
   }
@@ -229,16 +255,30 @@ function edit(key, patch) {
   const index = rows.value.findIndex(row => row.row_key === key);
   if (index >= 0) { rows.value.splice(index, 1, editCandidate(rows.value[index], patch, props.form.platform)); emit("changed"); }
 }
+const nextCandidate = computed(() => {
+  const index = filteredRows.value.findIndex(row => row.row_key === active.value?.row_key);
+  return index < 0 ? undefined : filteredRows.value[index + 1];
+});
 function openEditor(row) {
   if (props.disabled || !row) return;
+  inline.value = null;
   editing.value = {
     row: snapshot(row), recipes: snapshot(props.recipes[row.row_key] || {}),
     covers: { ...props.coverFiles[row.row_key] }, draftKey: crypto.randomUUID(), error: '',
   };
 }
-watch(() => props.focusKey, key => {
-  if (key && !props.resourceOnly) openEditor(rows.value.find(row => row.row_key === key));
-}, { immediate: true });
+watch([() => props.focusKey, contentTable], async ([key, table]) => {
+  const index = rows.value.findIndex(row => row.row_key === key);
+  if (props.resourceOnly || index < 0 || !table) return;
+  search.value = categoryFilter.value = stateFilter.value = "";
+  query();
+  page.value = Math.floor(index / pageSize.value) + 1;
+  await nextTick();
+  const row = [...table.querySelectorAll("[data-batch-row]")]
+    .find(element => element.dataset.batchRow === key);
+  row?.scrollIntoView({ block: "center", inline: "nearest" });
+  row?.focus({ preventScroll: true });
+}, { flush: "post" });
 
 function editDraft(patch) {
   if (!editing.value || checking.value) return;
@@ -261,7 +301,7 @@ function coverPatch(covers, previewFiles) {
     if (render) patch.cover_title = render.title;
     patch[profile.file] = id;
     patch[profile.render] = render;
-    previewFiles[profile.key] = { fileId:id, resource_path:file.resource_path };
+    previewFiles[profile.key] = { ...file, fileId: id };
   }
   return patch;
 }
@@ -286,6 +326,85 @@ function applyBulk(key, patch, covers) {
   }
   edit(key, patch);
 }
+const missingCover = (row, profile) => (!row.content[profile.file] || row.content[profile.file] === "0") &&
+  !row.content[profile.render] && !row.field_revisions?.[profile.file];
+
+async function prepareDefaults() {
+  if (!props.preparedSources || props.resourceOnly || props.reviewOnly || props.disabled) return;
+  const platform = props.form.platform;
+  const work = rows.value.flatMap(row => {
+    const output = outputFor(row);
+    const key = `${platform}:${row.row_key}:${row.composite_output_id}`;
+    if (!output || props.preparedSources.has(key)) return [];
+    return [{ row, output, key }];
+  });
+  if (!work.length) return;
+  const { signal } = defaultsController;
+  preparingDefaults.value = true;
+  emit("work", true);
+  try {
+    for (const { row, output, key } of work) {
+      if (signal.aborted) return;
+      const field = titleField(platform);
+      const source = output.thumbnail;
+      const missing = source?.file_id && source.resource_path ? coverProfiles.value.filter(profile => missingCover(row, profile)) : [];
+      const currentRow = () => {
+        const candidate = rows.value.find(item => item.row_key === row.row_key);
+        if (!signal.aborted && candidate?.input_revision === row.input_revision &&
+          candidate?.composite_output_id === row.composite_output_id) return candidate;
+      };
+      const stillMissing = profile => {
+        const candidate = currentRow();
+        return candidate && missingCover(candidate, profile);
+      };
+      let bitmap;
+      try {
+        const covers = [];
+        for (const profile of missing) {
+          if (!stillMissing(profile)) continue;
+          try {
+            let file = { ...source, origin: "output", output_id: row.composite_output_id };
+            if (!coverMatchesProfile({ ...source, format: "png" }, profile, platform)) {
+              if (!bitmap) bitmap = await createImageBitmap(new Blob([await files.readImage(source, { signal })]));
+              if (signal.aborted) return;
+              const crop = coverCropRect(bitmap.width, bitmap.height, profile.aspect);
+              const problem = coverProfileProblem({ ...crop, format: "jpeg" }, profile, platform);
+              if (problem) throw new Error(problem);
+              const blob = await encodeCoverCrop(bitmap, crop, profile.aspect);
+              if (signal.aborted) return;
+              const draft = props.coverDraftKey(row);
+              const slot = publicationCoverSlot(platform, profile);
+              const saved = await writePublicationCover(draft, slot, () => stillMissing(profile),
+                () => files.savePublicationCrop(draft, slot, blob));
+              if (!stillMissing(profile)) continue;
+              file = { ...saved, ...saved?.metadata, origin: "cropped_output", output_id: row.composite_output_id };
+              if (!file.id || !file.resource_path || !coverMatchesProfile(file, profile, platform))
+                throw new Error("裁切封面与发布规格不符");
+            }
+            covers.push({ profile, file });
+          } catch (error) {
+            if (stillMissing(profile)) recordBatchError(row.row_key, profile.key, `${profile.label} · ${error.message || "封面带入失败"}`);
+          }
+        }
+        const current = currentRow();
+        if (!current) continue;
+        const title = publicationTitleForOutput("", null, output);
+        const titlePatch = title && !publicationTitle(platform, current.content) && !current.field_revisions?.[field] ? { [field]: title } : {};
+        const applicable = covers.filter(({ profile }) => missingCover(current, profile));
+        // 按当前配对一次提交文案和双比例封面，期间人工填写的字段优先。
+        if (Object.hasOwn(titlePatch, field) || applicable.length) applyBulk(row.row_key, titlePatch, applicable);
+        props.preparedSources.add(key);
+      } finally {
+        bitmap?.close();
+      }
+    }
+  } finally {
+    preparingDefaults.value = false;
+    emit("work", false);
+  }
+}
+onMounted(prepareDefaults);
+onBeforeUnmount(() => defaultsController.abort());
 function recordBatchError(key, action, message) {
   const problems = batchErrors.value[key] || (batchErrors.value[key] = {});
   if (message) problems[action] = message;
@@ -307,7 +426,6 @@ async function confirmAll() {
   if (props.disabled || checking.value || !pendingConfirmations.value) return;
   checking.value = true;
   emit('work', true);
-  confirmationFeedback.value = null;
   const candidateRows = rows.value.filter(row => !row.content.confirmed);
   const version = JSON.stringify(batchInput(props.form));
   try {
@@ -318,45 +436,92 @@ async function confirmAll() {
       delete confirmationRows.value[key];
       edit(key, { confirmed:true });
     }
-    confirmationFeedback.value = {
-      theme: blocked.length ? 'warning' : 'success',
-      message: blocked.length ? `已确认 ${confirmable.length} 条，${blocked.length} 条待完善。请查看对应候选。` : `已确认 ${confirmable.length} 条候选内容`,
-    };
+    const message = blocked.length ? `已确认 ${confirmable.length} 条，${blocked.length} 条待完善` : `已确认 ${confirmable.length} 条候选内容`;
+    feedback.toast[blocked.length ? "info" : "success"](message);
   } catch (error) {
-    confirmationFeedback.value = { theme:'error', message:error?.details?.issue?.message || error.message || '核对失败，候选内容已保留' };
+    feedback.toast.error(error?.details?.issue?.message || error.message || "核对失败，候选内容已保留");
   } finally {
     checking.value = false;
     emit('work', false);
   }
 }
-async function saveEditor() {
-  if (props.disabled || checking.value || !editing.value) return;
-  const draft = editing.value;
-  const index = rows.value.findIndex(row => row.row_key === draft.row.row_key);
+async function checkAndSave(candidate) {
+  const index = rows.value.findIndex(row => row.row_key === candidate.row_key);
   if (index < 0) return;
   const version = JSON.stringify(batchInput(props.form));
   const candidates = [...rows.value];
-  let row = candidates[index] = draft.row;
-  const toConfirm = { ...row, content: { ...row.content, confirmed:false } };
+  candidates[index] = candidate;
+  const toConfirm = { ...candidate, content: { ...candidate.content, confirmed: false } };
   checking.value = true;
-  draft.error = '';
   emit('work', true);
   try {
     const { confirmable, blocked } = await checkConfirmation({ ...props.form, config:{ ...props.form.config, candidates } }, [toConfirm]);
     if (JSON.stringify(batchInput(props.form)) !== version) throw new Error('候选配置已变化，请重新编辑');
-    row = editCandidate(row, { confirmed: !!confirmable.length }, props.form.platform);
+    const row = editCandidate(candidate, { confirmed: !!confirmable.length }, props.form.platform);
     rows.value.splice(index, 1, row);
-    props.recipes[row.row_key] = draft.recipes;
-    props.coverFiles[row.row_key] = draft.covers;
     setRowIssue(row, blocked[0]?.message);
-    delete batchErrors.value[row.row_key];
-    editing.value = null;
     emit('changed');
-  } catch (error) {
-    draft.error = error?.details?.issue?.message || error.message || '核对失败，请重试保存';
+    return row;
   } finally {
     checking.value = false;
     emit('work', false);
+  }
+}
+function saveProblem(error) {
+  return error?.details?.issue?.message || error.message || "核对失败，请重试保存";
+}
+async function saveEditor(advance = false) {
+  if (props.disabled || checking.value || !editing.value) return;
+  const draft = editing.value;
+  const following = advance ? nextCandidate.value : null;
+  draft.error = "";
+  try {
+    const row = await checkAndSave(draft.row);
+    if (!row) return;
+    props.recipes[row.row_key] = draft.recipes;
+    props.coverFiles[row.row_key] = draft.covers;
+    delete batchErrors.value[row.row_key];
+    editing.value = null;
+    if (following) {
+      await nextTick();
+      openEditor(following);
+    }
+  } catch (error) {
+    draft.error = saveProblem(error);
+  }
+}
+function openInline(row, field) {
+  if (props.disabled) return;
+  inline.value = { key: row.row_key, field, error: "", value: field === "copy"
+    ? publicationTitle(props.form.platform, row.content)
+    : publicationScheduleInput(row.scheduled_publish_at) };
+}
+async function saveInline() {
+  if (props.disabled || checking.value || !inline.value) return;
+  const draft = inline.value;
+  const row = rows.value.find(item => item.row_key === draft.key);
+  if (!row) return;
+  draft.error = "";
+  try {
+    const platform = props.form.platform;
+    let updated;
+    if (draft.field === "copy") {
+      const value = draft.value.trim();
+      if (!value) throw new Error("请输入发布文案");
+      if (platform === "bilibili" ? value.length > 80 : publicationTextLength(value, row.content.topics) > 50)
+        throw new Error(platform === "bilibili" ? "发布标题最多 80 字" : "发布文案与话题合计最多 50 字");
+      updated = editCandidate(row, { [titleField(platform)]: value }, platform);
+    } else {
+      const time = draft.value === publicationScheduleInput(row.scheduled_publish_at)
+        ? row.scheduled_publish_at || null
+        : publicationScheduleUTC(draft.value);
+      if (time && time !== row.scheduled_publish_at && Date.parse(time) <= Date.now()) throw new Error("请选择未来的发布时间");
+      updated = scheduleCandidate(row, time);
+    }
+    if (updated !== row) await checkAndSave(updated);
+    inline.value = null;
+  } catch (error) {
+    draft.error = saveProblem(error);
   }
 }
 </script>
@@ -377,19 +542,30 @@ async function saveEditor() {
       <BatchContentActions v-if="!resourceOnly && !reviewOnly" ref="contentActions" :rows="scopedRows" :all-rows="rows" :platform="form.platform"
         :output-for="outputFor" :category-name="categoryName" :cover-draft-key="coverDraftKey" :disabled="disabled || checking"
         @apply="applyBulk" @schedule="applySchedule" @work="emit('work', $event)" @row-result="recordBatchError">
-        <span class="batch-muted">{{ selected.length ? '已选 ' + selected.length + ' 条' : '全部 ' + rows.length + ' 条' }}</span>
-        <t-button v-if="selection.length" variant="text" :disabled="disabled" @click="selection = []">取消选择</t-button>
-        <t-button theme="primary" variant="outline" :loading="checking" :disabled="disabled || checking || !pendingConfirmations" @click="confirmAll">一键全部确认</t-button>
+        <template #scope>
+          <span class="batch-muted">{{ selected.length ? '已选 ' + selected.length + ' 条' : '全部 ' + rows.length + ' 条' }}</span>
+          <t-button v-if="selection.length" variant="text" :disabled="disabled" @click="selection = []">取消选择</t-button>
+        </template>
+        <t-button v-if="pendingConfirmations" theme="primary" :loading="checking" :disabled="disabled || checking" @click="confirmAll">一键全部确认</t-button>
       </BatchContentActions>
 
-      <FeedbackAlert v-if="confirmationFeedback" :theme="confirmationFeedback.theme" :message="confirmationFeedback.message" />
+      <p v-if="preparingDefaults" role="status" class="batch-muted">正在带入成片封面</p>
       <t-tabs v-if="resourceOnly" v-model="activeResourceCategory"><t-tab-panel v-for="target in form.targets" :key="target.category_id" :value="target.category_id" :label="categoryName(target.category_id)+'（'+rows.filter(row=>row.category_id===target.category_id).length+'）'"/></t-tabs>
-      <div class="table-scroll-wrap resource-data-table">
+      <div ref="contentTable" class="table-scroll-wrap resource-data-table">
         <t-table class="wt-resource-table" :data="resourceOnly?resourceRows:filteredRows" :columns="resourceOnly?resourceColumns:columns" row-key="row_key" :selected-row-keys="selection" :reserve-selected-row-on-paginate="true" :pagination="resourceOnly?undefined:{current:page,pageSize,total:filteredRows.length,pageSizeOptions:[10,20,50],showJumper:false}" @page-change="value=>{page=value.current;pageSize=value.pageSize}"
+          :row-attributes="({ row }) => ({ 'data-batch-row': row.row_key, tabindex: -1 })"
           :scroll="{ x: resourceOnly ? '1102px' : `${columns.reduce((width, column) => width + column.width, 0)}px` }" empty="暂无候选，请先完成资源配对"
           @select-change="keys=>{const visible=new Set(filteredRows.map(row=>row.row_key));selection=[...new Set([...selection.filter(key=>!visible.has(key)),...keys])]}">
           <template #content="{row}">
-            <div class="batch-content-identity">
+            <div v-if="inline?.key === row.row_key && inline.field === 'copy'" class="batch-inline-editor">
+              <label>发布文案<t-input v-model="inline.value" v-inline-error="inline.error" :disabled="disabled" @enter="saveInline" /></label>
+              <FormError id="batch-inline-copy-error" :message="inline.error" />
+              <div class="batch-inline">
+                <t-button theme="primary" size="small" :loading="checking" :disabled="disabled" @click="saveInline">保存</t-button>
+                <t-button theme="default" size="small" :disabled="disabled" @click="inline = null">取消</t-button>
+              </div>
+            </div>
+            <div v-else class="batch-content-identity">
               <div class="batch-cover-strip">
                 <template v-for="profile in coverProfiles" :key="profile.key">
                   <button v-if="candidateCover(row, profile)" class="batch-cover-preview" type="button" :aria-label="'预览' + profile.label"
@@ -403,15 +579,30 @@ async function saveEditor() {
                 <small v-if="row.cover_title" class="batch-muted batch-task-block">封面短标题 {{ row.cover_title }}</small>
                 <small v-if="form.platform === 'bilibili' && row.content.description" class="batch-muted batch-content-name" :title="row.content.description">{{ row.content.description }}</small>
                 <small v-if="row.content.topics || row.content.bilibili?.tags?.length" class="batch-muted batch-content-name">{{ row.content.topics || row.content.bilibili.tags.join('、') }}</small>
+                <t-button v-if="!reviewOnly" theme="primary" variant="text" size="small" :disabled="disabled" @click="openInline(row, 'copy')">修改文案</t-button>
               </div>
             </div>
           </template>
-          <template #schedule="{row}">{{ row.scheduled_publish_at ? formatPublicationTime(row.scheduled_publish_at) : '立即公开' }}</template>
+          <template #schedule="{row}">
+            <div v-if="inline?.key === row.row_key && inline.field === 'schedule'" class="batch-inline-editor">
+              <ResourceDateTime v-model:value="inline.value" aria-label="平台定时发布时间" :disabled="disabled"
+                :aria-describedby="inline.error ? 'batch-inline-schedule-error' : undefined" :aria-invalid="inline.error ? true : undefined" />
+              <FormError id="batch-inline-schedule-error" :message="inline.error" />
+              <div class="batch-inline">
+                <t-button theme="primary" size="small" :loading="checking" :disabled="disabled" @click="saveInline">保存</t-button>
+                <t-button theme="default" size="small" :disabled="disabled" @click="inline = null">取消</t-button>
+              </div>
+            </div>
+            <div v-else>
+              <span>{{ row.scheduled_publish_at ? formatPublicationTime(row.scheduled_publish_at) : '立即公开' }}</span>
+              <t-button v-if="!reviewOnly" theme="primary" variant="text" size="small" :disabled="disabled" @click="openInline(row, 'schedule')">修改定时</t-button>
+            </div>
+          </template>
           <template #video="{ row }">
             <div class="batch-video-cell">
               <img v-if="resourceOnly && thumb(row)" :src="thumb(row)" alt="" />
               <div>
-                <ResourceNameLink v-if="outputFor(row)" :title="outputName(row)" @click="showVideo(row)"><span :class="{'batch-content-asset':!resourceOnly}" :title="outputName(row)">{{ outputName(row) }}</span></ResourceNameLink>
+                <ResourceNameLink v-if="outputFor(row)" behavior="preview" :title="outputName(row)" @click="showVideo(row)"><span :class="{'batch-content-asset':!resourceOnly}" :title="outputName(row)">{{ outputName(row) }}</span></ResourceNameLink>
                 <span v-else :class="{'batch-content-asset':!resourceOnly}" :title="outputName(row)">{{ outputName(row) }}</span>
                 <small v-if="!resourceOnly" class="batch-muted batch-task-block">成片 ID：{{row.composite_output_id}} · 时长：{{ formatDurationMs(outputFor(row)?.media?.duration_ms) }}</small>
                 <small v-if="isManual(row)" class="batch-muted">人工配对</small>
@@ -430,7 +621,7 @@ async function saveEditor() {
             </t-popup>
             <div v-for="(message, action) in batchErrors[row.row_key]" :key="action">
               <small class="batch-content-problem">{{ message }}</small>
-              <t-button variant="text" size="small" :disabled="disabled" @click="contentActions?.retry(action, row)">{{ action === 'ai' ? '重试文案' : '重试封面' }}</t-button>
+              <t-button v-if="action === 'ai' || action === 'cover'" variant="text" size="small" :disabled="disabled" @click="contentActions?.retry(action, row)">{{ action === 'ai' ? '重试文案' : '重试封面' }}</t-button>
             </div>
           </template>
           <template #op="{ row, rowIndex }"><ResourceRowActions>
@@ -452,6 +643,7 @@ async function saveEditor() {
     :output="outputFor(active) && { ...outputFor(active), id: active.composite_output_id }" :platform="form.platform"
     :output-name="outputName(active)" :category-name="categoryName(active.category_id)" :account-name="accountName(active)"
     :recipes="editing.recipes" :covers="editing.covers" :draft-key="editing.draftKey" :disabled="disabled || checking" :saving="checking" :save-error="editing.error"
+    :has-next="!!nextCandidate"
     @edit="editDraft" @recipe="storeRecipe" @cover="applyDraftCover" @schedule="editing.row = scheduleCandidate(active, $event)"
     @close="editing = null" @save="saveEditor" />
 
@@ -491,7 +683,9 @@ async function saveEditor() {
 .batch-content-identity{display:flex;align-items:center;gap:12px;min-width:0}.batch-content-identity>div{min-width:0}.batch-content-identity>img{width:64px;height:48px;object-fit:contain;border:1px solid var(--wt-border);border-radius:4px}.batch-content-name,.batch-content-problem{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.batch-content-name{font-weight:400}.batch-content-problem,.batch-content-issues{font-size:12px;line-height:20px;color:var(--wt-text-tertiary)}.batch-content-issues summary{cursor:pointer;color:var(--wt-primary)}.batch-content-filters{margin-top:16px}.batch-content-filters :deep(.wt-filter-field--wide){flex:1.6 1 280px;max-width:none}
 .batch-content-issues { max-width: min(320px, 75vw); padding-inline-start: 16px; margin: 0; }
 .batch-content-asset{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-weight:400;text-align:left}
+.batch-inline-editor, .batch-inline-editor > label { display: grid; gap: 4px; min-width: 0; }
+.wt-resource-table :deep(tr:focus-visible) { outline: 2px solid var(--wt-primary); outline-offset: -2px; }
 .batch-content-cover-placeholder{display:grid;place-items:center;flex:none;width:64px;height:48px;padding:4px;box-sizing:border-box;border:1px dashed var(--wt-border);border-radius:4px;font-size:11px;line-height:14px;text-align:center;color:var(--wt-text-tertiary)}
 @media(max-width:680px){.batch-content-card :deep(.table-scroll-wrap){margin-inline:-16px;width:calc(100% + 32px)}}
-.batch-cover-strip{display:flex;flex-direction:column;gap:4px}.batch-cover-preview{width:64px;height:48px;flex:none;padding:0;border:1px solid var(--wt-border);border-radius:4px;background:var(--wt-bg-card);cursor:zoom-in}.batch-cover-preview img{width:100%;height:100%;object-fit:contain}.batch-preview-image{display:block;max-width:100%;max-height:65vh;margin:auto;object-fit:contain}
+.batch-cover-strip{display:flex;flex-direction:column;gap:4px}.batch-cover-preview{width:64px;height:40px;flex:none;padding:0;border:1px solid var(--wt-border);border-radius:4px;background:var(--wt-bg-card);cursor:zoom-in}.batch-cover-preview img{width:100%;height:100%;object-fit:contain}.batch-preview-image{display:block;max-width:100%;max-height:65vh;margin:auto;object-fit:contain}
 </style>

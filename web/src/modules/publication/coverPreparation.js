@@ -28,6 +28,7 @@ export function coverRenderInput(config, output, rowKey, revision) {
         throw new Error("成片没有可用封面，请从图片库选择底图");
       input.background_output_id = String(output.id);
     }
+    if (config.background_crop) input.background_crop = { ...config.background_crop };
   }
   return input;
 }
@@ -58,11 +59,15 @@ export function coverResultMatches(result, input) {
     String(s.template_id) === input.template_id &&
     s.published_revision === input.expected_published_revision &&
     s.title === input.title &&
+    coverCropMatches(s.background_crop, input.background_crop) &&
     (!input.background_output_id ||
       String(s.background_output_id) === input.background_output_id) &&
     (!input.background_image_asset_id ||
       String(s.background_image_asset_id) === input.background_image_asset_id)
   );
+}
+export function coverCropMatches(actual, expected) {
+  return !expected || (actual?.x === expected.x && actual?.y === expected.y);
 }
 export function emptyCoverConfig() {
   return {
@@ -96,6 +101,7 @@ export function coverConfigFromReference(ref, snapshot) {
       ref.background_image_asset_id === "0"
         ? ""
         : ref.background_image_asset_id,
+    ...(snapshot?.background_crop && { background_crop: { ...snapshot.background_crop } }),
   };
 }
 

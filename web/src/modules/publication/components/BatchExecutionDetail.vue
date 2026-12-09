@@ -17,6 +17,9 @@ const pendingCount = computed(() => batchPendingCount(props.batch));
 const handedOffSettled = computed(() => !!props.batch.handed_off_at && pendingCount.value === 0);
 const currentGroup = computed(() => execution.value?.group_task_ids?.length || 0);
 const phase = computed(() => execution.value?.phase);
+const uploaded = computed(() => ["published", "reviewing", "scheduled"].reduce((total, status) =>
+  total + (execution.value?.task_counts?.[status] || 0), 0));
+const uploadRate = computed(() => counts.value?.created > 0 ? Math.round(uploaded.value * 10000 / counts.value.created) / 100 : 0);
 const checkedCounts = computed(() => [
   { status: "failed", label: "发布失败", count: execution.value?.task_counts?.failed || 0 },
   { status: "awaiting_human", label: "等待人工", count: execution.value?.task_counts?.awaiting_human || 0 },
@@ -57,8 +60,10 @@ const checkedCounts = computed(() => [
         {key:'published',label:'已发布',value:counts.published,tone:'success'},
         {key:'failed',label:'发布失败',value:execution.task_counts?.failed||0,tone:execution.task_counts?.failed?'danger':'neutral'},
         {key:'pending',label:'待处理',value:pendingCount===null?'待刷新':pendingCount,tone:pendingCount===0?'neutral':'warning'},
-      ]"/>
+      ]" inset />
       <div v-if="execution.first_started_at" class="batch-execution-progress">
+        <ResourceProgress label="本机上传进度" :percentage="uploadRate" :value-text="uploaded + ' / ' + counts.created + ' ·'"
+          help="计入已被平台受理的任务，包括待审核、待公开和已发布。" />
         <ResourceProgress label="公开发布率" :percentage="counts.rate"
           :value-text="counts.published + ' / ' + counts.target + ' ·'"
           help="以原发布目标为分母，只计已核实公开并关联作品的正式任务。" />
@@ -73,5 +78,6 @@ const checkedCounts = computed(() => [
         </t-button>
       </div>
     </ResourceSection>
+    <slot />
   </ResourceCard>
 </template>

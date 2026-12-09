@@ -66,7 +66,7 @@ func PublicationCoverSlot(slot string) (CoverSlot, bool) {
 }
 
 func (s *Service) SavePublicationCrop(ctx context.Context, actor identity.PublicUser, draftKey, slot string, body io.Reader) (model.FileView, error) {
-	if slot != "baidu-portrait" && slot != "bilibili-space" {
+	if _, ok := PublicationCoverSlot(slot); !ok {
 		return model.FileView{}, ErrInvalid
 	}
 	if !s.LocalPublicationCrop && !s.PrivatePrefixesVerified {

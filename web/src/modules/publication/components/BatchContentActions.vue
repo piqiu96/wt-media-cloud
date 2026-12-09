@@ -134,8 +134,9 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
-  <div class="batch-inline batch-section-actions">
-    <t-button v-for="(label, action) in actions" :key="action" theme="default" variant="outline"
+  <div class="batch-inline batch-section-actions resource-form-actions">
+    <slot name="scope" />
+    <t-button v-for="(label, action) in actions" :key="action" theme="default"
       :loading="busy === action" :disabled="disabled || !!busy || !rows.length" @click="open(action)">{{ label }}</t-button>
     <slot />
     <span v-if="busy" class="batch-muted" role="status">正在{{ actions[busy] }}</span>

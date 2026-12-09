@@ -271,7 +271,7 @@ function refreshStart() {
   </template>
 
   <ResourceOverlay :visible="visible" :title="batchActionLabel(action,source || batch) || '批次操作'"
-    form-actions :width="640" :busy="waiting" @update:visible="visible = $event">
+    form-actions :width="deleting ? 440 : 640" :busy="waiting" @update:visible="visible = $event">
     <template #alert><FeedbackAlert v-if="source && error" :message="error" theme="warning" /></template>
     <div v-if="source" class="batch-stack">
       <strong>{{ source.name }}</strong>
@@ -316,7 +316,7 @@ function refreshStart() {
       <template v-else>
         <p v-if="action === 'pause'">暂停后续派发，已开始的任务继续安全收尾。</p>
         <p v-if="action === 'stop'">{{ deleting
-          ? "删除后无法恢复批次配置。"
+          ? "将删除此批次配置并释放候选成片的预占。成片及其他批次会保留。删除后无法恢复。"
           : "取消尚未开始的任务，正在发布的任务继续运行。" }}</p>
         <p v-if="action === 'finish'">结束后，本批次的 {{ failedTasks.length }} 条失败任务无法重试。</p>
         <t-button v-if="action === 'finish' && !failuresLoaded && !waiting" variant="text" @click="loadFailures">重新读取失败任务</t-button>

@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
-import ResourcePageHeader from "../../../shared/ui/resource/ResourcePageHeader.vue";
+import ResourcePageLayout from "../../../shared/ui/resource/ResourcePageLayout.vue";
+import ResourceEmptyState from "../../../shared/ui/resource/ResourceEmptyState.vue";
 import ResourceStatGrid from "../../../shared/ui/resource/ResourceStatGrid.vue";
 import ResourceAdvancedToggle from "../../../shared/ui/resource/ResourceAdvancedToggle.vue";
 import ResourceDateRange from "../../../shared/ui/resource/ResourceDateRange.vue";
@@ -52,9 +53,8 @@ import BilibiliContentFields from '../components/BilibiliContentFields.vue';
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import { generationValues as platformGenerationValues, generationPatch, initialPlatformContent, platformCoverProfiles, publicationTitle, titleField, publicationContentInput } from '../platformContent.js';
 import PublicationContentGenerator from "../components/PublicationContentGenerator.vue";
-import PublishingCoverEditor from "../components/PublishingCoverEditor.vue";
-import PublishingCoverCrop from "../components/PublishingCoverCrop.vue";
-import { emptyCoverConfig, coverConfigFromReference, coverReference, coverMatchesProfile, coverProfileProblem } from "../coverPreparation.js";
+import PublishingCoverPanel from "../components/PublishingCoverPanel.vue";
+import { emptyCoverConfig, coverConfigFromReference, coverReference, coverMatchesProfile } from "../coverPreparation.js";
 import PublishingExecutionHistory from "../components/PublishingExecutionHistory.vue";
 import PublishingTaskLog from "../components/PublishingTaskLog.vue";
 import { currentPublicationProgress } from "../executionPresentation.js";
@@ -147,8 +147,14 @@ const rows = ref([]),
   applied = ref({ ...filters.value }),
   loading = ref(false),
   error = ref("");
+const listError = ref(null);
+const listEmptyState = computed(() => {
+  if (listError.value) return listError.value.status === 403 ? 'forbidden' : 'error';
+  return Object.values(applied.value).some(value => value?.length) ? 'filtered-empty' : 'empty';
+});
+const readyTask = ref(null);
 const pageRoot = ref(null);
-let listScroll = 0;
+let listScroll = 0, listScrollLeft = 0;
 const view = ref("list"),
   detail = ref(null),
   categories = ref([]),
@@ -165,22 +171,16 @@ const view = ref("list"),
   pendingRequest = ref(null);
 const coverConfig = ref(emptyCoverConfig());
 const platforms = usePublicationPlatforms();
-const primaryProfile = computed(() => platformCoverProfiles(form.value?.platform)[0]);
-const secondaryProfile = computed(() => platformCoverProfiles(form.value?.platform)[1]);
-const secondaryPrefix = computed(() => form.value?.platform === 'bilibili' ? 'space' : 'portrait');
-const portraitCover=ref(null), portraitCoverConfig=ref(emptyCoverConfig()), coverTarget=ref("horizontal");
-const cropSource = ref(null);
+const coverProfiles = computed(() => platformCoverProfiles(form.value?.platform));
+const primaryProfile = computed(() => coverProfiles.value[0]);
+const secondaryProfile = computed(() => coverProfiles.value[1]);
+const secondaryPrefix = computed(() => secondaryProfile.value.key);
+const portraitCover = ref(null), portraitCoverConfig = ref(emptyCoverConfig());
+const coverBusy = ref(false);
 const editedCoverDraftKey = ref('');
 const coverDraftKey = computed(() => editing.value ? editedCoverDraftKey.value : form.value?.request_key);
-const primarySlot = computed(() => form.value?.platform === 'bilibili' ? 'bilibili-feed' : 'baidu-landscape');
-const secondarySlot = computed(() => form.value?.platform === 'bilibili' ? 'bilibili-space' : 'baidu-portrait');
-watch([
-  view,
-  () => form.value?.request_key,
-  () => form.value?.platform,
-  () => form.value?.category_id,
-  () => form.value?.composite_output_id,
-], () => { cropSource.value = null; }, { flush: 'sync' });
+const coverConfigs = computed(() => ({ horizontal: coverConfig.value, [secondaryPrefix.value]: portraitCoverConfig.value }));
+const coverFiles = computed(() => ({ horizontal: cover.value, [secondaryPrefix.value]: portraitCover.value }));
 const generationContext = computed(() => ({ rowKey: form.value?.request_key || String(editing.value?.id || ''), platform: form.value?.platform, categoryId: form.value?.category_id, outputId: form.value?.composite_output_id, identityKey: JSON.stringify([form.value?.media_account_id,coverConfig.value.method,coverConfig.value.template_id,coverConfig.value.published_revision]) }));
 const generationValues = computed(() => platformGenerationValues(form.value?.platform,form.value?.content,coverConfig.value.title || ''));
 function patchContent(patch) {
@@ -204,7 +204,10 @@ async function changePlatform(platform) {
 }
 function adoptGeneratedContent(field,value) {
  if (frozen.value || !form.value) return;
- if (field === 'cover_title') { updateCoverConfig({ ...coverConfig.value, title: value }); return; }
+  if (field === 'cover_title') {
+    for (const profile of coverProfiles.value) setCoverConfig(profile, { ...coverConfigs.value[profile.key], title: value });
+    return;
+  }
  try { patchContent(generationPatch(form.value.platform,form.value.content,field,value)); } catch(failure) { formError.value=failure.message; }
 }
 
@@ -256,14 +259,20 @@ const columns = computed(() => [
   { colKey: "platform", title: "平台 / 类目", width: 120 },
   { colKey: "account", title: "发布账号", width: 180 },
   { colKey: "status", title: "状态", width: 140 },
-  { colKey: "created_at", title: "创建时间", width: 170 },
+  { colKey: "created_at", title: "创建时间", width: 192 },
   { colKey: "op", title: "操作", width: taskOperationWidth.value, fixed: "right" },
 ]);
 watch(view, async (next, previous) => {
   const container = pageRoot.value?.closest(".content-area");
-  if (previous === "list") listScroll = container?.scrollTop || 0;
+  const tableViewport = () => pageRoot.value?.querySelector('.publication-task-table .t-table__content');
+  if (previous === 'list') {
+    listScroll = container?.scrollTop || 0;
+    listScrollLeft = tableViewport()?.scrollLeft || 0;
+  }
   await nextTick();
-  if (container) container.scrollTop = next === "list" ? listScroll : 0;
+  if (container) container.scrollTop = next === 'list' ? listScroll : 0;
+  const viewport = tableViewport();
+  if (next === 'list' && viewport) viewport.scrollLeft = listScrollLeft;
 });
 const categoryOptions = computed(() =>
   categories.value.map((c) => ({ label: c.name, value: String(c.id) })),
@@ -314,9 +323,10 @@ async function load({ background = false } = {}) {
     rows.value = data.items;
     total.value = data.total;
     summary.value = data.summary;
+    listError.value = null;
     error.value = "";
   } catch (e) {
-    if (n === loadSequence) error.value = e.message;
+    if (n === loadSequence && !background) listError.value = e;
   } finally {
     if (n === loadSequence && !background) loading.value = false;
   }
@@ -325,6 +335,14 @@ function query() {
   applied.value = { ...filters.value };
   page.value = 1;
   load();
+}
+function resetFilters() {
+  filters.value = blankFilters();
+  query();
+}
+function recoverList() {
+  if (listError.value) load();
+  else resetFilters();
 }
 function invalidate() {
   formError.value = "";
@@ -474,8 +492,10 @@ async function restoreDraft(payload) {
     form.value.composite_output_id ? readPublicationOutput(form.value.platform, form.value.category_id, form.value.composite_output_id) : null,
     payload.image_asset_id ? createImageClient().getImageAsset(payload.image_asset_id) : null,
     form.value.content.cover_render ? createImageClient().getCover(form.value.content.cover_file_id) : null,
+    form.value.content.cover_file_id && ['cropped_output', 'publication_crop'].includes(payload.cover_origin)
+      ? files.get(form.value.content.cover_file_id) : null,
   ]);
-  const [a, o, c, artwork] = results.map(result => result.status === "fulfilled" ? result.value : null);
+  const [a, o, c, artwork, crop] = results.map(result => result.status === "fulfilled" ? result.value : null);
   account.value = a;
   output.value = o;
   if (form.value.media_account_id) draftResourceIssue.value.account = !a ? "原账号不可用，请恢复原账号或重新选择" : accountUnavailable(a, form.value.category_id, currentUser.value?.id,form.value.platform);
@@ -488,6 +508,9 @@ async function restoreDraft(payload) {
       coverConfig.value = payload.cover_config || coverConfigFromReference(form.value.content.cover_render, artwork.snapshot);
     } else if (payload.cover_origin === "output" && String(payload.cover_output_id) === form.value.composite_output_id && thumbnail && String(thumbnail.file_id) === form.value.content.cover_file_id) {
       cover.value = { ...thumbnail, id: String(thumbnail.file_id), origin: "output", output_id: form.value.composite_output_id, name: "成片封面" };
+    } else if (crop?.metadata?.origin_type === 'publication_crop' && coverMatchesProfile(crop, primaryProfile.value, form.value.platform) &&
+        (payload.cover_origin !== 'cropped_output' || String(payload.cover_output_id) === form.value.composite_output_id)) {
+      cover.value = { ...crop, id: form.value.content.cover_file_id, origin: payload.cover_origin, output_id: payload.cover_output_id };
     } else if (c && String(c.file_id) === form.value.content.cover_file_id && c.enabled && c.allow_as_cover && (!c.category_ids?.length || c.category_ids.map(String).includes(form.value.category_id))) {
       cover.value = { ...c, id: c.file_id, image_asset_id: c.id };
     } else {
@@ -500,7 +523,7 @@ async function restoreDraft(payload) {
 async function restorePortraitCover(payload) {
   portraitCover.value = null;
   const id = form.value.content[secondaryProfile.value.file];
-  if (!id) return;
+  if (!id || id === '0') return;
   try {
     const ref = form.value.content[secondaryProfile.value.render];
     if (ref) {
@@ -684,7 +707,7 @@ const taskOperationWidth = computed(() => {
     });
     // The width helper includes the wider padding for one primary action.
     return Math.max(width, baseWidth + Math.max(0, primaryCount - 1) * 12);
-  }, failedWidth);
+  }, failedWidth) + 24;
 });
 
 function detailTaskActions(task) {
@@ -777,7 +800,7 @@ async function saveTermination(input) {
     terminationError.value = e.message + '；请保留依据，返回任务列表查询核对结果。';
   } finally { busy.value = false; }
 }
-async function startExecution(row) {
+async function startExecution(row, { confirmed = false } = {}) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
@@ -786,10 +809,10 @@ async function startExecution(row) {
     const task = await client.get(row.id);
     requireOwner(task);
     if (!taskCan(task, "start", startable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
-    if (!(await feedback.confirmWarning({title:"确认执行发布",message:`将使用账号「${task.resources.account_name}」自动发布此任务。请确认文案、封面和声明；执行后不能再编辑。`,confirmText:"确认执行"}))) return;
+    if (!confirmed && !(await feedback.confirmWarning({ title: "确认执行发布", message: `将使用账号「${task.resources.account_name}」发布。`, confirmText: "执行" }))) return;
     await client.start(task.id, {expected_revision: task.revision});
     await refreshActionResult();
-    feedback.toast.success("已授权执行，等待所属用户的 Agent 领取");
+    feedback.toast.info("任务已提交");
   } catch (e) {
     const message = e.message;
     // Read back state after an uncertain response; never resend authorization.
@@ -963,163 +986,125 @@ async function edit(row) {
     busy.value = false;
   }
 }
+function coverState(profile) {
+  return profile.key === 'horizontal'
+    ? { file: cover, config: coverConfig, issue: 'cover' }
+    : { file: portraitCover, config: portraitCoverConfig, issue: 'portrait_cover' };
+}
 function setOutput(row) {
-  const backgroundChanged=String(output.value?.id || "")!==String(row?.id || "") || String(output.value?.thumbnail?.file_id || "")!==String(row?.thumbnail?.file_id || "");
-  const field=titleField(form.value.platform);
-  form.value.content[field] = publicationTitleForOutput(form.value.content[field] || '', output.value, row);
+  const before = output.value;
+  const sourceChanged = String(before?.id || '') !== String(row?.id || '') ||
+    String(before?.thumbnail?.file_id || '') !== String(row?.thumbnail?.file_id || '');
+  const field = titleField(form.value.platform);
+  form.value.content[field] = publicationTitleForOutput(form.value.content[field] || '', before, row);
   output.value = row;
-  if(portraitCoverConfig.value.method==="template" && portraitCoverConfig.value.background_mode==="business" && portraitCoverConfig.value.background_source==="output" && backgroundChanged)clearPortraitCover();
-  else if (backgroundChanged && ["output", "cropped_output"].includes(portraitCover.value?.origin)) clearPortraitCover();
-  form.value.composite_output_id = row ? String(row.id) : "";
-  if (coverConfig.value.method === "template" && coverConfig.value.background_mode === "business" && coverConfig.value.background_source === "output" && backgroundChanged) {
-    clearRenderedCover();
-  } else if (coverConfig.value.method === "image" && (!cover.value || cover.value.origin === "output")) {
+  form.value.composite_output_id = row ? String(row.id) : '';
+  for (const profile of coverProfiles.value) {
+    const { file, config } = coverState(profile);
+    const followsOutput = config.value.background_mode === 'business' && config.value.background_source === 'output';
+    if (sourceChanged && (config.value.method === 'template' ? followsOutput : ['output', 'cropped_output'].includes(file.value?.origin))) {
+      clearCover(profile);
+    }
     const thumbnail = row?.thumbnail;
-    cover.value = thumbnail?.file_id && coverMatchesProfile({ ...thumbnail, format: "png" }, primaryProfile.value, form.value.platform) ? { ...thumbnail, id: String(thumbnail.file_id), origin: "output", output_id: String(row.id), name: "成片封面" } : null;
-    form.value.content.cover_file_id = cover.value ? cover.value.id : "";
-    delete draftResourceIssue.value.cover;
+    if (config.value.method === 'image' && !file.value && thumbnail?.file_id &&
+        coverMatchesProfile({ ...thumbnail, format: 'png' }, profile, form.value.platform)) {
+      applyCoverSelection(profile, { ...thumbnail, id: String(thumbnail.file_id), origin: 'output', output_id: String(row.id), name: '成片封面' });
+    }
   }
 }
-function clearRenderedCover() {
-  cover.value=null;
-  form.value.content.cover_file_id="";
-  delete form.value.content.cover_render;
-  delete draftResourceIssue.value.cover;
+function clearCover(profile) {
+  const { file, issue } = coverState(profile);
+  file.value = null;
+  form.value.content[profile.file] = '';
+  delete form.value.content[profile.render];
+  delete draftResourceIssue.value[issue];
   invalidate();
 }
-function updateCoverConfig(config) {
-  if(frozen.value || JSON.stringify(config)===JSON.stringify(coverConfig.value))return;
-  coverConfig.value=config;
-  clearRenderedCover();
-  if(config.method==="image")useOutputCover();
+function setCoverConfig(profile, next) {
+  const { config } = coverState(profile);
+  if (frozen.value || JSON.stringify(config.value) === JSON.stringify(next)) return;
+  const invalidateResult = next.method === 'template' || config.value.method !== next.method;
+  config.value = next;
+  if (invalidateResult) clearCover(profile);
 }
-function useOutputCover() {
-  const thumbnail=output.value?.thumbnail;
-  if(frozen.value || !thumbnail?.file_id || !coverMatchesProfile({ ...thumbnail, format: "png" }, primaryProfile.value, form.value.platform))return;
-  const previous=reviewedInput();
-  cover.value={...thumbnail,id:String(thumbnail.file_id),origin:"output",output_id:String(output.value.id),name:"成片封面"};
-  form.value.content.cover_file_id=cover.value.id;
-  delete form.value.content.cover_render;
-  delete draftResourceIssue.value.cover;
-  if(reviewedInput()!==previous)invalidate();
+function applyCoverSelection(profile, next) {
+  if (frozen.value) return;
+  const { file, issue } = coverState(profile);
+  const before = reviewedInput();
+  const id = String(next.file_id || next.id);
+  file.value = { ...next, id, origin: next.origin || (next.image_asset_id ? 'image' : '') };
+  form.value.content[profile.file] = id;
+  delete form.value.content[profile.render];
+  delete draftResourceIssue.value[issue];
+  if (reviewedInput() !== before || ['publication_crop', 'cropped_output'].includes(next.origin)) invalidate();
+  else formError.value = '';
 }
-function useRenderedCover(artwork) {
-  if(frozen.value || coverConfig.value.method!=="template")return;
-  cover.value={...artwork.file,origin:"template"};
-  form.value.content.cover_file_id=String(artwork.file.id);
-  form.value.content.cover_render=coverReference(artwork);
-  delete draftResourceIssue.value.cover;
+function applyCoverArtwork(profile, artwork) {
+  const { file, config, issue } = coverState(profile);
+  if (frozen.value || config.value.method !== 'template') return;
+  file.value = { ...artwork.file, origin: 'template' };
+  form.value.content[profile.file] = String(artwork.file.id);
+  form.value.content[profile.render] = coverReference(artwork);
+  delete draftResourceIssue.value[issue];
   invalidate();
 }
 function reviewedInput() {
   const { confirmed, ...content } = form.value.content;
   return JSON.stringify({ platform: form.value.platform, category: form.value.category_id, account: form.value.media_account_id, output: form.value.composite_output_id, content });
 }
-function clearPortraitCover() {
-  portraitCover.value = null;
-  form.value.content[secondaryProfile.value.file] = "";
-  delete form.value.content[secondaryProfile.value.render];
-  delete draftResourceIssue.value.portrait_cover;
-  invalidate();
-}
-function updatePortraitConfig(config) {
-  if (
-    frozen.value ||
-    JSON.stringify(config) === JSON.stringify(portraitCoverConfig.value)
-  )
-    return;
-  portraitCoverConfig.value = config;
-  clearPortraitCover();
-  if (config.method === "image") usePortraitOutput();
-}
-function choosePortraitOutput() {
-  const image = output.value?.thumbnail;
-  if (frozen.value || !image?.file_id) return;
-  if (coverMatchesProfile({ ...image, format: "png" }, secondaryProfile.value, form.value.platform)) {
-    usePortraitOutput();
-  } else if (image.resource_path) {
-    cropSource.value = { ...image, origin: "cropped_output", output_id: String(output.value.id) };
-  }
-}
-function usePortraitOutput() {
-  const image = output.value?.thumbnail;
-  if (frozen.value || !image?.file_id || !coverMatchesProfile({ ...image, format: "png" }, secondaryProfile.value, form.value.platform)) return;
-  setPortraitImage({ ...image, origin: "output", output_id: String(output.value.id) });
-}
-function setPortraitImage(image) {
-  const id = String(image.file_id);
-  const previousInput = reviewedInput();
-  portraitCover.value = { ...image, id };
-  form.value.content[secondaryProfile.value.file] = id;
-  delete form.value.content[secondaryProfile.value.render];
-  delete draftResourceIssue.value.portrait_cover;
-  if (reviewedInput() !== previousInput) invalidate();
-  else formError.value = "";
-}
-function useCroppedPortrait(file) {
-  if (!cropSource.value || frozen.value) return;
-  const { origin, output_id } = cropSource.value;
-  setPortraitImage({ ...file, ...file.metadata, file_id: String(file.id), origin: origin || 'publication_crop', output_id });
-  // The same position may now hold different content at the same file ID.
-  invalidate();
-  cropSource.value = null;
-}
-function usePortraitArtwork(item) {
-  if (frozen.value || portraitCoverConfig.value.method !== "template") return;
-  portraitCover.value = { ...item.file, origin: "template" };
-  form.value.content[secondaryProfile.value.file] = String(item.file.id);
-  form.value.content[secondaryProfile.value.render] = coverReference(item);
-  delete draftResourceIssue.value.portrait_cover;
-  invalidate();
-}
-function chooseCoverImage(target) {
-  coverTarget.value = target;
-  picker.value = "image";
-}
 function picked(row) {
   const previousInput = reviewedInput();
-  if (picker.value === "account") {
-    if (String(row.user_id) !== String(currentUser.value?.id)) { feedback.toast.error("只能选择本人账号创建发布任务"); return; }
+  if (picker.value === 'account') {
+    if (String(row.user_id) !== String(currentUser.value?.id)) { feedback.toast.error('只能选择本人账号创建发布任务'); return; }
     delete draftResourceIssue.value.account;
     account.value = row;
     form.value.media_account_id = String(row.id);
     updateOutputIssue();
-  } else if (picker.value === "output") {
+  } else if (picker.value === 'output') {
     setOutput(row);
     updateOutputIssue();
-  } else if (coverTarget.value === "portrait") {
-    if (coverMatchesProfile(row, secondaryProfile.value, form.value.platform)) {
-      setPortraitImage(row);
-    } else if (row.file_id && row.resource_path) {
-      cropSource.value = row;
-    } else {
-      feedback.toast.error("图片无法读取，请重新选择");
-      return;
-    }
-    picker.value = "";
-    return;
-  } else {
-    const problem = coverProfileProblem(row, primaryProfile.value, form.value.platform);
-    if (problem) { feedback.toast.error(problem); return; }
-    delete draftResourceIssue.value.cover;
-    delete form.value.content.cover_render;
-    coverConfig.value = {...coverConfig.value,method:"image"};
-    cover.value = row;
-    form.value.content.cover_file_id = String(row.id);
   }
   if (reviewedInput() !== previousInput) invalidate();
-  else formError.value = "";
-  picker.value = "";
+  else formError.value = '';
+  picker.value = '';
+}
+async function completeCreation(task) {
+  const cleanupWarning = await clearCreatedDraft();
+  pendingRequest.value = null;
+  detail.value = null;
+  attempts.value = [];
+  executionHistoryError.value = "";
+  detailReturn.value = "list";
+  source.value = false;
+  view.value = "list";
+  if (route.query.output_id) {
+    const query = { ...route.query };
+    delete query.output_id;
+    await router.replace({ query });
+  }
+  if (taskCan(task, "start", startable(task))) readyTask.value = task;
+  else feedback.toast.success("任务已保存");
+  await load();
+  if (cleanupWarning) error.value = cleanupWarning;
+}
+function closeReady() {
+  if (!busy.value) readyTask.value = null;
+}
+async function publishReadyTask() {
+  if (busy.value || !readyTask.value) return;
+  await startExecution(readyTask.value, { confirmed: true });
+  closeReady();
 }
 async function submit() {
-  if (busy.value) return;
+  if (busy.value || coverBusy.value) return;
   formError.value = "";
   validationField.value = "";
   if (!editing.value && account.value && String(account.value.user_id) !== String(currentUser.value?.id)) {
     draftResourceIssue.value.account = "只能选择本人账号创建发布任务";
   }
   const resourceProblem = !editing.value && Object.values(draftResourceIssue.value).find(Boolean);
-  const issue = !pendingRequest.value && contentIssue(form.value);
+  const confirmedForm = { ...form.value, content: { ...form.value.content, confirmed: true } };
+  const issue = !pendingRequest.value && contentIssue(confirmedForm);
   if (!pendingRequest.value && (resourceProblem || issue)) {
     // Resource restoration already shows the exact reason next to that resource.
     if (!resourceProblem) { formError.value = issue.message; validationField.value = issue.field; }
@@ -1134,15 +1119,7 @@ async function submit() {
       try { existing = await client.findByRequest(pendingRequest.value.request_key); }
       catch (e) { if (e.errcode !== 18002) throw e; }
       if (existing) {
-        const cleanupWarning = await clearCreatedDraft();
-        error.value = cleanupWarning;
-        pendingRequest.value = null;
-        attempts.value = [];
-        executionHistoryError.value = "";
-        detail.value = existing;
-        view.value = "detail";
-        try { applyExecutionHistory({ value: await client.attempt(existing.id) }); } catch (error) { applyExecutionHistory({ error }); }
-        feedback.toast.success("已找到原任务，未重复创建");
+        await completeCreation(existing);
         return;
       }
     }
@@ -1152,17 +1129,20 @@ async function submit() {
       (editing.value
         ? {
             expected_revision: editing.value.revision,
-            content: publicationContentInput(form.value.platform,form.value.content),
+            content: publicationContentInput(form.value.platform, confirmedForm.content),
             ...(editing.value.status !== PublicationStatus.Failed && { scheduled_publish_at }),
           }
-        : { ...form.value, content: publicationContentInput(form.value.platform,form.value.content), scheduled_publish_at });
+        : { ...form.value, content: publicationContentInput(form.value.platform, confirmedForm.content), scheduled_publish_at });
     pendingRequest.value = payload;
     if (!editing.value) await draftClient.save(draftPayload());
     sent = true;
     const saved = editing.value
       ? await client.edit(editing.value.id, payload)
       : await client.create(payload);
-    const cleanupWarning = await clearCreatedDraft();
+    if (!editing.value) {
+      await completeCreation(saved);
+      return;
+    }
     pendingRequest.value = null;
     baseline.value = JSON.stringify({
       form: form.value,
@@ -1180,11 +1160,8 @@ async function submit() {
     }
     view.value = "detail";
     detailReturn.value = source.value ? "source" : saved.batch_id && batchTaskReturn(route.query)?.query.id === saved.batch_id ? "batch" : "list";
-    feedback.toast.success(
-      editing.value ? "发布内容已保存" : "任务已创建，尚未执行",
-    );
+    feedback.toast.success("发布内容已保存");
     await load();
-    if (cleanupWarning) error.value = cleanupWarning;
   } catch (e) {
     formError.value = e.message;
     draftConflict.value = e.code === "draft_revision_conflict";
@@ -1302,17 +1279,13 @@ onMounted(async () => {
 });
 </script>
 <template>
-  <div ref="pageRoot" class="wt-resource-page resource-visual-approved publishing-page resource-form-actions-scope" :class="{ 'resource-list-page': view === 'list' }">
-    <template v-if="view === 'list'">
-      <ResourcePageHeader title="发布任务"
-        ><template #actions
-          ><t-button v-if="canPublish" :loading="busy" @click="openCreate"
-            >快速发布</t-button
-          ></template
-        ></ResourcePageHeader
-      >
-      <FeedbackAlert v-if="error" theme="error" :message="error" />
-      <ResourceStatGrid :items="metricItems" interactive :active-key="applied.status" @select="selectMetric" />
+  <div ref="pageRoot" class="wt-resource-page resource-visual-approved publishing-page resource-form-actions-scope">
+    <ResourcePageLayout v-if="view === 'list'" title="发布任务" class="resource-list-page resource-visual-approved">
+      <template #actions>
+        <t-button v-if="canPublish && listEmptyState !== 'forbidden'" :loading="busy" @click="openCreate()">快速发布</t-button>
+      </template>
+      <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
+      <ResourceStatGrid v-if="summary && !listError" :items="metricItems" interactive :active-key="applied.status" @select="selectMetric" />
       <ResourceCard class="resource-list-panel">
         <ResourceFilterBar
           ><label class="wt-filter-field wt-filter-field--wide"
@@ -1325,11 +1298,7 @@ onMounted(async () => {
           ><label class="wt-filter-field"
             ><span class="wt-filter-field__label">发布平台</span><t-select
               v-model="filters.platform"
-              :options="[
-                { label: '百度（百家号）', value: 'baidu' },
-                { label: 'B站', value: 'bilibili' },
-                { label: '小红书', value: 'xiaohongshu' },
-              ]"
+              :options="platforms.options.value.map(option => ({ ...option, label: platformLabel(option.value, option.label) }))"
               clearable
               placeholder="全部" /></label
           ><label class="wt-filter-field"
@@ -1352,15 +1321,8 @@ onMounted(async () => {
               placeholder="全部"
           /></label>
           <div class="wt-filter-actions">
-            <t-button theme="primary" @click="query">查询</t-button
-            ><t-button
-              variant="outline"
-              @click="
-                filters = blankFilters();
-                query();
-              "
-              >重置</t-button
-            >
+            <t-button theme="primary" @click="query">查询</t-button>
+            <t-button theme="default" @click="resetFilters">重置</t-button>
           </div>
           <ResourceAdvancedToggle
             v-model="advanced"
@@ -1375,15 +1337,17 @@ onMounted(async () => {
               ><span class="wt-filter-field__label">创建时间</span><ResourceDateRange v-model="filters.created_range"
             /></label></div
         ></ResourceFilterBar>
-        <div class="table-scroll-wrap resource-data-table">
+        <ResourceEmptyState v-if="!loading && (listError || !rows.length)" :variant="listEmptyState"
+          :title="listEmptyState === 'empty' ? '暂无发布任务' : ''" @action="recoverList" />
+        <template v-else>
           <t-table
-            class="wt-resource-table"
+            class="wt-resource-table resource-data-table publication-task-table"
             :columns="columns"
             :data="rows"
             row-key="id"
+            table-layout="fixed"
             :loading="loading"
             :scroll="{ x: columns.reduce((sum, column) => sum + column.width, 0) + 'px' }"
-            empty="暂无发布任务"
           >
             <template #content="{ row }"
               ><div class="publication-content-cell">
@@ -1414,9 +1378,7 @@ onMounted(async () => {
                 <small v-if="manualCheckRunning(row)" class="publication-sub">原稿核验</small>
                 <small v-else-if="checkRetryAvailable(row)" class="publication-sub">原稿核验未完成</small>
                 <small v-else-if="row.verification_required" class="publication-sub">公开结果需人工核实</small><small v-if="row.cancel_requested_at && row.status === PublicationStatus.Running" class="publication-sub">已请求安全停止，等待确认</small></template
-            ><template #created_at="{ row }">{{
-              formatDateTime(row.created_at)
-            }}</template>
+            ><template #created_at="{ row }"><span class="publication-created-time">{{ formatDateTime(row.created_at) }}</span></template>
             <template #op="{ row }">
               <PublicationTaskActions :actions="taskActions(row)" @action="runTaskAction($event, row)" />
             </template>
@@ -1435,9 +1397,9 @@ onMounted(async () => {
             "
           />
         </div>
-        </div>
+        </template>
       </ResourceCard>
-    </template>
+    </ResourcePageLayout>
     <ResourceEditorPage
       v-else-if="view === 'form'"
       :title="editing ? '编辑发布内容' : '快速发布'"
@@ -1448,8 +1410,7 @@ onMounted(async () => {
       <template #alert><FeedbackAlert v-if="formAlert" theme="error" :message="formAlert" /></template>
       <t-button v-if="draftConflict" theme="default" variant="outline" :disabled="busy" @click="reloadDraft">读取最新草稿</t-button>
       <div class="quick-publish">
-        <ResourceSection :title="editing ? '发布资源' : '选择发布平台与账号'" variant="form" class="resource-editor-section quick-block">
-          <p v-if="editing" class="quick-block-note">发布资源已锁定。</p>
+        <ResourceSection title="发布资源" variant="form" class="resource-editor-section quick-block">
           <FormError id="publication-resource-error" v-if="validationField === 'resource'" :message="formError" />
           <div class="quick-resource-grid">
             <label
@@ -1487,11 +1448,7 @@ onMounted(async () => {
           <div class="quick-selected-asset">
             <div>
               <strong>{{ output?.name || (form.composite_output_id ? `成片 ${form.composite_output_id}` : "选择本次要发布的成片") }}</strong
-              ><small>{{
-                output
-                  ? `成片 ${output.id} · ${categoryName(output.category_id)}`
-                  : "只安排账号支持、同平台未占用的成片。"
-              }}</small>
+              ><small v-if="output">成片 {{ output.id }}</small>
             </div>
             <t-button
               variant="outline"
@@ -1519,18 +1476,10 @@ onMounted(async () => {
           <FormError id="publication-text-error" v-if="validationField === 'text'" :message="formError" />
           <div class="quick-cover-field">
             <label class="quick-field-heading"><ResourceRequiredLabel>发布封面</ResourceRequiredLabel><ResourceFieldHelp label="发布封面" :content="form.platform === 'bilibili' ? 'B站需要4:3首页推荐封面和16:9个人空间封面；PNG或JPEG，每张不超过5MB。' : '百度需要16:9横版和3:4竖版封面，每张不超过5MB。'" /></label>
-            <h4>{{primaryProfile.label}}</h4>
-            <FormError id="publication-cover-error" v-if="validationField === 'cover'" :message="formError" />
-            <div class="quick-cover-workspace">
-              <div class="publication-cover-preview"><button v-if="cover?.resource_path" type="button" class="publication-image-button" aria-label="预览发布封面" @click="previewImage(cover.resource_path, cover.name)"><img :src="files.resourceURL(cover)" alt="当前发布封面" /><span>预览封面</span></button><div v-else class="publication-cover-empty">请选择图片或生成封面</div></div>
-              <PublishingCoverEditor :draft-key="coverDraftKey" :slot="primarySlot" :config="coverConfig" :aspect="primaryProfile.aspect" :output="output" :category="form.category_id" :disabled="frozen" @update:config="updateCoverConfig" @rendered="useRenderedCover" @choose-image="chooseCoverImage('horizontal')" @use-output="useOutputCover" />
-            </div>
-            <h4>{{secondaryProfile.label}}</h4>
-            <FormError id="publication-portrait-error" v-if="validationField === 'portrait'" :message="formError" />
-            <div class="quick-cover-workspace">
-              <div class="publication-cover-preview"><button v-if="portraitCover?.resource_path" type="button" class="publication-image-button" :aria-label="'预览'+secondaryProfile.label" @click="previewImage(portraitCover.resource_path, portraitCover.name)"><img :src="files.resourceURL(portraitCover)" :alt="secondaryProfile.label" /><span>预览封面</span></button><div v-else class="publication-cover-empty">请选择图片或生成{{secondaryProfile.label}}</div></div>
-              <PublishingCoverEditor :draft-key="coverDraftKey" :slot="secondarySlot" :config="portraitCoverConfig" :aspect="secondaryProfile.aspect" crop-existing :output="output" :category="form.category_id" :disabled="frozen" @update:config="updatePortraitConfig" @rendered="usePortraitArtwork" @choose-image="chooseCoverImage('portrait')" @use-output="choosePortraitOutput" />
-            </div>
+            <PublishingCoverPanel :profiles="coverProfiles" :platform="form.platform" :category="form.category_id"
+              :draft-key="coverDraftKey" :configs="coverConfigs" :covers="coverFiles" :output="output" :disabled="frozen"
+              @update:config="setCoverConfig" @selected="applyCoverSelection" @rendered="applyCoverArtwork" @busy-change="coverBusy = $event" />
+            <FormError id="publication-cover-error" v-if="['cover', 'portrait', 'space'].includes(validationField)" :message="formError" />
           </div>
           <label v-if="form.platform === 'baidu'"
             >话题<t-input
@@ -1539,7 +1488,7 @@ onMounted(async () => {
               :maxlength="200"
               :disabled="frozen"
               @change="invalidate"
-          /><small>标题与话题合计 {{ publicationTextLength(form.content.description, form.content.topics) }}/50 字（含分隔空格）</small></label>
+          /><small>标题与话题 {{ publicationTextLength(form.content.description, form.content.topics) }}/50 字</small></label>
           <label v-if="form.platform === 'baidu'"
             ><ResourceRequiredLabel>创作声明</ResourceRequiredLabel><t-select
               v-model="form.content.declaration"
@@ -1555,18 +1504,13 @@ onMounted(async () => {
         </ResourceSection>
         <ResourceSection v-if="output || form.composite_output_id" title="发布设置" variant="form" class="resource-editor-section quick-block">
           <div class="quick-resource-grid two">
-            <label>发布方式<t-input value="自动发布" disabled /></label>
-            <label><span class="quick-field-heading">预约公开时间<ResourceFieldHelp label="预约公开时间" content="确认执行后即开始上传。留空时按平台流程尽快公开，填写时间时由平台按北京时间预约公开。" /></span><ResourceDateTime v-model:value="schedule" aria-label="预约公开时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
+             <label><span class="quick-field-heading">预约公开时间<ResourceFieldHelp label="预约公开时间" content="确认执行后即开始上传。留空时按平台流程尽快公开，填写时间时由平台按北京时间预约公开。" /></span><ResourceDateTime v-model:value="schedule" aria-label="预约公开时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
           </div>
-          <t-checkbox v-model="form.content.confirmed" :disabled="frozen" :aria-describedby="validationField === 'confirmation' && formError ? 'publication-confirmation-error' : undefined" @change="formError = ''"
-            >已核对当前文案、封面和声明，确认内容可用</t-checkbox
-          >
-          <FormError id="publication-confirmation-error" v-if="validationField === 'confirmation'" :message="formError" />
         </ResourceSection>
       </div>
       <template #footer>
         <t-button v-if="!editing" theme="default" variant="outline" :disabled="busy" @click="saveDraft">保存草稿</t-button>
-        <t-button :loading="busy" @click="submit">{{ pendingRequest ? "查询创建结果" : editing ? "保存" : "创建任务" }}</t-button>
+        <t-button :loading="busy" :disabled="coverBusy" @click="submit">{{ pendingRequest ? "查询保存结果" : "保存" }}</t-button>
       </template>
     </ResourceEditorPage>
     <ResourceDetailPage
@@ -1669,24 +1613,24 @@ onMounted(async () => {
       <p>请保留原窗口，并等系统继续填表。处理期间请勿点击平台的发布按钮。</p>
       <template #footer><t-button theme="default" variant="outline" :disabled="busy" @click="humanVisible=false">暂不处理</t-button><t-button :loading="busy" @click="continueHumanScene">已经处理，继续原尝试</t-button></template>
     </ResourceOverlay>
+    <ResourceOverlay :visible="!!readyTask" title="任务已保存" :busy="busy" @close="closeReady">
+      <p class="publication-ready-message">现在发布这条任务？</p>
+      <template #footer>
+        <t-button theme="default" :disabled="busy" @click="closeReady">返回列表</t-button>
+        <t-button theme="primary" :loading="busy" @click="publishReadyTask">立即发布</t-button>
+      </template>
+    </ResourceOverlay>
     <PublishingRecoveryDialog v-model:visible="recoveryVisible" :task="recoveryTask" :busy="busy" :error="recoveryError" :management="recoveryManagement" @submit="saveVerification" />
     <PublishingResourcePicker
       :visible="!!picker"
       :kind="picker"
       :user-id="currentUser?.id"
       :platform="form?.platform || 'baidu'"
-      :crop-existing="picker === 'image' && coverTarget === 'portrait'"
-      :aspect="picker==='image' ? (coverTarget==='portrait' ? secondaryProfile.aspect : primaryProfile.aspect) : undefined"
       :category="form?.category_id"
       :account="account"
       @update:visible="!$event && (picker = '')"
       @selected="picked"
       @view-account="viewAccount"
-    />
-    <PublishingCoverCrop
-      v-if="cropSource && form" :source="cropSource" :aspect="secondaryProfile.aspect"
-      :draft-key="coverDraftKey" :slot="secondarySlot"
-      @close="cropSource = null" @saved="useCroppedPortrait"
     />
     <AccountSummaryDialog v-model:visible="accountSummaryVisible" :account-id="accountSummaryId" />
     <WorkPreviewDialog :work-id="workPreviewId" @close="workPreviewId = ''" @open-detail="openWorkDetail" />
@@ -1725,7 +1669,6 @@ onMounted(async () => {
 }
 .quick-copy-fields { display: flex; flex-direction: column; gap: 24px; }
 .quick-block :deep(.t-input.t-is-disabled), .quick-block :deep(.t-input__inner:disabled) { color: var(--wt-text-secondary); -webkit-text-fill-color: var(--wt-text-secondary); background: var(--wt-color-bg-subtle); }
-.quick-block-note { margin: 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); line-height: var(--wt-line-height-assist); }
 .quick-block label:not(.t-checkbox), .quick-account-field {
   display: flex;
   flex-direction: column;
@@ -1771,11 +1714,6 @@ onMounted(async () => {
   flex-direction: column;
   gap: 8px;
 }
-.quick-cover-field h4 { margin: 0; font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-table); font-weight: 500; }
-.publication-cover-empty { width:100%;min-height:160px;display:grid;place-items:center;background:var(--td-bg-color-secondarycontainer);color:var(--td-text-color-secondary);font-size:12px; }
-.quick-cover-workspace { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 24px; min-width: 0; }
-.quick-cover-workspace > .publication-cover-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
-.quick-cover-workspace strong { font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
 .publication-video { display: block; width: 100%; max-height: 65vh; background: var(--wt-color-bg-subtle); }
 .publication-image-button { display: block; padding: 0; border: 1px solid var(--wt-border); border-radius: 4px; overflow: hidden; background: var(--wt-color-bg-subtle); cursor: zoom-in; max-width: 100%; }
 .publication-image-button img { display: block; width: 220px; height: 165px; object-fit: contain; max-width: 100%; }
@@ -1785,7 +1723,8 @@ onMounted(async () => {
 .quick-selected-asset .publication-image-button img { width: 72px; height: 52px; }
 .publication-cover-summary { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .publication-cover-summary > span { overflow-wrap: anywhere; }
-.publishing-page .pagination-bar { border-top: 1px solid var(--wt-border); padding: 0; }
+.publication-created-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.publication-ready-message { margin: 0; }
 .publication-content {
   min-width: 0;
   display: flex;
@@ -1812,13 +1751,12 @@ onMounted(async () => {
   .quick-resource-grid.two {
     grid-template-columns: 1fr;
   }
-  .quick-cover-workspace { grid-template-columns: 1fr; }
   .quick-selected-asset { flex-wrap: wrap; }
   .quick-selected-asset > div { min-width: 0; flex: 1 1 160px; }
   .quick-selected-asset strong { overflow-wrap: anywhere; }
 }
 @container (max-width: 560px) {
-  .quick-resource-grid, .quick-resource-grid.two, .quick-cover-workspace { grid-template-columns: 1fr; }
+  .quick-resource-grid, .quick-resource-grid.two { grid-template-columns: 1fr; }
   .quick-selected-asset { flex-wrap: wrap; }
   .quick-selected-asset > div { flex: 1 1 100%; }
   .quick-selected-asset strong { overflow-wrap: anywhere; }

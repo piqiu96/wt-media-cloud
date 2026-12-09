@@ -6,9 +6,15 @@ import ResourceChoiceCards from "../../../shared/ui/resource/ResourceChoiceCards
 import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
-import { coverRenderInput, coverResultMatches, coverMatchesRatio, coverProfileProblem } from "../coverPreparation.js";
+import PublishingCoverPanel from "./PublishingCoverPanel.vue";
+import { coverCropMatches, coverRenderInput, coverResultMatches, coverMatchesRatio, coverProfileProblem } from "../coverPreparation.js";
+import { writePublicationCover } from "../publicationCoverEdits.js";
 const props = defineProps({
   config: Object,
+  profiles: Array,
+  configs: Object,
+  covers: Object,
+  platform: { type: String, default: "baidu" },
   aspect: {type:Array, default:()=>[16,9]},
   output: Object,
   category: String,
@@ -25,13 +31,15 @@ const emit = defineEmits([
   "rendered",
   "choose-image",
   "use-output",
+  "selected",
+  "busy-change",
 ]);
 const client = createImageClient();
 const candidate = ref(null);
-const platform = computed(() => props.slot?.startsWith('bilibili-') ? 'bilibili' : 'baidu');
+const slotPlatform = computed(() => props.slot?.startsWith('bilibili-') ? 'bilibili' : 'baidu');
 const outputMatches = computed(() => {
   const thumbnail = props.output?.thumbnail;
-  return thumbnail && !coverProfileProblem({ ...thumbnail, format: 'png' }, { aspect: props.aspect }, platform.value);
+  return thumbnail && !coverProfileProblem({ ...thumbnail, format: 'png' }, { aspect: props.aspect }, slotPlatform.value);
 });
 const canCropOutput = computed(() => props.cropExisting && !!props.output?.thumbnail?.resource_path && !outputMatches.value);
 const templates = ref([]),
@@ -211,13 +219,19 @@ async function generate(confirm = false) {
       if (confirm) input.expected_render_input_hash = candidate.value.hash;
     }
     progress.value = confirm ? "正在保存封面" : "正在生成封面";
-    const response = await client.renderCover(input, {
-      signal: controller.signal,
+    const stillCurrent = () => sequence === renderSequence && !props.disabled &&
+      signature === JSON.stringify({ config: props.config, output: props.output?.id });
+    const render = () => client.renderCover(input, {
+      signal: confirm && props.draftKey && props.slot ? undefined : controller.signal,
       onEvent: ({ event, data }) => {
         if (sequence === renderSequence && event === "progress")
           progress.value = data.message || "正在生成封面";
       },
     });
+    const response = confirm && props.draftKey && props.slot
+      ? await writePublicationCover(props.draftKey, props.slot, stillCurrent, render)
+      : await render();
+    if (!stillCurrent()) return;
     const result = response.artwork;
     if (
       sequence !== renderSequence ||
@@ -227,7 +241,8 @@ async function generate(confirm = false) {
     )
       return;
     if (input.preview_only) {
-      if (!result?.preview || !result.preview_image || !result.render_input_hash || result.row_key !== input.row_key || result.input_revision !== input.input_revision)
+      if (!result?.preview || !result.preview_image || !result.render_input_hash || result.row_key !== input.row_key || result.input_revision !== input.input_revision ||
+          !coverCropMatches(result.snapshot?.background_crop, input.background_crop))
         throw new Error("封面预览与当前配置不一致，请重新生成");
       candidate.value = { src: `data:image/png;base64,${result.preview_image}`, hash: result.render_input_hash };
       progress.value = "请核对预览后确认封面";
@@ -236,7 +251,7 @@ async function generate(confirm = false) {
     if (!coverResultMatches(result, input))
       throw new Error("封面结果与当前配置不一致，请重新生成");
     if (props.slot?.startsWith('baidu-')) {
-      const problem = coverProfileProblem(result.file, { aspect: props.aspect }, platform.value);
+      const problem = coverProfileProblem(result.file, { aspect: props.aspect }, slotPlatform.value);
       if (problem) throw new Error(problem);
     }
     candidate.value = null;
@@ -264,13 +279,13 @@ watch(
   { deep: true, flush: "sync" },
 );
 watch(
-  () => props.config.template_id,
+  () => props.config?.template_id,
   (id) => readSelected(id),
   { immediate: true },
 );
 watch(
   [
-    () => props.config.method,
+    () => props.config?.method,
     () => props.category,
     () => props.aspect[0],
     () => props.aspect[1],
@@ -278,7 +293,7 @@ watch(
   () => {
     lookupSequence++;
     loading.value = false;
-    if (props.config.method === "template") loadTemplate();
+    if (!props.profiles?.length && props.config?.method === "template") loadTemplate();
   },
   { immediate: true, flush: "sync" },
 );
@@ -291,7 +306,12 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div class="publication-cover-controls">
+  <PublishingCoverPanel v-if="profiles?.length" :profiles="profiles" :configs="configs" :covers="covers" :platform="platform"
+    :output="output" :category="category" :disabled="disabled" :draft-key="draftKey" :group-name="groupName"
+    @update:config="(profile, config) => emit('update:config', profile, config)"
+    @rendered="(profile, artwork) => emit('rendered', profile, artwork)"
+    @selected="(profile, file) => emit('selected', profile, file)" @busy-change="emit('busy-change', $event)" />
+  <div v-else class="publication-cover-controls">
     <ResourceChoiceCards v-if="!templateOnly" :model-value="config.method"
       aria-label="封面来源" :name="`${groupName}-cover-method-${aspect.join('-')}`" :disabled="disabled"
       :options="[

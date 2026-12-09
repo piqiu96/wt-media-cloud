@@ -27,9 +27,14 @@ const props = defineProps({
 });
 const emit = defineEmits(["recommend", "discard", "adopt"]);
 const platforms = usePublicationPlatforms();
-const publicationPlatformName = code => platforms.ruleFor(code)?.name || platformLabel(code);
+const publicationPlatformName = code => platformLabel(code, platforms.ruleFor(code)?.name || '未知平台');
 const selectedPlatforms = ref([...new Set(props.form.goals.map(g => g.platform))]);
 if (!selectedPlatforms.value.length) selectedPlatforms.value = ['baidu'];
+const platformOptions = computed(() => {
+  const enabled = platforms.options.value.map(option => ({ ...option, label: publicationPlatformName(option.value) }));
+  const selectedUnavailable = selectedPlatforms.value.filter(code => !enabled.some(option => option.value === code));
+  return [...enabled, ...selectedUnavailable.map(value => ({ value, label: publicationPlatformName(value), disabled: true }))];
+});
 watch(() => props.form, value => {
   const names = [...new Set(value.goals.map(g => g.platform))];
   selectedPlatforms.value = names.length ? names : ['baidu'];
@@ -325,7 +330,7 @@ function remove(i) {
             :value="selectedPlatforms"
             multiple
             :disabled="fixed || progressive || platforms.loading.value"
-            :options="platforms.options.value" @change="platformScope"
+            :options="platformOptions" @change="platformScope"
             aria-label="发布平台" /></label
         ><label
           ><span><i>*</i>发布类目</span
@@ -492,7 +497,7 @@ function remove(i) {
                   :aria-label="'批次' + (i + 1) + '名称'"
                 />
               </td>
-              <td><t-select :value="b.platform" :options="platforms.options.value.filter(item=>selectedPlatforms.includes(item.value))" :disabled="fixed || immutable(b)" :aria-label="b.name+'平台'" @change="value=>batchPlatform(b,value)" /></td>
+              <td><t-select :value="b.platform" :options="platformOptions.filter(item=>selectedPlatforms.includes(item.value))" :disabled="fixed || immutable(b)" :aria-label="b.name+'平台'" @change="value=>batchPlatform(b,value)" /></td>
               <td><ResourceDateTime v-model:value="b.planned_date" date-only
                 :disable-date="{ before: form.date_start || undefined, after: form.date_end || undefined }"
                 :aria-label="b.name + '计划日期'" :disabled="fixed || immutable(b)" /></td>

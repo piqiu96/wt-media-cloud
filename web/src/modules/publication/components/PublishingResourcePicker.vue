@@ -7,6 +7,9 @@ import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.v
 import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
+import ResourceEmptyState from "../../../shared/ui/resource/ResourceEmptyState.vue";
+import { createComposeClient } from "../../../shared/api/compose.js";
+import { createFilesClient } from "../../../shared/api/files.js";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createPublicationClient, createPublicationBatchClient } from "../../../shared/api/publication.js";
@@ -31,7 +34,10 @@ const props = defineProps({
 const emit = defineEmits(["update:visible", "selected", "view-account"]);
 const accounts = createMediaAccountClient(),
   publication = createPublicationClient(),
-  images = createImageClient();
+  images = createImageClient(),
+  categories = createComposeClient(),
+  files = createFilesClient();
+const categoryNames = ref(new Map());
 const rows = ref([]),
   total = ref(0),
   page = ref(1),
@@ -57,6 +63,20 @@ const columns = computed(() => [
   },
   { colKey: "op", title: "选择", width: 240 },
 ]);
+function imageCategory(row) {
+  const ids = row.category_ids || [];
+  if (!ids.length) return "通用";
+  return ids.map(id => categoryNames.value.get(String(id))).filter(Boolean).join("、");
+}
+function imageURL(row) {
+  if (!row.resource_path) return '';
+  try { return files.resourceURL(row); }
+  catch { return ''; } // 旧记录的路径不可读时由缩略图接口提供预览。
+}
+async function loadImageCategories() {
+  const data = await categories.listCategories({ scope: "all", enabled: true });
+  categoryNames.value = new Map(data.map(category => [String(category.id), category.name]));
+}
 let sequence = 0;
 async function load() {
   const n = ++sequence;
@@ -125,6 +145,9 @@ function resetPicker() {
   search.value = "";
   rows.value = [];
   total.value = 0;
+  if (props.kind === "image" && !categoryNames.value.size) {
+    loadImageCategories().catch(() => { categoryNames.value = new Map(); });
+  }
   load();
 }
 watch(() => [props.visible, props.kind, props.category, props.platform, props.batchId], resetPicker);
@@ -169,7 +192,24 @@ onMounted(() => { if (props.visible) resetPicker(); });
         >
       </div></ResourceFilterBar
     >
-    <div class="table-scroll-wrap resource-data-table resource-embedded-table is-flush">
+    <template v-if="kind === 'image'">
+      <t-loading :loading="busy">
+        <div v-if="rows.length" class="publication-image-grid">
+          <button v-for="row in rows" :key="row.id" type="button" class="publication-image-option"
+            :disabled="busy || !!reason(row)" @click="select(row)">
+            <FileThumbnail v-if="!row.deleted_at" :id="row.id" :preferred-src="imageURL(row)" asset class="publication-image-option__visual" />
+            <span v-else class="publication-image-option__visual" aria-hidden="true" />
+            <span class="publication-image-option__name" :title="row.name">{{ row.name }}</span>
+            <span class="publication-image-option__meta" :title="imageCategory(row)">
+              {{ [row.width && row.height ? `${row.width} × ${row.height}` : '', imageCategory(row)].filter(Boolean).join(' · ') }}
+            </span>
+            <span v-if="reason(row)" class="publication-image-option__meta">{{ reason(row) }}</span>
+          </button>
+        </div>
+        <ResourceEmptyState v-else-if="!busy && !error" title="没有符合条件的图片" />
+      </t-loading>
+    </template>
+    <div v-else class="table-scroll-wrap resource-data-table resource-embedded-table is-flush">
       <t-table
         class="wt-resource-table"
         :data="rows"
@@ -191,7 +231,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
             ><template v-if="!batch">类目 {{ row.category_id }} · </template>
             {{
               row.video?.status === OutputVideoStatus.Ready ? "视频可读" : "视频不可用"
-            }}</span><FileThumbnail v-else-if="!row.deleted_at" :id="row.id" asset class="picker-cover" /></template>
+            }}</span></template>
         <template #op="{ row }"
           ><span v-if="reason(row)" class="picker-reason">{{
             reason(row)
@@ -200,7 +240,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
             size="small"
             variant="text"
             @click="select(row)"
-            >{{ canCrop(row) ? "裁剪" : "选择" }}</t-button
+            >选择</t-button
           ></ResourceRowActions></template
         >
       </t-table>
@@ -221,11 +261,31 @@ onMounted(() => { if (props.visible) resetPicker(); });
   </ResourceOverlay>
 </template>
 <style scoped>
-.picker-cover {
-  width: 72px;
-  height: 45px;
-  object-fit: contain;
+.publication-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(158px, 100%), 1fr));
+  gap: 12px;
 }
+.publication-image-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--wt-border);
+  border-radius: var(--wt-radius-md);
+  background: var(--wt-bg-card);
+  color: var(--wt-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.publication-image-option:disabled { cursor: default; }
+.publication-image-option:enabled:hover { border-color: var(--wt-primary); }
+.publication-image-option:focus-visible { outline: 2px solid var(--wt-primary); outline-offset: 2px; }
+.publication-image-option .publication-image-option__visual { width: 100%; height: auto; aspect-ratio: 4 / 3; background: var(--wt-bg-page); }
+.publication-image-option__name, .publication-image-option__meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.publication-image-option__name { font-size: var(--wt-font-size-body); }
+.publication-image-option__meta { color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); }
 .picker-reason {
   color: var(--wt-text-secondary);
   font-size: 13px;

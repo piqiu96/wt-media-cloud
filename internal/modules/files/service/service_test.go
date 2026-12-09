@@ -413,3 +413,18 @@ func TestDirectoryLocksTypeAndKeepsSearchScope(t *testing.T) {
 		t.Fatalf("unexpected directory accepted: %v", err)
 	}
 }
+
+func TestPublicationCropSupportsEveryCoverSlot(t *testing.T) {
+	service := Service{}
+	for _, slot := range []string{"baidu-landscape", "baidu-portrait", "bilibili-feed", "bilibili-space"} {
+		t.Run(slot, func(t *testing.T) {
+			_, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", slot, strings.NewReader(""))
+			if !errors.Is(err, ErrPrivateStorageUnavailable) {
+				t.Fatalf("publication crop must use private storage for %s: %v", slot, err)
+			}
+		})
+	}
+	if _, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", "unknown", strings.NewReader("")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown crop slot: %v", err)
+	}
+}
