@@ -2364,7 +2364,7 @@ function returnToSyncResult() {
             <div v-for="profile in cleanupProfiles" :key="profile.id" class="window-cleanup-row">
               <t-checkbox :checked="cleanupSelected.includes(String(profile.id))" @change="(checked) => toggleCleanupSelection(profile, checked)" />
               <div class="window-cleanup-main"><strong>{{ profile.bit_name || '未命名窗口' }}</strong><span>ID {{ profile.id }} · 最近同步 {{ formatTime(profile.last_synced_at) }}</span><span>关联账号 {{ accountsFor(profile).length }} 个 · {{ profile.proxy_id ? '占用托管代理名额' : '无托管代理占用' }}</span></div>
-              <t-button class="window-danger-text" theme="danger" variant="text" @click="beginCleanup(profile)">删除</t-button>
+              <t-button theme="danger" variant="text" @click="beginCleanup(profile)">删除</t-button>
             </div>
           </div>
           <ResourceEmptyState v-else title="没有待清理的窗口" description="当前没有扫描后找不到的窗口记录。" />
@@ -2372,7 +2372,7 @@ function returnToSyncResult() {
         <template #footer>
           <t-button variant="outline" :disabled="cleanupBusy" @click="cleanupConfirm ? cleanupConfirm = false : syncReturnAvailable ? returnToSyncResult() : cleanupVisible = false">{{ cleanupConfirm ? '返回' : syncReturnAvailable ? '返回同步结果' : '关闭' }}</t-button>
           <t-button v-if="cleanupConfirm" theme="danger" :loading="cleanupBusy" :disabled="!cleanupAcknowledged" @click="deleteMissingProfiles">删除</t-button>
-          <t-button v-else-if="!cleanupResults.length" class="window-danger-outline" theme="danger" variant="outline" :disabled="!selectedCleanupProfiles.length" @click="beginCleanup()">批量删除（{{ selectedCleanupProfiles.length }}）</t-button>
+          <t-button v-else-if="!cleanupResults.length" theme="danger" variant="outline" :disabled="!selectedCleanupProfiles.length" @click="beginCleanup()">批量删除（{{ selectedCleanupProfiles.length }}）</t-button>
         </template>
       </ResourceOverlay>
 
@@ -2893,7 +2893,7 @@ function returnToSyncResult() {
             <template #issue="{ row }"><ResourceStatusBadge tone="warning" :label="anomalyReasons(row).join('、')" /></template>
             <template #action="{ row }">
               <t-button size="small" variant="text" theme="primary" @click="syncIssueAction(row)">{{ row.local_state === 'local_missing' ? '核实' : '处理' }}</t-button>
-              <t-button v-if="row.local_state === 'local_missing' && (isAdmin || String(row.user_id) === selfId)" class="window-danger-text" size="small" variant="text" theme="danger" @click="syncDeleteAction(row)">删除</t-button>
+              <t-button v-if="row.local_state === 'local_missing' && (isAdmin || String(row.user_id) === selfId)" size="small" variant="text" theme="danger" @click="syncDeleteAction(row)">删除</t-button>
             </template>
           </t-table>
         </template>
@@ -2973,7 +2973,7 @@ function returnToSyncResult() {
             <div v-for="row in syncHistoricalMissingProfiles" :key="row.id" class="window-cleanup-row">
               <div class="window-cleanup-main"><strong>{{ row.bit_name || '未命名窗口' }}</strong><span>ID {{ row.id }} · 最近同步 {{ formatTime(row.last_synced_at) }}</span></div>
               <t-button size="small" variant="text" theme="primary" @click="syncIssueAction(row)">核实</t-button>
-              <t-button class="window-danger-text" size="small" variant="text" theme="danger" @click="syncDeleteAction(row)">删除</t-button>
+              <t-button size="small" variant="text" theme="danger" @click="syncDeleteAction(row)">删除</t-button>
             </div>
           </ResourceSection>
         </template>
@@ -3183,10 +3183,6 @@ function returnToSyncResult() {
 .window-cleanup-entry { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--wt-border); border-radius: 6px; background: var(--wt-color-bg-subtle); color: var(--wt-text-secondary); font-size: 13px; }
 .window-cleanup-list { max-height: 390px; overflow: auto; border-top: 1px solid var(--wt-border); }
 .sync-history-section { margin-top: 20px; max-height: 300px; overflow: auto; }
-.window-danger-text.t-button--variant-text { color: var(--wt-text-primary); background: transparent; border-radius: 4px; }
-.window-danger-text.t-button--variant-text:hover:not(:disabled) { color: var(--wt-danger); background: var(--wt-danger-bg); }
-.window-danger-outline.t-button--variant-outline { color: var(--wt-danger); border-color: var(--wt-danger); background: transparent; }
-.window-danger-outline.t-button--variant-outline:hover:not(:disabled) { background: var(--wt-danger-bg); }
 .window-cleanup-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--wt-border); }
 .window-cleanup-row > .t-button, .window-cleanup-row > .resource-status-badge { margin-left: auto; flex-shrink: 0; }
 .window-cleanup-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--wt-text-tertiary); overflow-wrap: anywhere; }

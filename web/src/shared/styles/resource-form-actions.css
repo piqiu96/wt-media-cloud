@@ -7,7 +7,7 @@
   .resource-form .resource-form-actions,
   .resource-empty-state__actions,
   :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)) {
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger, .wt-danger-button)) {
   min-height: 36px;
   padding-inline: 16px;
   border-radius: var(--wt-radius-sm, 4px);
@@ -25,7 +25,7 @@
   .resource-form .resource-form-actions,
   .resource-empty-state__actions,
   :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)):hover:not(:disabled, .t-is-disabled, .t-is-loading) {
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger, .wt-danger-button)):hover:not(:disabled, .t-is-disabled, .t-is-loading) {
   background: var(--wt-color-bg-secondary-action-hover);
 }
 
@@ -37,7 +37,7 @@
   .resource-form .resource-form-actions,
   .resource-empty-state__actions,
   :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)):is(:disabled, .t-is-disabled, .t-is-loading) {
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger, .wt-danger-button)):is(:disabled, .t-is-disabled, .t-is-loading) {
   color: var(--wt-color-text-assist);
 }
 
@@ -49,7 +49,26 @@
   .resource-form .resource-form-actions,
   .resource-empty-state__actions,
   :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger)):focus-visible {
+) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger, .wt-danger-button)):focus-visible {
   outline: 2px solid var(--wt-primary);
   outline-offset: 2px;
+}
+
+/* Text actions stay transparent until hovered. Outline marks standalone danger actions. */
+.t-button:is(.t-button--theme-danger, .is-danger, .wt-danger-button).t-button--variant-text {
+  --danger-action-bg: transparent;
+  --danger-action-hover: var(--wt-danger-bg);
+}
+.t-button:is(.t-button--theme-danger, .is-danger, .wt-danger-button).t-button--variant-outline {
+  --danger-action-bg: var(--wt-danger-bg);
+  --danger-action-hover: var(--wt-color-danger-bg-hover);
+}
+.t-button:is(.t-button--theme-danger, .is-danger, .wt-danger-button):is(.t-button--variant-text, .t-button--variant-outline):not(:where(:disabled, .t-is-disabled, .t-is-loading)) {
+  border-color: transparent;
+  background: var(--danger-action-bg);
+  color: var(--wt-danger);
+}
+.t-button:is(.t-button--theme-danger, .is-danger, .wt-danger-button):is(.t-button--variant-text, .t-button--variant-outline):not(:where(:disabled, .t-is-disabled, .t-is-loading)):is(:hover, :focus-visible) {
+  background: var(--danger-action-hover);
+  color: var(--wt-danger);
 }

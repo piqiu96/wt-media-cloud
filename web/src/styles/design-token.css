@@ -3,7 +3,8 @@
   /* Typography: same roles in Vue components and the HTML reference. */
   --wt-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
   --wt-font-size-title: 24px;
-  --wt-font-size-dialog: 18px;
+  --wt-font-size-dialog: 16px;
+  --wt-line-height-dialog: 24px;
   --wt-font-size-section: 16px;
   --wt-line-height-section: 24px;
   --wt-space-page-heading: 20px;
@@ -41,6 +42,7 @@
   --wt-color-danger: #d54941;
   --wt-color-danger-hover: #e34d59;
   --wt-color-danger-bg: #fff0ed;
+  --wt-color-danger-bg-hover: #ffe2dc;
   --wt-color-danger-border: #f5b7b1;
   --wt-color-danger-text: #a83832;
 
@@ -48,6 +50,10 @@
   --wt-color-info-bg: #eaf1fc;
   --wt-color-info-border: #bbd3fb;
   --wt-color-info-text: #003cab;
+  --wt-color-alert-error-bg: #fff2f0;
+  --wt-color-alert-error-border: #ffccc7;
+  --wt-color-alert-warning-bg: #fff7e8;
+  --wt-color-alert-warning-border: #ffe4ba;
 
   /* Text */
   --wt-color-text-primary: #263449;
@@ -61,6 +67,7 @@
   --wt-color-bg-page: #f4f6f9;
   --wt-color-bg-container: #ffffff;
   --wt-color-bg-subtle: #f6f8fb;
+  --wt-color-bg-dialog-footer: #fafbfc;
   --wt-color-bg-hover: #f4f6f9;
   --wt-color-bg-secondary-action: #f2f4f7;
   --wt-color-bg-secondary-action-hover: #e5e8ee;
@@ -68,6 +75,7 @@
 
   /* Border */
   --wt-color-border: #e7ebef;
+  --wt-color-border-subtle: #f0f2f5;
   --wt-color-border-strong: #c9cdd4;
   --wt-color-border-control: #dce2e9;
   --wt-color-border-preview-action: #d6e4ff;
@@ -101,6 +109,7 @@
   --wt-feedback-info: var(--wt-color-info);
   --wt-radius-sm: 4px;
   --wt-radius-md: 8px;
+  --wt-radius-dialog: 10px;
   --wt-radius-lg: 12px;
   --wt-shadow-card: none;
   --td-font-family: var(--wt-font-family);

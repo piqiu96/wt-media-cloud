@@ -227,7 +227,7 @@ function saveConfiguration() {
 </script>
 
 <template>
-  <ResourcePageLayout title="发布批次" data-testid="management-scene">
+  <ResourcePageLayout title="发布批次" class="resource-list-page" data-testid="management-scene">
     <template #actions>
       <label class="management-source">
         <span>示例状态</span>
@@ -267,7 +267,7 @@ function saveConfiguration() {
       <ResourceEmptyState v-if="emptyState" :variant="emptyState" :title="emptyTitles[emptyState]" :data-testid="`management-empty-${emptyState}`" @action="recoverEmptyState" />
       <template v-else>
         <ResourceSelectionToolbar :count="selected.length" unit="个批次" data-testid="management-selection" @clear="selected = []">
-          <t-button theme="danger" variant="text" @click="requestRemoval(selected)">批量删除</t-button>
+          <t-button theme="danger" variant="outline" @click="requestRemoval(selected)">批量删除</t-button>
         </ResourceSelectionToolbar>
         <t-table class="resource-data-table management-table" data-testid="management-table" row-key="id" table-layout="fixed" :data="pageRows" :columns="columns"
           :max-height="440" :scroll="tableScroll" :row-attributes="({ row }) => ({ 'data-testid': `management-row-${row.id}` })"
@@ -300,7 +300,7 @@ function saveConfiguration() {
             </ResourceRowActions>
           </template>
         </t-table>
-        <div class="management-pagination" data-testid="management-pagination">
+        <div class="pagination-bar" data-testid="management-pagination">
           <t-pagination :current="page" :page-size="pageSize" :total="filteredRows.length" :page-size-options="pageSizes" :show-jumper="false" @change="changePage" />
         </div>
       </template>
@@ -361,6 +361,5 @@ function saveConfiguration() {
 .resource-list-panel > :not(.management-table) { flex-shrink: 0; }
 .management-table { display: flex; flex-direction: column; min-height: 0; }
 .management-table :deep(.t-table__content) { min-height: 0; }
-.management-pagination { margin-top: 16px; }
 .management-confirmation { margin: 0; }
 </style>

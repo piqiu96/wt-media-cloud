@@ -19,7 +19,7 @@ const colors = [
 ]
 const typography = [
   { text: '页面标题', sample: 'page', size: '24px / 500' },
-  { text: '弹层标题', sample: 'dialog', size: '18px / 500' },
+  { text: '弹层标题', sample: 'dialog', size: '16px / 500' },
   { text: '一级分区标题', sample: 'section', size: '16px / 500' },
   { text: '二级子块标题', sample: 'subsection', size: '14px / 500' },
   { text: '正文、链接与字段标签', sample: 'body', size: '14px / 400' },
@@ -83,7 +83,7 @@ async function removeTag() {
             <t-button theme="primary" variant="dashed" ghost :disabled="sampleTags.length === categories.length"
               @click="sampleTags.push(categories[sampleTags.length])">添加分类</t-button>
             <t-button theme="primary" variant="text" @click="showDialog = true">预览标题</t-button>
-            <t-button theme="danger" variant="text" :disabled="!sampleTags.length" data-testid="foundations-delete" @click="removeTag">删除</t-button>
+            <t-button theme="danger" variant="outline" :disabled="!sampleTags.length" data-testid="foundations-delete" @click="removeTag">删除</t-button>
             <ResourceNameLink behavior="navigate" as="a" href="?scene=detail&amp;id=101" data-testid="foundations-detail" @click="openDetail">春季新品发布</ResourceNameLink>
           </div>
         </ResourceSection>
@@ -117,7 +117,7 @@ async function removeTag() {
 .foundation-colors dt span { width: 24px; height: 24px; border-radius: 4px; }
 .foundation-colors dd, .foundation-type dd { margin: 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); }
 .type-page { font-size: var(--wt-font-size-title); font-weight: 500; line-height: var(--wt-line-height-title); }
-.type-dialog { font-size: var(--wt-font-size-dialog); font-weight: 500; }
+.type-dialog { font-size: var(--wt-font-size-dialog); line-height: var(--wt-line-height-dialog); font-weight: 500; }
 .type-section { font-size: var(--wt-font-size-section); font-weight: 500; line-height: var(--wt-line-height-section); }
 .type-subsection { font-size: var(--wt-font-size-body); font-weight: 500; line-height: var(--wt-line-height-table); }
 .type-body { font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }

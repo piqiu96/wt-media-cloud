@@ -367,7 +367,7 @@ useAutoRefresh(() => load({ quiet: true }), {
         <t-button size="small" @click="openAction('reply', selectedRows)">批量回复</t-button>
         <t-button size="small" variant="outline" :disabled="selectedRows.some((row) => row.is_pinned)" title="可置顶尚未置顶的评论" @click="openAction('pin', selectedRows)">批量置顶</t-button>
         <t-button size="small" variant="outline" :disabled="selectedRows.some((row) => !row.is_pinned)" title="可取消已置顶评论的置顶状态" @click="openAction('unpin', selectedRows)">批量取消置顶</t-button>
-        <t-button size="small" theme="danger" variant="text" @click="openAction('delete', selectedRows)">批量删除</t-button>
+        <t-button size="small" theme="danger" variant="outline" @click="openAction('delete', selectedRows)">批量删除</t-button>
       </ResourceSelectionToolbar>
       <t-table
         v-model:selected-row-keys="selected" class="resource-data-table" row-key="id" :columns="columns" :data="rows" :loading="loading"

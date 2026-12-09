@@ -9,7 +9,10 @@ function items(nodes) {
 export default defineComponent({
   name: 'ResourceDescriptions',
   inheritAttrs: false,
-  setup(_, { attrs, slots }) {
+  props: {
+    columns: { type: Number, validator: value => value === 1 || value === 2 },
+  },
+  setup(props, { attrs, slots }) {
     const container = ref(null), width = ref(0)
     let observer
     onMounted(() => {
@@ -19,7 +22,7 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect())
     return () => {
       const fields = items(slots.default?.() || [])
-      const layout = descriptionLayout(fields.map(node => node.props || {}), width.value)
+      const layout = descriptionLayout(fields.map(node => node.props || {}), width.value, props.columns)
       return h('div', { ref: container, class: 'resource-descriptions', 'data-columns': layout.columns, 'data-compact': width.value > 0 && width.value < 360 }, [
         h(Descriptions, { ...attrs, column: layout.columns, itemLayout: 'horizontal', tableLayout: 'fixed', colon: false }, {
           default: () => fields.map((node, index) => cloneVNode(node, { span: layout.spans[index] })),
@@ -46,4 +49,9 @@ export default defineComponent({
 .resource-descriptions :deep(.t-descriptions__content .t-button) { margin-left: 8px; }
 .resource-descriptions[data-compact="true"] :deep(.t-descriptions__body > tbody > tr) { column-gap: 12px; }
 .resource-descriptions[data-compact="true"] :deep(.t-descriptions__content) { padding: 8px 0; }
+@container (max-width: 640px) {
+  .resource-descriptions[data-columns="2"] :deep(.t-descriptions__body) { --resource-description-label-width: clamp(60px, 15cqi, 96px); }
+  .resource-descriptions[data-columns="2"] :deep(.t-descriptions__body > tbody > tr) { column-gap: 8px; }
+  .resource-descriptions[data-columns="2"] :deep(.t-descriptions__content) { padding-inline-end: 0; }
+}
 </style>

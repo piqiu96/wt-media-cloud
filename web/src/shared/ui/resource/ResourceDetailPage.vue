@@ -64,8 +64,6 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
 .resource-detail-page__footer :deep(.t-button) { height: 36px; font-size: 14px; font-weight: 400; }
 .resource-detail-page__footer :deep(.resource-overlay__footer) { display: contents; }
 .resource-detail-page__footer :deep(.resource-footer-status), .resource-detail-page__footer :deep(.quick-footer-note), .resource-detail-page__footer :deep(.batch-footer-note), .resource-detail-page__footer :deep(.cover-save-status) { order: -1; margin-inline-end: auto; overflow-wrap: anywhere; }
-.resource-detail-page__footer :deep(.is-danger) { color: var(--wt-danger); background: var(--wt-danger-bg); }
-.resource-detail-page__footer :deep(.is-danger:hover:not(:disabled)) { color: var(--wt-danger); background: var(--wt-danger-bg); }
 @media (max-width: 1100px) { .resource-detail-page__footer { padding-inline: 20px; } }
 @media (max-width: 720px) { .resource-detail-page__heading :deep(.resource-page-header) { align-items: flex-start; } }
 @media (max-width: 680px) { .resource-detail-page__content :deep(.detail-card) { padding: 20px 16px; } .resource-detail-page__footer { padding: 12px 16px max(12px, env(safe-area-inset-bottom)); } }

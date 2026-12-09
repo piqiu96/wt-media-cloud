@@ -68,6 +68,27 @@ function save() {
     data-testid="detail-scene" @back="emit('navigate', 'management')">
     <template v-if="batch">
       <ResourceCard>
+        <ResourceSection title="基础与发布配置">
+          <ResourceDescriptions :columns="2">
+            <t-descriptions-item label="批次名称">{{ batch.name }}</t-descriptions-item>
+            <t-descriptions-item label="批次状态"><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></t-descriptions-item>
+            <t-descriptions-item label="批次 ID"><ResourceId :value="batch.id" label="批次 ID" /></t-descriptions-item>
+            <t-descriptions-item label="发布平台">{{ platforms.find(item => item.value === batch.platform)?.label }}</t-descriptions-item>
+            <t-descriptions-item label="发布账号">
+              <ResourceNameLink behavior="preview" @click="preview = true">{{ batch.account }}</ResourceNameLink>
+            </t-descriptions-item>
+            <t-descriptions-item label="内容类目">{{ batch.category }}</t-descriptions-item>
+            <t-descriptions-item label="自动发布">{{ batch.autoPublish === null ? '尚未配置' : batch.autoPublish ? '已启用' : '已暂停' }}</t-descriptions-item>
+            <t-descriptions-item label="负责运营">{{ batch.owner }}</t-descriptions-item>
+          </ResourceDescriptions>
+        </ResourceSection>
+        <dl class="detail-audit-strip" aria-label="记录信息" tabindex="0">
+          <div><dt>创建人</dt><dd>{{ batch.createdBy }}</dd></div>
+          <div><dt>创建时间</dt><dd>{{ batch.createdAt }}</dd></div>
+          <div><dt>最近更新</dt><dd>{{ batch.updatedAt }}</dd></div>
+        </dl>
+      </ResourceCard>
+      <ResourceCard class="detail-progress-card">
         <ResourceSection title="发布进度">
           <ResourceStatGrid :items="batchMetrics(batch)" inset />
         </ResourceSection>
@@ -79,30 +100,6 @@ function save() {
             </template>
           </t-table>
         </ResourceSection>
-      </ResourceCard>
-      <ResourceCard>
-        <ResourceSection title="基础与发布配置">
-          <ResourceDescriptions>
-            <t-descriptions-item label="批次名称">{{ batch.name }}</t-descriptions-item>
-            <t-descriptions-item label="批次状态"><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></t-descriptions-item>
-            <t-descriptions-item label="批次 ID"><ResourceId :value="batch.id" label="批次 ID" /></t-descriptions-item>
-            <t-descriptions-item label="发布平台">{{ platforms.find(item => item.value === batch.platform)?.label }}</t-descriptions-item>
-            <t-descriptions-item label="发布账号">
-              <ResourceNameLink behavior="preview" @click="preview = true">{{ batch.account }}</ResourceNameLink>
-            </t-descriptions-item>
-            <t-descriptions-item label="内容类目">{{ batch.category }}</t-descriptions-item>
-            <t-descriptions-item label="自动发布设置">{{ batch.autoPublish === null ? '尚未配置' : batch.autoPublish ? '已启用' : '已暂停' }}</t-descriptions-item>
-            <t-descriptions-item label="本批次负责运营">{{ batch.owner }}</t-descriptions-item>
-          </ResourceDescriptions>
-        </ResourceSection>
-        <section aria-labelledby="detail-record-title" class="detail-record-info">
-          <h4 id="detail-record-title">记录信息</h4>
-          <ResourceDescriptions>
-            <t-descriptions-item label="创建人">{{ batch.createdBy }}</t-descriptions-item>
-            <t-descriptions-item label="创建时间">{{ batch.createdAt }}</t-descriptions-item>
-            <t-descriptions-item label="最近更新">{{ batch.updatedAt }}</t-descriptions-item>
-          </ResourceDescriptions>
-        </section>
       </ResourceCard>
     </template>
     <ResourceEmptyState v-else variant="empty" title="发布批次不存在" />
@@ -129,16 +126,27 @@ function save() {
 </template>
 
 <style scoped>
-.detail-record-info {
-  margin-top: var(--wt-space-block);
-  padding-top: var(--wt-space-block);
-  border-top: 1px solid var(--wt-border);
+.detail-audit-strip {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: var(--wt-space-block) 0 0;
+  padding: 10px 16px;
+  border-radius: var(--wt-radius-md);
+  background: var(--wt-color-bg-subtle);
+  color: var(--wt-text-tertiary);
+  font-size: var(--wt-font-size-assist);
+  line-height: var(--wt-line-height-assist);
+  white-space: nowrap;
+  overflow-x: auto;
 }
-.detail-record-info h4 {
-  margin: 0 0 8px;
-  color: var(--wt-text-primary);
-  font-size: var(--wt-font-size-body);
-  font-weight: 500;
-  line-height: var(--wt-line-height-table);
+.detail-audit-strip > div { display: flex; flex: none; gap: 6px; }
+.detail-audit-strip dd { margin: 0; font-variant-numeric: tabular-nums; }
+.detail-audit-strip > div + div::before {
+  content: '·';
+  margin-inline-end: 6px;
+  color: var(--wt-color-text-assist);
 }
+.detail-progress-card :deep(.resource-section + .resource-section) { margin-top: var(--wt-space-card); }
+.detail-progress-card :deep(.resource-stat-grid) { margin-bottom: 0; }
 </style>

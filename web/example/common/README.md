@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | 视觉基础 | `?scene=foundations` | 正式主题、字号与字重样例。页面、弹层和分块标题用 `500`，正文、字段标签、表头和筛选标签用 `400` |
 | 管理列表 | `?scene=management` | `ResourcePageLayout`、`ResourceFilterBar`、TDesign Table、`ResourceSelectionToolbar`、`ResourceRowActions` 和 `ResourceEmptyState`。包含实体详情跳转、原地速览及四种空态 |
-| 详情页 | `?scene=detail` | 页头只显示「发布批次详情」，底栏固定为「返回／编辑」。第一张白卡展示发布进度和任务，第二张展示基础配置、批次状态及分隔线下的记录信息。批次 ID 可复制，账号可原地速览 |
+| 详情页 | `?scene=detail` | 页头只显示「发布批次详情」，底栏固定为「返回／编辑」。第一张白卡呈现双列基础配置和批次状态，长字段跨整行，卡底浅灰条展示审计信息。第二张白卡展示发布进度和任务。批次 ID 可复制，账号可原地速览 |
 | 表单与选择器 | `?scene=forms` | 短表单、嵌套抽屉、素材选择器及 `ResourceWizardSteps`。向导顶部用白卡步骤条，支持回跳已完成步骤，末步分别保存草稿或正式保存。发布引导及结果使用浏览器会话内的演示数据 |
 | 反馈与进度 | `?scene=feedback` | 顶部唯一 `FeedbackAlert` 展示整页加载失败和「重试」，恢复后可查看 Toast、批量进度、危险确认和媒体轻预览 |
 

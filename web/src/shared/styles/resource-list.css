@@ -115,7 +115,7 @@
   padding: 10px 16px;
   border-radius: 0;
   background: var(--wt-color-bg-table-header);
-  border-top: 1px solid var(--wt-color-border-control);
+  border-top: 0;
   border-bottom: 1px solid var(--wt-color-border-control);
   text-align: left;
 }

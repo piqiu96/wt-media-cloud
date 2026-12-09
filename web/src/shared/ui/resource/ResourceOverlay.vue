@@ -151,21 +151,22 @@ function close() {
 .resource-overlay__body { min-width: 0; color: var(--wt-text-secondary); font-family: var(--wt-font-family); font-size: 14px; line-height: 24px; }
 .resource-overlay__body > :deep(.feedback-alert:not(:last-child)) { margin-bottom: 16px; }
 .resource-overlay__footer { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
+.resource-overlay__footer > :deep(.t-button) { margin-inline-start: 0; }
 .resource-overlay__body :deep(.t-descriptions__label) { color: var(--wt-text-tertiary); }
 .resource-overlay__body :deep(.t-descriptions__content) { overflow-wrap: anywhere; }
 :global(.resource-overlay-context .t-dialog__position) { padding: 16px; height: 100%; }
-:global(.resource-overlay-dialog) { padding: 0; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border-radius: 8px; box-shadow: var(--wt-shadow-popup); }
-:global(.resource-overlay-dialog .t-dialog__header) { flex-shrink: 0; margin: 0; height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; border-bottom: 1px solid var(--wt-border); font-size: var(--wt-font-size-dialog, 18px); font-weight: 500; }
-:global(.resource-overlay-dialog .t-dialog__header-content) { font-size: inherit; font-weight: inherit; }
-:global(.resource-overlay-dialog .t-dialog__body) { padding: 24px; overflow: auto; min-height: 0; }
-:global(.resource-overlay-dialog .t-dialog__footer) { flex-shrink: 0; margin: 0; padding: 16px 24px; box-sizing: border-box; width: 100%; border-top: 1px solid var(--wt-border); }
-:global(.resource-overlay-dialog .t-dialog__close) { top: 19px; right: 20px; }
+:global(.resource-overlay-dialog) { padding: 0; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border-radius: var(--wt-radius-dialog); box-shadow: var(--wt-shadow-popup); }
+:global(.resource-overlay-dialog .t-dialog__header) { flex-shrink: 0; margin: 0; min-height: 52px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; border-bottom: 1px solid var(--wt-color-border-subtle); font-size: var(--wt-font-size-dialog); line-height: var(--wt-line-height-dialog); font-weight: 500; }
+:global(.resource-overlay-dialog .t-dialog__header-content) { font-size: inherit; line-height: inherit; font-weight: inherit; }
+:global(.resource-overlay-dialog .t-dialog__body) { padding: 20px; overflow: auto; min-height: 0; background: var(--wt-bg-card); }
+:global(.resource-overlay-dialog .t-dialog__footer) { flex-shrink: 0; margin: 0; padding: 12px 20px; box-sizing: border-box; width: 100%; border-top: 1px solid var(--wt-color-border-subtle); border-radius: 0 0 var(--wt-radius-dialog) var(--wt-radius-dialog); background: var(--wt-color-bg-dialog-footer); }
+:global(.resource-overlay-dialog .t-dialog__close) { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; font-size: 16px; }
 :global(.resource-overlay-drawer--full-width .t-drawer__body) { background: var(--wt-bg-page); }
-:global(.resource-overlay-drawer .t-drawer__header) { height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; font-size: var(--wt-font-size-dialog, 18px); font-weight: 500; border-bottom: 1px solid var(--wt-border); }
+:global(.resource-overlay-drawer .t-drawer__header) { height: 64px; min-height: 64px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; font-size: var(--wt-font-size-dialog); line-height: var(--wt-line-height-dialog); font-weight: 500; border-bottom: 1px solid var(--wt-color-border-subtle); }
 :global(.resource-overlay-drawer .t-drawer__body) { padding: 24px; overscroll-behavior: contain; }
-:global(.resource-overlay-drawer .t-drawer__footer) { padding: 16px 24px; box-sizing: border-box; }
+:global(.resource-overlay-drawer .t-drawer__footer) { padding: 16px 24px; box-sizing: border-box; border-top: 1px solid var(--wt-color-border-subtle); background: var(--wt-color-bg-dialog-footer); }
 @media (max-width: 600px) {
-  :global(.resource-overlay-dialog .t-dialog__header), :global(.resource-overlay-drawer .t-drawer__header) { padding: 16px; }
+  :global(.resource-overlay-dialog .t-dialog__header), :global(.resource-overlay-drawer .t-drawer__header) { padding-inline: 16px; }
   :global(.resource-overlay-dialog .t-dialog__body), :global(.resource-overlay-drawer .t-drawer__body) { padding: 20px 16px; }
   :global(.resource-overlay-dialog .t-dialog__footer), :global(.resource-overlay-drawer .t-drawer__footer) { padding: 12px 16px; }
 }

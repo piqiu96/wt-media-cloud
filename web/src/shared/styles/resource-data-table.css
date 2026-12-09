@@ -19,8 +19,8 @@
 .resource-table-scope .inline-actions { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .resource-table-scope .inline-actions button, .resource-table-scope .btn-link { min-width: 0; min-height: 32px; height: 32px; padding: 0 4px; border: 0; border-radius: 4px; color: var(--wt-primary); background: transparent; font-size: 13px; font-weight: 400; text-decoration: none; }
 .resource-table-scope .inline-actions button:hover:not(:disabled), .resource-table-scope .btn-link:hover:not(:disabled) { color: var(--wt-primary-hover); background: var(--wt-info-bg); text-decoration: none; }
-.resource-table-scope .inline-actions button.red { color: var(--wt-text-primary); }
-.resource-table-scope .inline-actions button.red:hover:not(:disabled) { color: var(--wt-danger); background: var(--wt-danger-bg); }
+.resource-table-scope :is(.inline-actions button, .btn-link).red { color: var(--wt-danger); }
+.resource-table-scope :is(.inline-actions button, .btn-link).red:hover:not(:disabled) { color: var(--wt-danger); background: var(--wt-danger-bg); }
 .resource-table-scope table b { font-weight: 400; }
 
 /* Embedded tables explicitly opt in. The list adapter excludes this variant. */
@@ -66,9 +66,10 @@
 /* Data links stay lightweight inside both forms and dialogs. Row actions keep their own hierarchy. */
 .resource-data-table.resource-embedded-table .t-button--variant-text:not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *)) {
   height: 32px; min-height: 32px; padding: 0 4px; border: 0; border-radius: 4px;
-  background: transparent; color: var(--wt-primary); font-size: 13px; font-weight: 400;
+  font-size: 13px; font-weight: 400;
 }
-.resource-data-table.resource-embedded-table .t-button--variant-text:hover:not(:disabled):not(.t-is-disabled):not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *)) { background: var(--wt-info-bg); color: var(--wt-primary-hover); }
+.resource-data-table.resource-embedded-table .t-button--variant-text:not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *, .is-danger, .wt-danger-button, .t-button--theme-danger)) { background: transparent; color: var(--wt-primary); }
+.resource-data-table.resource-embedded-table .t-button--variant-text:hover:not(:disabled):not(.t-is-disabled):not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *, .is-danger, .wt-danger-button, .t-button--theme-danger)) { background: var(--wt-info-bg); color: var(--wt-primary-hover); }
 .resource-data-table.resource-embedded-table .t-button--variant-text.t-is-disabled { color: var(--td-text-color-disabled); background: transparent; }
 .resource-data-table.resource-embedded-table:focus-visible { outline: 2px solid var(--wt-primary); outline-offset: 2px; }
 @media (max-width: 680px) {

@@ -20,4 +20,8 @@ describe('description layout uses actual container and readable field density', 
     expect(descriptionLayout(fields, 752).spans.at(-1)).toBe(2)
     expect(descriptionLayout(fields, 500).spans).toEqual([1, 1, 1, 1, 1])
   })
+  it('keeps an explicit two-column grid at narrow widths and honors full-row fields', () => {
+    const fields = [{ label: '批次名称' }, { label: '状态' }, { label: '配置来源', full: true }]
+    expect(descriptionLayout(fields, 320, 2)).toEqual({ columns: 2, spans: [2, 1, 2] })
+  })
 })

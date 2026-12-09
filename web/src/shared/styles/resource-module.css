@@ -19,6 +19,7 @@
 .t-dialog .t-dialog__header-content,
 .t-drawer .t-drawer__header {
   font-size: var(--wt-font-size-dialog);
+  line-height: var(--wt-line-height-dialog);
   font-weight: 500;
 }
 
@@ -201,8 +202,6 @@
   background: var(--td-bg-color-component-disabled);
   border-color: var(--td-border-level-1-color);
 }
-
-.wt-resource-page .wt-danger-button { color: var(--wt-danger); }
 
 /* 「点下载会先准备视频」这类跟在动作下面的补充说明。它比正文小一号、颜色更淡，
    但必须**可见**：这句话要说的是「按钮为什么不是灰的」，藏进 hover 提示里就等于没说。
