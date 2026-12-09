@@ -2494,7 +2494,8 @@ function returnToSyncResult() {
           </template>
 
           </ResourceSection>
-          <ResourceSection :title="`关联账号 · ${accountsFor(detailProfile).length} 个`">
+          <ResourceSection title="关联账号">
+          <p class="profile-account-count">共 {{ accountsFor(detailProfile).length }} 个账号</p>
           <t-table
             :data="accountsFor(detailProfile)"
             row-key="id"
@@ -2693,7 +2694,8 @@ function returnToSyncResult() {
             <div><dt>可执行状态</dt><dd><ResourceStatusBadge tone="warning" label="暂不可操作" /></dd></div>
           </dl>
         </ResourceSection>
-        <ResourceSection :title="`受影响账号 · ${missingAccounts.length} 个`" class="missing-dialog-section">
+        <ResourceSection title="受影响账号" class="missing-dialog-section">
+          <p class="profile-account-count">共 {{ missingAccounts.length }} 个账号</p>
           <ul v-if="missingAccounts.length" class="missing-account-list">
             <li v-for="account in missingAccounts" :key="account.id">
               <span class="missing-account-platform">{{ platformLabel(account.platform) }}</span>
@@ -2853,23 +2855,25 @@ function returnToSyncResult() {
         <FeedbackAlert v-if="syncError && (syncDone || syncReviewVisible)" :message="syncError" theme="error" style="margin-bottom:12px" />
         <div v-if="syncDone" class="sync-result-heading">
           <span class="sync-result-icon" :class="{ warning: syncFreshPendingProfiles.length }">{{ syncFreshPendingProfiles.length ? '!' : '✓' }}</span>
-          <h3>{{ syncFreshPendingProfiles.length ? `同步完成，本次 ${syncFreshPendingProfiles.length} 个窗口待处理` : '同步完成' }}</h3>
-          <p>{{ syncFreshPendingProfiles.length ? '本次涉及的异常需分别处理。' : '本次没有新增异常。' }}<span v-if="syncHistoricalMissingProfiles.length">另有 {{ syncHistoricalMissingProfiles.length }} 个历史未处理的缺失窗口。</span></p>
+          <h3>同步完成</h3>
+          <p>{{ syncFreshPendingProfiles.length ? `本次有 ${syncFreshPendingProfiles.length} 个异常窗口待处理，需逐个处理。` : '本次没有新增异常。' }}<span v-if="syncHistoricalMissingProfiles.length">另有 {{ syncHistoricalMissingProfiles.length }} 个历史未处理的缺失窗口。</span></p>
         </div>
         <div v-if="syncDone || (syncReviewVisible && syncHasChanges)" class="sync-summary" aria-label="同步统计">
           <div v-for="item in syncSummaryItems" :key="item.key"><strong>{{ item.value }}</strong><span>{{ item.label }}</span></div>
         </div>
         <template v-if="syncDone">
           <t-tabs v-model="syncResultTab" v-if="allPendingProfiles.length && syncAppliedProfiles.length">
-            <t-tab-panel value="saved" :label="`已同步（${syncAppliedProfiles.length}）`" />
-            <t-tab-panel value="pending" :label="`待处理（${allPendingProfiles.length}）`" />
+            <t-tab-panel value="saved" label="已同步" />
+            <t-tab-panel value="pending" label="待处理" />
           </t-tabs>
+          <p v-if="syncResultTab === 'saved' && syncAppliedProfiles.length" class="sync-section-meta">共同步 {{ syncAppliedProfiles.length }} 个窗口</p>
           <t-table v-if="syncResultTab === 'saved' && syncAppliedProfiles.length" :data="syncAppliedProfiles" row-key="bit_profile_id" size="small" :max-height="320"
             :columns="[{ colKey: 'bit_name', title: '窗口' }, { colKey: 'bit_profile_id', title: '比特窗口 ID', width: 180 }, { colKey: 'result', title: '结果', width: 100 }]">
             <template #bit_profile_id="{ row }"><span class="sync-bit-id" :title="row.bit_profile_id" :aria-label="row.bit_profile_id">{{ shortBitId(row.bit_profile_id) }}</span></template>
             <template #result><ResourceStatusBadge tone="success" label="已同步" /></template>
           </t-table>
           <ResourceEmptyState v-else-if="syncResultTab === 'saved'" title="本次没有新增或字段变更" description="同步结果以以上统计为准。" />
+          <p v-if="syncResultTab === 'pending' && allPendingProfiles.length" class="sync-section-meta">共 {{ allPendingProfiles.length }} 个窗口待处理</p>
           <t-table
             v-if="syncResultTab === 'pending' && allPendingProfiles.length"
             :data="allPendingProfiles"
@@ -2895,12 +2899,12 @@ function returnToSyncResult() {
         </template>
         <template v-else-if="syncReviewVisible">
           <t-tabs v-model="syncTab" v-if="syncVisibleSectionCount > 1">
-            <t-tab-panel v-if="syncAddedProfiles.length" value="added" :label="`新增窗口（${syncAddedProfiles.length}）`" />
-            <t-tab-panel v-if="syncChangedProfiles.length" value="changed" :label="`字段变更（${syncChangedProfiles.length}）`" />
-            <t-tab-panel v-if="syncMissingProfiles.length" value="missing" :label="`本地缺失（${syncMissingProfiles.length}）`" />
+            <t-tab-panel v-if="syncAddedProfiles.length" value="added" label="新增窗口" />
+            <t-tab-panel v-if="syncChangedProfiles.length" value="changed" label="字段变更" />
+            <t-tab-panel v-if="syncMissingProfiles.length" value="missing" label="本地缺失" />
           </t-tabs>
-          <div v-if="syncTab === 'added' && syncAddedProfiles.length" class="sync-section">
-            <h3 class="window-section">新增窗口（已选 {{ syncSelectedAdded.length }} / {{ syncSelectableAdded.length }}）</h3>
+          <ResourceSection v-if="syncTab === 'added' && syncAddedProfiles.length" title="新增窗口" class="sync-section">
+            <p class="sync-section-meta">共 {{ syncAddedProfiles.length }} 个窗口，已选 {{ syncSelectedAdded.length }} / {{ syncSelectableAdded.length }} 个可选窗口</p>
             <p class="form-hint">勾选后建立关联，已归属其他运营的窗口不可选择。</p>
             <t-table
               :data="syncAddedProfiles"
@@ -2929,11 +2933,10 @@ function returnToSyncResult() {
                 <span v-else class="window-sub">未建立关联</span>
               </template>
             </t-table>
-          </div>
+          </ResourceSection>
 
-          <div v-if="syncTab === 'changed' && syncChangedProfiles.length" class="sync-section">
-            <h3 class="window-section">字段变更（{{ syncChangedProfiles.length }}）</h3>
-            <p class="form-hint">确认后更新比特信息，保留运营备注、关联账号和启停设置。</p>
+          <ResourceSection v-if="syncTab === 'changed' && syncChangedProfiles.length" title="字段变更" class="sync-section">
+            <p class="sync-section-meta">共 {{ syncChangedProfiles.length }} 个窗口。确认后更新比特信息，保留运营备注、关联账号和启停设置。</p>
             <t-table :data="syncChangedProfiles" row-key="bit_profile_id" size="small" :columns="[
               { colKey: 'bit_name', title: '窗口' },
               { colKey: 'bit_profile_id', title: '比特窗口 ID', width: 180 },
@@ -2946,18 +2949,17 @@ function returnToSyncResult() {
                 </div>
               </template>
             </t-table>
-          </div>
+          </ResourceSection>
 
-          <div v-if="syncTab === 'missing' && syncMissingProfiles.length" class="sync-section">
-            <h3 class="window-section">本地缺失（{{ syncMissingProfiles.length }}）</h3>
-            <p class="form-hint">确认后标记为本地缺失，保留系统记录和关联账号。</p>
+          <ResourceSection v-if="syncTab === 'missing' && syncMissingProfiles.length" title="本地缺失" class="sync-section">
+            <p class="sync-section-meta">共 {{ syncMissingProfiles.length }} 个窗口。确认后标记为本地缺失，保留系统记录和关联账号。</p>
             <t-table :data="syncMissingProfiles" row-key="bit_profile_id" size="small" :columns="[
               { colKey: 'bit_name', title: '窗口' },
               { colKey: 'bit_profile_id', title: '比特窗口 ID', width: 180 },
             ]">
               <template #bit_profile_id="{ row }"><span class="sync-bit-id" :title="row.bit_profile_id" :aria-label="row.bit_profile_id">{{ shortBitId(row.bit_profile_id) }}</span></template>
             </t-table>
-          </div>
+          </ResourceSection>
 
           <ResourceEmptyState v-if="syncHasChanges && ((syncTab === 'added' && !syncAddedProfiles.length) || (syncTab === 'changed' && !syncChangedProfiles.length) || (syncTab === 'missing' && !syncMissingProfiles.length))" title="暂无此类变化" />
 
@@ -2966,15 +2968,14 @@ function returnToSyncResult() {
             <h3>窗口信息已是最新</h3>
             <p>已读取 {{ syncSnapshot?.profiles?.length || 0 }} 个比特窗口，没有需要同步的变化。</p>
           </div>
-          <div v-if="!syncHasChanges && syncHistoricalMissingProfiles.length" class="sync-history-section">
-            <h3 class="window-section">历史待处理（{{ syncHistoricalMissingProfiles.length }}）</h3>
-            <p class="form-hint">这些窗口此前同步时未找到，本次未再次计为新增异常。可核实后决定是否删除。</p>
+          <ResourceSection v-if="!syncHasChanges && syncHistoricalMissingProfiles.length" title="历史待处理" class="sync-history-section">
+            <p class="sync-section-meta">共 {{ syncHistoricalMissingProfiles.length }} 个此前未找到的窗口。本次未计为新增异常，可核实后决定是否删除。</p>
             <div v-for="row in syncHistoricalMissingProfiles" :key="row.id" class="window-cleanup-row">
               <div class="window-cleanup-main"><strong>{{ row.bit_name || '未命名窗口' }}</strong><span>ID {{ row.id }} · 最近同步 {{ formatTime(row.last_synced_at) }}</span></div>
               <t-button size="small" variant="text" theme="primary" @click="syncIssueAction(row)">核实</t-button>
               <t-button class="window-danger-text" size="small" variant="text" theme="danger" @click="syncDeleteAction(row)">删除</t-button>
             </div>
-          </div>
+          </ResourceSection>
         </template>
         <template v-if="!syncBusy" #footer>
           <t-space>
@@ -3083,7 +3084,7 @@ function returnToSyncResult() {
 .window-note-context { margin-bottom: 24px; }
 .window-note-context :deep(.t-descriptions__label), .window-note-context :deep(.t-descriptions__content) { padding-top: 4px; padding-bottom: 4px; font-size: 14px; line-height: 22px; }
 .window-note-context :deep(tr:not(:last-child) .t-descriptions__label), .window-note-context :deep(tr:not(:last-child) .t-descriptions__content) { padding-bottom: 16px; }
-.window-note-form :deep(.t-form__label) { color: var(--wt-text-tertiary); font-size: 14px; line-height: 22px; }
+.window-note-form :deep(.t-form__label) { color: var(--wt-text-primary); font-size: 14px; line-height: 22px; }
 .window-note-form :deep(.t-form__controls-content) { gap: 8px; }
 .window-note-form :deep(.t-textarea__inner) { font-size: 14px; line-height: 22px; }
 .note-help { margin: 0; color: var(--wt-text-tertiary); font-size: 12px; line-height: 20px; }
@@ -3096,7 +3097,7 @@ function returnToSyncResult() {
 .window-proxy-link .window-address { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .window-proxy-link .window-sub { color: var(--wt-text-secondary); }
 .window-id { color: var(--td-text-color-secondary); font-variant-numeric: tabular-nums; }
-.window-name { color: var(--wt-text-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.window-name { color: var(--wt-text-primary); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .window-sub { color: var(--td-text-color-placeholder); font-size: 12px; margin-top: 2px; }
 .window-remark { display: block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .window-time { color: var(--td-text-color-secondary); font-variant-numeric: tabular-nums; }
@@ -3107,21 +3108,22 @@ function returnToSyncResult() {
 .running-state { display: inline-flex; align-items: center; gap: 6px; color: var(--td-text-color-secondary); }
 .missing-dialog-section { margin-top: 20px; }
 .missing-dialog-section :deep(.resource-section__header) { margin-bottom: 8px; }
+.profile-account-count { margin: 0 0 12px; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }
 :global(.resource-overlay-dialog .missing-summary-grid) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin: 0; }
 .missing-summary-grid > div, :global(.resource-overlay-dialog .missing-summary-grid > div) { min-width: 0; }
 .missing-summary-grid dt, :global(.resource-overlay-dialog .missing-summary-grid dt) { color: var(--wt-text-tertiary); font-size: 12px; line-height: 20px; margin-bottom: 2px; }
 .missing-summary-grid dd, :global(.resource-overlay-dialog .missing-summary-grid dd) { color: var(--wt-text-primary); font-size: 14px; line-height: 22px; margin: 0; overflow-wrap: anywhere; }
 .missing-account-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--wt-border); max-height: 180px; overflow: auto; }
 .missing-account-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--wt-border); color: var(--wt-text-secondary); font-size: 13px; line-height: 20px; }
-.missing-account-list strong { flex: 1; color: var(--wt-text-primary); font-weight: 500; }
+.missing-account-list strong { flex: 1; color: var(--wt-text-primary); font-weight: 400; }
 .missing-account-platform { min-width: 52px; }
 .missing-empty-accounts { margin: 0; padding: 8px 0; color: var(--wt-text-tertiary); font-size: 14px; }
 .missing-follow-up { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--wt-border); color: var(--wt-text-secondary); font-size: 13px; line-height: 1.6; }
 @media (max-width: 540px) { :global(.resource-overlay-dialog .missing-summary-grid) { grid-template-columns: 1fr; } }
 .sync-result-heading { text-align: center; padding: 4px 0 24px; }
-.sync-result-heading h3 { margin: 12px 0 6px; color: var(--td-text-color-primary); font-size: 18px; }
-.sync-result-heading p { margin: 0; color: var(--td-text-color-secondary); font-size: 14px; }
-.sync-result-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--td-success-color); background: var(--td-success-color-light); font-size: 22px; font-weight: 600; }
+.sync-result-heading h3 { margin: 12px 0 6px; color: var(--wt-text-primary); font-size: var(--wt-font-size-dialog); font-weight: 500; }
+.sync-result-heading p { margin: 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }
+.sync-result-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--td-success-color); background: var(--td-success-color-light); font-size: 22px; font-weight: 400; }
 .sync-result-icon.warning { color: var(--td-warning-color); background: var(--td-warning-color-light); }
 .sync-summary { display: flex; background: var(--td-bg-color-secondarycontainer); border-radius: 6px; padding: 16px 0; margin-bottom: 20px; }
 .sync-summary > div { flex: 1; display: flex; align-items: center; flex-direction: column; gap: 4px; border-right: 1px solid var(--td-border-level-1-color); }
@@ -3132,32 +3134,32 @@ function returnToSyncResult() {
 .running-dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--td-text-color-placeholder); background: transparent; }
 .running-dot.is-open { border-color: var(--td-success-color); background: var(--td-success-color); }
 .form-hint { color: var(--td-text-color-placeholder); font-size: 12px; line-height: 1.5; margin-top: 4px; }
-.window-section { margin: 18px 0 10px; font-size: 14px; font-weight: 600; color: var(--td-text-color-primary); }
+.sync-section-meta { margin: 0 0 12px; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }
 .window-tips { margin: 0; padding-left: 20px; color: var(--td-text-color-secondary); line-height: 1.8; }
 .config-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .config-card { padding: 12px 14px; border: 1px solid var(--td-component-stroke); border-radius: 8px; background: var(--td-bg-color-container); }
 .config-card--mismatch { border-color: var(--td-warning-color); background: var(--td-warning-color-1); }
-.config-card__title { font-weight: 600; margin-bottom: 8px; }
+.config-card__title { font-weight: 500; margin-bottom: 8px; }
 .config-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
 .config-row span { color: var(--td-text-color-secondary); }
-.config-row strong { font-weight: 500; text-align: right; }
+.config-row strong { font-weight: 400; text-align: right; }
 .config-row em { margin-left: 5px; padding: 0 4px; border-radius: 3px; color: var(--td-warning-color); background: var(--td-warning-color-1); font-size: 11px; font-style: normal; }
 .create-success { text-align: center; }
 .create-success__icon { width: 56px; height: 56px; margin: 8px auto 10px; border-radius: 50%; color: var(--td-success-color); background: var(--td-success-color-1); font-size: 28px; line-height: 56px; }
 .create-success h3 { margin: 0 0 14px; }
 .create-success :deep(.t-descriptions) { text-align: left; }
 .manage-section { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; margin-top: 10px; border: 1px solid var(--td-component-stroke); border-radius: 8px; }
-.manage-section__title { font-weight: 600; }
+.manage-section__title { font-weight: 500; }
 .manage-section__desc { margin-top: 3px; color: var(--td-text-color-secondary); font-size: 12px; }
 .candidate-filters { display: flex; flex-wrap: wrap; gap: 20px 24px; margin: 20px 0; }
-.candidate-filter { display: flex; flex: 0 1 180px; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; font-weight: 500; }
+.candidate-filter { display: flex; flex: 0 1 180px; flex-direction: column; gap: 8px; min-width: 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-table); line-height: var(--wt-line-height-table); font-weight: 400; }
 .candidate-filter--wide { flex: 1 1 280px; }
 .candidate-footer { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; }
 .candidate-selection { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-text-color-secondary); font-size: 14px; }
 .candidate-filter :deep(.t-input__wrap), .candidate-filter :deep(.t-select__wrap) { min-width: 0; width: 100%; }
 .sync-section { margin-top: 18px; }
 .sync-change-line { display: grid; grid-template-columns: 84px minmax(0, 1fr) 16px minmax(0, 1fr); gap: 8px; padding: 3px 0; align-items: start; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.sync-change-line strong { font-weight: 600; }
+.sync-change-line strong { font-weight: 400; }
 .sync-change-line span:nth-child(2) { color: var(--td-text-color-secondary); }
 .identity-block { text-align: center; }
 .identity-icon { width: 52px; height: 52px; margin: 6px auto 10px; border-radius: 50%; color: var(--td-error-color); background: var(--td-error-color-1); font-size: 28px; line-height: 52px; }
@@ -3168,7 +3170,7 @@ function returnToSyncResult() {
 .sync-steps { display: flex; justify-content: center; gap: 24px; list-style: none; margin: 0 0 24px; padding: 0; font-size: 13px; color: var(--wt-text-tertiary); }
 .sync-steps li { display: flex; align-items: center; gap: 8px; }
 .sync-steps li span { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: var(--wt-bg-page); border-radius: 50%; }
-.sync-steps .active { color: var(--wt-primary); font-weight: 600; }
+.sync-steps .active { color: var(--wt-primary); font-weight: 400; }
 .sync-steps .active span { background: var(--wt-info-bg); }
 .sync-state { padding: 24px 0; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .sync-state h3 { margin: 0; color: var(--wt-text-primary); font-size: 18px; }
@@ -3188,6 +3190,6 @@ function returnToSyncResult() {
 .window-cleanup-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--wt-border); }
 .window-cleanup-row > .t-button, .window-cleanup-row > .resource-status-badge { margin-left: auto; flex-shrink: 0; }
 .window-cleanup-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--wt-text-tertiary); overflow-wrap: anywhere; }
-.window-cleanup-main strong { color: var(--wt-text-primary); font-size: 14px; font-weight: 600; }
+.window-cleanup-main strong { color: var(--wt-text-primary); font-size: 14px; font-weight: 400; }
 .window-cleanup-confirm-list { max-height: 180px; overflow: auto; padding-left: 20px; color: var(--wt-text-secondary); line-height: 1.8; }
 </style>

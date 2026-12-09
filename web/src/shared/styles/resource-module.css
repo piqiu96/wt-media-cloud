@@ -1,3 +1,41 @@
+.t-form .t-form__label {
+  color: var(--wt-text-primary);
+  font-size: var(--wt-font-size-body);
+  font-weight: 400;
+  line-height: var(--wt-line-height-table);
+}
+
+.t-descriptions .t-descriptions__label,
+.t-descriptions .t-descriptions__content {
+  font-size: var(--wt-font-size-body);
+  font-weight: 400;
+  line-height: var(--wt-line-height-body);
+}
+
+.t-descriptions .t-descriptions__label { color: var(--wt-text-tertiary); }
+.t-descriptions .t-descriptions__content { color: var(--wt-text-primary); }
+
+.t-dialog .t-dialog__header,
+.t-dialog .t-dialog__header-content,
+.t-drawer .t-drawer__header {
+  font-size: var(--wt-font-size-dialog);
+  font-weight: 500;
+}
+
+.t-table .t-table__header th,
+.wt-resource-page .wt-filter-field__label,
+.wt-resource-page .wt-resource-filter .t-form__label {
+  color: var(--wt-text-tertiary);
+  font-size: var(--wt-font-size-table);
+  font-weight: 400;
+  line-height: var(--wt-line-height-table);
+}
+
+/* TDesign adds an ellipsis wrapper to header text for condensed columns. */
+.t-table .t-table__header .t-table__th-cell-inner .t-text-ellipsis {
+  line-height: inherit;
+}
+
 .wt-resource-page {
   min-height: 100%;
   color: var(--wt-text-secondary);
@@ -93,9 +131,6 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  color: var(--wt-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -192,10 +227,7 @@
 
 .wt-resource-page .wt-resource-table .t-table__header th {
   height: 44px;
-  color: var(--wt-text-tertiary);
   background: var(--wt-bg-page);
-  font-size: 13px;
-  font-weight: 500;
   border-bottom: 1px solid var(--wt-border);
   white-space: nowrap;
 }
@@ -213,7 +245,6 @@
 /* 已审批新筛选布局显式接入，旧模块横排标签保持兼容。 */
 .wt-resource-page.resource-visual-approved .filter-bar { align-items: flex-end; gap: 20px 24px; padding-bottom: 24px; margin-bottom: 20px; }
 .wt-resource-page.resource-visual-approved .wt-filter-field { flex-direction: column; align-items: stretch; gap: 8px; }
-.wt-resource-page.resource-visual-approved .wt-filter-field__label { color: var(--wt-text-tertiary); font-weight: 400; }
 .wt-resource-page.resource-visual-approved .wt-filter-field > .t-input__wrap,
 .wt-resource-page.resource-visual-approved .wt-filter-field > .t-select__wrap { flex: 0 0 auto; }
 .wt-resource-page.resource-visual-approved .filter-bar > .wt-filter-field { flex-basis: 180px; }

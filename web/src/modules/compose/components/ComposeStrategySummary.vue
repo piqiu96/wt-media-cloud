@@ -105,6 +105,6 @@ function parameterValue(key, value) {
 .compose-strategy-summary :deep(.resource-section) { margin-top: 0; }
 .strategy-output-groups { display: grid; gap: 16px; }
 .strategy-output-group { padding: 16px 20px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); }
-.strategy-output-group h4 { margin: 0 0 12px; font-size: 14px; font-weight: 600; line-height: 24px; }
+.strategy-output-group h4 { margin: 0 0 12px; font-size: 14px; font-weight: 500; line-height: var(--wt-line-height-table); }
 .strategy-condition { overflow-wrap: anywhere; line-height: 24px; }
 </style>

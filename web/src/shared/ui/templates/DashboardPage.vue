@@ -81,8 +81,9 @@ defineProps({
   margin-bottom: 16px;
 }
 .stat-number {
-  font-size: 32px;
-  font-weight: 700;
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   margin-top: 8px;
 }

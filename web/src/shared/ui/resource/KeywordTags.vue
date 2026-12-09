@@ -89,5 +89,5 @@ function confirmBatch() {
 .keyword-tags__list { display: flex; flex-wrap: wrap; gap: 8px; min-height: 30px; padding: 6px 0; }
 .keyword-tags__empty { color: var(--wt-text-tertiary); font-size: 12px; }
 .keyword-tags__footer { display: flex; justify-content: space-between; align-items: center; color: var(--wt-text-tertiary); font-size: 12px; }
-.keyword-tags__count { color: var(--wt-primary); font-weight: 500; }
+.keyword-tags__count { color: var(--wt-primary); font-weight: 400; }
 </style>

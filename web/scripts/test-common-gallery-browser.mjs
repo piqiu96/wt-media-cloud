@@ -21,7 +21,26 @@ async function audit(page, name) {
 }
 
 async function style(locator, property, expected) {
-  assert.equal(await locator.evaluate((element, name) => getComputedStyle(element)[name], property), expected)
+  assert.equal(await locator.evaluate((element, name) => getComputedStyle(element)[name], property), expected,
+    `${locator} ${property}`)
+}
+
+async function typography(locator, { size, weight, lineHeight, color }) {
+  await style(locator, 'fontSize', `${size}px`)
+  await style(locator, 'fontWeight', String(weight))
+  if (lineHeight) await style(locator, 'lineHeight', `${lineHeight}px`)
+  if (color) await style(locator, 'color', color)
+}
+
+async function sectionHeading(section, title) {
+  const heading = section.getByRole('heading', { level: 3, name: title, exact: true })
+  assert.equal(await heading.innerText(), title)
+  await typography(heading, { size: 16, weight: 500, lineHeight: 24 })
+  const mark = await heading.evaluate(element => {
+    const { width, height, backgroundColor } = getComputedStyle(element, '::before')
+    return { width, height, backgroundColor }
+  })
+  assert.deepEqual(mark, { width: '3px', height: '14px', backgroundColor: 'rgb(0, 82, 217)' })
 }
 
 async function expectWidth(locator, width) {
@@ -92,11 +111,17 @@ async function walkthrough(page, base) {
   await page.getByTestId('foundations-dialog').click()
   const titleDialog = overlay('弹窗标题')
   await titleDialog.waitFor()
-  await style(titleDialog.locator('.t-dialog__header'), 'fontWeight', '500')
+  await typography(titleDialog.locator('.t-dialog__header-content'), { size: 18, weight: 500 })
   await expectWidth(titleDialog, 560)
   await audit(page, 'foundations-dialog')
   await page.keyboard.press('Escape')
   await titleDialog.waitFor({ state: 'hidden' })
+
+  await page.getByTestId('foundations-delete').click()
+  const confirm = page.locator('.resource-feedback-dialog').filter({ hasText: '删除分类' })
+  await typography(confirm.locator('.t-dialog__header-content'), { size: 18, weight: 500 })
+  await button('取消', confirm).click()
+  await confirm.waitFor({ state: 'hidden' })
 
   await scene('管理列表').click()
   await page.getByTestId('management-scene').waitFor()
@@ -111,6 +136,11 @@ async function walkthrough(page, base) {
   const previewLink = page.getByTestId('management-preview-101')
   const preview = overlay('账号速览')
   await detailLink(101).waitFor()
+  const tableTypography = { size: 13, weight: 400, lineHeight: 22, color: 'rgb(101, 113, 132)' }
+  const column = table.getByRole('columnheader', { name: '批次名称', exact: true })
+  await typography(column, tableTypography)
+  await typography(column.getByText('批次名称', { exact: true }), tableTypography)
+  await typography(page.locator('.wt-filter-field__label').getByText('关键词', { exact: true }), tableTypography)
   await style(previewLink, 'backgroundColor', 'rgb(242, 244, 247)')
   await audit(page, 'management')
   await previewLink.hover()
@@ -153,9 +183,17 @@ async function walkthrough(page, base) {
   const content = detail.locator('.resource-detail-page__content')
   assert.equal(await content.locator(':scope > :not(.resource-card)').count(), 0)
   const progress = content.getByRole('region', { name: '发布进度', exact: true })
-  await progress.getByText('已完成', { exact: true }).waitFor()
+  await sectionHeading(progress, '发布进度')
+  const state = progress.locator('.resource-section__body .resource-status-badge')
+  assert.equal(await state.innerText(), '已完成')
   const basics = content.getByRole('region', { name: '基础与发布配置', exact: true })
   await basics.getByText('赛季玩法解读', { exact: true }).waitFor()
+  await typography(basics.locator('.t-descriptions__label').first(), {
+    size: 14, weight: 400, color: 'rgb(101, 113, 132)',
+  })
+  await typography(basics.locator('.t-descriptions__content').first(), {
+    size: 14, weight: 400, color: 'rgb(38, 52, 73)',
+  })
   const footer = detail.locator('footer[aria-label="页面操作"]')
   await button('返回', footer).waitFor()
   assert.equal((await footer.innerText()).replace(/\s+/g, ' ').trim(), '返回 编辑')
@@ -170,6 +208,7 @@ async function walkthrough(page, base) {
   })
   const recordInfo = basicsCard.getByRole('region', { name: '记录信息', exact: true })
   for (const label of ['创建人', '创建时间', '最近更新']) await recordInfo.getByText(label, { exact: true }).waitFor()
+  await typography(recordInfo.getByRole('heading', { name: '记录信息' }), { size: 14, weight: 500, lineHeight: 22 })
   await audit(page, 'detail-record-info')
   const copyId = button('复制批次 ID 111', basics)
   await copyId.click()
@@ -241,6 +280,9 @@ async function walkthrough(page, base) {
   await button('新增发布计划').click()
   const plan = overlay('新增发布计划')
   await plan.waitFor()
+  await typography(plan.locator('.t-form__label').first(), {
+    size: 14, weight: 400, lineHeight: 22, color: 'rgb(38, 52, 73)',
+  })
   await expectWidth(plan, 560)
   await button('保存', plan).click()
   const planName = plan.getByRole('textbox', { name: '计划名称', exact: true })
@@ -260,7 +302,7 @@ async function walkthrough(page, base) {
   await button('配置发布规则').click()
   const rules = overlay('配置发布规则')
   await rules.waitFor()
-  await style(rules.locator('.t-drawer__header'), 'fontWeight', '500')
+  await typography(rules.locator('.t-drawer__header'), { size: 18, weight: 500 })
   await expectWidth(rules, 800)
   await audit(page, 'forms-nested-drawer')
   await rules.getByRole('button', { name: /收起/ }).first().click()
@@ -298,6 +340,7 @@ async function walkthrough(page, base) {
   await draftSaved.waitFor({ state: 'hidden' })
   await button('下一步').click()
   await button('上一步').waitFor()
+  await sectionHeading(detail.getByRole('region', { name: '发布时间', exact: true }), '发布时间')
   await audit(page, 'forms-wizard')
   await button('下一步').click()
   await detail.getByText('走查向导', { exact: true }).waitFor()
@@ -356,6 +399,7 @@ async function walkthrough(page, base) {
   await button('删除素材').click()
   const danger = overlay('删除素材')
   await danger.waitFor()
+  await typography(danger.locator('.t-dialog__header-content'), { size: 18, weight: 500 })
   await expectWidth(danger, 440)
   const finalDelete = button('删除', danger)
   assert.match(await finalDelete.getAttribute('class'), /t-button--theme-danger/)

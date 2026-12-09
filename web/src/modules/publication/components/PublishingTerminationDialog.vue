@@ -51,6 +51,6 @@ function submit() {
 </template>
 <style scoped>
 .publication-termination { display: flex; flex-direction: column; gap: 16px; }
-.publication-termination label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 500; line-height: 20px; }
+.publication-termination label { display: flex; flex-direction: column; gap: 8px; color: var(--wt-text-primary); font-size: var(--wt-font-size-body); font-weight: 400; line-height: var(--wt-line-height-table); }
 .publication-termination p { margin: 0; line-height: 1.6; color: var(--wt-text-secondary); }
 </style>

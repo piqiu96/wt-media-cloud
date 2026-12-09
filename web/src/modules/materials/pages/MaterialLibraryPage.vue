@@ -390,9 +390,9 @@ onMounted(async () => {
 .usage-detail__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .usage-detail__count { flex: none; color: var(--wt-text-tertiary); font-size: 12px; }
 /* 颜色只写在 span 分支上，免得覆盖 .wt-primary-link 的主题色。 */
-.material-title { display: block; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.material-title { display: block; overflow: hidden; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
 span.material-title { color: var(--wt-text-primary); }
-.wt-primary-link { color: var(--wt-primary); font-weight: 600; text-decoration: none; }
+.wt-primary-link { color: var(--wt-primary); font-weight: 400; text-decoration: none; }
 .wt-primary-link:hover, .wt-primary-link:focus-visible { text-decoration: underline; }
 .material-added-toast { display: flex; align-items: center; gap: 12px; }
 .material-added-toast__text { color: var(--wt-text-primary); }

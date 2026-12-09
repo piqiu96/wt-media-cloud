@@ -6,8 +6,8 @@ import { createDiscoveryClient } from '../../../shared/api/discovery.js'
 import { feedback } from '../../../shared/ui/feedback/index.js'
 import BusinessSelect from '../../../shared/ui/fields/BusinessSelect.vue'
 import ResourceEditorPage from '../../../shared/ui/resource/ResourceEditorPage.vue'
-import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import ResourceFieldHelp from '../../../shared/ui/resource/ResourceFieldHelp.vue'
+import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceSelectionToolbar from '../../../shared/ui/resource/ResourceSelectionToolbar.vue'
 import ContentCoverPlaceholder from '../components/ContentCoverPlaceholder.vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
@@ -365,8 +365,7 @@ async function importRows(items) {
     class="wt-resource-page discover-page"
     @back="emit('back')"
   >
-    <ResourceCard
-      ><h3><span>01</span>发现范围</h3>
+    <ResourceSection title="发现范围" variant="form" class="resource-editor-section">
       <div class="scope-grid">
         <div class="field">
           <strong>发现方式</strong
@@ -397,9 +396,8 @@ async function importRows(items) {
           <strong><em>*</em> 平台</strong><t-input value="抖音" aria-label="平台" disabled />
         </div>
       </div>
-    </ResourceCard>
-    <ResourceCard v-if="mode === 'keyword'"
-      ><h3><span>02</span>发现目标与关键词</h3>
+    </ResourceSection>
+    <ResourceSection v-if="mode === 'keyword'" title="发现目标与关键词" variant="form" class="resource-editor-section">
       <div class="goal">
         <div class="actions">
           <strong>发现目标</strong
@@ -468,9 +466,8 @@ async function importRows(items) {
           </div>
         </section>
       </div>
-    </ResourceCard>
-    <ResourceCard v-else
-      ><h3><span>02</span>按作品查找</h3>
+    </ResourceSection>
+    <ResourceSection v-else title="按作品查找" variant="form" class="resource-editor-section">
       <div class="field">
         <strong><em>*</em> 作品 ID 或链接</strong
         ><t-textarea
@@ -480,11 +477,9 @@ async function importRows(items) {
           placeholder="每行一个作品 ID 或链接，支持批量粘贴"
         />
         <div><t-button :loading="searching" :disabled="importing" @click="search(true)">搜索</t-button></div>
-      </div></ResourceCard
-    >
-    <ResourceCard
-      ><div class="results-head">
-        <h3><span>03</span>搜索结果</h3>
+      </div>
+    </ResourceSection>
+    <ResourceSection title="搜索结果" class="resource-editor-section">
         <div v-if="mode === 'keyword'" class="filters">
           <label
             >发布时间<t-select
@@ -502,7 +497,6 @@ async function importRows(items) {
               @change="keyword && search(true)"
           /></label>
         </div>
-      </div>
       <p v-if="searched" class="result-count">{{ keyword || 'ID / 链接' }} · 当前 {{ results.length }} 条</p>
       <ResourceSelectionToolbar :count="selected.size" unit="条" @clear="!importing && selected.clear()"
         ><t-button size="small" :disabled="busy" @click="importRows([...selected.values()])"
@@ -572,7 +566,7 @@ async function importRows(items) {
       <div v-if="more" class="load-more">
         <t-button variant="outline" :loading="searching" :disabled="importing" @click="search(false)">加载更多</t-button>
       </div>
-    </ResourceCard>
+    </ResourceSection>
     <t-image-viewer v-if="preview" v-model:visible="previewVisible" :images="[preview]" image-referrerpolicy="no-referrer" />
   </ResourceEditorPage>
 </template>
@@ -580,7 +574,6 @@ async function importRows(items) {
 .discover-page :deep(.resource-editor-page__body) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--wt-space-block, 16px);
 }
 
 .sr-only {
@@ -598,31 +591,20 @@ async function importRows(items) {
   min-width: 0;
   flex: 1;
 }
-.discover-page h3,
 .discover-page h4,
 .discover-page p {
   margin: 0;
 }
-.discover-page h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 16px;
+.discover-page h4 {
+  font-size: var(--wt-font-size-body);
+  line-height: var(--wt-line-height-table);
   font-weight: 500;
-  margin-bottom: 20px;
 }
-.discover-page h3 span {
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: var(--wt-info-bg);
-  color: var(--wt-primary);
-  font-size: 12px;
-}
-.discover-page h4,
 .field strong,
 .actions strong {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--wt-font-size-body);
+  line-height: var(--wt-line-height-body);
+  font-weight: 400;
 }
 .discover-page em {
   font-style: normal;
@@ -641,7 +623,6 @@ async function importRows(items) {
 .actions,
 .input-line,
 .filters,
-.results-head,
 .filters label,
 .video,
 .chip {
@@ -727,16 +708,15 @@ async function importRows(items) {
 .chip.active .word {
   color: var(--wt-primary);
 }
-.results-head {
-  justify-content: space-between;
+.filters {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
-.results-head h3 {
-  margin: 0;
-}
-.filters {
-  flex-wrap: wrap;
+.filters label {
+  color: var(--wt-text-tertiary);
+  font-size: var(--wt-font-size-table);
+  line-height: var(--wt-line-height-table);
+  font-weight: 400;
 }
 .filters :deep(.t-select__wrap) {
   width: 112px;

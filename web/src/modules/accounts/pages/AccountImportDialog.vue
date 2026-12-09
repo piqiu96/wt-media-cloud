@@ -213,7 +213,7 @@ small { display: block; overflow-wrap: anywhere; }
 .history-intro { margin:0 0 16px;color:var(--wt-text-tertiary);font-size:13px;line-height:1.7; }
 .history-time { white-space:nowrap;font-variant-numeric:tabular-nums; }
 .history-batch { overflow-wrap:anywhere;line-height:1.7; }
-.history-batch strong { font-weight:500;color:var(--wt-text-primary); }
+.history-batch strong { font-weight:400;color:var(--wt-text-primary); }
 .history-counts { display:flex;flex-wrap:wrap;gap:6px 8px; }
 @media (max-width: 600px) { .form-grid { grid-template-columns: minmax(0,1fr); } }
 </style>

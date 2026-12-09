@@ -17,7 +17,7 @@ const emit = defineEmits(['update:modelValue'])
 .resource-choice-card.is-selected { border-color: var(--wt-primary); background: var(--wt-info-bg); }
 .resource-choice-card :deep(.t-radio__input) { margin-top: 3px; flex-shrink: 0; }
 .resource-choice-card :deep(.t-radio__label) { min-width: 0; white-space: normal; padding-left: 8px; }
-.resource-choice-card__label { display: block; color: var(--wt-text-primary); font-size: 14px; line-height: 22px; font-weight: 500; }
+.resource-choice-card__label { display: block; color: var(--wt-text-primary); font-size: 14px; line-height: 22px; font-weight: 400; }
 .resource-choice-card__description { display: block; margin-top: 4px; color: var(--wt-text-tertiary); font-size: 12px; line-height: 20px; }
 .resource-choice-card.t-is-disabled { opacity: .55; }
 @media (max-width: 440px) { .resource-choice-cards { grid-template-columns: 1fr; } }

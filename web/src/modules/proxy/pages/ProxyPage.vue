@@ -1204,7 +1204,8 @@ function closeImport() {
               </t-descriptions-item>
               <t-descriptions-item label="备注"><span class="proxy-detail-remark">{{ detailProxy.remark || "-" }}</span></t-descriptions-item>
             </ResourceDescriptions></ResourceSection>
-            <ResourceSection :title="`关联窗口 · ${detailBindings.length} 个`">
+            <ResourceSection title="关联窗口">
+            <p class="proxy-binding-count">共 {{ detailBindings.length }} 个窗口</p>
             <t-table
               :data="detailBindings"
               row-key="id"
@@ -1346,8 +1347,9 @@ function closeImport() {
 .proxy-resource-card { padding: 18px 20px; }
 .proxy-fixed-team { display: inline-flex; align-items: center; height: 32px; color: var(--td-text-color-primary); }
 .proxy-id { color: var(--td-text-color-secondary); font-variant-numeric: tabular-nums; }
-.proxy-name { color: var(--wt-text-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proxy-name { color: var(--wt-text-primary); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proxy-detail-remark { white-space: pre-wrap; overflow-wrap: anywhere; }
+.proxy-binding-count { margin: 0 0 12px; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }
 .proxy-addr { color: var(--td-text-color-secondary); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proxy-sub { color: var(--td-text-color-placeholder); font-size: 12px; margin-top: 2px; }
 .proxy-remark { display: block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

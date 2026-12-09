@@ -41,8 +41,8 @@ export default defineComponent({
 .resource-descriptions[data-columns="2"] :deep(.t-descriptions__body > tbody > tr) { grid-template-columns: repeat(2, var(--resource-description-label-width) minmax(0, 1fr)); }
 .resource-descriptions :deep(td[colspan="3"]) { grid-column: span 3; }
 .resource-descriptions :deep(.t-descriptions__body .t-descriptions__label), .resource-descriptions :deep(.t-descriptions__body .t-descriptions__content) { width: auto; min-width: 0; }
-.resource-descriptions :deep(.t-descriptions__label) { padding: 8px 0; color: var(--wt-text-tertiary); font-size: 13px; font-weight: 500; line-height: 24px; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.resource-descriptions :deep(.t-descriptions__content) { padding: 8px 16px 8px 0; color: var(--wt-text-primary); font-size: 14px; line-height: 24px; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.resource-descriptions :deep(.t-descriptions__label) { padding: 8px 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-body); font-weight: 400; line-height: var(--wt-line-height-body); vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resource-descriptions :deep(.t-descriptions__content) { padding: 8px 16px 8px 0; color: var(--wt-text-primary); font-size: var(--wt-font-size-body); font-weight: 400; line-height: var(--wt-line-height-body); vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
 .resource-descriptions :deep(.t-descriptions__content .t-button) { margin-left: 8px; }
 .resource-descriptions[data-compact="true"] :deep(.t-descriptions__body > tbody > tr) { column-gap: 12px; }
 .resource-descriptions[data-compact="true"] :deep(.t-descriptions__content) { padding: 8px 0; }

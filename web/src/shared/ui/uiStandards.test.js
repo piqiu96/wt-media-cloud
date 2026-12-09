@@ -7,6 +7,7 @@ import { expect, it } from 'vitest'
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url))
 const COMMON = fileURLToPath(new URL('../../../example/common/', import.meta.url))
+const PROTO = fileURLToPath(new URL('../../../example/proto/', import.meta.url))
 const MANAGED_MODULE = /^modules\/(?:publication|interaction|work)\//
 const EXCLUDED_DIRECTORIES = new Set(['example', 'generated'])
 const NATIVE_CONTROLS = new Set(['input', 'select', 'textarea', 'details'])
@@ -14,6 +15,7 @@ const FIELD_CLASS = 'wt-filter-field'
 const REQUIRED_COPY = /（(?:必填|选填|非必填)）/g
 const TEXT_BUTTON_RULE = 'table-or-desc-raw-text-button'
 const FEEDBACK_RULE = 'scattered-feedback-alert'
+const SECTION_TITLE_RULE = 'resource-section-title-content'
 const DATA_TABLES = new Set(['table', 'ttable', 'tprimarytable', 'tenhancedtable'])
 const DESCRIPTIONS = new Set(['dl', 'dd', 'resourcedescriptions', 'tdescriptions', 'tdescriptionsitem', 'descriptions', 'descriptionsitem'])
 const ALERT_SHELLS = new Set(['resourcepagelayout', 'resourcedetailpage', 'resourceeditorpage', 'resourceoverlay'])
@@ -23,6 +25,18 @@ const NON_CELL_SLOTS = new Set(['empty', 'footer', 'header', 'topcontent', 'bott
 const ENTITY_HANDLER = /\b(?:(?:open|view|show|preview|goTo|navigateTo)(?:[A-Z]\w*)?(?:Account|Detail|Entity|Work|Source|Output|Video|Preview|Record|Task|Plan|Batch|Material|Profile|File)(?:Dialog)?|view|preview|navigate|navigateTo)\s*(?:\(|$)/
 const ENTITY_PROPERTY = /^(?:(?:[\w$]+_)?(?:id|name|title)|[\w$]+(?:Id|Name|Title))$/
 const COMMAND_LABEL = /^(?:新增|编辑|配置|保存|重试|执行|终止|去处理|复制|删除|启用|停用|取消|选择|下载|导出|发起复刻)$/
+const HEADING_DATA = new Set(['businessstatus', 'resourcestatusbadge', 'resourcestatus', 'statusbadge', 'tag', 'ttag', 'badge', 'tbadge',
+  'resourceid', 'resourcedescriptions', 'tdescriptions', 'tdescriptionsitem', 'resourcestatgrid', 'resourceprogress', 'metriclist'])
+const HEADING_ACTIONS = new Set(['a', 'button', 'tbutton', 'routerlink', 'resourcenamelink', 'tdropdown', 'tpopconfirm', 'tlink'])
+const SECTION_HEADING_CLASS = /(?:^|[-_])(?:section|block)(?:__|[-_])(?:heading|title)$/
+const SECTION_HEADER_CLASS = /(?:^|[-_])(?:section|block)(?:__|[-_])(?:header|head)$/
+const SECTION_CONTAINER_CLASS = /(?:^|[-_])(?:section|block)(?:--[\w-]+)?$/
+const SECTION_NUMBER_CLASS = /(?:^|[-_])(?:section|block|batch)(?:__|[-_])(?:number|index|ordinal)$/
+const HEADING_DATA_CLASS = /(?:^|[-_])(?:status|badge|count|meta|field-value)$/
+const HEADING_FIELD = /(?:^|_)(?:id|uid|status|state|count|total|length|number|countdown|progress|rate|percent|bytes)$|(?:Id|ID|Uid|UID|Status|State|Count|Total|Number|Progress|Rate|Percent|Bytes)$/
+const HEADING_DECORATION = /^(?:0\d\s+|\d{1,2}\s*[.、)）]\s*|第[一二三四五六七八九十\d]+(?:步|节|部分)\s*)\S|^\d{1,2}$/
+const HEADING_SUMMARY = /(?:\b(?:ID|UID)\s*[:：#]?\s*\d|\d+(?:\.\d+)?\s*%|(?:共\s*)\d+\s*(?:条|项|个|条任务)\s*[）)]?$|[·｜|]\s*(?:已发布|发布中|处理中|已完成|待处理|已启用|已停用)\s*$)/i
+const HEADING_VALUE_SEPARATOR = /[·｜|：:]\s*…|…\s*[·｜|]/
 
 // 每条只豁免一个既有违规。修复后删除对应条目，避免为后续新增的违规预留豁免。
 const LEGACY_ALLOWLIST = [
@@ -277,7 +291,130 @@ function openingTag(node) {
   return [node.tag, ...node.props.map(prop => prop.loc.source)].join(' ')
 }
 
-function inspectTemplate(source, file) {
+function hasClassMatching(node, pattern) {
+  return node?.props?.some(prop => propName(prop) === 'class'
+    && (explicitValue(prop) ?? '').split(/\s+/).some(name => pattern.test(name)))
+}
+
+function impureHeadingText(text) {
+  const title = text.trim()
+  return HEADING_DECORATION.test(title) || HEADING_SUMMARY.test(title)
+}
+
+function concatenatedHeading(expression) {
+  if (expression.type === 'BinaryExpression' && expression.operator === '+') {
+    return concatenatedHeading(expression.left) + concatenatedHeading(expression.right)
+  }
+  return stringLiteral(expression) ?? '…'
+}
+
+function includesHeadingData(expression) {
+  return someExpressionResult(expression, value => {
+    switch (value?.type) {
+      case 'StringLiteral':
+        return impureHeadingText(value.value)
+      case 'NumericLiteral':
+        return true
+      case 'Identifier':
+        return HEADING_FIELD.test(value.name)
+      case 'MemberExpression':
+      case 'OptionalMemberExpression': {
+        const name = value.computed ? value.property.value : value.property.name
+        return HEADING_FIELD.test(name) || ['platform', 'category'].includes(name)
+      }
+      case 'TemplateLiteral': {
+        const text = value.quasis.map(part => part.value.cooked).join('…')
+        return value.expressions.some(includesHeadingData) || impureHeadingText(text) || HEADING_VALUE_SEPARATOR.test(text)
+      }
+      case 'BinaryExpression': {
+        if (value.operator !== '+') return false
+        const text = concatenatedHeading(value)
+        return includesHeadingData(value.left) || includesHeadingData(value.right)
+          || impureHeadingText(text) || HEADING_VALUE_SEPARATOR.test(text)
+      }
+      case 'CallExpression':
+      case 'OptionalCallExpression':
+        return value.arguments.some(includesHeadingData)
+      default:
+        return false
+    }
+  })
+}
+
+function compactSource(node) {
+  return node.loc.source.replace(/\s+/g, ' ').trim()
+}
+
+function isHeadingNode(node) {
+  return /^h[2-6]$/.test(tagName(node)) || hasClassMatching(node, SECTION_HEADING_CLASS)
+}
+
+function isSectionContainer(node) {
+  const tag = tagName(node)
+  return tag === 'section' || tag === 'resourcesection' || CARDS.has(tag) || hasClassMatching(node, SECTION_CONTAINER_CLASS)
+}
+
+function checkSectionHeading(node, ancestors, report, includeLegacyHeadings) {
+  const tag = tagName(node)
+  const parent = ancestors.at(-1)
+  const slot = directive(node, 'slot')?.arg
+  const name = slotName(node) ?? stringLiteral(slot?.ast)
+  const sectionSlot = tagName(parent) === 'resourcesection' ? name : undefined
+  const flag = (part, offender = compactSource(part)) => report(SECTION_TITLE_RULE, offender, part)
+
+  function checkContent(part, inActions) {
+    const partTag = tagName(part)
+    if (partTag === 'resourcefieldhelp') return
+    if (HEADING_DATA.has(partTag) || hasClassMatching(part, SECTION_NUMBER_CLASS) || hasClassMatching(part, HEADING_DATA_CLASS)) {
+      flag(part, openingTag(part))
+      return
+    }
+    if (inActions && (HEADING_ACTIONS.has(partTag) || part.props?.some(prop => ['to', 'href'].includes(propName(prop))
+      || (prop.type === NodeTypes.DIRECTIVE && prop.name === 'on' && prop.arg?.content === 'click')))) return
+
+    if (inActions && part.type === NodeTypes.ELEMENT && part.children.length
+      && part.children.every(child => [NodeTypes.TEXT, NodeTypes.INTERPOLATION].includes(child.type))) {
+      flag(part)
+      return
+    }
+    const text = part.type === NodeTypes.TEXT && part.content.trim()
+    if ((text && (inActions || impureHeadingText(text)))
+      || (part.type === NodeTypes.INTERPOLATION && (inActions || includesHeadingData(part.content.ast)))) {
+      flag(part)
+      return
+    }
+    for (const child of part.children ?? []) checkContent(child, inActions)
+  }
+
+  if (sectionSlot === 'title-extra' || (tag === 'resourcesection' && name === 'title-extra')) {
+    flag(node)
+  }
+  if (tag === 'resourcesection') {
+    for (const prop of node.props.filter(prop => propName(prop) === 'title')) {
+      const title = explicitValue(prop)
+      if ((title && impureHeadingText(title)) || includesHeadingData(prop.exp?.ast)) {
+        flag(prop)
+      }
+    }
+  }
+  if (sectionSlot === 'title' || sectionSlot === 'actions') {
+    for (const child of node.children) checkContent(child, sectionSlot === 'actions')
+  }
+  if (!includeLegacyHeadings) return
+
+  if (isHeadingNode(node) && (hasClassMatching(node, SECTION_HEADING_CLASS) || hasClassMatching(node, SECTION_CONTAINER_CLASS)
+    || ancestors.some(isSectionContainer))) {
+    for (const child of node.children) checkContent(child, false)
+  } else if ((hasClassMatching(node, SECTION_NUMBER_CLASS) || HEADING_DATA.has(tag) || hasClassMatching(node, HEADING_DATA_CLASS))
+    && ancestors.some((parent, index) => hasClassMatching(parent, SECTION_HEADER_CLASS)
+      || (tagName(parent) === 'header' && isSectionContainer(ancestors[index - 1])))
+    && !ancestors.some(isHeadingNode)) {
+    // 旧分块的序号与徽标也可能和 h3 并排放在头部容器内。
+    flag(node, openingTag(node))
+  }
+}
+
+function inspectTemplate(source, file, { includeLegacyHeadings = true } = {}) {
   const { descriptor, errors } = parse(source, { filename: file })
   const violations = errors.map(error => ({
     file,
@@ -352,6 +489,7 @@ function inspectTemplate(source, file) {
         report(TEXT_BUTTON_RULE, openingTag(node), node)
       }
       if (tag === 'feedbackalert') checkAlert(node, ancestors, branches, view)
+      checkSectionHeading(node, ancestors, report, includeLegacyHeadings)
 
       if (NATIVE_CONTROLS.has(node.tag)) {
         const types = node.props.filter(prop => propName(prop)?.toLowerCase() === 'type')
@@ -385,8 +523,8 @@ function inspectTemplate(source, file) {
   return violations
 }
 
-function offenders(template, rule) {
-  return inspectTemplate(`<template>\n${template}\n</template>`, 'fixture.vue')
+function offenders(template, rule, options) {
+  return inspectTemplate(`<template>\n${template}\n</template>`, 'fixture.vue', options)
     .filter(violation => violation.rule === rule)
     .map(violation => violation.line)
 }
@@ -487,7 +625,81 @@ it('rejects alerts duplicated by a loop even when the component has one alert no
     </ResourceEditorPage>`, FEEDBACK_RULE)).toEqual([5])
 })
 
-it('enforces the UI standards in app, module and common gallery templates', () => {
+it('rejects the retired ResourceSection title-extra slot regardless of content', () => {
+  expect(offenders(`
+    <ResourceSection title="发布进度">
+      <template #title-extra><ResourceStatusBadge label="发布中" /></template>
+    </ResourceSection>
+    <resource-section title="发布进度">
+      <template v-slot:title-extra><t-button @click="refresh">刷新</t-button></template>
+    </resource-section>
+    <ResourceSection title="发布进度"><template #title-extra /></ResourceSection>`, SECTION_TITLE_RULE)).toEqual([4, 7, 9])
+})
+
+it('rejects status, field values and decorative numbers in ResourceSection heading content', () => {
+  expect(offenders(`
+    <ResourceSection :title="\`关联窗口 · \${windows.length} 个\`" />
+    <ResourceSection :title="'发布进度 ' + batch.status" />
+    <ResourceSection title="01 发布进度" />
+    <ResourceSection title="批次信息 · ID 42" />
+    <ResourceSection title="发布进度">
+      <template #actions>
+        <ResourceStatusBadge label="发布中" />
+        <span>批次 {{ batch.id }}</span>
+        <t-button @click="refresh">刷新</t-button>
+      </template>
+    </ResourceSection>`, SECTION_TITLE_RULE)).toEqual([3, 4, 5, 6, 9, 10])
+})
+
+it('recognizes a dynamic field appended with an explicit title separator', () => {
+  expect(offenders(`
+    <ResourceSection :title="'资源清单 · ' + selectedName" />
+    <ResourceSection :title="\`发布进度：\${currentLabel}\`" />`, SECTION_TITLE_RULE)).toEqual([3, 4])
+})
+
+it('recognizes decorations beside and inside legacy section headings', () => {
+  expect(offenders(`
+    <section class="quick-block"><h3><span>01</span>选择资源</h3></section>
+    <section class="batch-section">
+      <header class="batch-section-head">
+        <div><span class="batch-number">{{ number }}</span><h3>{{ title }}</h3></div>
+        <ResourceStatusBadge label="处理中" />
+      </header>
+    </section>
+    <div class="inventory-section-title">资源清单 <t-tag>处理中</t-tag></div>
+    <ResourceCard><h3>最近发布 <span>共 {{ records.length }} 条</span></h3></ResourceCard>`, SECTION_TITLE_RULE)).toEqual([3, 6, 7, 10, 11])
+})
+
+it('allows plain dynamic titles, help, business actions and fields in the section body', () => {
+  expect(offenders(`
+    <ResourceSection :title="wizardSteps[step].title" description="本步只设置发布时间">
+      <template #actions>
+        <div><t-button @click="refresh">重试 {{ failedCount }} 项</t-button></div>
+        <PublicationContentGenerator @adopt="adopt" />
+        <ReplicationPublicationLink :to="links.batch">发布批次 {{ batch.id }}</ReplicationPublicationLink>
+      </template>
+      <ResourceDescriptions>
+        <t-descriptions-item label="状态"><ResourceStatusBadge label="发布中" /></t-descriptions-item>
+      </ResourceDescriptions>
+      <p>批次 ID {{ batch.id }}</p>
+    </ResourceSection>
+    <ResourceSection :title="locked ? '历史异常结果' : '待处理任务'" />
+    <ResourceSection :title="\`\${platform}统一配置\`" />
+    <section><h3>24 小时播放趋势 <ResourceFieldHelp label="播放趋势" content="统计公开作品" /></h3></section>
+    <div class="sync-result-heading"><h3>同步完成，{{ profiles.length }} 个窗口待处理</h3></div>
+    <ResourceWizardSteps :steps="wizardSteps" :current="step" />
+    <div class="section-body"><span>{{ number }}</span></div>
+    <OtherComponent><template #title-extra>该组件自己的槽位</template></OtherComponent>`, SECTION_TITLE_RULE)).toEqual([])
+})
+
+it('audits real ResourceSection slots in prototypes without treating mock headings as sections', () => {
+  expect(offenders(`
+    <div class="ops-section-heading"><ResourceStatusBadge label="发布中" /></div>
+    <ResourceSection title="发布任务"><template #title-extra>未提交</template></ResourceSection>`,
+  SECTION_TITLE_RULE, { includeLegacyHeadings: false })).toEqual([4])
+})
+
+it('enforces UI standards and checks ResourceSection headings in prototypes', () => {
   const roots = ['modules', 'apps'].map(dir => vueFiles(join(SRC, dir)).sort())
   expect(roots.every(files => files.length > 0), 'Expected Vue files in both src/modules and src/apps').toBe(true)
   const common = vueFiles(COMMON, new Set()).sort()
@@ -495,6 +707,9 @@ it('enforces the UI standards in app, module and common gallery templates', () =
   const templates = roots.flat().map(path => [path, relative(SRC, path).split(sep).join('/')])
   for (const path of common) {
     templates.push([path, `example/common/${relative(COMMON, path).split(sep).join('/')}`])
+  }
+  for (const path of vueFiles(PROTO, new Set()).sort()) {
+    templates.push([path, `example/proto/${relative(PROTO, path).split(sep).join('/')}`, SECTION_TITLE_RULE])
   }
 
   const exceptions = new Map()
@@ -508,8 +723,10 @@ it('enforces the UI standards in app, module and common gallery templates', () =
   }
 
   const failures = []
-  for (const [path, file] of templates) {
-    for (const { rule, offender, line } of inspectTemplate(readFileSync(path, 'utf8'), file)) {
+  for (const [path, file, onlyRule] of templates) {
+    const violations = inspectTemplate(readFileSync(path, 'utf8'), file, { includeLegacyHeadings: !onlyRule })
+    for (const { rule, offender, line } of violations) {
+      if (onlyRule && rule !== onlyRule) continue
       const key = JSON.stringify([file, rule, offender])
       const remaining = exceptions.get(key) ?? 0
       if (remaining === 0) failures.push(`${file}:${line} [${rule}] ${offender}`)

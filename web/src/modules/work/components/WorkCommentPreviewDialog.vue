@@ -68,7 +68,7 @@ onBeforeUnmount(() => { sequence++; });
 .work-comment-preview-list { list-style: none; margin: 0; padding: 0; }
 .work-comment-preview-list > li { padding: 12px 0; border-top: 1px solid var(--wt-border); }
 .work-comment-preview-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.work-comment-preview-meta strong { color: var(--wt-text-primary); font-weight: 500; overflow-wrap: anywhere; }
+.work-comment-preview-meta strong { color: var(--wt-text-primary); font-weight: 400; overflow-wrap: anywhere; }
 .work-comment-preview-meta time { color: var(--wt-text-tertiary); font-size: var(--wt-font-size-table); }
 .work-comment-preview-content { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

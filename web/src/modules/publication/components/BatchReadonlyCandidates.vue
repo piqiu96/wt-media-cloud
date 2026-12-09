@@ -67,6 +67,6 @@ function state(row){
 </template>
 
 <style scoped>
-.batch-readonly-candidates{overflow-x:auto;min-width:0;max-width:100%}.batch-readonly-title,.batch-readonly-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal}.batch-readonly-title{font-weight:500}.batch-readonly-candidates small{display:block;margin-top:4px;white-space:normal;font-size:12px;line-height:20px;color:var(--wt-text-tertiary)}
+.batch-readonly-candidates{overflow-x:auto;min-width:0;max-width:100%}.batch-readonly-title,.batch-readonly-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal}.batch-readonly-title{font-weight:400}.batch-readonly-candidates small{display:block;margin-top:4px;white-space:normal;font-size:12px;line-height:20px;color:var(--wt-text-tertiary)}
 .batch-readonly-issues { max-width: min(320px, 75vw); padding-inline-start: 16px; margin: 0; }
 </style>

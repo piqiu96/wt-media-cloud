@@ -274,7 +274,7 @@ function remove(i) {
   <div class="plan-stack plan-workbench-stack">
   <ResourceCard class="plan-editor-section"
     ><ResourceSection title="基础信息" variant="form"
-      ><template #title-extra><span class="plan-section-number" aria-hidden="true">01</span></template><div class="plan-basic-grid">
+      ><div class="plan-basic-grid">
         <label
           ><span><i>*</i>计划名称</span
           ><t-input
@@ -318,7 +318,6 @@ function remove(i) {
       title="目标设定"
       variant="form"
     >
-      <template #title-extra><span class="plan-section-number" aria-hidden="true">03</span></template>
       <div class="plan-goal-scope">
         <label
           ><span><i>*</i>发布平台</span
@@ -407,7 +406,6 @@ function remove(i) {
       title="批次拆解"
       variant="form"
     >
-      <template #title-extra><span class="plan-section-number" aria-hidden="true">04</span></template>
       <template #actions>
         <div class="plan-split-actions">
           <t-button variant="outline" :disabled="fixed || progressive || !form.goals.length || hasFixedFrom(0)" @click="distribute">按目标生成一批</t-button>
@@ -628,7 +626,8 @@ function remove(i) {
 .plan-goal-scope label > span {
   display: flex;
   gap: 4px;
-  font-size: 14px;
+  font-size: var(--wt-font-size-body);
+  font-weight: 400;
 }
 .plan-basic-grid i,
 .plan-goal-scope i {
@@ -659,7 +658,7 @@ function remove(i) {
 .plan-split-actions,.plan-split-suggestion-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .plan-split-suggestion{overflow:hidden;border:1px solid var(--td-brand-color-light);border-radius:6px}
 .plan-split-suggestion-header{justify-content:space-between;padding:8px 14px;background:var(--td-brand-color-light)}
-.plan-split-suggestion-header strong{font-size:14px;font-weight:600;margin-right:10px}
+.plan-split-suggestion-header strong{font-size:var(--wt-font-size-body);line-height:var(--wt-line-height-table);font-weight:500;margin-right:10px}
 .plan-split-suggestion .plan-detail-table{margin:0;border:0;border-radius:0}
 .plan-split-suggestion .plan-detail-table :is(th,td){height:36px;padding:6px 12px}
 .plan-split-suggestion p{margin:0;padding:10px 14px;font-size:12px}

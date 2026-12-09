@@ -79,8 +79,7 @@ onBeforeUnmount(() => generation++);
     ><ResourceSection
       title="资源盘点" variant="form"
     >
-      <template #title-extra><span class="plan-section-number" aria-hidden="true">02</span></template>
-      <div class="plan-section-tools">
+      <template #actions>
         <t-button
           variant="outline"
           :loading="loading"
@@ -88,7 +87,7 @@ onBeforeUnmount(() => generation++);
           @click="inspect"
           >重新盘点</t-button
         >
-      </div>
+      </template>
       <ResourceStatGrid :items="stats" />
       <div
         v-if="all.length"

@@ -435,7 +435,7 @@ async function openDetail(row) {
 .transfer-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .transfer-item { padding: 12px 14px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); background: var(--wt-bg-card); box-shadow: var(--wt-shadow-card); }
 .transfer-item__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.transfer-item__title { color: var(--wt-text-primary); font-size: 14px; font-weight: 600; line-height: 1.45; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.transfer-item__title { color: var(--wt-text-primary); font-size: 14px; font-weight: 400; line-height: 1.45; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .transfer-item__progress { display: flex; align-items: center; gap: 10px; min-height: 18px; margin-top: 8px; }
 .transfer-item__progress-bar { flex: 1 1 auto; min-width: 0; }
 .transfer-item__percent { flex: 0 0 36px; color: var(--wt-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
@@ -450,7 +450,7 @@ async function openDetail(row) {
 .transfer-item__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 /* `display: block` 是这一条的**尺子**：省略号三件套在行内元素上不生效，标题会直接冲出
    单元格（走查报的「每行最后标题冲出边界」就是这个）。有了它，宽度才由单元格定下来。 */
-.transfer-table__title { display: block; max-width: 100%; color: var(--wt-text-primary); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.transfer-table__title { display: block; max-width: 100%; color: var(--wt-text-primary); font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .download-centre-drawer :deep(.t-drawer__body) { padding: 16px; }
 @media (max-width: 620px) {
   .transfer-item { padding: 12px; }

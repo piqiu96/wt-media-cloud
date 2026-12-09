@@ -15,13 +15,13 @@ const progress = computed(() => batchProgress(props.counts))
 <style scoped>
 .batch-progress { min-width:0; }
 .batch-progress__heading { display:flex;justify-content:space-between;gap:16px;align-items:baseline;margin-bottom:12px;color:var(--wt-text-tertiary);font-size:13px; }
-.batch-progress__heading strong {color:var(--wt-text-primary);font-size:20px;font-weight:600;}
+.batch-progress__heading strong {color:var(--wt-text-primary);font-size:24px;font-weight:500;font-variant-numeric:tabular-nums;}
 .batch-progress__counts {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin-top:20px;}
 .batch-progress__counts > div {display:grid;gap:6px;}
 .batch-progress__counts span {font-size:12px;color:var(--wt-text-tertiary);}
-.batch-progress__counts strong {font-size:20px;font-weight:600;color:var(--wt-text-primary);}
+.batch-progress__counts strong {font-size:24px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--wt-text-primary);}
 .batch-progress--compact .batch-progress__heading {margin-bottom:5px;font-size:12px;}
-.batch-progress--compact .batch-progress__heading strong {font-size:13px;font-weight:500;}
+.batch-progress--compact .batch-progress__heading strong {font-size:13px;font-weight:400;}
 .batch-progress__summary {display:block;margin-top:5px;font-size:12px;color:var(--wt-text-tertiary);}
 @media(max-width:520px){.batch-progress__counts{gap:8px;}.batch-progress__counts strong{font-size:18px;}}
 </style>

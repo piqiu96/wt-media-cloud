@@ -1276,14 +1276,14 @@ const columns = computed(() => [
 .account-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tags-more { cursor: pointer; }
 .window-unbound { color: var(--td-text-color-secondary, #666); }
-.window-binding-name { font-size: 13px; font-weight: 500; }
+.window-binding-name { font-size: 13px; font-weight: 400; }
 .window-binding-meta { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--td-text-color-secondary, #666); margin-top: 4px; }
 .info-tip { color: var(--td-text-color-secondary, #666); font-size: 12px; }
 .form-tip {
   color: var(--td-text-color-placeholder);
   font-size: 13px;
 }
-.account-name { font-weight: 500; }
+.account-name { font-weight: 400; }
 .account-tags { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
 .account-detail-tags { max-width:100%; }
 .account-detail-tags :deep(.t-space-item) { flex:0 0 auto;min-width:0;max-width:100%; }

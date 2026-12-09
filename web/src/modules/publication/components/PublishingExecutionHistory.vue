@@ -57,10 +57,10 @@ watch(() => props.task.id, () => { selectedKey.value = null; });
 .history-table { width:100%; border-collapse:collapse; table-layout:fixed; text-align:left; }
 .history-record-col { width:32%; }
 .history-action-col { width:136px; }
-.history-table th { padding:10px 12px; background:var(--wt-bg-page); font-weight:500; }
+.history-table th { padding:10px 12px; background:var(--wt-bg-page); color:var(--wt-text-tertiary); font-size:var(--wt-font-size-table); font-weight:400; line-height:var(--wt-line-height-table); }
 .history-table td { padding:16px 12px; vertical-align:top; border-bottom:1px solid var(--wt-border); overflow-wrap:anywhere; }
 .history-table tr:last-child td { border-bottom:0; }
-.history-number { display:block; font-weight:500; margin-bottom:6px; }
+.history-number { display:block; font-weight:400; margin-bottom:6px; }
 .history-table time { display:block; color:var(--wt-text-tertiary); font-size:13px; font-variant-numeric:tabular-nums; }
 .history-summary { margin:6px 0 0; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .history-empty { margin:0; color:var(--wt-text-tertiary); }

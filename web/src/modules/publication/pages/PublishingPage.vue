@@ -1448,10 +1448,8 @@ onMounted(async () => {
       <template #alert><FeedbackAlert v-if="formAlert" theme="error" :message="formAlert" /></template>
       <t-button v-if="draftConflict" theme="default" variant="outline" :disabled="busy" @click="reloadDraft">读取最新草稿</t-button>
       <div class="quick-publish">
-        <section class="resource-editor-section quick-block">
-          <h3>
-            <span>01</span>{{ editing ? "发布资源（已锁定）" : "选择发布平台与账号" }}
-          </h3>
+        <ResourceSection :title="editing ? '发布资源' : '选择发布平台与账号'" variant="form" class="resource-editor-section quick-block">
+          <p v-if="editing" class="quick-block-note">发布资源已锁定。</p>
           <FormError id="publication-resource-error" v-if="validationField === 'resource'" :message="formError" />
           <div class="quick-resource-grid">
             <label
@@ -1502,9 +1500,9 @@ onMounted(async () => {
               >{{ form.composite_output_id ? "更换成片" : "选择成片" }}</t-button
             ><t-button v-if="output" theme="default" variant="outline" :disabled="busy" @click="previewOutput">预览成片</t-button>
           </div>
-        </section>
-        <section v-if="output || form.composite_output_id" class="resource-editor-section quick-block">
-          <div class="quick-content-heading"><h3><span>02</span>发布内容</h3><PublicationContentGenerator :context="generationContext" :values="generationValues" :output-name="output?.name || `成片 ${form.composite_output_id}`" :category-name="categoryName(form.category_id)" :template="coverConfig.method === 'template'" :disabled="frozen" @adopt="adoptGeneratedContent" /></div>
+        </ResourceSection>
+        <ResourceSection v-if="output || form.composite_output_id" title="发布内容" variant="form" class="resource-editor-section quick-block">
+          <template #actions><PublicationContentGenerator :context="generationContext" :values="generationValues" :output-name="output?.name || `成片 ${form.composite_output_id}`" :category-name="categoryName(form.category_id)" :template="coverConfig.method === 'template'" :disabled="frozen" @adopt="adoptGeneratedContent" /></template>
           <div class="quick-copy-fields">
           <BilibiliContentFields v-if="form.platform === 'bilibili'" :content="form.content" :disabled="frozen" @patch="patchContent" />
           <label v-else
@@ -1554,9 +1552,8 @@ onMounted(async () => {
           /></label>
           <FormError id="publication-declaration-error" v-if="validationField === 'declaration'" :message="formError" />
           </div>
-        </section>
-        <section v-if="output || form.composite_output_id" class="resource-editor-section quick-block">
-          <h3><span>03</span>发布设置</h3>
+        </ResourceSection>
+        <ResourceSection v-if="output || form.composite_output_id" title="发布设置" variant="form" class="resource-editor-section quick-block">
           <div class="quick-resource-grid two">
             <label>发布方式<t-input value="自动发布" disabled /></label>
             <label><span class="quick-field-heading">预约公开时间<ResourceFieldHelp label="预约公开时间" content="确认执行后即开始上传。留空时按平台流程尽快公开，填写时间时由平台按北京时间预约公开。" /></span><ResourceDateTime v-model:value="schedule" aria-label="预约公开时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
@@ -1565,7 +1562,7 @@ onMounted(async () => {
             >已核对当前文案、封面和声明，确认内容可用</t-checkbox
           >
           <FormError id="publication-confirmation-error" v-if="validationField === 'confirmation'" :message="formError" />
-        </section>
+        </ResourceSection>
       </div>
       <template #footer>
         <t-button v-if="!editing" theme="default" variant="outline" :disabled="busy" @click="saveDraft">保存草稿</t-button>
@@ -1719,46 +1716,26 @@ onMounted(async () => {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 16px;
   min-width: 0;
 }
-.quick-block {
+.quick-block :deep(.resource-section__body) {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 .quick-copy-fields { display: flex; flex-direction: column; gap: 24px; }
 .quick-block :deep(.t-input.t-is-disabled), .quick-block :deep(.t-input__inner:disabled) { color: var(--wt-text-secondary); -webkit-text-fill-color: var(--wt-text-secondary); background: var(--wt-color-bg-subtle); }
-.quick-content-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.quick-block h3 {
-  margin: 0;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  font-size: 16px;
-  font-weight: 500;
-}
-.quick-block h3 > span {
-  font-size: 12px;
-  color: var(--wt-color-primary);
-  background: var(--wt-color-primary-light);
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  display: grid;
-  place-items: center;
-  font-weight: 500;
-}
+.quick-block-note { margin: 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); line-height: var(--wt-line-height-assist); }
 .quick-block label:not(.t-checkbox), .quick-account-field {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
+  font-size: var(--wt-font-size-body);
+  line-height: var(--wt-line-height-body);
+  font-weight: 400;
 }
-.quick-block :deep(.t-textarea__inner), .quick-block :deep(.t-input) { font-size: 14px; font-weight: 400; }
+.quick-block :deep(.t-textarea__inner), .quick-block :deep(.t-input) { font-size: var(--wt-font-size-body); font-weight: 400; }
 .quick-field-heading { display: flex !important; flex-direction: row !important; align-items: center; gap: 6px !important; }
 .quick-resource-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quick-resource-grid {
@@ -1794,6 +1771,7 @@ onMounted(async () => {
   flex-direction: column;
   gap: 8px;
 }
+.quick-cover-field h4 { margin: 0; font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-table); font-weight: 500; }
 .publication-cover-empty { width:100%;min-height:160px;display:grid;place-items:center;background:var(--td-bg-color-secondarycontainer);color:var(--td-text-color-secondary);font-size:12px; }
 .quick-cover-workspace { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 24px; min-width: 0; }
 .quick-cover-workspace > .publication-cover-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
@@ -1815,7 +1793,7 @@ onMounted(async () => {
   gap: 4px;
 }
 .publication-content strong {
-  font-weight: 500;
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

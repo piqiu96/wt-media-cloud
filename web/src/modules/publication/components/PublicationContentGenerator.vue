@@ -47,7 +47,7 @@ function open() {
 <style scoped>
 .publication-generation { display: flex; flex-direction: column; gap: 16px; }
 .publication-generation > p { margin: 0; color: var(--wt-text-secondary); line-height: 1.6; }
-.publication-generation label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 500; }
+.publication-generation label { display: flex; flex-direction: column; gap: 8px; color: var(--wt-text-primary); font-size: var(--wt-font-size-body); font-weight: 400; line-height: var(--wt-line-height-table); }
 .publication-copy-trigger.t-button { height:32px; min-height:32px; color:var(--wt-primary); background:var(--wt-color-bg-container); border-color:var(--wt-primary); }
 .copy-option-group { display:grid; gap:9px; }.copy-option-group :deep(.t-checkbox-group) { display:flex; flex-wrap:wrap; gap:8px 18px; }
 .copy-option-group :deep(.t-checkbox){margin:0; flex-direction:row; align-items:center;}

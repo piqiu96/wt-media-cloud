@@ -69,7 +69,9 @@ function save() {
     <template v-if="batch">
       <ResourceCard>
         <ResourceSection title="发布进度">
-          <template #title-extra><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></template>
+          <ResourceDescriptions class="detail-progress-status">
+            <t-descriptions-item label="批次状态"><ResourceStatusBadge v-bind="batchStatuses[batch.status]" /></t-descriptions-item>
+          </ResourceDescriptions>
           <ResourceStatGrid :items="batchMetrics(batch)" />
         </ResourceSection>
         <ResourceSection title="发布任务">
@@ -95,13 +97,14 @@ function save() {
             <t-descriptions-item label="本批次负责运营">{{ batch.owner }}</t-descriptions-item>
           </ResourceDescriptions>
         </ResourceSection>
-        <ResourceSection title="记录信息" variant="form" class="detail-record-info">
+        <section aria-labelledby="detail-record-title" class="detail-record-info">
+          <h4 id="detail-record-title">记录信息</h4>
           <ResourceDescriptions>
             <t-descriptions-item label="创建人">{{ batch.createdBy }}</t-descriptions-item>
             <t-descriptions-item label="创建时间">{{ batch.createdAt }}</t-descriptions-item>
             <t-descriptions-item label="最近更新">{{ batch.updatedAt }}</t-descriptions-item>
           </ResourceDescriptions>
-        </ResourceSection>
+        </section>
       </ResourceCard>
     </template>
     <ResourceEmptyState v-else variant="empty" title="发布批次不存在" />
@@ -128,15 +131,17 @@ function save() {
 </template>
 
 <style scoped>
+.detail-progress-status { margin-bottom: var(--wt-space-block); }
 .detail-record-info {
+  margin-top: var(--wt-space-block);
   padding-top: var(--wt-space-block);
   border-top: 1px solid var(--wt-border);
 }
-.detail-record-info :deep(.resource-section__header h3) { font-size: var(--wt-font-size-body); }
-.detail-record-info :deep(.t-descriptions__label),
-.detail-record-info :deep(.t-descriptions__content) {
-  color: var(--wt-text-tertiary);
-  font-size: var(--wt-font-size-assist);
-  line-height: var(--wt-line-height-assist);
+.detail-record-info h4 {
+  margin: 0 0 8px;
+  color: var(--wt-text-primary);
+  font-size: var(--wt-font-size-body);
+  font-weight: 500;
+  line-height: var(--wt-line-height-table);
 }
 </style>

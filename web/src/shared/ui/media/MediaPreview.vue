@@ -164,5 +164,5 @@ watch(index, () => {
     height: 350px;
   }
 }
-.preview-field-label{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--wt-text-secondary);}
+.preview-field-label{display:inline-flex;align-items:center;gap:8px;font-size:var(--wt-font-size-body);line-height:var(--wt-line-height-table);font-weight:400;color:var(--wt-text-primary);}
 </style>

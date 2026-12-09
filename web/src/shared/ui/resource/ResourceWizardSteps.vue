@@ -49,7 +49,7 @@ defineProps({
 .wizard-steps-compact strong {
   font-size: 14px;
   color: var(--wt-text-primary);
-  font-weight: 600;
+  font-weight: 400;
 }
 .wizard-steps-compact small {
   flex-basis: 100%;

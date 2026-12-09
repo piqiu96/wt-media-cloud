@@ -112,7 +112,7 @@ function badgeTone(status) {
 .operation-progress { color: var(--wt-text-secondary); }
 .operation-progress__running { margin-bottom: 16px; }
 .operation-progress__running p, .operation-progress__notice { margin: 8px 0 0; color: var(--wt-text-tertiary); font-size: 12px; line-height: 1.6; }
-.operation-progress__item-label { color: var(--wt-text-primary); font-weight: 500; overflow-wrap: anywhere; }
+.operation-progress__item-label { color: var(--wt-text-primary); font-weight: 400; overflow-wrap: anywhere; }
 .operation-progress__reason { color: var(--wt-text-tertiary); line-height: 1.6; overflow-wrap: anywhere; }
 .operation-progress__notice { margin-top: 14px; }
 </style>

@@ -103,8 +103,9 @@ onUnmounted(() => window.removeEventListener('popstate', readLocation))
 
 .common-gallery__title h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--wt-font-size-title);
+  font-weight: 500;
+  line-height: var(--wt-line-height-title);
 }
 
 .common-gallery__title a {

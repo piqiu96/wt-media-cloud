@@ -21,8 +21,9 @@ const typography = [
   { text: '页面标题', sample: 'page', size: '24px / 500' },
   { text: '弹层标题', sample: 'dialog', size: '18px / 500' },
   { text: '一级分区标题', sample: 'section', size: '16px / 500' },
-  { text: '正文与链接', sample: 'body', size: '14px / 400' },
-  { text: '表格正文', sample: 'table', size: '13px / 400' },
+  { text: '二级子块标题', sample: 'subsection', size: '14px / 500' },
+  { text: '正文、链接与字段标签', sample: 'body', size: '14px / 400' },
+  { text: '表头与筛选标签', sample: 'table', size: '13px / 400' },
   { text: '辅助说明', sample: 'note', size: '12px / 400' },
 ]
 const showDialog = ref(false)
@@ -115,12 +116,13 @@ async function removeTag() {
 .foundation-colors dt { display: flex; align-items: center; gap: 8px; }
 .foundation-colors dt span { width: 24px; height: 24px; border-radius: 4px; }
 .foundation-colors dd, .foundation-type dd { margin: 0; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); }
-.type-page { font-size: var(--wt-font-size-title); font-weight: 500; }
+.type-page { font-size: var(--wt-font-size-title); font-weight: 500; line-height: var(--wt-line-height-title); }
 .type-dialog { font-size: var(--wt-font-size-dialog); font-weight: 500; }
-.type-section { font-size: var(--wt-font-size-section); font-weight: 500; }
-.type-body { font-size: var(--wt-font-size-body); }
-.type-table { font-size: var(--wt-font-size-table); }
-.type-note { font-size: var(--wt-font-size-assist); }
+.type-section { font-size: var(--wt-font-size-section); font-weight: 500; line-height: var(--wt-line-height-section); }
+.type-subsection { font-size: var(--wt-font-size-body); font-weight: 500; line-height: var(--wt-line-height-table); }
+.type-body { font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }
+.type-table { color: var(--wt-text-tertiary); font-size: var(--wt-font-size-table); line-height: var(--wt-line-height-table); }
+.type-note { font-size: var(--wt-font-size-assist); line-height: var(--wt-line-height-assist); }
 .foundation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .foundation-sample { margin: 0; }
 </style>
