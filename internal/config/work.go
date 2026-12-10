@@ -1,6 +1,10 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
+)
 
 type WorkConfig struct {
 	Bilibili WorkMetricThresholds `toml:"bilibili"`
@@ -30,20 +34,21 @@ func (c WorkMetricThresholds) WithDefaults() WorkMetricThresholds {
 }
 
 func (c WorkConfig) validate() error {
-	for _, platform := range []struct {
+	for _, item := range []struct {
 		name       string
 		thresholds WorkMetricThresholds
-	}{{"bilibili", c.Bilibili}, {"baidu", c.Baidu}} {
-		v := platform.thresholds.WithDefaults()
+	}{{platform.Bilibili, c.Bilibili}, {platform.Baidu, c.Baidu}} {
+		v := item.thresholds.WithDefaults()
 		if thresholdConflict(*v.HighPotentialView6h, *v.ViralView6h) || thresholdConflict(*v.HighPotentialView24h, *v.ViralView24h) {
-			return fmt.Errorf("work/metrics.toml: %s thresholds must be safe integers and viral must be at least high potential", platform.name)
+			return fmt.Errorf("work/metrics.toml: %s thresholds must be safe integers and viral must be at least high potential", item.name)
 		}
 	}
 	return nil
 }
 
 func thresholdConflict(high, viral uint64) bool {
-	const maxSafeInteger = 9007199254740991
+	// IEEE-754 Number.MAX_SAFE_INTEGER (2^53 - 1).
+	const maxSafeInteger = 1<<53 - 1
 	return high > maxSafeInteger || viral > maxSafeInteger || high != 0 && viral != 0 && high > viral
 }
 

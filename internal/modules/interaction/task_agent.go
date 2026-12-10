@@ -15,6 +15,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	publish "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -61,15 +62,17 @@ func parseClaimOptions(c *app.RequestContext) (claimOptions, error) {
 		return in, ErrInteractionInvalid
 	}
 	if in.SupportedPlatforms == nil {
-		in.SupportedPlatforms = []string{"baidu", "bilibili"}
+		in.SupportedPlatforms = platform.Publishable()
 	}
-	if len(in.SupportedPlatforms) > 2 || len(in.SupportedPlatforms) == 2 && in.SupportedPlatforms[0] == in.SupportedPlatforms[1] {
+	if len(in.SupportedPlatforms) > len(platform.Publishable()) {
 		return in, ErrInteractionInvalid
 	}
-	for _, platform := range in.SupportedPlatforms {
-		if !commentPlatformSupported(platform) {
+	seen := make(map[string]bool, len(in.SupportedPlatforms))
+	for _, p := range in.SupportedPlatforms {
+		if !commentPlatformSupported(p) || seen[p] {
 			return in, ErrInteractionInvalid
 		}
+		seen[p] = true
 	}
 	enabled := config.Get().SConf.Interaction.EnabledPlatforms
 	in.SupportedPlatforms = slices.DeleteFunc(in.SupportedPlatforms, func(platform string) bool { return !slices.Contains(enabled, platform) })

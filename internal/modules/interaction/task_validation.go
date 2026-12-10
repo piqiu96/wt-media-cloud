@@ -4,7 +4,31 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
+
+// platformInteractionActions declares supported interaction actions per platform.
+// Actions not listed (such as "favorite") are rejected until verified on target platforms.
+var platformInteractionActions = map[string]map[string]bool{
+	platform.Baidu: {
+		"first_comment":      true,
+		"supplement_comment": true,
+		"reply":              true,
+		"pin":                true,
+		"unpin":              true,
+		"delete":             true,
+	},
+	platform.Bilibili: {
+		"first_comment":      true,
+		"supplement_comment": true,
+		"reply":              true,
+		"pin":                true,
+		"unpin":              true,
+		"delete":             true,
+		"like":               true,
+	},
+}
 
 var (
 	ErrInteractionInvalid    = errors.New("invalid interaction request")
@@ -30,17 +54,18 @@ func producesComment(action string) bool {
 	return action == "first_comment" || action == "supplement_comment" || action == "reply"
 }
 
-func prepareActions(platform string, actions []Action) error {
-	if len(actions) == 0 || len(actions) > 8 || platform != "bilibili" && platform != "baidu" {
+func prepareActions(p string, actions []Action) error {
+	supported, ok := platformInteractionActions[p]
+	if !ok || len(actions) == 0 || len(actions) > 8 {
 		return ErrInteractionInvalid
 	}
 	marks := map[string]bool{}
 	for index, action := range actions {
-		if action.Step != index+1 {
+		if action.Step != index+1 || !supported[action.Action] {
 			return ErrInteractionInvalid
 		}
 		if action.Action == "like" || action.Action == "favorite" {
-			if action.Params != nil || marks[action.Action] || platform != "bilibili" || action.Action == "favorite" {
+			if action.Params != nil || marks[action.Action] {
 				return ErrInteractionInvalid
 			}
 			marks[action.Action] = true

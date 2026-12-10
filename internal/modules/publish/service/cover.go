@@ -10,6 +10,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	image "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
 func baiduCoverMinimum(width, height int) (int, int) {
@@ -71,53 +72,87 @@ func readCoverFile(ctx context.Context, a identity.PublicUser, id, categoryID in
 // Dimensions come from decoding on upload/render, never from client claims.
 func readCoverSpec(file filemodel.File, width, height int) (filemodel.ImageMetadata, error) {
 	var metadata filemodel.ImageMetadata
-	if file.Type != "image" || file.SizeBytes <= 0 || file.SizeBytes > 5*1024*1024 || json.Unmarshal(file.MetadataJSON, &metadata) != nil || metadata.Width <= 0 || metadata.Height <= 0 || int64(metadata.Width)*int64(height) != int64(metadata.Height)*int64(width) {
+	if file.Type != "image" || file.SizeBytes <= 0 || file.SizeBytes > files.PublicationCoverMaxBytes || json.Unmarshal(file.MetadataJSON, &metadata) != nil || metadata.Width <= 0 || metadata.Height <= 0 || int64(metadata.Width)*int64(height) != int64(metadata.Height)*int64(width) {
 		return metadata, fmt.Errorf("%w: 封面必须为%d:%d且不超过5MB", ErrInvalid, width, height)
 	}
 	return metadata, nil
 }
 
 func (s *Service) preparePortraitCover(ctx context.Context, a identity.PublicUser, content model.Content, categoryID, outputID int64, saved bool) (filemodel.File, json.RawMessage, error) {
-	return s.prepareSecondaryCover(ctx, a, "baidu", content, categoryID, outputID, saved)
+	return s.prepareSecondaryCover(ctx, a, platform.Baidu, content, categoryID, outputID, saved)
 }
 
-func secondaryCover(platform string, c model.Content) (int64, *model.CoverRender, int, int, string) {
-	if platform == "bilibili" {
-		return c.SpaceCoverFileID, c.SpaceCoverRender, 16, 9, "space_cover"
+func primaryCoverSpec(p string) (files.CoverSlot, bool) {
+	slots, ok := files.PlatformCoverSlots(p)
+	if !ok {
+		return files.CoverSlot{}, false
 	}
-	return c.PortraitCoverFileID, c.PortraitCoverRender, 3, 4, "portrait_cover"
+	return files.PublicationCoverSlot(slots[0])
 }
 
-func verifyPrimaryCover(platform string, f filemodel.File) error {
-	if platform == "bilibili" {
-		return verifyPlatformCoverSpec(platform, f, 4, 3)
+func secondaryCoverSpec(p string) (files.CoverSlot, bool) {
+	slots, ok := files.PlatformCoverSlots(p)
+	if !ok {
+		return files.CoverSlot{}, false
 	}
-	return verifyPlatformCoverSpec(platform, f, 16, 9)
+	return files.PublicationCoverSlot(slots[1])
 }
 
-func verifyPlatformCoverSpec(platform string, f filemodel.File, width, height int) error {
-	return verifyCoverSpecForExecution(platform, f, width, height, true)
+func secondaryCover(p string, c model.Content) (int64, *model.CoverRender, int, int, string, bool) {
+	spec, ok := secondaryCoverSpec(p)
+	if !ok {
+		return 0, nil, 0, 0, "", false
+	}
+	switch p {
+	case platform.Baidu:
+		return c.PortraitCoverFileID, c.PortraitCoverRender, spec.Width, spec.Height, "portrait_cover", true
+	case platform.Bilibili:
+		return c.SpaceCoverFileID, c.SpaceCoverRender, spec.Width, spec.Height, "space_cover", true
+	default:
+		return 0, nil, 0, 0, "", false
+	}
 }
 
-func verifyCoverSpecForExecution(platform string, f filemodel.File, width, height int, checkBaiduMinimum bool) error {
+func verifyPrimaryCover(p string, f filemodel.File) error {
+	spec, ok := primaryCoverSpec(p)
+	if !ok {
+		return ErrInvalid
+	}
+	return verifyPlatformCoverSpec(p, f, spec.Width, spec.Height)
+}
+
+func verifyPlatformCoverSpec(p string, f filemodel.File, width, height int) error {
+	return verifyCoverSpecForExecution(p, f, width, height, true)
+}
+
+func verifyCoverSpecForExecution(p string, f filemodel.File, width, height int, checkBaiduMinimum bool) error {
 	metadata, err := readCoverSpec(f, width, height)
 	if err != nil {
 		return err
 	}
-	if platform == "bilibili" && metadata.Format != "png" && metadata.Format != "jpeg" {
-		return fmt.Errorf("%w: B站封面仅支持PNG或JPEG", ErrInvalid)
-	}
-	if platform == "baidu" && checkBaiduMinimum {
-		minWidth, minHeight := baiduCoverMinimum(width, height)
-		if metadata.Width < minWidth || metadata.Height < minHeight {
-			return errors.Join(ErrInvalid, &files.CoverDimensionsError{MinWidth: minWidth, MinHeight: minHeight})
+	switch p {
+	case platform.Bilibili:
+		if metadata.Format != "png" && metadata.Format != "jpeg" {
+			return fmt.Errorf("%w: B站封面仅支持PNG或JPEG", ErrInvalid)
 		}
+	case platform.Baidu:
+		if checkBaiduMinimum {
+			minWidth, minHeight := baiduCoverMinimum(width, height)
+			if metadata.Width < minWidth || metadata.Height < minHeight {
+				return errors.Join(ErrInvalid, &files.CoverDimensionsError{MinWidth: minWidth, MinHeight: minHeight})
+			}
+		}
+	default:
+		return ErrInvalid
 	}
 	return nil
 }
 
-func (s *Service) prepareSecondaryCover(ctx context.Context, a identity.PublicUser, platform string, content model.Content, categoryID, outputID int64, saved bool) (filemodel.File, json.RawMessage, error) {
-	id, ref, width, height, _ := secondaryCover(platform, content)
+func (s *Service) prepareSecondaryCover(ctx context.Context, a identity.PublicUser, p string, content model.Content, categoryID, outputID int64, saved bool) (filemodel.File, json.RawMessage, error) {
+	id, ref, width, height, _, ok := secondaryCover(p, content)
+	if !ok {
+		return filemodel.File{}, nil, ErrInvalid
+	}
 	var file filemodel.File
 	var err error
 	if saved && s.SavedFile != nil {
@@ -131,15 +166,18 @@ func (s *Service) prepareSecondaryCover(ctx context.Context, a identity.PublicUs
 	if len(file.SHA256) != 64 || previewCover(file) {
 		return file, nil, ErrInvalid
 	}
-	if err = verifyPlatformCoverSpec(platform, file, width, height); err != nil {
+	if err = verifyPlatformCoverSpec(p, file, width, height); err != nil {
 		return file, nil, err
 	}
 	snapshot, err := verifyCoverRender(file, model.Content{CoverRender: ref}, outputID)
 	return file, snapshot, err
 }
 
-func setSecondaryCoverSnapshot(snapshot map[string]any, platform string, file filemodel.File, render json.RawMessage) {
-	_, _, _, _, key := secondaryCover(platform, model.Content{})
+func setSecondaryCoverSnapshot(snapshot map[string]any, p string, file filemodel.File, render json.RawMessage) {
+	_, _, _, _, key, ok := secondaryCover(p, model.Content{})
+	if !ok {
+		return
+	}
 	snapshot[key+"_render"] = render
 	snapshot[key+"_sha256"] = file.SHA256
 	snapshot[key+"_name"] = file.Name

@@ -200,7 +200,7 @@ func writeCommentError(ctx context.Context, c *app.RequestContext, err error) {
 	case errors.Is(err, ErrInteractionInvalid):
 		api.FailureNamed(c, 400, errcode.InteractionInvalid, "请检查评论管理请求参数", "comment_invalid")
 	case errors.Is(err, errCommentForbidden):
-		api.ForbiddenNamed(c, 11003, "没有权限执行此操作", "comment_forbidden")
+		api.ForbiddenNamed(c, errcode.Forbidden, "没有权限执行此操作", "comment_forbidden")
 	case errors.Is(err, ErrInteractionNotFound):
 		api.FailureNamed(c, 404, errcode.InteractionNotFound, "评论或作品不存在或不可访问", "comment_not_found")
 	case errors.Is(err, ErrInteractionConflict):

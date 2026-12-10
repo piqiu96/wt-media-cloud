@@ -428,3 +428,15 @@ func TestPublicationCropSupportsEveryCoverSlot(t *testing.T) {
 		t.Fatalf("unknown crop slot: %v", err)
 	}
 }
+
+func TestPlatformCoverSlots(t *testing.T) {
+	if slots, ok := PlatformCoverSlots("baidu"); !ok || slots != [2]string{"baidu-landscape", "baidu-portrait"} {
+		t.Fatalf("unexpected baidu cover slots: %v %v", slots, ok)
+	}
+	if slots, ok := PlatformCoverSlots("bilibili"); !ok || slots != [2]string{"bilibili-feed", "bilibili-space"} {
+		t.Fatalf("unexpected bilibili cover slots: %v %v", slots, ok)
+	}
+	if _, ok := PlatformCoverSlots("xiaohongshu"); ok {
+		t.Fatal("expected unknown platform cover slots to fail")
+	}
+}

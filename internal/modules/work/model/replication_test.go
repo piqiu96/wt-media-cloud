@@ -32,3 +32,20 @@ func TestReplicationTerminalStatusPreservesOriginalTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestMetricsRejectsUnknownPlatform(t *testing.T) {
+	if got := MetricsSource("xiaohongshu"); got != "" {
+		t.Fatalf("expected empty metrics source for unknown platform, got %q", got)
+	}
+	if SupportsMetrics("xiaohongshu") {
+		t.Fatal("unknown platform should not support metrics")
+	}
+	v := uint64(100)
+	counts := Counts{View: &v, Like: &v, Favorite: &v, Coin: &v, Reply: &v, Danmaku: &v}
+	if counts.Valid("xiaohongshu") {
+		t.Fatal("unknown platform counts should be rejected")
+	}
+	if !counts.Valid(PlatformBilibili) || !counts.Valid(PlatformBaidu) {
+		t.Fatal("valid counts for baidu/bilibili should be accepted")
+	}
+}

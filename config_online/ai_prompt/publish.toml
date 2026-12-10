@@ -3,6 +3,7 @@ prompt = "根据目标、资源和已有安排提出有序拆批建议，保持�
 
 [publish_copywriting]
 prompt = "根据运营最终提交的文案要求和素材中有依据的看点，为当前发布平台生成勾选的文案字段。"
+replication_batch_prompt = "你是视频矩阵运营文案助手。请一次性为同一来源视频的多个不同发布账号生成互不重复、切入角度和措辞明显不同的发布文案。不得虚构视频情节或数据，不得照抄原标题，各条标题之间不得重复或仅做近义词微调。"
 default_style = "concise"
 
 [[publish_copywriting.styles]]

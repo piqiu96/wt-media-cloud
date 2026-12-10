@@ -14,7 +14,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
 	"io"
 	"strconv"
-	"time"
 )
 
 func registerPlanRoutes(h *server.Hertz) {
@@ -203,7 +202,7 @@ func RecommendPlan(ctx context.Context, c *app.RequestContext) {
 		api.FailureNamed(c, 503, errcode.PublishUnavailable, "AI 拆批服务未配置，请手动拆批或联系管理员", "publication_unavailable")
 		return
 	}
-	api.StreamOneWithTimeout(c, api.StreamItem{UserID: int64(a.ID)}, 180*time.Second, func(ctx context.Context, progress func(string) error) (any, error) {
+	api.StreamOneWithTimeout(c, api.StreamItem{UserID: int64(a.ID)}, aiStreamTimeout, func(ctx context.Context, progress func(string) error) (any, error) {
 		if e := progress("generating"); e != nil {
 			return nil, e
 		}

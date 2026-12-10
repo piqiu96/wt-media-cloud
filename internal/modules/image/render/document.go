@@ -8,9 +8,13 @@ import (
 	"strings"
 )
 
-const Version = "noto-cjk-20261121.1"
-const ShortSample = "精彩实战指南"
-const LongSample = "新手进阶必看：从基础操作到实战技巧的完整攻略"
+const (
+	Version            = "noto-cjk-20261121.1"
+	ShortSample        = "精彩实战指南"
+	LongSample         = "新手进阶必看：从基础操作到实战技巧的完整攻略"
+	MinCanvasDimension = 128
+	MaxCanvasDimension = 4096
+)
 
 type Document struct {
 	Width          int     `json:"width"`
@@ -68,7 +72,7 @@ func DefaultDocument(w, h int) Document {
 
 // ValidateDraft allows unfinished content; bounds prevent hostile resource usage.
 func ValidateDraft(d Document) error {
-	if d.Width < 128 || d.Width > 4096 || d.Height < 128 || d.Height > 4096 || len(d.Layers) > 64 || !finite(d.Safe) || d.Safe < 0 || d.Safe >= float64(min(d.Width, d.Height))/2 {
+	if d.Width < MinCanvasDimension || d.Width > MaxCanvasDimension || d.Height < MinCanvasDimension || d.Height > MaxCanvasDimension || len(d.Layers) > 64 || !finite(d.Safe) || d.Safe < 0 || d.Safe >= float64(min(d.Width, d.Height))/2 {
 		return fmt.Errorf("画布尺寸或安全区无效")
 	}
 	if d.BackgroundMode != "solid" && d.BackgroundMode != "fixed" && d.BackgroundMode != "business" {

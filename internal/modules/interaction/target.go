@@ -14,6 +14,7 @@ import (
 	publish "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	workmodel "github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -36,10 +37,10 @@ func resolveTarget(tx *gorm.DB, actor identity.PublicUser, workID uint64) (platf
 	if err != nil {
 		return target, wrapState(err)
 	}
-	if !ownerWork(actor, w) || w.WorkStatus == workmodel.StatusUnavailable || w.Platform != "baidu" && w.Platform != "bilibili" {
+	if !ownerWork(actor, w) || w.WorkStatus == workmodel.StatusUnavailable || !platform.IsPublishable(w.Platform) {
 		return target, ErrInteractionNotFound
 	}
-	if !validPlatformID(w.PlatformWorkID) || !validPlatformID(w.PlatformAccountUID) || w.Platform == "baidu" && !validPlatformID(w.PlatformSubmissionID) {
+	if !validPlatformID(w.PlatformWorkID) || !validPlatformID(w.PlatformAccountUID) || w.Platform == platform.Baidu && !validPlatformID(w.PlatformSubmissionID) {
 		return target, ErrInteractionBusy
 	}
 	account, err := accounts.GetOwnedAccountRecord(actor, strconv.FormatUint(w.MediaAccountID, 10), tx)

@@ -24,9 +24,11 @@ import (
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
-const maxSafeTarget = 9007199254740991
+// IEEE-754 Number.MAX_SAFE_INTEGER (2^53 - 1).
+const maxSafeTarget = 1<<53 - 1
 
 func (s *Service) batchLimits() config.PublicationBatchConfig { return s.BatchLimits.WithDefaults() }
 
@@ -309,21 +311,25 @@ func batchResourceMissing(err error) bool {
 		errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, images.ErrNotFound)
 }
 
-func secondaryCoverDigestIndex(platform string) int {
-	if platform == "bilibili" {
+func secondaryCoverDigestIndex(p string) int {
+	switch p {
+	case platform.Bilibili:
 		return 2
+	case platform.Baidu:
+		return 1
+	default:
+		return -1
 	}
-	return 1
 }
 
-func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUser, platform string, row model.BatchCandidate, retained map[int64]bool, save bool) ([]model.BatchIssue, model.BatchCoverResource, error) {
+func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUser, p string, row model.BatchCandidate, retained map[int64]bool, save bool) ([]model.BatchIssue, model.BatchCoverResource, error) {
 	var issues []model.BatchIssue
 	resources := model.BatchCoverResource{RowKey: row.RowKey}
-	mainWidth, mainHeight := 16, 9
-	if platform == "bilibili" {
-		mainWidth, mainHeight = 4, 3
+	primarySpec, primaryOK := primaryCoverSpec(p)
+	secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey, secondaryOK := secondaryCover(p, row.Content)
+	if !primaryOK || !secondaryOK {
+		return nil, resources, ErrInvalid
 	}
-	secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey := secondaryCover(platform, row.Content)
 	for _, cover := range []struct {
 		id            int64
 		ref           *model.CoverRender
@@ -331,8 +337,8 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		field         string
 		digestIndex   int
 	}{
-		{row.Content.CoverFileID, row.Content.CoverRender, mainWidth, mainHeight, "cover_file_id", 0},
-		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id", secondaryCoverDigestIndex(platform)},
+		{row.Content.CoverFileID, row.Content.CoverRender, primarySpec.Width, primarySpec.Height, "cover_file_id", 0},
+		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id", secondaryCoverDigestIndex(p)},
 	} {
 		if cover.id == 0 {
 			issues = append(issues, batchIssue(row, cover.field, "cover_missing", "请选择所需规格的封面"))
@@ -367,13 +373,16 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		if file.ResourceToken != "" {
 			if cover.field == "cover_file_id" {
 				resources.CoverResourcePath = files.AccessPath(file)
-			} else if platform == "bilibili" {
-				resources.SpaceCoverResourcePath = files.AccessPath(file)
 			} else {
-				resources.PortraitCoverResourcePath = files.AccessPath(file)
+				switch p {
+				case platform.Bilibili:
+					resources.SpaceCoverResourcePath = files.AccessPath(file)
+				case platform.Baidu:
+					resources.PortraitCoverResourcePath = files.AccessPath(file)
+				}
 			}
 		}
-		specErr := verifyPlatformCoverSpec(platform, file, cover.width, cover.height)
+		specErr := verifyPlatformCoverSpec(p, file, cover.width, cover.height)
 		if len(file.SHA256) != 64 || specErr != nil {
 			message := "封面必须是符合平台规格的正式图片"
 			var dimensions *files.CoverDimensionsError

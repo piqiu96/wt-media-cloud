@@ -4,6 +4,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"time"
 )
 
@@ -47,7 +48,7 @@ func (s *RecoveryService) Resolve(actor identity.PublicUser, id uint64, in model
 	if !valid {
 		return model.Task{}, ErrInvalid
 	}
-	if v.Platform != "baidu" && v.Platform != "bilibili" {
+	if !platform.IsPublishable(v.Platform) {
 		return model.Task{}, ErrClosed
 	}
 	return s.Repo.ResolveResult(v, int64(actor.ID), in, time.Now().UTC())

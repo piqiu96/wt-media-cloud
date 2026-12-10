@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
+)
 
 type Counts struct {
 	View     *uint64 `json:"view"`
@@ -12,27 +16,43 @@ type Counts struct {
 }
 
 const (
-	PlatformBilibili = "bilibili"
-	PlatformBaidu    = "baidu"
+	PlatformBilibili = platform.Bilibili
+	PlatformBaidu    = platform.Baidu
+
+	// IEEE-754 Number.MAX_SAFE_INTEGER (2^53 - 1).
+	maxSafeMetricCount = 1<<53 - 1
 )
 
-func MetricsSource(platform string) string {
-	if platform == PlatformBaidu {
+func MetricsSource(p string) string {
+	switch p {
+	case PlatformBaidu:
 		return "baidu_creator_backend"
+	case PlatformBilibili:
+		return "bilibili_public_api"
+	default:
+		return ""
 	}
-	return "bilibili_public_api"
 }
 
-func SupportsMetrics(platform string) bool {
-	return platform == PlatformBilibili || platform == PlatformBaidu
+func SupportsMetrics(p string) bool {
+	return platform.IsPublishable(p)
 }
 
-func (v Counts) Valid(platform string) bool {
+func (v Counts) Valid(p string) bool {
 	if v.View == nil {
 		return false
 	}
+	var requireAll bool
+	switch p {
+	case PlatformBaidu:
+		requireAll = false
+	case PlatformBilibili:
+		requireAll = true
+	default:
+		return false
+	}
 	for _, n := range []*uint64{v.View, v.Like, v.Favorite, v.Coin, v.Reply, v.Danmaku} {
-		if n == nil && platform == PlatformBilibili || n != nil && *n > 9007199254740991 {
+		if n == nil && requireAll || n != nil && *n > maxSafeMetricCount {
 			return false
 		}
 	}

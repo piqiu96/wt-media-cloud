@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
 const (
@@ -111,7 +112,7 @@ func validTemplateType(value string) bool {
 }
 
 func validTemplatePlatform(value string) bool {
-	return value == "" || value == "baidu" || value == "bilibili"
+	return value == "" || platform.IsPublishable(value)
 }
 
 const templateTimestampLayout = "2006-01-02 15:04:05.000000"

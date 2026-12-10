@@ -1,6 +1,10 @@
 package config
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
+)
 
 type SConf struct {
 	BitBrowser           BitBrowserConfig           `toml:"bitbrowser"`
@@ -16,11 +20,11 @@ type InteractionConfig struct {
 func (c SConf) Validate() error {
 	limits := c.PublicationBatch
 	seen := map[string]bool{}
-	for _, platform := range c.Interaction.EnabledPlatforms {
-		if (platform != "baidu" && platform != "bilibili") || seen[platform] {
+	for _, p := range c.Interaction.EnabledPlatforms {
+		if !platform.IsPublishable(p) || seen[p] {
 			return errors.New("sconf/sconf.toml: invalid interaction enabled platform")
 		}
-		seen[platform] = true
+		seen[p] = true
 	}
 	switch {
 	case c.BitBrowser.ObservationFreshFor.Duration < 0:

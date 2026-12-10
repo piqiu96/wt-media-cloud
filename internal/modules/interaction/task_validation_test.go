@@ -28,6 +28,15 @@ func TestPrepareActions(t *testing.T) {
 	if err := prepareActions("baidu", []Action{{Step: 1, Action: "favorite"}}); err == nil {
 		t.Fatal("accepted unsupported Baidu favorite")
 	}
+	if err := prepareActions("baidu", []Action{{Step: 1, Action: "like"}}); err == nil {
+		t.Fatal("accepted unsupported Baidu like")
+	}
+	if err := prepareActions("bilibili", []Action{{Step: 1, Action: "favorite"}}); err == nil {
+		t.Fatal("accepted unsupported Bilibili favorite")
+	}
+	if err := prepareActions("xiaohongshu", []Action{{Step: 1, Action: "first_comment", Params: &ActionParams{Content: "hi"}}}); err == nil {
+		t.Fatal("accepted unsupported platform xiaohongshu")
+	}
 }
 
 func TestEffectiveStepInterval(t *testing.T) {

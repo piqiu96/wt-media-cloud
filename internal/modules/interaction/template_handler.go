@@ -14,6 +14,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/shared/api"
+	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
 )
 
 const commentTemplatePath = "/api/v1/comment-template"
@@ -140,13 +141,13 @@ func parseTemplateDecimal(raw string, allowZero bool) (uint64, error) {
 func writeTemplateError(ctx context.Context, c *app.RequestContext, err error) {
 	switch {
 	case errors.Is(err, errTemplateInvalid):
-		api.FailureNamed(c, 400, 10001, "请检查评论模板参数", "comment_template_invalid")
+		api.FailureNamed(c, 400, errcode.InvalidParams, "请检查评论模板参数", "comment_template_invalid")
 	case errors.Is(err, errTemplateForbidden):
-		api.ForbiddenNamed(c, 11003, "没有权限执行此操作", "comment_template_forbidden")
+		api.ForbiddenNamed(c, errcode.Forbidden, "没有权限执行此操作", "comment_template_forbidden")
 	case errors.Is(err, errTemplateNotFound):
-		api.FailureNamed(c, 404, 20101, "评论模板不存在或不可访问", "comment_template_not_found")
+		api.FailureNamed(c, 404, errcode.CommentTemplateNotFound, "评论模板不存在或不可访问", "comment_template_not_found")
 	case errors.Is(err, errTemplateConflict):
-		api.ConflictNamed(c, 20102, "评论模板已变更，请刷新后重试", "comment_template_revision_conflict")
+		api.ConflictNamed(c, errcode.CommentTemplateConflict, "评论模板已变更，请刷新后重试", "comment_template_revision_conflict")
 	default:
 		hlog.CtxErrorf(ctx, "module=interaction action=comment_template_http method=%s path=%s error=%v", string(c.Method()), string(c.Path()), err)
 		api.InternalError(c, "评论模板服务内部错误")

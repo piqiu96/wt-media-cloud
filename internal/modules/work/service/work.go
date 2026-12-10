@@ -13,6 +13,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/repository"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -73,7 +74,7 @@ func validate(a identity.PublicUser, f Filter) error {
 	if err := validateActor(a); err != nil {
 		return err
 	}
-	if f.Page < 1 || f.PageSize < 1 || f.PageSize > 100 || f.CategoryID < 0 || utf8.RuneCountInString(f.Search) > 100 || f.Platform != "" && f.Platform != "baidu" && f.Platform != "bilibili" && f.Platform != "xiaohongshu" || f.PublishedFrom != nil && f.PublishedBefore != nil && !f.PublishedFrom.Before(*f.PublishedBefore) {
+	if f.Page < 1 || f.PageSize < 1 || f.PageSize > 100 || f.CategoryID < 0 || utf8.RuneCountInString(f.Search) > 100 || f.Platform != "" && !platform.IsPublishable(f.Platform) && f.Platform != platform.Xiaohongshu || f.PublishedFrom != nil && f.PublishedBefore != nil && !f.PublishedFrom.Before(*f.PublishedBefore) {
 		return ErrInvalid
 	}
 	if !slices.Contains([]string{"", model.StatusNormal, model.StatusSuspectedAbnormal, model.StatusUnavailable}, f.WorkStatus) || f.Tag != "" && !validTag(f.Tag) || !slices.Contains([]string{"", "published_at", "view", "like", "delta_view_24h"}, f.SortBy) {
@@ -146,7 +147,7 @@ func (s *Service) Summary(a identity.PublicUser, f Filter, now time.Time) (Summa
 // verified exact original-attempt evidence before entering this transaction.
 func RecordPublication(tx *gorm.DB, v model.Work) (model.Work, error) {
 	hash, err := hex.DecodeString(v.VideoSHA256)
-	if v.Platform != "baidu" && v.Platform != "bilibili" || strings.TrimSpace(v.PlatformWorkID) == "" || len(v.PlatformWorkID) > 255 || v.WorkURL == "" || len(v.WorkURL) > 2048 || v.PlatformAccountUID == "" || v.MediaAccountID == 0 || v.OperatorID <= 0 || v.TeamID <= 0 || v.CategoryID <= 0 || v.PublicationID == 0 || v.AttemptID == 0 || v.CompositeOutputID <= 0 || strings.TrimSpace(v.Title) == "" || utf8.RuneCountInString(v.Title) > 1000 || v.CoverFileID <= 0 || err != nil || len(hash) != 32 || v.PublishedAt.IsZero() || v.FirstObservedAt.IsZero() || v.PublishedAt.After(v.FirstObservedAt) {
+	if !platform.IsPublishable(v.Platform) || strings.TrimSpace(v.PlatformWorkID) == "" || len(v.PlatformWorkID) > 255 || v.WorkURL == "" || len(v.WorkURL) > 2048 || v.PlatformAccountUID == "" || v.MediaAccountID == 0 || v.OperatorID <= 0 || v.TeamID <= 0 || v.CategoryID <= 0 || v.PublicationID == 0 || v.AttemptID == 0 || v.CompositeOutputID <= 0 || strings.TrimSpace(v.Title) == "" || utf8.RuneCountInString(v.Title) > 1000 || v.CoverFileID <= 0 || err != nil || len(hash) != 32 || v.PublishedAt.IsZero() || v.FirstObservedAt.IsZero() || v.PublishedAt.After(v.FirstObservedAt) {
 		return model.Work{}, ErrInvalid
 	}
 	if err := files.LockAvailable(tx, []int64{v.CoverFileID}); err != nil {

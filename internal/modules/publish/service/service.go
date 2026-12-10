@@ -344,8 +344,11 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	if err := verifyPrimaryCover(v.Platform, cover); err != nil {
 		return model.Task{}, err
 	}
-	secondaryID, _, _, _, _ := secondaryCover(v.Platform, in.Content)
-	oldSecondaryID, _, _, _, _ := secondaryCover(v.Platform, v.Content)
+	secondaryID, _, _, _, _, ok := secondaryCover(v.Platform, in.Content)
+	oldSecondaryID, _, _, _, _, oldOK := secondaryCover(v.Platform, v.Content)
+	if !ok || !oldOK {
+		return model.Task{}, ErrInvalid
+	}
 	portrait, portraitSnapshot, err := s.prepareSecondaryCover(ctx, a, v.Platform, in.Content, v.CategoryID, v.CompositeOutputID, secondaryID == oldSecondaryID)
 	if err != nil {
 		return model.Task{}, err

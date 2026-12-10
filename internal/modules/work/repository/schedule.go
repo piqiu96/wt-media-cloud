@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 )
 
@@ -37,9 +38,14 @@ func failMetric(w model.Work, v *model.Metrics, reason string, now time.Time) {
 }
 
 func (s Store) applyAutoTags(w *model.Work, v model.ViewDeltas) {
-	thresholds := s.Thresholds.Bilibili
-	if w.Platform == model.PlatformBaidu {
+	var thresholds config.WorkMetricThresholds
+	switch w.Platform {
+	case model.PlatformBaidu:
 		thresholds = s.Thresholds.Baidu
+	case model.PlatformBilibili:
+		thresholds = s.Thresholds.Bilibili
+	default:
+		return
 	}
 	thresholds = thresholds.WithDefaults()
 	for _, rule := range []struct {

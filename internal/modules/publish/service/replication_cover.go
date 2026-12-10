@@ -19,6 +19,7 @@ import (
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -51,7 +52,7 @@ func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in Repl
 			}
 		}
 		minimumUnits := 0
-		if in.Platform == "baidu" {
+		if in.Platform == platform.Baidu {
 			minWidth, _ := baiduCoverMinimum(spec.Width, spec.Height)
 			minimumUnits = minWidth / spec.Width
 		}
@@ -63,13 +64,8 @@ func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in Repl
 		ref := &model.CoverRender{TemplateID: artwork.Snapshot.TemplateID, PublishedRevision: artwork.Snapshot.PublishedRevision,
 			Title: artwork.Snapshot.Title, BackgroundImageAssetID: artwork.Snapshot.BackgroundImageAssetID,
 			BackgroundOutputID: artwork.Snapshot.BackgroundOutputID, RenderInputHash: artwork.RenderInputHash}
-		switch {
-		case i == 0:
-			row.Content.CoverFileID, row.Content.CoverRender = artwork.File.ID, ref
-		case in.Platform == "bilibili":
-			row.Content.SpaceCoverFileID, row.Content.SpaceCoverRender = artwork.File.ID, ref
-		default:
-			row.Content.PortraitCoverFileID, row.Content.PortraitCoverRender = artwork.File.ID, ref
+		if err := assignReplicationCover(in.Platform, i, artwork.File.ID, ref, &row.Content); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -107,9 +103,9 @@ func renderReplicationDirectCovers(ctx context.Context, a identity.PublicUser, i
 	if err != nil {
 		return fmt.Errorf("%w: 成片封面无法解码", ErrInvalid)
 	}
-	slots := [2]string{"baidu-landscape", "baidu-portrait"}
-	if in.Platform == "bilibili" {
-		slots = [2]string{"bilibili-feed", "bilibili-space"}
+	slots, ok := files.PlatformCoverSlots(in.Platform)
+	if !ok {
+		return ErrInvalid
 	}
 	draftKey, err := uuid.NewRandom()
 	if err != nil {
@@ -125,14 +121,25 @@ func renderReplicationDirectCovers(ctx context.Context, a identity.PublicUser, i
 		if err != nil {
 			return err
 		}
-		switch {
-		case i == 0:
-			row.Content.CoverFileID, row.Content.CoverRender = saved.ID, nil
-		case in.Platform == "bilibili":
-			row.Content.SpaceCoverFileID, row.Content.SpaceCoverRender = saved.ID, nil
-		default:
-			row.Content.PortraitCoverFileID, row.Content.PortraitCoverRender = saved.ID, nil
+		if err := assignReplicationCover(in.Platform, i, saved.ID, nil, &row.Content); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func assignReplicationCover(p string, slotIndex int, fileID int64, ref *model.CoverRender, content *model.Content) error {
+	if slotIndex == 0 {
+		content.CoverFileID, content.CoverRender = fileID, ref
+		return nil
+	}
+	switch p {
+	case platform.Bilibili:
+		content.SpaceCoverFileID, content.SpaceCoverRender = fileID, ref
+	case platform.Baidu:
+		content.PortraitCoverFileID, content.PortraitCoverRender = fileID, ref
+	default:
+		return ErrInvalid
 	}
 	return nil
 }
@@ -162,7 +169,7 @@ func encodeCenterCroppedCoverJPEG(src image.Image, spec files.CoverSlot) ([]byte
 	if spec.MinHeight > 0 {
 		minUnits = max(minUnits, (spec.MinHeight+spec.Height-1)/spec.Height)
 	}
-	maxUnits := min(1920/spec.Width, 1920/spec.Height)
+	maxUnits := min(files.PublicationCoverMaxEdge/spec.Width, files.PublicationCoverMaxEdge/spec.Height)
 	units := cropW / spec.Width
 	if units < minUnits {
 		units = minUnits
@@ -187,7 +194,7 @@ func fitReplicationCover(doc render.Document, widthRatio, heightRatio, minimumUn
 	}
 	units := max(minimumUnits, (doc.Width+widthRatio-1)/widthRatio, (doc.Height+heightRatio-1)/heightRatio)
 	// 让选中模板的全部图层保持在安全区内，并沿用渲染器的画布尺寸上限。
-	units = min(units, 4096/max(widthRatio, heightRatio))
+	units = min(units, render.MaxCanvasDimension/max(widthRatio, heightRatio))
 	width, height := units*widthRatio, units*heightRatio
 	scale := min(1, float64(width)/float64(doc.Width), float64(height)/float64(doc.Height))
 	xOffset := (float64(width) - float64(doc.Width)*scale) / 2

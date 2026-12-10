@@ -44,14 +44,11 @@ func ReadReplicationCoverTemplate(a identity.PublicUser, id uint64, category int
 		render.ValidateDraft(cover.Document) != nil {
 		return cover, errReplicationCoverInvalid
 	}
-	switch platform {
-	case "baidu":
-		cover.Slots = [2]string{"baidu-landscape", "baidu-portrait"}
-	case "bilibili":
-		cover.Slots = [2]string{"bilibili-feed", "bilibili-space"}
-	default:
+	slots, ok := files.PlatformCoverSlots(platform)
+	if !ok {
 		return cover, errReplicationCoverInvalid
 	}
+	cover.Slots = slots
 	for _, slot := range cover.Slots {
 		spec, _ := files.PublicationCoverSlot(slot)
 		if cover.Document.Width*spec.Height == cover.Document.Height*spec.Width {

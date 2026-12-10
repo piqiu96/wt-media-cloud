@@ -315,9 +315,11 @@ func (s ExecutionStore) Attempt(task uint64) ([]model.Attempt, error) {
 	e := s.DB.Where("publication_id=?", task).Order("attempt_no").Find(&v).Error
 	return v, e
 }
+const staleAttemptHeartbeatTimeout = 90 * time.Second
+
 func (s ExecutionStore) InterruptStale(now time.Time) error {
 	var candidates []model.Attempt
-	if e := s.DB.Where("status IN ? AND heartbeat_at<?", []model.AttemptStatus{model.AttemptStatusRunning, model.AttemptStatusAwaitingHuman}, now.Add(-90*time.Second)).Order("id").Limit(100).Find(&candidates).Error; e != nil {
+	if e := s.DB.Where("status IN ? AND heartbeat_at<?", []model.AttemptStatus{model.AttemptStatusRunning, model.AttemptStatusAwaitingHuman}, now.Add(-staleAttemptHeartbeatTimeout)).Order("id").Limit(100).Find(&candidates).Error; e != nil {
 		return e
 	}
 	for _, candidate := range candidates {
@@ -341,7 +343,7 @@ func (s ExecutionStore) InterruptStale(now time.Time) error {
 			if e := tx.First(&a, candidate.ID).Error; e != nil {
 				return e
 			}
-			if v.CurrentAttemptID == nil || *v.CurrentAttemptID != a.ID || a.ResolvedAt != nil || a.Status != model.AttemptStatusRunning && a.Status != model.AttemptStatusAwaitingHuman || !a.HeartbeatAt.Before(now.Add(-90*time.Second)) {
+			if v.CurrentAttemptID == nil || *v.CurrentAttemptID != a.ID || a.ResolvedAt != nil || a.Status != model.AttemptStatusRunning && a.Status != model.AttemptStatusAwaitingHuman || !a.HeartbeatAt.Before(now.Add(-staleAttemptHeartbeatTimeout)) {
 				return nil
 			}
 			if e := updateTask(tx, v, map[string]any{"status": model.StatusUncertain, "updated_at": now}); e != nil {

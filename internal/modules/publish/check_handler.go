@@ -11,6 +11,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	"github.com/wt-media/wt-media-cloud/internal/shared/api"
+	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
 )
 
 func checkActor(c *app.RequestContext, strict bool) (model.CheckActor, bool) {
@@ -25,7 +26,7 @@ func checkActor(c *app.RequestContext, strict bool) (model.CheckActor, bool) {
 		return model.CheckActor{}, false
 	}
 	if strict && failure != nil {
-		api.FailureCode(c, 401, 11001, failure.Message, failure.Code, nil, false, failure.RecoveryAction)
+		api.FailureCode(c, 401, errcode.Unauthorized, failure.Message, failure.Code, nil, false, failure.RecoveryAction)
 		return model.CheckActor{}, false
 	}
 	return model.CheckActor{UserID: a.Claims.UserID, SessionID: a.Claims.SessionID, Current: failure == nil}, true

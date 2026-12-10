@@ -6,6 +6,7 @@ import (
 	"time"
 
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -136,7 +137,7 @@ type commentSyncRequest struct {
 func (r commentRepository) enqueueSync(ctx context.Context, a identity.PublicUser, f commentScope, now time.Time) (int, error) {
 	var ids []uint64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := scopedCommentWorks(tx.Table("work AS w"), a, true).Where("w.platform IN ?", []string{"baidu", "bilibili"})
+		q := scopedCommentWorks(tx.Table("work AS w"), a, true).Where("w.platform IN ?", platform.Publishable())
 		if f.WorkID != 0 {
 			q = q.Where("w.id = ?", f.WorkID)
 		}

@@ -16,6 +16,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
 type ReplicationPair struct {
@@ -351,27 +352,30 @@ func (s *Service) loadReplicationSourceDefaults(in ReplicationBatchInput) replic
 		return replicationSourceDefaults{}
 	}
 	var out replicationSourceDefaults
-	if in.Platform == "baidu" {
+	switch in.Platform {
+	case platform.Baidu:
 		out.HasTopics = true
 		out.Topics = strings.TrimSpace(task.Content.Topics)
 		out.Declaration = strings.TrimSpace(task.Content.Declaration)
 		return out
-	}
-	if in.Platform == "bilibili" && task.Content.Bilibili != nil {
-		if len(task.Content.Bilibili.Tags) > 0 && validGeneratedTags(strings.Join(task.Content.Bilibili.Tags, "\n")) {
-			out.HasTags = true
-			out.Tags = append([]string(nil), task.Content.Bilibili.Tags...)
+	case platform.Bilibili:
+		if task.Content.Bilibili != nil {
+			if len(task.Content.Bilibili.Tags) > 0 && validGeneratedTags(strings.Join(task.Content.Bilibili.Tags, "\n")) {
+				out.HasTags = true
+				out.Tags = append([]string(nil), task.Content.Bilibili.Tags...)
+			}
+			out.PartitionID = task.Content.Bilibili.PartitionID
+			out.Partition = task.Content.Bilibili.PartitionName
+			out.Statement = task.Content.Bilibili.Statement
+			out.Visibility = task.Content.Bilibili.Visibility
 		}
-		out.PartitionID = task.Content.Bilibili.PartitionID
-		out.Partition = task.Content.Bilibili.PartitionName
-		out.Statement = task.Content.Bilibili.Statement
-		out.Visibility = task.Content.Bilibili.Visibility
 	}
 	return out
 }
 
-func replicationGenerationFields(platform, coverMode string, inherited replicationSourceDefaults) (string, []string) {
-	if platform == "bilibili" {
+func replicationGenerationFields(p, coverMode string, inherited replicationSourceDefaults) (string, []string, bool) {
+	switch p {
+	case platform.Bilibili:
 		fields := []string{"title", "description"}
 		if !inherited.HasTags {
 			fields = append(fields, "tags")
@@ -379,24 +383,27 @@ func replicationGenerationFields(platform, coverMode string, inherited replicati
 		if coverMode == "template" {
 			fields = append(fields, "cover_title")
 		}
-		return "title", fields
+		return "title", fields, true
+	case platform.Baidu:
+		fields := []string{"description"}
+		if !inherited.HasTopics {
+			fields = append(fields, "topics")
+		}
+		if coverMode == "template" {
+			fields = append(fields, "cover_title")
+		}
+		return "description", fields, true
+	default:
+		return "", nil, false
 	}
-	fields := []string{"description"}
-	if !inherited.HasTopics {
-		fields = append(fields, "topics")
-	}
-	if coverMode == "template" {
-		fields = append(fields, "cover_title")
-	}
-	return "description", fields
 }
 
 const (
-	baiduTitleTopicLimit         = 50
-	defaultBilibiliPartitionName = "游戏"
+	defaultBilibiliPartitionName  = "游戏"
+	defaultReplicationBatchPrompt = "你是视频矩阵运营文案助手。请一次性为同一来源视频的多个不同发布账号生成互不重复、切入角度和措辞明显不同的发布文案。不得虚构视频情节或数据，不得照抄原标题，各条标题之间不得重复或仅做近义词微调。"
 )
 
-func applyReplicationGeneratedContent(platform, coverMode string, inherited replicationSourceDefaults, generated map[string]string, revisions map[string]string, row *model.BatchCandidate) error {
+func applyReplicationGeneratedContent(p, coverMode string, inherited replicationSourceDefaults, generated map[string]string, revisions map[string]string, row *model.BatchCandidate) error {
 	row.FieldRevisions = revisions
 	if coverMode == "template" {
 		row.CoverTitle = strings.TrimSpace(generated["cover_title"])
@@ -404,26 +411,27 @@ func applyReplicationGeneratedContent(platform, coverMode string, inherited repl
 		row.CoverTitle = ""
 	}
 	row.Content = model.Content{Description: generated["description"], Confirmed: true}
-	for _, rules := range GetPlatformRules().Platforms {
-		if rules.Platform != platform {
-			continue
+	rules, ok := platformRule(p)
+	if !ok {
+		return fmt.Errorf("%w: missing replication platform defaults", ErrInvalid)
+	}
+	switch p {
+	case platform.Baidu:
+		if inherited.HasTopics {
+			row.Content.Topics = inherited.Topics
+		} else {
+			row.Content.Topics = generated["topics"]
 		}
-		if platform == "baidu" {
-			if inherited.HasTopics {
-				row.Content.Topics = inherited.Topics
-			} else {
-				row.Content.Topics = generated["topics"]
-			}
-			if publicationTextLength(row.Content.Description, row.Content.Topics) > baiduTitleTopicLimit {
-				return errors.New("百度标题与话题合计超过50字")
-			}
-			if inherited.Declaration != "" && slices.Contains(rules.StatementOptions, inherited.Declaration) {
-				row.Content.Declaration = inherited.Declaration
-			} else {
-				row.Content.Declaration, _ = rules.Defaults["declaration"].(string)
-			}
-			return nil
+		if publicationTextLength(row.Content.Description, row.Content.Topics) > rules.DescriptionMaxLength {
+			return fmt.Errorf("百度标题与话题合计超过%d字", rules.DescriptionMaxLength)
 		}
+		if inherited.Declaration != "" && slices.Contains(rules.StatementOptions, inherited.Declaration) {
+			row.Content.Declaration = inherited.Declaration
+		} else {
+			row.Content.Declaration, _ = rules.Defaults["declaration"].(string)
+		}
+		return nil
+	case platform.Bilibili:
 		tags := inherited.Tags
 		if !inherited.HasTags {
 			tags = strings.Split(generated["tags"], "\n")
@@ -460,9 +468,13 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 	if s.GenerateJSON == nil || len(indices) < 2 {
 		return done
 	}
-	titleField, fields := replicationGenerationFields(in.Platform, coverMode, inherited)
+	titleField, fields, ok := replicationGenerationFields(in.Platform, coverMode, inherited)
+	if !ok {
+		return done
+	}
+	rule, ruleOK := platformRule(in.Platform)
 	limits := generationLimits(in.Platform)
-	if limits == nil {
+	if !ruleOK || limits == nil {
 		return done
 	}
 	var categoryName string
@@ -480,7 +492,7 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 		itemExample[field] = "生成的字符串"
 	}
 	current := map[string]string{titleField: in.OriginalTitle}
-	if in.Platform == "baidu" && inherited.HasTopics && inherited.Topics != "" {
+	if in.Platform == platform.Baidu && inherited.HasTopics && inherited.Topics != "" {
 		current["topics"] = inherited.Topics
 	}
 	basis, _ := json.Marshal(map[string]any{
@@ -489,11 +501,18 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 		"selected_fields": fields, "instruction": guide,
 		"output_example": map[string]any{"items": []map[string]string{itemExample}},
 	})
-	system := fmt.Sprintf("你是视频矩阵运营文案助手。请一次性为同一来源视频的 %d 个不同发布账号生成 %d 套互不重复、切入角度和措辞明显不同的发布文案。只返回一个 JSON 对象，格式为 {\"items\": [...]}，数组长度必须恰好为 %d，且每项必须包含 row_key 以及 selected_fields 中的全部字符串字段。不得虚构视频情节或数据，不得照抄原标题，各条标题之间不得重复或仅做近义词微调。", len(indices), len(indices), len(indices))
-	if in.Platform == "baidu" {
-		system += "description为百度标题，与话题合计（含分隔空格）不得超过50字；如已有固定话题请控制description长度确保总字数不超过50字。"
-	} else {
-		system += "title为B站标题（1-80字，不含换行）；description默认返回空字符串；如包含tags须为1-10个换行分隔的独立标签。"
+	basePrompt := strings.TrimSpace(s.Prompts.Copywriting.ReplicationBatchPrompt)
+	if basePrompt == "" {
+		basePrompt = defaultReplicationBatchPrompt
+	}
+	system := fmt.Sprintf("%s 本次需生成 %d 套文案，只返回一个 JSON 对象，格式为 {\"items\": [...]}，数组长度必须恰好为 %d，且每项必须包含 row_key 以及 selected_fields 中的全部字符串字段。", basePrompt, len(indices), len(indices))
+	switch in.Platform {
+	case platform.Baidu:
+		system += fmt.Sprintf("description为百度标题，与话题合计（含分隔空格）不得超过%d字；如已有固定话题请控制description长度确保总字数不超过%d字。", rule.DescriptionMaxLength, rule.DescriptionMaxLength)
+	case platform.Bilibili:
+		system += fmt.Sprintf("title为B站标题（1-%d字，不含换行）；description默认返回空字符串；如包含tags须为1-%d个换行分隔的独立标签。", rule.TitleMaxLength, rule.TagsMaxCount)
+	default:
+		return done
 	}
 	if coverMode == "template" {
 		system += "cover_title为独立简短封面短标题，各条互不重复且不照抄整句标题。"
@@ -546,7 +565,7 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 				length = utf8.RuneCountInString(val)
 			}
 			if length > limits[field] || field == "title" && strings.ContainsAny(val, "\r\n") ||
-				field != "topics" && !(in.Platform == "bilibili" && field == "description") && strings.TrimSpace(val) == "" {
+				field != "topics" && !(in.Platform == platform.Bilibili && field == "description") && strings.TrimSpace(val) == "" {
 				valid = false
 				break
 			}
@@ -576,13 +595,16 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 }
 
 func (s *Service) generateReplicationContent(ctx context.Context, a identity.PublicUser, in ReplicationBatchInput, guide, coverMode string, inherited replicationSourceDefaults, usedTitles []string, row *model.BatchCandidate) error {
-	titleField, fields := replicationGenerationFields(in.Platform, coverMode, inherited)
+	titleField, fields, ok := replicationGenerationFields(in.Platform, coverMode, inherited)
+	if !ok {
+		return ErrInvalid
+	}
 	revisions := make(map[string]string, len(fields))
 	for _, field := range fields {
 		revisions[field] = "1"
 	}
 	content := map[string]string{titleField: in.OriginalTitle}
-	if in.Platform == "baidu" && inherited.HasTopics && inherited.Topics != "" {
+	if in.Platform == platform.Baidu && inherited.HasTopics && inherited.Topics != "" {
 		content["topics"] = inherited.Topics
 	}
 	instruction := guide

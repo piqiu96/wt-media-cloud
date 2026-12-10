@@ -14,6 +14,7 @@ import (
 
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -78,8 +79,8 @@ type commentService struct {
 	generateJSON func(context.Context, string, string) (string, error)
 }
 
-func commentPlatformSupported(platform string) bool {
-	return platform == "baidu" || platform == "bilibili"
+func commentPlatformSupported(p string) bool {
+	return platform.IsPublishable(p)
 }
 
 func validCommentReader(a identity.PublicUser) bool {
@@ -215,8 +216,8 @@ func (s commentService) batchAction(ctx context.Context, a identity.PublicUser, 
 		if priorCount != 0 && priorCount != len(groups) {
 			return ErrInteractionConflict
 		}
-		for _, platform := range []string{"baidu", "bilibili"} {
-			items := groups[platform]
+		for _, p := range platform.Publishable() {
+			items := groups[p]
 			if len(items) == 0 {
 				continue
 			}

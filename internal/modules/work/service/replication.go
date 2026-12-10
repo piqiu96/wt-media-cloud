@@ -19,6 +19,7 @@ import (
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/repository"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -96,7 +97,7 @@ func (s ReplicationService) replicationCoverURLs(task model.ReplicationTask, err
 	return task, nil
 }
 
-func replicationPlatform(platform string) bool { return platform == "bilibili" || platform == "baidu" }
+func replicationPlatform(p string) bool { return platform.IsPublishable(p) }
 
 func replicationRequestKey(key string) bool {
 	if len(key) < 8 || len(key) > 64 {

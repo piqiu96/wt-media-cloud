@@ -20,6 +20,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	api "github.com/wt-media/wt-media-cloud/internal/shared/api"
 	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -59,7 +60,7 @@ func respondInteraction(c *app.RequestContext, data any, err error) {
 }
 
 func writeInteractionSessionFailure(c *app.RequestContext, failure *localagent.SessionFailure) {
-	api.FailureCode(c, 401, 11001, failure.Message, failure.Code, nil, false, failure.RecoveryAction)
+	api.FailureCode(c, 401, errcode.Unauthorized, failure.Message, failure.Code, nil, false, failure.RecoveryAction)
 }
 
 func respondAgentReport(c *app.RequestContext, data any, err error) {
@@ -116,11 +117,11 @@ func listTasks(c *app.RequestContext, actor identity.PublicUser) (any, error) {
 		return nil, ErrInteractionInvalid
 	}
 	q := taskReadScope(database.DB(), actor)
-	if platform := c.Query("platform"); platform != "" {
-		if platform != "baidu" && platform != "bilibili" {
+	if p := c.Query("platform"); p != "" {
+		if !platform.IsPublishable(p) {
 			return nil, ErrInteractionInvalid
 		}
-		q = q.Where("platform=?", platform)
+		q = q.Where("platform=?", p)
 	}
 	if status := c.Query("status"); status != "" {
 		if !slices.Contains([]string{statusPending, statusQueued, statusRunning, statusHuman, statusCompleted, statusPartial, statusFailed, statusCancelled}, status) {

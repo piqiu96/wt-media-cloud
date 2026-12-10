@@ -33,9 +33,10 @@ type GuidedPrompt struct {
 }
 
 type CopywritingPrompt struct {
-	Prompt       string      `toml:"prompt"`
-	DefaultStyle string      `toml:"default_style"`
-	Styles       []CopyStyle `toml:"styles"`
+	Prompt                 string      `toml:"prompt"`
+	ReplicationBatchPrompt string      `toml:"replication_batch_prompt"`
+	DefaultStyle           string      `toml:"default_style"`
+	Styles                 []CopyStyle `toml:"styles"`
 }
 
 type CopyStyle struct {

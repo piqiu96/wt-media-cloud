@@ -24,6 +24,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 	workmodel "github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -148,7 +149,11 @@ func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error)
 	if !found || !supported || o.TeamID != v.TeamID || int64(o.CategoryID) != v.CategoryID || o.PublishStatus == productionmodel.OutputPublishArchived || o.SHA256 != snap.VideoSHA || o.FileSizeBytes != snap.VideoSize || f.Type != "image" || f.SHA256 != snap.CoverSHA || f.SizeBytes <= 0 || len(o.SHA256) != 64 || len(f.SHA256) != 64 || o.FileSizeBytes <= 0 {
 		return out, repository.ErrInputChanged
 	}
-	secondaryID, _, width, height, _ := secondaryCover(v.Platform, v.Content)
+	primarySpec, primaryOK := primaryCoverSpec(v.Platform)
+	secondaryID, _, width, height, _, secondaryOK := secondaryCover(v.Platform, v.Content)
+	if !primaryOK || !secondaryOK {
+		return out, repository.ErrInputChanged
+	}
 	portrait, e := files.ReadSavedReference(tx, secondaryID)
 	if errors.Is(e, files.ErrNotFound) {
 		return out, repository.ErrInputChanged
@@ -156,26 +161,30 @@ func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error)
 	if e != nil {
 		return out, e
 	}
-	secondarySHA := snap.PortraitCoverSHA
-	if v.Platform == "bilibili" {
+	var secondarySHA string
+	switch v.Platform {
+	case platform.Baidu:
+		secondarySHA = snap.PortraitCoverSHA
+	case platform.Bilibili:
 		secondarySHA = snap.SpaceCoverSHA
-	}
-	primaryWidth, primaryHeight := 16, 9
-	if v.Platform == "bilibili" {
-		primaryWidth, primaryHeight = 4, 3
+	default:
+		return out, repository.ErrInputChanged
 	}
 	// 继续按原规格校验已经冻结的发布任务，避免升级影响在途任务的提交许可。
 	if portrait.SHA256 != secondarySHA || len(portrait.SHA256) != 64 ||
 		verifyCoverSpecForExecution(v.Platform, portrait, width, height, false) != nil ||
-		verifyCoverSpecForExecution(v.Platform, f, primaryWidth, primaryHeight, false) != nil {
+		verifyCoverSpecForExecution(v.Platform, f, primarySpec.Width, primarySpec.Height, false) != nil {
 		return out, repository.ErrInputChanged
 	}
 	out = model.ExecutionInput{ProfileID: id, BitProfileID: p.BitProfileID, BitMainUserID: p.BitMainUserID, PlatformUID: v.PlatformAccountUID, Content: v.Content, VideoSHA256: o.SHA256, VideoSize: o.FileSizeBytes, CoverSHA256: f.SHA256, CoverSize: f.SizeBytes}
-	if v.Platform == "bilibili" {
-		out.Platform = "bilibili"
+	switch v.Platform {
+	case platform.Bilibili:
+		out.Platform = platform.Bilibili
 		out.SpaceCoverSHA256, out.SpaceCoverSize = portrait.SHA256, portrait.SizeBytes
-	} else {
+	case platform.Baidu:
 		out.PortraitCoverSHA256, out.PortraitCoverSize = portrait.SHA256, portrait.SizeBytes
+	default:
+		return out, repository.ErrInputChanged
 	}
 	return out, nil
 }
@@ -201,10 +210,19 @@ func grantExecutionFiles(ctx context.Context, c model.Claim) (FileGrants, error)
 	if e != nil {
 		return out, e
 	}
-	secondaryID, _, _, _, _ := secondaryCover(c.Task.Platform, i.Content)
-	secondarySHA, secondarySize := i.PortraitCoverSHA256, i.PortraitCoverSize
-	if c.Task.Platform == "bilibili" {
+	secondaryID, _, _, _, _, ok := secondaryCover(c.Task.Platform, i.Content)
+	if !ok {
+		return out, ErrInvalid
+	}
+	var secondarySHA string
+	var secondarySize int64
+	switch c.Task.Platform {
+	case platform.Baidu:
+		secondarySHA, secondarySize = i.PortraitCoverSHA256, i.PortraitCoverSize
+	case platform.Bilibili:
 		secondarySHA, secondarySize = i.SpaceCoverSHA256, i.SpaceCoverSize
+	default:
+		return out, ErrInvalid
 	}
 	portrait, e := fsvc.ReadSavedReference(ctx, secondaryID)
 	if e != nil {
@@ -219,10 +237,13 @@ func grantExecutionFiles(ctx context.Context, c model.Claim) (FileGrants, error)
 	}
 	out = FileGrants{Video: FileGrant{URL: video, SHA256: i.VideoSHA256, Size: i.VideoSize}, Cover: FileGrant{URL: cover.URL, SHA256: i.CoverSHA256, Size: i.CoverSize}}
 	secondaryGrant := FileGrant{URL: portraitResource.URL, SHA256: secondarySHA, Size: secondarySize}
-	if c.Task.Platform == "bilibili" {
+	switch c.Task.Platform {
+	case platform.Bilibili:
 		out.SpaceCover = &secondaryGrant
-	} else {
+	case platform.Baidu:
 		out.PortraitCover = &secondaryGrant
+	default:
+		return out, ErrInvalid
 	}
 	return out, nil
 }

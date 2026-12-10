@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sharedidentity "github.com/wt-media/wt-media-cloud/internal/shared/identity"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
 var (
@@ -23,9 +24,9 @@ var (
 type Platform string
 
 const (
-	PlatformDouyin   Platform = "douyin"
-	PlatformBilibili Platform = "bilibili"
-	PlatformBaidu    Platform = "baidu"
+	PlatformDouyin   Platform = platform.Douyin
+	PlatformBilibili Platform = platform.Bilibili
+	PlatformBaidu    Platform = platform.Baidu
 )
 
 type IdentificationStatus string
