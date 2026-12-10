@@ -9,9 +9,11 @@ import { createWorkClient } from '../../../shared/api/work.js';
 import { platformLabel } from '../../../shared/utils/platforms.js';
 import { feedback } from '../../../shared/ui/feedback/index.js';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
+import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue';
 import ResourceForm from '../../../shared/ui/resource/ResourceForm.vue';
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue';
+import { formatPublicationTime } from '../../publication/dateTime.js';
 import { usePublicationPlatforms } from '../../publication/usePublicationPlatforms.js';
 import ReplicationField from './ReplicationField.vue';
 import {
@@ -32,6 +34,8 @@ const sourceLoading = ref(false), sourceError = ref(''), sourceReload = ref(0);
 const strategies = ref([]), eligible = ref([]), styles = ref([]), covers = ref([]);
 const defaultStyle = ref(''), catalogsLoading = ref(false), catalogError = ref(''), reload = ref(0);
 const errors = ref({}), saveError = ref(''), busy = ref(false), pending = ref(null), conflict = ref(false);
+const workPreviewOpen = ref(false);
+const internalCategoryName = computed(() => props.categories.find(row => String(row.id) === form.value.category_id)?.name || form.value.category_id || '');
 watch(busy, value => emit('busy', value), { flush: 'sync' });
 const locked = computed(() => busy.value || Boolean(pending.value) || conflict.value);
 const options = rows => rows.map(row => ({ value: String(row.id), label: row.name }));
@@ -228,10 +232,12 @@ async function close() {
             </ReplicationField>
             <template v-if="internal">
               <t-form-item label="来源作品" class="resource-form-full">
-                <router-link :to="replicationLinks(form).source">{{ source.title || `作品 ${source.id}` }}</router-link>
-                <router-link v-if="sourceContext.material" :to="replicationLinks({ material_id: sourceContext.material }).material">素材 {{ sourceContext.material }}</router-link>
-                <span v-if="sourceContext.needsRecovery">原素材视频需重新抓取，抓取失败后可补传。</span>
-                <span v-else-if="sourceContext.partial">原素材或封面记录暂不可用</span>
+                <div class="replication-source-row">
+                  <t-input :value="source.title || `作品 ${source.id}`" disabled :input-props="{ 'aria-label': '来源作品' }" />
+                  <t-button theme="primary" variant="text" size="small" @click="workPreviewOpen = true">查看作品</t-button>
+                </div>
+                <span v-if="sourceContext.needsRecovery" class="replication-source-hint">原素材视频需重新抓取，抓取失败后可补传。</span>
+                <span v-else-if="sourceContext.partial" class="replication-source-hint">原素材或封面记录暂不可用</span>
               </t-form-item>
             </template>
             <template v-else>
@@ -243,7 +249,7 @@ async function close() {
               </ReplicationField>
             </template>
             <ReplicationField field="category_id" label="游戏类目" required :error="errors.category_id">
-              <span v-if="internal" class="resource-form-value">{{ categories.find(row => String(row.id) === form.category_id)?.name || form.category_id }}</span>
+              <t-input v-if="internal" :value="internalCategoryName" disabled :input-props="{ 'aria-label': '游戏类目' }" />
               <t-select v-else :value="form.category_id" :options="categoryOptions" filterable :disabled="locked" @change="changeScope('category_id', $event)" />
             </ReplicationField>
             <ReplicationField field="platform" label="目标平台" required :error="errors.platform">
@@ -274,9 +280,26 @@ async function close() {
       </ResourceForm>
     </t-loading>
     <template #footer>
-      <t-button theme="default" variant="outline" :disabled="busy" @click="close">取消</t-button>
+      <t-button theme="default" variant="base" :disabled="busy" @click="close">取消</t-button>
       <t-button v-if="conflict" :loading="busy" @click="refreshRevision">读取最新版本</t-button>
       <t-button v-else theme="primary" :loading="busy" :disabled="sourceLoading || Boolean(sourceError) || catalogsLoading || Boolean(catalogError) || platforms.loading.value || Boolean(platforms.error.value)" @click="submit">{{ pending && !busy ? '重试' : '保存' }}</t-button>
     </template>
   </ResourceOverlay>
+  <ResourceOverlay v-if="workPreviewOpen && source" visible title="来源作品速览" :width="560" :footer="false" @close="workPreviewOpen = false">
+    <ResourceDescriptions :columns="2">
+      <t-descriptions-item label="作品标题" :span="2">{{ source.title || `作品 ${source.id}` }}</t-descriptions-item>
+      <t-descriptions-item label="作品 ID">{{ source.id }}</t-descriptions-item>
+      <t-descriptions-item label="发布平台">{{ platformLabel(source.platform) }}</t-descriptions-item>
+      <t-descriptions-item label="内容类目">{{ internalCategoryName || '—' }}</t-descriptions-item>
+      <t-descriptions-item label="发布账号">{{ source.account_name || (source.media_account_id ? `账号 ${source.media_account_id}` : '—') }}</t-descriptions-item>
+      <t-descriptions-item v-if="source.published_at" label="发布时间" :span="2">{{ formatPublicationTime(source.published_at) }}</t-descriptions-item>
+      <t-descriptions-item v-if="sourceContext.material" label="关联素材" :span="2">素材 {{ sourceContext.material }}</t-descriptions-item>
+    </ResourceDescriptions>
+  </ResourceOverlay>
 </template>
+
+<style scoped>
+.replication-source-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+.replication-source-row :deep(.t-input__wrap) { flex: 1; min-width: 0; }
+.replication-source-hint { display: block; margin-top: 6px; color: var(--wt-text-tertiary); font-size: 12px; }
+</style>

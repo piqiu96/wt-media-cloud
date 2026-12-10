@@ -38,6 +38,7 @@ import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
 import WorkCommentPreviewDialog from "../components/WorkCommentPreviewDialog.vue";
 import WorkInteractionDialog from "../components/WorkInteractionDialog.vue";
+import ReplicationEditor from "../components/ReplicationEditor.vue";
 import {
   interactionCommentsPath, interactionPlatforms, workInteractionReason,
 } from "../../interaction/InteractionTask.js";
@@ -189,6 +190,7 @@ async function saveTags() {
 }
 const interactionActor = ref(null);
 const commentPreviewWork = ref(null), interactionWork = ref(null);
+const replicatingWork = ref(null), replicationSavedGuide = ref(null);
 const pinnedOptions = [{ value: "true", label: "已置顶" }, { value: "false", label: "未置顶" }];
 const canOfferInteraction = row => canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform);
 const interactionReason = row => workInteractionReason(row, interactionActor.value);
@@ -210,7 +212,16 @@ const canReplicateWork = row => Boolean(row?.id && row.work_status !== 'unavaila
   canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform));
 function replicateWork(row) {
   if (!canReplicateWork(row)) return;
-  return router.push({ path: '/work-replication', query: { source_work_id: String(row.id) } });
+  replicatingWork.value = row;
+}
+function onReplicationSaved(saved) {
+  replicatingWork.value = null;
+  replicationSavedGuide.value = saved;
+}
+function closeReplicationSavedGuide(open = false) {
+  const saved = replicationSavedGuide.value;
+  replicationSavedGuide.value = null;
+  if (open && saved?.id) return router.push({ path: '/work-replication', query: { replication_id: String(saved.id) } });
 }
 
 function openInteraction(row) {
@@ -895,6 +906,16 @@ onMounted(() => {
     <WorkCommentPreviewDialog :work="commentPreviewWork" @close="commentPreviewWork = null" @manage="openCommentManagement" />
     <WorkInteractionDialog :visible="Boolean(interactionWork)" :work="interactionWork" :actor="interactionActor"
       @update:visible="visible => { if (!visible) interactionWork = null }" @saved="onInteractionSaved" />
+    <ReplicationEditor v-if="replicatingWork && interactionActor" :source-id="String(replicatingWork.id)"
+      :actor="interactionActor" :categories="categories"
+      @close="replicatingWork = null" @saved="onReplicationSaved" />
+    <ResourceOverlay v-if="replicationSavedGuide" visible title="复刻任务已保存" :width="440" form-actions @close="closeReplicationSavedGuide(false)">
+      <p class="work-replication-saved-msg">「{{ replicationSavedGuide.name }}」已保存，可前往复刻任务查看或执行。</p>
+      <template #footer>
+        <t-button theme="default" variant="base" @click="closeReplicationSavedGuide(false)">留在当前页</t-button>
+        <t-button theme="primary" @click="closeReplicationSavedGuide(true)">去复刻任务查看</t-button>
+      </template>
+    </ResourceOverlay>
     <AccountSummaryDialog
       v-model:visible="accountSummaryVisible"
       :account-id="accountSummaryId"
@@ -991,4 +1012,5 @@ onMounted(() => {
   font-size: var(--wt-font-size-assist);
   color: var(--wt-color-danger-text);
 }
+.work-replication-saved-msg { margin: 0; overflow-wrap: anywhere; }
 </style>

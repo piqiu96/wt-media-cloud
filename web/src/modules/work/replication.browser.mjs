@@ -181,7 +181,11 @@ test('internal source prefill, account exclusion, uncertain create replay, and e
   const { page, calls, errors, visit } = await fixture(t);
   await visit(`/work-replication?source_work_id=${sourceId}`);
   const dialog = page.getByRole('dialog', { name: '新增复刻任务' });
-  await visible(dialog.getByText('来源攻略', { exact: true }));
+  const sourceInput = dialog.locator('.replication-source-row input');
+  await sourceInput.waitFor();
+  assert.equal(await sourceInput.inputValue(), '来源攻略');
+  assert.equal(await sourceInput.isDisabled(), true);
+  assert.equal(await dialog.getByLabel('游戏类目').isDisabled(), true);
   await dialog.getByLabel('合成策略').click();
   await page.locator('.t-select-option').getByText('攻略策略', { exact: true }).click();
   await dialog.getByLabel('发布账号').click();
