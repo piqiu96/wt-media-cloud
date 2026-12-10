@@ -883,16 +883,35 @@ onBeforeUnmount(() => {
               <span v-if="validating" role="status" class="batch-muted">正在检查资源和内容</span>
               <t-button v-else-if="review?.error" theme="default" :disabled="freeze" @click="validate">重新检查</t-button>
             </div>
-            <ul v-if="shortfalls.length || reviewRows.batch.length || reviewRows.candidates.length" class="batch-issues">
-              <li v-for="entry in shortfalls" :key="entry.category_id">{{ categoryName(entry.category_id) }}缺少 {{ entry.shortfall }} 条候选</li>
-              <li v-for="(issue, index) in reviewRows.batch" :key="`batch-${index}`">
-                {{ issue.category_id ? `${categoryName(issue.category_id)} · ` : '' }}{{ issue.message }}
-              </li>
-              <li v-for="{ row, issues } in reviewRows.candidates" :key="row.row_key">
-                <ResourceNameLink :disabled="freeze" @click="!freeze && goStep(1, row.row_key)">{{ rowLabel(row) }}</ResourceNameLink>
-                <span> · {{ issues.map(issue => issue.message).join('；') }}</span>
-              </li>
-            </ul>
+            <div v-if="shortfalls.length || reviewRows.batch.length || reviewRows.candidates.length"
+              class="resource-data-table resource-embedded-table batch-review-issues">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 34%">对象</th>
+                    <th>待完善说明</th>
+                    <th style="width: 96px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="entry in shortfalls" :key="`shortfall-${entry.category_id}`">
+                    <td>{{ categoryName(entry.category_id) }}</td>
+                    <td>缺少 {{ entry.shortfall }} 条候选</td>
+                    <td><t-button theme="primary" variant="text" size="small" :disabled="freeze" @click="!freeze && goStep(0)">去补充</t-button></td>
+                  </tr>
+                  <tr v-for="(issue, index) in reviewRows.batch" :key="`batch-${index}`">
+                    <td>{{ issue.category_id ? categoryName(issue.category_id) : '批次配置' }}</td>
+                    <td>{{ issue.message }}</td>
+                    <td>—</td>
+                  </tr>
+                  <tr v-for="{ row, issues } in reviewRows.candidates" :key="row.row_key">
+                    <td><div class="batch-review-row-label" :title="rowLabel(row)">{{ rowLabel(row) }}</div></td>
+                    <td>{{ issues.map(issue => issue.message).join('；') }}</td>
+                    <td><t-button theme="primary" variant="text" size="small" :disabled="freeze" @click="!freeze && goStep(1, row.row_key)">去处理</t-button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </ResourceSection>
         </ResourceCard>
         <ResourceCard>
@@ -944,4 +963,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .batch-saved-message { margin: 0; overflow-wrap: anywhere; }
+.batch-review-issues { margin-top: 12px; }
+.batch-review-row-label { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

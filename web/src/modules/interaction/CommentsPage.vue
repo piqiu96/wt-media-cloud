@@ -307,7 +307,6 @@ useAutoRefresh(() => load({ quiet: true }), {
   <div class="wt-resource-page resource-visual-approved resource-list-page">
     <ResourcePageHeader title="评论管理">
       <template #actions>
-        <t-button theme="default" variant="base" @click="router.push('/comment-templates')">评论模板</t-button>
         <span v-if="canExecute" :title="syncRestriction">
           <t-button theme="primary" :disabled="Boolean(syncRestriction)" :loading="syncing" @click="syncComments">拉取评论</t-button>
         </span>

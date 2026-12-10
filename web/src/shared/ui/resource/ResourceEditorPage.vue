@@ -12,7 +12,7 @@ defineEmits(['back'])
 </template>
 <style scoped>
 .resource-editor-page { min-width: 0; }
-.resource-editor-page__body { min-width: 0; }
+.resource-editor-page__body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .resource-editor-page :deep(.resource-detail-page__footer) { align-items: center; }
 .resource-editor-page :deep(.resource-detail-page__back:disabled) { cursor: not-allowed; }
 .resource-editor-page :deep(.resource-overlay__body) { max-width: none; margin: 0; }

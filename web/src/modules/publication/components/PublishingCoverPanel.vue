@@ -177,6 +177,24 @@ function fillMissing() {
 function retryDirect(profile) {
   prepareDirect(directSources.value[profile.key] || outputCover.value, [profile], true);
 }
+function isOutputCover(profile) {
+  if (!outputCover.value) return false;
+  const current = selectedCover(profile);
+  if (!current) return false;
+  return ['output', 'cropped_output'].includes(current.origin) && String(current.output_id || '') === outputCover.value.output_id;
+}
+const canRestoreAnyOutput = computed(() => Boolean(outputCover.value) && props.profiles.some(profile => !isOutputCover(profile)));
+function restoreOutput(profiles = props.profiles) {
+  if (!outputCover.value || locked.value) return;
+  for (const profile of profiles) directSources.value[profile.key] = outputCover.value;
+  prepareDirect(outputCover.value, profiles, true);
+}
+const backgroundThumb = computed(() => {
+  if (!backgroundConfig.value) return null;
+  return backgroundConfig.value.background_source === 'image'
+    ? assetFiles.value[backgroundConfig.value.background_image_asset_id]
+    : outputCover.value;
+});
 function chooseImage(row) {
   const selection = library.value;
   library.value = null;
@@ -345,16 +363,27 @@ onBeforeUnmount(() => {
         <t-radio value="image">直接用图</t-radio>
         <t-radio value="template">模板合成</t-radio>
       </t-radio-group>
-      <t-button v-if="strategy === 'image'" theme="primary" variant="text" :disabled="locked" @click="library = { kind: 'cover' }">从图片库选主图</t-button>
+      <div v-if="strategy === 'image'" class="cover-strategy-actions">
+        <t-button v-if="canRestoreAnyOutput" theme="default" variant="text" :disabled="locked" @click="restoreOutput()">恢复成片图</t-button>
+        <t-button theme="primary" variant="text" :disabled="locked" @click="library = { kind: 'cover' }">从图片库选主图</t-button>
+      </div>
     </div>
 
     <template v-if="strategy === 'template'">
-      <div v-if="backgroundConfig || loadingTemplates" class="cover-field cover-background">
-        <span>底图</span>
-        <span class="cover-muted">{{ backgroundConfig?.background_source === 'image' ? (assetFiles[backgroundConfig.background_image_asset_id]?.name || '图片库底图') : (outputCover ? '成片封面' : '未选择底图') }}</span>
-        <t-button theme="primary" variant="text" :disabled="locked" @click="library = { kind: 'background' }">更换底图</t-button>
-        <t-button v-if="outputCover && backgroundConfig?.background_source === 'image'" theme="primary" variant="text" :disabled="locked"
-          @click="patchAll({ background_source: 'output', background_image_asset_id: '', background_crop: undefined })">使用成片封面</t-button>
+      <div v-if="backgroundConfig || loadingTemplates" class="cover-field cover-background-card">
+        <div class="cover-background-thumb">
+          <img v-if="src(backgroundThumb)" :src="src(backgroundThumb)" alt="底图预览" />
+          <span v-else class="cover-muted">无图</span>
+        </div>
+        <div class="cover-background-info">
+          <span class="cover-background-label">合成底图</span>
+          <span class="cover-background-name">{{ backgroundConfig?.background_source === 'image' ? (assetFiles[backgroundConfig.background_image_asset_id]?.name || '图片库底图') : (outputCover ? '成片自带图' : '未选择底图') }}</span>
+        </div>
+        <div class="cover-background-ops">
+          <t-button v-if="outputCover && backgroundConfig?.background_source === 'image'" theme="default" variant="text" :disabled="locked"
+            @click="patchAll({ background_source: 'output', background_image_asset_id: '', background_crop: undefined })">恢复成片图</t-button>
+          <t-button theme="primary" variant="text" :disabled="locked" @click="library = { kind: 'background' }">更换底图</t-button>
+        </div>
       </div>
       <div class="cover-field cover-title">
         <label class="cover-title-input">
@@ -390,6 +419,7 @@ onBeforeUnmount(() => {
         <div v-if="strategy === 'image'" class="cover-actions">
           <t-button v-if="selectedCover(profile)?.resource_path" theme="primary" variant="text" :disabled="locked" @click="openCrop(profile)">微调裁切</t-button>
           <t-button theme="primary" variant="text" :disabled="locked" @click="library = { kind: 'cover', profile }">从图片库更换</t-button>
+          <t-button v-if="outputCover && !isOutputCover(profile)" theme="default" variant="text" :disabled="locked" @click="restoreOutput([profile])">恢复成片图</t-button>
           <t-button v-if="directErrors[profile.key]" theme="primary" variant="text" :disabled="locked" @click="retryDirect(profile)">重试</t-button>
         </div>
         <div v-else class="cover-actions">
@@ -418,6 +448,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.cover-strategy-actions { display: inline-flex; align-items: center; gap: 8px; }
+.cover-background-card { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--wt-border); border-radius: 8px; background: var(--wt-color-bg-subtle, #f6f8fb); }
+.cover-background-thumb { width: 56px; height: 36px; flex: none; border-radius: 4px; overflow: hidden; border: 1px solid var(--wt-border); background: var(--wt-bg-card); display: grid; place-items: center; font-size: 11px; }
+.cover-background-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover-background-info { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.cover-background-label { font-size: 12px; color: var(--wt-text-tertiary); line-height: 16px; }
+.cover-background-name { font-size: 13px; color: var(--wt-text-primary); line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-background-ops { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .publication-cover-panel { display: grid; gap: 16px; min-width: 0; }
 .cover-strategy, .cover-field, .cover-actions { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
 .cover-strategy { justify-content: space-between; }

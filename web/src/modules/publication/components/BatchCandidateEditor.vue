@@ -118,13 +118,18 @@ function applyArtwork(profile, result) {
         <template #actions><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="locked" @adopt="adopt" /></template>
         <BilibiliContentFields v-if="platform === 'bilibili'" :content="row.content" :disabled="locked" @patch="emit('edit', $event)" />
         <div v-else class="batch-form-grid">
-          <label class="batch-form-wide">发布文案
+          <label class="batch-form-wide">
+            <span class="batch-label-row">
+              <span>发布文案</span>
+              <span :class="publicationTextLength(row.content.description,row.content.topics)>50 ? 'batch-text-error' : 'batch-muted'" role="status">
+                文案+话题 {{ publicationTextLength(row.content.description, row.content.topics) }}/50 字
+              </span>
+            </span>
             <t-textarea :value="row.content.description || ''" :maxlength="50" aria-label="发布文案" :disabled="locked"
               @change="emit('edit', { description: $event })" />
           </label>
           <label>话题<t-input :value="row.content.topics || ''" :maxlength="50" aria-label="话题" :disabled="locked"
             @change="emit('edit', { topics: $event })" /></label>
-          <small class="batch-form-wide" :class="publicationTextLength(row.content.description,row.content.topics)>50 ? 'batch-text-error' : 'batch-muted'" role="status">文案和话题合计 {{ publicationTextLength(row.content.description, row.content.topics) }}/50 字（含分隔空格） · {{publicationTextLength(row.content.description,row.content.topics)>50 ? '已超出，请缩短后确认' : '剩余 '+(50-publicationTextLength(row.content.description,row.content.topics))+' 字'}}</small>
           <label>创作声明
             <t-select :value="row.content.declaration || ''" :options="[{ label: '无需声明', value: '无需声明' }]"
               clearable placeholder="按内容事实选择" aria-label="创作声明" :disabled="locked"
@@ -139,19 +144,22 @@ function applyArtwork(profile, result) {
       </ResourceSection>
       <ResourceForm @submit="save()">
         <t-form-item label="平台定时发布时间（北京时间）">
-          <ResourceDateTime v-model:value="schedule" :disabled="locked" aria-label="平台定时发布时间（北京时间）"
-            :aria-describedby="scheduleError ? 'candidate-schedule-error' : 'candidate-schedule-hint'"
+          <ResourceDateTime v-model:value="schedule" :disabled="locked" placeholder="留空即立即公开" aria-label="平台定时发布时间（北京时间）"
+            :aria-describedby="scheduleError ? 'candidate-schedule-error' : undefined"
             :aria-invalid="scheduleError ? true : undefined" @change="scheduleError = ''" />
           <FormError id="candidate-schedule-error" :message="scheduleError" />
-          <small v-if="!scheduleError" id="candidate-schedule-hint" class="batch-muted">留空即立即公开</small>
         </t-form-item>
       </ResourceForm>
       <small v-if="check && check.field !== 'confirmation'" class="batch-muted">{{ check.message }}</small>
     </div>
     <template #footer>
-      <t-button theme="default" :disabled="saving || coverBusy" @click="emit('close')">取消</t-button>
+      <t-button theme="default" variant="base" :disabled="saving || coverBusy" @click="emit('close')">取消</t-button>
       <t-button :theme="hasNext ? 'default' : 'primary'" :loading="saving && !hasNext" :disabled="locked" @click="save()">保存</t-button>
       <t-button v-if="hasNext" theme="primary" :loading="saving" :disabled="locked" @click="save(true)">保存并下一条</t-button>
     </template>
   </ResourceOverlay>
 </template>
+
+<style scoped>
+.batch-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+</style>

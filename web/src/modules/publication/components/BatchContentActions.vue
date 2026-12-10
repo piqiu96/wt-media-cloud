@@ -153,8 +153,10 @@ onBeforeUnmount(() => controller?.abort());
       </PublicationCopyPrompt>
       <template v-else-if="mode === 'cover'">
         <t-radio-group v-model="method" aria-label="封面来源" :options="[{value:'output',label:'成片自带图'},{value:'library',label:'图片库现成封面'},{value:'template',label:'模板合成'}]" />
-        <template v-if="method === 'template'">
-          <p class="batch-muted">每条候选使用自己的封面短标题。</p>
+        <p v-if="method === 'output'" class="batch-cover-rule">自动取每条成片自带封面图，并按平台比例居中裁齐。</p>
+        <p v-else-if="method === 'library'" class="batch-cover-rule">按每条候选所属类目，自动从图片库匹配同比例封面。</p>
+        <template v-else-if="method === 'template'">
+          <p class="batch-cover-rule">按下方模板与每条候选的封面短标题批量合成封面。</p>
           <div v-for="profile in profiles" :key="profile.key" class="batch-cover-row">
             <h4>{{ profile.label }}</h4>
             <PublishingCoverEditor :config="configs[profile.key]" :aspect="profile.aspect" :category="rows[0]?.category_id"
@@ -182,7 +184,7 @@ onBeforeUnmount(() => controller?.abort());
       <t-checkbox v-model="overwrite">覆盖已有{{ mode === 'ai' ? '文案' : mode === 'cover' ? '封面' : '定时' }}</t-checkbox>
     </div>
     <template #footer>
-      <t-button variant="outline" @click="close">取消</t-button>
+      <t-button theme="default" variant="base" @click="close">取消</t-button>
       <t-button theme="primary" :disabled="!canRun" @click="submit">{{ mode === 'ai' ? '生成文案' : mode === 'cover' ? '配封面' : '保存' }}</t-button>
     </template>
   </ResourceOverlay>
@@ -190,4 +192,5 @@ onBeforeUnmount(() => controller?.abort());
 
 <style scoped>
 .batch-action-run-error { margin-bottom: 12px; }
+.batch-cover-rule { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--wt-color-bg-subtle, #f6f8fb); color: var(--wt-text-secondary); font-size: 13px; }
 </style>

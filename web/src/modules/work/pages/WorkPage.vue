@@ -69,7 +69,7 @@ const blank = () => ({
   sort_by: "published_at",
 });
 const publicationPlatforms = usePublicationPlatforms();
-const advancedFilterKeys = ["media_account_id", "work_status", "tag", "category_id", "has_pinned_comment"];
+const advancedFilterKeys = ["media_account_id", "work_status", "tag", "category_id"];
 const filters = ref(blank()),
   applied = ref({}),
   advanced = ref(false),
@@ -587,10 +587,6 @@ onMounted(() => {
             <label class="wt-filter-field">
               <span class="wt-filter-field__label">表现标签</span>
               <t-select v-model="filters.tag" :options="tagOptions" clearable placeholder="全部" />
-            </label>
-            <label class="wt-filter-field">
-              <span class="wt-filter-field__label">评论置顶</span>
-              <t-select v-model="filters.has_pinned_comment" :options="pinnedOptions" clearable placeholder="全部" />
             </label>
             <label class="wt-filter-field"
               ><span class="wt-filter-field__label">内容类目</span

@@ -395,41 +395,45 @@ onBeforeUnmount(() => { disposed = true })
       </t-table>
     </ResourceCard>
 
-    <ResourceOverlay v-if="draft" visible :title="editing ? '编辑评论模板' : '新增评论模板'" :width="560" :busy="busy" form-actions @close="closeEditor">
+    <ResourceOverlay v-if="draft" visible :title="editing ? '编辑评论模板' : '新增评论模板'" :width="640" :busy="busy" form-actions @close="closeEditor">
       <template #alert>
         <FeedbackAlert v-if="mutationError" theme="error" :message="mutationError" />
       </template>
       <ResourceForm @submit="save">
-        <t-form-item v-if="!editing && ownerScopes.length > 1" label="归属" required-mark>
-          <t-radio-group v-model="draft.scope" :options="ownerScopes" :disabled="busy" />
-        </t-form-item>
-        <t-form-item v-if="admin && !editing" label="运营团队" required-mark>
-          <t-select v-model="teamId" :options="teamOptions" :loading="teamsLoading" placeholder="请选择运营团队" :disabled="busy"
-            v-field="{ label: '运营团队', errorId: fields.team_id ? 'tpl-team-err' : '' }" />
-          <FormError id="tpl-team-err" :message="fields.team_id" />
-        </t-form-item>
-        <t-form-item label="适用平台">
-          <t-select v-model="draft.platform" :options="formPlatformOptions" :disabled="busy" v-field="{ label: '适用平台' }" />
-        </t-form-item>
-        <t-form-item label="内容类目">
-          <t-select v-model="draft.category_id" :options="categoryChoices" filterable :disabled="busy" v-field="{ label: '内容类目' }" />
-        </t-form-item>
-        <t-form-item label="模板用途" required-mark>
-          <t-radio-group v-model="draft.template_type" :options="typeOptions" :disabled="busy" />
-        </t-form-item>
-        <t-form-item label="模板名称" required-mark>
-          <t-input v-model="draft.title" :maxlength="128" placeholder="请输入模板名称" :disabled="busy"
-            v-field="{ label: '模板名称', errorId: fields.title ? 'tpl-title-err' : '' }" />
-          <FormError id="tpl-title-err" :message="fields.title" />
-        </t-form-item>
-        <t-form-item label="模板正文" required-mark>
-          <t-textarea v-model="draft.content" :maxlength="4096" :autosize="{ minRows: 4, maxRows: 8 }" placeholder="请输入评论正文" :disabled="busy"
-            v-field="{ label: '模板正文', errorId: fields.content ? 'tpl-content-err' : '' }" />
-          <FormError id="tpl-content-err" :message="fields.content" />
-        </t-form-item>
-        <t-form-item v-if="editing" label="状态">
-          <t-switch v-model="draft.enabled" :disabled="busy" />
-        </t-form-item>
+        <div class="template-form-grid">
+          <t-form-item v-if="!editing && ownerScopes.length > 1" label="归属" required-mark>
+            <t-radio-group v-model="draft.scope" :options="ownerScopes" :disabled="busy" />
+          </t-form-item>
+          <t-form-item v-if="admin && !editing" label="运营团队" required-mark>
+            <t-select v-model="teamId" :options="teamOptions" :loading="teamsLoading" placeholder="请选择运营团队" :disabled="busy"
+              v-field="{ label: '运营团队', errorId: fields.team_id ? 'tpl-team-err' : '' }" />
+            <FormError id="tpl-team-err" :message="fields.team_id" />
+          </t-form-item>
+          <t-form-item label="适用平台">
+            <t-select v-model="draft.platform" :options="formPlatformOptions" :disabled="busy" v-field="{ label: '适用平台' }" />
+          </t-form-item>
+          <t-form-item label="内容类目">
+            <t-select v-model="draft.category_id" :options="categoryChoices" filterable :disabled="busy" v-field="{ label: '内容类目' }" />
+          </t-form-item>
+          <t-form-item label="模板名称" required-mark>
+            <t-input v-model="draft.title" :maxlength="128" placeholder="请输入模板名称" :disabled="busy"
+              v-field="{ label: '模板名称', errorId: fields.title ? 'tpl-title-err' : '' }" />
+            <FormError id="tpl-title-err" :message="fields.title" />
+          </t-form-item>
+          <t-form-item label="模板用途" required-mark>
+            <t-radio-group v-model="draft.template_type" :options="typeOptions" :disabled="busy" />
+          </t-form-item>
+          <t-form-item label="模板正文" required-mark class="template-form-full">
+            <div class="template-content-editor">
+              <t-textarea v-model="draft.content" :maxlength="4096" :autosize="{ minRows: 6, maxRows: 12 }" placeholder="输入可复用的首评或回复正文" :disabled="busy"
+                v-field="{ label: '模板正文', errorId: fields.content ? 'tpl-content-err' : '' }" />
+            </div>
+            <FormError id="tpl-content-err" :message="fields.content" />
+          </t-form-item>
+          <t-form-item v-if="editing" label="状态" class="template-form-full">
+            <t-switch v-model="draft.enabled" :disabled="busy" />
+          </t-form-item>
+        </div>
       </ResourceForm>
       <template #footer>
         <t-button theme="default" variant="base" :disabled="busy" @click="closeEditor">取消</t-button>
@@ -447,5 +451,20 @@ onBeforeUnmount(() => { disposed = true })
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--wt-text-tertiary);
+}
+.template-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+.template-form-full {
+  grid-column: 1 / -1;
+}
+.template-content-editor :deep(textarea) {
+  line-height: 1.7;
+  padding: 10px 12px;
+}
+@media (max-width: 640px) {
+  .template-form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

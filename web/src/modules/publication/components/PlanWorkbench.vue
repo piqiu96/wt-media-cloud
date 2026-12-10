@@ -68,6 +68,18 @@ async function platformScope(values) {
 const total = computed(() =>
   props.form.goals.reduce((n, g) => n + g.target_count, 0),
 );
+const inventoryGoals = computed(() => {
+  if (props.form.goals.length) return props.form.goals;
+  const platforms = selectedPlatforms.value.length
+    ? selectedPlatforms.value
+    : publicationPlatforms.options.value.map((opt) => opt.value);
+  const cats = (props.categories || []).map((c) => String(c.value ?? c.id)).filter(Boolean);
+  const auto = [];
+  for (const platform of platforms) {
+    for (const category_id of cats) auto.push({ platform, category_id, target_count: 0 });
+  }
+  return auto;
+});
 const allocated = (g) =>
   props.form.batches
     .filter((b) => b.platform === g.platform)
@@ -314,7 +326,7 @@ function remove(i) {
         /></label></div></ResourceSection
   ></ResourceCard>
   <PlanResourceInventory
-    :goals="form.goals"
+    :goals="inventoryGoals"
     :category-name="categoryName"
     :disabled="fixed"
   />
