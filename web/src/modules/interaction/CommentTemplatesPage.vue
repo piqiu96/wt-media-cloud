@@ -15,7 +15,6 @@ import ResourceForm from '../../shared/ui/resource/ResourceForm.vue'
 import ResourceOverlay from '../../shared/ui/resource/ResourceOverlay.vue'
 import ResourcePageLayout from '../../shared/ui/resource/ResourcePageLayout.vue'
 import ResourceRowActions from '../../shared/ui/resource/ResourceRowActions.vue'
-import ResourceStatusBadge from '../../shared/ui/resource/ResourceStatusBadge.vue'
 import { opColumnWidth } from '../../shared/ui/resource/opColumnWidth.js'
 import { vField } from './CommentsField.js'
 import { createTemplateClient } from './TemplateApi.js'
@@ -60,6 +59,7 @@ const editing = ref(null)
 const teamId = ref('')
 const fields = ref({})
 const busy = ref(false)
+const togglingId = ref('')
 const mutationError = ref('')
 const page = ref(1)
 const pageSize = ref(10)
@@ -104,12 +104,12 @@ const columns = computed(() => [
   { colKey: 'platform', title: '适用平台', width: 112 },
   { colKey: 'category', title: '类目 / 用途', width: 156 },
   { colKey: 'scope', title: '归属', width: admin.value ? 128 : 96 },
-  { colKey: 'enabled', title: '状态', width: 92 },
+  { colKey: 'enabled', title: '状态', width: 96 },
   ...(ownerScopes.value.length ? [{
     colKey: 'actions',
     title: '操作',
     fixed: 'right',
-    width: opColumnWidth(canManageTeam.value && canManagePersonal.value ? ['复制', '编辑', '停用', '删除'] : ['编辑', '停用', '删除'], { variant: 'text' }) + 24,
+    width: opColumnWidth(canManageTeam.value && canManagePersonal.value ? ['复制', '编辑', '删除'] : ['编辑', '删除'], { variant: 'text' }) + 24,
   }] : []),
 ])
 
@@ -238,13 +238,13 @@ async function save() {
       template_type: draft.value.template_type,
       title: draft.value.title.trim(),
       content: draft.value.content.trim(),
-      enabled: draft.value.enabled,
     }
     if (editing.value) {
       await client.update(editing.value.id, { revision: String(editing.value.revision), ...payload })
     } else {
       await client.create({
         scope: draft.value.scope,
+        enabled: true,
         ...(admin.value ? { team_id: teamId.value } : {}),
         ...payload,
       })
@@ -260,18 +260,25 @@ async function save() {
   }
 }
 
-async function toggleEnabled(row) {
-  if (busy.value || !canEdit(row)) return
-  const nextEnabled = !row.enabled
-  busy.value = true
+async function toggleEnabled(row, nextEnabled = !row.enabled) {
+  if (busy.value || togglingId.value || !canEdit(row)) return
+  const actionLabel = nextEnabled ? '启用' : '停用'
+  const confirmed = await feedback.confirmWarning({
+    title: `${actionLabel}评论模板`,
+    message: `确认${actionLabel}模板「${row.title}」？`,
+    confirmText: actionLabel,
+    cancelText: '取消',
+  })
+  if (!confirmed) return
+  togglingId.value = String(row.id)
   try {
-    await client.update(row.id, { revision: String(row.revision), enabled: nextEnabled })
+    await client.update(row.id, { revision: String(row.revision), enabled: Boolean(nextEnabled) })
     feedback.toast.success(nextEnabled ? '已启用模板' : '已停用模板')
     await load()
   } catch (error) {
     feedback.toast.error(error.message || '操作失败')
   } finally {
-    busy.value = false
+    togglingId.value = ''
   }
 }
 
@@ -378,13 +385,20 @@ onBeforeUnmount(() => { disposed = true })
           <small v-if="admin && row.team_id">团队 {{ row.team_id }}</small>
         </template>
         <template #enabled="{ row }">
-          <ResourceStatusBadge :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? '已启用' : '已停用'" />
+          <t-switch
+            v-if="canEdit(row)"
+            :value="row.enabled"
+            :label="['启用', '停用']"
+            :loading="togglingId === String(row.id)"
+            :disabled="busy || Boolean(togglingId)"
+            @change="value => toggleEnabled(row, value)"
+          />
+          <t-switch v-else :value="row.enabled" :label="['启用', '停用']" disabled title="当前角色仅可查看模板状态" />
         </template>
         <template #actions="{ row }">
           <ResourceRowActions>
             <t-button v-if="canCopy(row)" variant="text" size="small" :disabled="busy" @click="copyTemplate(row)">复制</t-button>
             <t-button v-if="canEdit(row)" variant="text" size="small" :disabled="busy" @click="openEditor(row)">编辑</t-button>
-            <t-button v-if="canEdit(row)" variant="text" size="small" :disabled="busy" @click="toggleEnabled(row)">{{ row.enabled ? '停用' : '启用' }}</t-button>
             <t-button v-if="canEdit(row)" theme="danger" variant="text" size="small" :disabled="busy" @click="removeTemplate(row)">删除</t-button>
           </ResourceRowActions>
         </template>
@@ -429,9 +443,6 @@ onBeforeUnmount(() => { disposed = true })
                 v-field="{ label: '模板正文', errorId: fields.content ? 'tpl-content-err' : '' }" />
             </div>
             <FormError id="tpl-content-err" :message="fields.content" />
-          </t-form-item>
-          <t-form-item v-if="editing" label="状态" class="template-form-full">
-            <t-switch v-model="draft.enabled" :disabled="busy" />
           </t-form-item>
         </div>
       </ResourceForm>
