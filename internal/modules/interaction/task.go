@@ -36,9 +36,10 @@ type Task struct {
 	TeamID          identity.TeamID `json:"team_id,string"`
 	OperatorID      identity.UserID `json:"operator_id,string"`
 	Platform        string          `json:"platform"`
-	Name            string          `json:"name"`
-	IntervalSeconds uint            `json:"interval_seconds"`
-	TotalCount      uint            `json:"total_count"`
+	Name                string          `json:"name"`
+	IntervalSeconds     uint            `json:"interval_seconds"`
+	StepIntervalSeconds uint            `json:"step_interval_seconds"`
+	TotalCount          uint            `json:"total_count"`
 	CompletedCount  uint            `json:"completed_count"`
 	FailedCount     uint            `json:"failed_count"`
 	Status          string          `json:"status"`
@@ -62,8 +63,9 @@ type TaskItem struct {
 	MediaAccountID     uint64       `json:"media_account_id,string"`
 	PlatformAccountUID string       `json:"-"`
 	TargetCommentID    *uint64      `json:"target_comment_id,string,omitempty"`
-	Actions            []Action     `gorm:"column:actions_json;serializer:json" json:"actions"`
-	StepResults        []StepResult `gorm:"column:step_results_json;serializer:json" json:"step_results"`
+	Actions             []Action     `gorm:"column:actions_json;serializer:json" json:"actions"`
+	StepIntervalSeconds *uint        `json:"step_interval_seconds,omitempty"`
+	StepResults         []StepResult `gorm:"column:step_results_json;serializer:json" json:"step_results"`
 	Status             string       `json:"status"`
 	AttemptCount       uint         `json:"attempt_count"`
 	FailureCode        string       `json:"failure_code"`
@@ -90,16 +92,18 @@ type StepResult struct {
 }
 
 type TaskInput struct {
-	Name            string      `json:"name"`
-	IntervalSeconds *uint       `json:"interval_seconds"`
-	RequestKey      string      `json:"request_key"`
-	Revision        uint64      `json:"revision"`
-	Items           []ItemInput `json:"items"`
+	Name                string      `json:"name"`
+	IntervalSeconds     *uint       `json:"interval_seconds"`
+	StepIntervalSeconds *uint       `json:"step_interval_seconds"`
+	RequestKey          string      `json:"request_key"`
+	Revision            uint64      `json:"revision"`
+	Items               []ItemInput `json:"items"`
 }
 
 type ItemInput struct {
-	WorkID  uint64   `json:"work_id,string"`
-	Actions []Action `json:"actions"`
+	WorkID              uint64   `json:"work_id,string"`
+	StepIntervalSeconds *uint    `json:"step_interval_seconds,omitempty"`
+	Actions             []Action `json:"actions"`
 }
 
 func canExecute(actor identity.PublicUser) bool {
@@ -174,7 +178,11 @@ func prepareTask(tx *gorm.DB, actor identity.PublicUser, input *TaskInput) (stri
 		interval := uint(10)
 		input.IntervalSeconds = &interval
 	}
-	if *input.IntervalSeconds > 600 {
+	if input.StepIntervalSeconds == nil {
+		stepInterval := uint(3)
+		input.StepIntervalSeconds = &stepInterval
+	}
+	if *input.IntervalSeconds > 600 || *input.StepIntervalSeconds > 600 {
 		return "", nil, ErrInteractionInvalid
 	}
 	items := make([]TaskItem, 0, len(input.Items))
@@ -192,11 +200,14 @@ func prepareTask(tx *gorm.DB, actor identity.PublicUser, input *TaskInput) (stri
 			return "", nil, ErrInteractionInvalid
 		}
 		platform = target.Platform
+		if in.StepIntervalSeconds != nil && *in.StepIntervalSeconds > 600 {
+			return "", nil, ErrInteractionInvalid
+		}
 		if err := prepareActions(platform, in.Actions); err != nil {
 			return "", nil, err
 		}
 		item := TaskItem{ItemOrder: uint(len(items) + 1), WorkID: target.ID, MediaAccountID: target.MediaAccountID, PlatformAccountUID: target.PlatformAccountUID,
-			Actions: in.Actions, StepResults: []StepResult{}, Status: statusPending}
+			Actions: in.Actions, StepIntervalSeconds: in.StepIntervalSeconds, StepResults: []StepResult{}, Status: statusPending}
 		if marks[target.ID] == nil {
 			marks[target.ID] = map[string]bool{}
 		}
@@ -255,7 +266,7 @@ func CreateTask(tx *gorm.DB, actor identity.PublicUser, input TaskInput, start b
 		return task, err
 	}
 	task = Task{TeamID: *actor.TeamID, OperatorID: actor.ID, Platform: platform, Name: input.Name,
-		IntervalSeconds: *input.IntervalSeconds, TotalCount: uint(len(items)), RequestKey: input.RequestKey, RequestHash: inputHash,
+		IntervalSeconds: *input.IntervalSeconds, StepIntervalSeconds: *input.StepIntervalSeconds, TotalCount: uint(len(items)), RequestKey: input.RequestKey, RequestHash: inputHash,
 		Revision: 1, Status: statusPending, CreatedAt: now, UpdatedAt: now}
 	if start {
 		task.Status = statusQueued
@@ -300,7 +311,7 @@ func editTask(tx *gorm.DB, actor identity.PublicUser, id uint64, input TaskInput
 		return task, err
 	}
 	if err = tx.Model(&task).Updates(map[string]any{"name": input.Name, "platform": platform,
-		"interval_seconds": *input.IntervalSeconds, "total_count": len(items), "revision": task.Revision + 1, "updated_at": now}).Error; err != nil {
+		"interval_seconds": *input.IntervalSeconds, "step_interval_seconds": *input.StepIntervalSeconds, "total_count": len(items), "revision": task.Revision + 1, "updated_at": now}).Error; err != nil {
 		return task, err
 	}
 	if err := auditInteraction(tx, actor.ID, "edit", task.ID, 0, task.Status, now); err != nil {

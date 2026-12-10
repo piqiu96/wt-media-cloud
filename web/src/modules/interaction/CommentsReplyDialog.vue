@@ -6,7 +6,7 @@ import ResourceForm from '../../shared/ui/resource/ResourceForm.vue'
 import ResourceOverlay from '../../shared/ui/resource/ResourceOverlay.vue'
 import { vField } from './CommentsField.js'
 import { createCommentsClient } from './CommentsApi.js'
-import TemplateDrawer from './TemplateDrawer.vue'
+import InteractionTemplatePicker from './InteractionTemplatePicker.vue'
 
 const maxReplyLength = 1000
 const props = defineProps({
@@ -106,11 +106,12 @@ function save() {
       </t-form-item>
     </ResourceForm>
     <template #footer>
-      <t-button theme="default" :disabled="locked" @click="emit('close')">取消</t-button>
-      <t-button :disabled="drafting || pickingTemplate" :loading="busy" @click="save">{{ pending ? '重试' : '保存' }}</t-button>
+      <t-button theme="default" variant="base" :disabled="locked" @click="emit('close')">取消</t-button>
+      <t-button theme="primary" :disabled="drafting || pickingTemplate" :loading="busy" @click="save">{{ pending ? '重试' : '保存' }}</t-button>
     </template>
   </ResourceOverlay>
-  <TemplateDrawer v-if="pickingTemplate" v-model:visible="pickingTemplate" :actor="actor" template-type="reply" @select="insertTemplate" />
+  <InteractionTemplatePicker v-if="pickingTemplate" v-model:visible="pickingTemplate" template-type="reply"
+    :platform="first?.platform || ''" :category-id="String(first?.category_id || '')" @select="insertTemplate" />
 </template>
 
 <style scoped>

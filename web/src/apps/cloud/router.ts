@@ -33,7 +33,7 @@ export const cloudRoutes = [
       { path: "publish", name: "Publish", component: () => import("../../modules/publication/pages/PublishingPage.vue") },
       { path: "interact", name: "Interact", component: () => import("../../modules/interaction/InteractionTaskPage.vue") },
       { path: "comments", name: "Comments", component: () => import("../../modules/interaction/CommentsPage.vue") },
-      { path: "comment-templates", redirect: "/comments" },
+      { path: "comment-templates", name: "CommentTemplates", component: () => import("../../modules/interaction/CommentTemplatesPage.vue") },
       { path: "cover-template", name: "CoverTemplate", component: () => import("../../modules/image/pages/CoverTemplatePage.vue") },
       { path: "image-library", name: "ImageLibrary", component: () => import("../../modules/image/pages/ImageLibraryPage.vue") },
       { path: "video-library", name: "VideoLibrary", component: () => import("../../modules/files/pages/VideoLibraryPage.vue") },

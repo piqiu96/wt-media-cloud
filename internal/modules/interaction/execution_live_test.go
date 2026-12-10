@@ -61,7 +61,7 @@ func TestLiveInteractionProfileHandoffAndSyncProjection(t *testing.T) {
 	action := func(content string) []Action {
 		return []Action{{Step: 1, Action: "first_comment", Params: &ActionParams{Content: content}}}
 	}
-	input := TaskInput{Name: "两条评论", RequestKey: "one-task", Items: []ItemInput{{1, action("一")}, {2, action("二")}}}
+	input := TaskInput{Name: "两条评论", RequestKey: "one-task", Items: []ItemInput{{WorkID: 1, Actions: action("一")}, {WorkID: 2, Actions: action("二")}}}
 	var task Task
 	if err := db.Transaction(func(tx *gorm.DB) error { task, err = CreateTask(tx, actor, input, true, now); return err }); err != nil {
 		t.Fatal(err)
@@ -344,7 +344,7 @@ func TestLiveInteractionProfileHandoffAndSyncProjection(t *testing.T) {
 		var ready Task
 		if err := db.Transaction(func(tx *gorm.DB) error {
 			var e error
-			ready, e = CreateTask(tx, actor, TaskInput{Name: "可执行任务", RequestKey: "ready-after-blocked", Items: []ItemInput{{1, action("可执行")}}}, true, at)
+			ready, e = CreateTask(tx, actor, TaskInput{Name: "可执行任务", RequestKey: "ready-after-blocked", Items: []ItemInput{{WorkID: 1, Actions: action("可执行")}}}, true, at)
 			return e
 		}); err != nil {
 			t.Fatal(err)

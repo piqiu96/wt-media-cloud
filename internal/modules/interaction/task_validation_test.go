@@ -29,3 +29,14 @@ func TestPrepareActions(t *testing.T) {
 		t.Fatal("accepted unsupported Baidu favorite")
 	}
 }
+
+func TestEffectiveStepInterval(t *testing.T) {
+	task := Task{StepIntervalSeconds: 3}
+	if got := effectiveStepInterval(task, TaskItem{}); got != 3 {
+		t.Fatalf("expected task default step interval 3, got %d", got)
+	}
+	custom := uint(5)
+	if got := effectiveStepInterval(task, TaskItem{StepIntervalSeconds: &custom}); got != 5 {
+		t.Fatalf("expected item override step interval 5, got %d", got)
+	}
+}

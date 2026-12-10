@@ -21,12 +21,20 @@ import (
 
 type taskClaim struct {
 	platformTarget
-	TaskID          uint64       `json:"task_id,string"`
-	ItemID          uint64       `json:"item_id,string"`
-	LeaseToken      string       `json:"lease_token"`
-	IntervalSeconds uint         `json:"interval_seconds"`
-	Actions         []Action     `json:"actions"`
-	StepResults     []StepResult `json:"step_results"`
+	TaskID              uint64       `json:"task_id,string"`
+	ItemID              uint64       `json:"item_id,string"`
+	LeaseToken          string       `json:"lease_token"`
+	IntervalSeconds     uint         `json:"interval_seconds"`
+	StepIntervalSeconds uint         `json:"step_interval_seconds"`
+	Actions             []Action     `json:"actions"`
+	StepResults         []StepResult `json:"step_results"`
+}
+
+func effectiveStepInterval(task Task, item TaskItem) uint {
+	if item.StepIntervalSeconds != nil {
+		return *item.StepIntervalSeconds
+	}
+	return task.StepIntervalSeconds
 }
 
 type taskReport struct {
@@ -191,7 +199,7 @@ func claimTask(db *gorm.DB, actor identity.PublicUser, session string, platforms
 			if err := tx.Model(&task).Updates(map[string]any{"status": statusRunning, "started_at": gorm.Expr("COALESCE(started_at, ?)", now), "revision": task.Revision + 1, "updated_at": now}).Error; err != nil {
 				return err
 			}
-			result = &taskClaim{target, task.ID, item.ID, lease, task.IntervalSeconds, item.Actions, item.StepResults}
+			result = &taskClaim{target, task.ID, item.ID, lease, task.IntervalSeconds, effectiveStepInterval(task, item), item.Actions, item.StepResults}
 			return nil
 		})
 		if errors.Is(err, ErrInteractionBusy) || errors.Is(err, ErrInteractionNotFound) {
@@ -407,7 +415,7 @@ func grantHandoff(tx *gorm.DB, actor identity.PublicUser, task Task, prior TaskI
 	if err != nil {
 		return nil, err
 	}
-	return &taskClaim{target, task.ID, item.ID, key, task.IntervalSeconds, item.Actions, item.StepResults}, nil
+	return &taskClaim{target, task.ID, item.ID, key, task.IntervalSeconds, effectiveStepInterval(task, item), item.Actions, item.StepResults}, nil
 }
 
 func recoverHandoff(tx *gorm.DB, actor identity.PublicUser, task Task, prior TaskItem, closed bool, now time.Time) (*taskClaim, error) {
@@ -454,5 +462,5 @@ func recoverHandoff(tx *gorm.DB, actor identity.PublicUser, task Task, prior Tas
 	if matches != 1 || target.MediaAccountID != next.MediaAccountID || target.PlatformAccountUID != next.PlatformAccountUID {
 		return nil, nil
 	}
-	return &taskClaim{target, task.ID, next.ID, *next.LeaseToken, task.IntervalSeconds, next.Actions, next.StepResults}, nil
+	return &taskClaim{target, task.ID, next.ID, *next.LeaseToken, task.IntervalSeconds, effectiveStepInterval(task, next), next.Actions, next.StepResults}, nil
 }

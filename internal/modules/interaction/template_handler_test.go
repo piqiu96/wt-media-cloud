@@ -47,7 +47,17 @@ func TestTemplateRevisionAndPayloadValidation(t *testing.T) {
 		}
 	}
 	var in updateTemplateInput
-	if err := decodeTemplateInput([]byte(`{"revision":"9007199254740993","enabled":false}`), &in); err != nil || in.Revision != "9007199254740993" || in.Enabled == nil || *in.Enabled {
-		t.Fatalf("failed to decode typed revision and disabled value: %+v, %v", in, err)
+	if err := decodeTemplateInput([]byte(`{"revision":"9007199254740993","enabled":false,"platform":"bilibili"}`), &in); err != nil || in.Revision != "9007199254740993" || in.Enabled == nil || *in.Enabled || in.Platform == nil || *in.Platform != "bilibili" {
+		t.Fatalf("failed to decode typed revision, platform and disabled value: %+v, %v", in, err)
+	}
+	for _, platform := range []string{"", "baidu", "bilibili"} {
+		if !validTemplatePlatform(platform) {
+			t.Errorf("rejected valid template platform %q", platform)
+		}
+	}
+	for _, platform := range []string{"douyin", "xiaohongshu", "all"} {
+		if validTemplatePlatform(platform) {
+			t.Errorf("accepted invalid template platform %q", platform)
+		}
 	}
 }

@@ -33,6 +33,7 @@ type commentTemplate struct {
 	Scope        string            `json:"scope"`
 	OwnerID      uint64            `json:"owner_id,string"`
 	CategoryID   uint64            `json:"category_id,string"`
+	Platform     string            `json:"platform"`
 	TemplateType string            `json:"template_type"`
 	Title        string            `json:"title"`
 	Content      string            `json:"content"`
@@ -48,12 +49,14 @@ type templateFilter struct {
 	teamID       uint64
 	scope        string
 	categoryID   *uint64
+	platform     string
 	templateType string
 	enabled      *bool
 }
 
 type templateChanges struct {
 	CategoryID   *string `json:"category_id"`
+	Platform     *string `json:"platform"`
 	TemplateType *string `json:"template_type"`
 	Title        *string `json:"title"`
 	Content      *string `json:"content"`
@@ -107,6 +110,10 @@ func validTemplateType(value string) bool {
 	return value == templateTypeReply || value == templateTypeFirst
 }
 
+func validTemplatePlatform(value string) bool {
+	return value == "" || value == "baidu" || value == "bilibili"
+}
+
 const templateTimestampLayout = "2006-01-02 15:04:05.000000"
 
 type templateTimestamp struct{ time.Time }
@@ -140,6 +147,7 @@ func (s templateService) list(ctx context.Context, a identity.PublicUser, f temp
 		return nil, errTemplateForbidden
 	}
 	if f.scope != "" && f.scope != "all" && f.scope != templateScopeTeam && f.scope != templateScopePersonal ||
+		!validTemplatePlatform(f.platform) ||
 		f.templateType != "" && !validTemplateType(f.templateType) {
 		return nil, errTemplateInvalid
 	}
@@ -160,6 +168,9 @@ func (ch templateChanges) apply(item *commentTemplate) error {
 		}
 		item.CategoryID = id
 	}
+	if ch.Platform != nil {
+		item.Platform = strings.TrimSpace(*ch.Platform)
+	}
 	if ch.TemplateType != nil {
 		item.TemplateType = *ch.TemplateType
 	}
@@ -172,7 +183,7 @@ func (ch templateChanges) apply(item *commentTemplate) error {
 	if ch.Enabled != nil {
 		item.Enabled = *ch.Enabled
 	}
-	if !validTemplateType(item.TemplateType) || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 128 ||
+	if !validTemplatePlatform(item.Platform) || !validTemplateType(item.TemplateType) || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 128 ||
 		strings.TrimSpace(item.Content) == "" || utf8.RuneCountInString(item.Content) > 4096 {
 		return errTemplateInvalid
 	}
@@ -268,7 +279,7 @@ func (s templateService) change(ctx context.Context, a identity.PublicUser, id, 
 
 func (s templateService) update(ctx context.Context, a identity.PublicUser, id uint64, in updateTemplateInput) (commentTemplate, error) {
 	revision, err := parseTemplateDecimal(in.Revision, false)
-	if err != nil || (in.CategoryID == nil && in.TemplateType == nil && in.Title == nil && in.Content == nil && in.Enabled == nil) {
+	if err != nil || (in.CategoryID == nil && in.Platform == nil && in.TemplateType == nil && in.Title == nil && in.Content == nil && in.Enabled == nil) {
 		return commentTemplate{}, errTemplateInvalid
 	}
 	var result commentTemplate

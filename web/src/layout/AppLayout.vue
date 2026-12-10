@@ -51,6 +51,7 @@ const menuItems = [
     { value: 'interaction', title: '互动管理', icon: 'chat', children: [
       { title: '评论管理', path: '/comments', icon: 'chat' },
       { title: '互动任务', path: '/interact', icon: 'view-list' },
+      { title: '评论模板', path: '/comment-templates', icon: 'root-list' },
     ]},
   ] },
   { value: 'operation-resources', title: '运营资源', icon: 'folder', children: [

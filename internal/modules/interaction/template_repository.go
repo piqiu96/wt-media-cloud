@@ -25,7 +25,7 @@ func newTemplateRepository(db *gorm.DB) templateRepository {
 }
 
 func (r templateRepository) visible(a identity.PublicUser) *gorm.DB {
-	q := r.db.Model(&commentTemplate{}).Select(`id, team_id, scope, owner_id, category_id, template_type,
+	q := r.db.Model(&commentTemplate{}).Select(`id, team_id, scope, owner_id, category_id, platform, template_type,
 		title, content, enabled, revision, CAST(created_at AS CHAR) AS created_at, CAST(updated_at AS CHAR) AS updated_at`)
 	if a.Role == identity.RoleAdmin {
 		return q.Where("scope = ?", templateScopeTeam)
@@ -43,6 +43,9 @@ func (r templateRepository) list(ctx context.Context, a identity.PublicUser, f t
 	}
 	if f.categoryID != nil {
 		q = q.Where("category_id = ?", *f.categoryID)
+	}
+	if f.platform != "" {
+		q = q.Where("platform IN ('', ?)", f.platform)
 	}
 	if f.templateType != "" {
 		q = q.Where("template_type = ?", f.templateType)
@@ -84,7 +87,7 @@ func (r templateRepository) create(item *commentTemplate) error {
 }
 
 func (r templateRepository) update(item commentTemplate) error {
-	return r.db.Model(&item).Select("category_id", "template_type", "title", "content", "enabled", "revision", "updated_at").Updates(item).Error
+	return r.db.Model(&item).Select("category_id", "platform", "template_type", "title", "content", "enabled", "revision", "updated_at").Updates(item).Error
 }
 
 func (r templateRepository) delete(item commentTemplate) error {

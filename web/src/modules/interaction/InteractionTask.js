@@ -81,12 +81,17 @@ export function buildInteractionInput(draft, requestKey, revision) {
   if (!name) throw new Error('请输入任务名称');
   if ([...name].length > interactionLimits.name) throw new Error(`任务名称最多 ${interactionLimits.name} 个字符`);
   const interval = draft.interval_seconds;
-  if (!Number.isInteger(interval) || interval < 0 || interval > interactionLimits.interval) throw new Error('请输入有效的明细间隔');
+  if (!Number.isInteger(interval) || interval < 0 || interval > interactionLimits.interval) throw new Error('请输入有效的作品间默认间隔');
+  const stepInterval = draft.step_interval_seconds == null ? 3 : draft.step_interval_seconds;
+  if (!Number.isInteger(stepInterval) || stepInterval < 0 || stepInterval > interactionLimits.interval) throw new Error('请输入有效的动作步默认间隔');
   if (!draft.items.length || draft.items.length > interactionLimits.items) throw new Error(`请添加 1 至 ${interactionLimits.items} 条任务明细`);
   const uniqueActions = new Set();
-  const items = draft.items.map(({ work_id, actions }, itemIndex) => {
+  const items = draft.items.map(({ work_id, actions, step_interval_seconds }, itemIndex) => {
     const id = work_id.trim();
     if (!isInteractionID(id)) throw new Error(`明细 ${itemIndex + 1}：请输入有效的作品 ID`);
+    if (step_interval_seconds != null && (!Number.isInteger(step_interval_seconds) || step_interval_seconds < 0 || step_interval_seconds > interactionLimits.interval)) {
+      throw new Error(`明细 ${itemIndex + 1}：请输入有效的动作间隔`);
+    }
     if (!actions.length || actions.length > interactionLimits.steps) throw new Error(`明细 ${itemIndex + 1}：请添加 1 至 ${interactionLimits.steps} 个步骤`);
     const steps = [];
     for (const { action, params = {} } of actions) {
@@ -117,7 +122,18 @@ export function buildInteractionInput(draft, requestKey, revision) {
       }
       steps.push(Object.keys(input).length ? { step, action, params: input } : { step, action });
     }
-    return { work_id: id, actions: steps };
+    return {
+      work_id: id,
+      actions: steps,
+      ...(step_interval_seconds != null && { step_interval_seconds }),
+    };
   });
-  return { name, interval_seconds: interval, request_key: requestKey, items, ...(revision != null && { revision }) };
+  return {
+    name,
+    interval_seconds: interval,
+    ...(draft.step_interval_seconds != null && { step_interval_seconds: stepInterval }),
+    request_key: requestKey,
+    items,
+    ...(revision != null && { revision }),
+  };
 }

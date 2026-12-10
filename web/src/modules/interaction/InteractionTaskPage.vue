@@ -6,6 +6,7 @@ import { platformLabel, platformOptions } from '../../shared/utils/platforms.js'
 import { useAutoRefresh } from '../../shared/utils/useAutoRefresh.js';
 import { canRunLocalAgent } from '../../utils.js';
 import { formatPublicationTime as formatTime } from '../publication/dateTime.js';
+import ResourceAuditStrip from '../../shared/ui/resource/ResourceAuditStrip.vue';
 import ResourceCard from '../../shared/ui/resource/ResourceCard.vue';
 import ResourceDescriptions from '../../shared/ui/resource/ResourceDescriptions.vue';
 import ResourceDetailPage from '../../shared/ui/resource/ResourceDetailPage.vue';
@@ -21,6 +22,7 @@ import { opColumnWidth } from '../../shared/ui/resource/opColumnWidth.js';
 import FeedbackAlert from '../../shared/ui/feedback/FeedbackAlert.vue';
 import { feedback } from '../../shared/ui/feedback/index.js';
 import { handleInteractionHuman, nativeInteractionDesktop } from './InteractionScene.js';
+import InteractionSavedGuide from './InteractionSavedGuide.vue';
 import InteractionTaskEditor from './InteractionTaskEditor.vue';
 import {
   createInteractionTaskClient, interactionActionLabels, interactionPlatforms, interactionStatus,
@@ -36,7 +38,7 @@ const filters = ref(blank()), applied = ref(blank());
 const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10);
 const listLoading = ref(false), listError = ref(null);
 const requestedID = ref(''), detail = ref(null), detailLoading = ref(false), detailError = ref('');
-const editing = ref(false), editingTask = ref(null), busy = ref(false);
+const editing = ref(false), editingTask = ref(null), savedGuide = ref(null), busy = ref(false);
 const humanScene = ref(null), humanError = ref('');
 const pageRoot = ref(null);
 let listScroll = 0, listSequence = 0, detailSequence = 0, disposed = false;
@@ -51,7 +53,7 @@ const columns = [
   { colKey: 'status', title: '状态', width: 136 },
   { colKey: 'progress', title: '成功 / 总数', width: 115 },
   { colKey: 'created_at', title: '创建时间', width: 170 },
-  { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '编辑', '执行', '取消'], { variant: 'text' }), fixed: 'right' },
+  { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '编辑', '执行', '取消'], { variant: 'text' }) + 24, fixed: 'right' },
 ];
 const itemColumns = [
   { colKey: 'id', title: '明细 ID', width: 135, ellipsis: true },
@@ -260,11 +262,25 @@ async function wakeAgent() {
   }
 }
 function afterSave(task) {
-  detailSequence++;
-  detailLoading.value = false;
-  detailError.value = '';
-  requestedID.value = task.id;
-  applyDetail(task);
+  const wasEditing = Boolean(editingTask.value);
+  editing.value = false;
+  editingTask.value = null;
+  if (wasEditing && requestedID.value === task.id) {
+    detailSequence++;
+    detailLoading.value = false;
+    detailError.value = '';
+    applyDetail(task);
+    feedback.toast.success('已保存互动任务');
+    void loadList(!listLoading.value);
+    return;
+  }
+  requestedID.value = '';
+  detail.value = null;
+  savedGuide.value = task;
+  void loadList(!listLoading.value);
+}
+function closeSavedGuide() {
+  savedGuide.value = null;
   void loadList(!listLoading.value);
 }
 function resultOf(item, step) {
@@ -273,10 +289,11 @@ function resultOf(item, step) {
 </script>
 
 <template>
-  <div ref="pageRoot" class="wt-resource-page resource-visual-approved interaction-tasks" :class="{ 'resource-list-page': !requestedID }">
-    <template v-if="!requestedID">
+  <div ref="pageRoot" class="wt-resource-page resource-visual-approved interaction-tasks" :class="{ 'resource-list-page': !requestedID && !editing }">
+    <InteractionTaskEditor v-if="editing" :actor="actor" :task="editingTask" @cancel="editing = false; editingTask = null" @saved="afterSave" />
+    <template v-else-if="!requestedID">
       <ResourcePageHeader title="互动任务">
-        <template v-if="canCreate" #actions><t-button :disabled="busy" @click="createTask">新增</t-button></template>
+        <template v-if="canCreate" #actions><t-button theme="primary" :disabled="busy" @click="createTask">新增</t-button></template>
       </ResourcePageHeader>
       <FeedbackAlert v-if="actorError" theme="error" :message="actorError">
         <t-button variant="text" @click="loadActor">重试读取当前用户</t-button>
@@ -293,13 +310,12 @@ function resultOf(item, step) {
           </label>
           <div class="wt-filter-actions">
             <t-button theme="primary" @click="query">查询</t-button>
-            <t-button theme="default" variant="outline" @click="reset">重置</t-button>
+            <t-button theme="default" variant="base" @click="reset">重置</t-button>
           </div>
         </ResourceFilterBar>
-        <ResourceEmptyState v-if="listError" :title="listError.status === 403 ? '无权查看互动任务' : '互动任务加载失败'" :description="listError.message">
-          <t-button v-if="listError.status !== 403" variant="outline" @click="loadList()">重试</t-button>
-        </ResourceEmptyState>
-        <t-table v-else class="resource-data-table" row-key="id" :data="rows" :columns="columns" :loading="listLoading"
+        <ResourceEmptyState v-if="listError" :variant="listError.status === 403 ? 'forbidden' : 'error'"
+          :title="listError.status === 403 ? '无权查看互动任务' : '互动任务加载失败'" :description="listError.message" @action="loadList" />
+        <t-table v-else class="resource-data-table" row-key="id" table-layout="fixed" :data="rows" :columns="columns" :loading="listLoading"
           :pagination="{ current: page, pageSize, total, pageSizeOptions: [10, 20, 50], showJumper: false }" @page-change="changePage">
           <template #platform="{ row }">{{ platformLabel(row.platform) }}</template>
           <template #status="{ row }"><ResourceStatusBadge v-bind="interactionStatus(row.status)" /></template>
@@ -309,16 +325,15 @@ function resultOf(item, step) {
             <ResourceRowActions>
               <t-button variant="text" size="small" :disabled="busy" @click="openDetail(row.id)">详情</t-button>
               <span v-for="action in taskActions(row)" :key="action.key" :title="action.reason || undefined">
-                <t-button variant="text" size="small" :disabled="busy || action.disabled" :aria-description="action.reason || undefined"
+                <t-button :theme="action.key === 'cancel' ? 'danger' : 'primary'" variant="text" size="small"
+                  :disabled="busy || action.disabled" :aria-description="action.reason || undefined"
                   @click="runAction(row, action.key)">{{ action.label }}</t-button>
               </span>
             </ResourceRowActions>
           </template>
           <template #empty>
-            <ResourceEmptyState :title="filterActive ? '没有符合筛选条件的任务' : '暂无互动任务'">
-              <t-button v-if="filterActive" variant="outline" @click="reset">重置筛选</t-button>
-              <t-button v-else-if="canCreate" variant="outline" @click="createTask">新增互动任务</t-button>
-            </ResourceEmptyState>
+            <ResourceEmptyState v-if="!listLoading" :variant="filterActive ? 'filtered-empty' : 'empty'"
+              :title="filterActive ? '没有符合筛选条件的任务' : '暂无互动任务'" @action="reset" />
           </template>
         </t-table>
       </ResourceCard>
@@ -326,7 +341,7 @@ function resultOf(item, step) {
     <ResourceDetailPage v-else title="互动任务详情" back-label="返回互动任务列表" :busy="busy" @back="back">
       <template v-if="actionOf(detail, 'start')" #footer>
         <span :title="actionOf(detail, 'start').reason || undefined">
-          <t-button :disabled="busy || actionOf(detail, 'start').disabled" :aria-description="actionOf(detail, 'start').reason || undefined"
+          <t-button theme="primary" :disabled="busy || actionOf(detail, 'start').disabled" :aria-description="actionOf(detail, 'start').reason || undefined"
             @click="runAction(detail, 'start')">执行</t-button>
         </span>
       </template>
@@ -342,16 +357,19 @@ function resultOf(item, step) {
       <template v-else-if="!detailError && detail">
         <ResourceCard class="detail-card">
           <ResourceSection title="任务信息">
-            <ResourceDescriptions>
-              <t-descriptions-item label="任务 ID">{{ detail.id }}</t-descriptions-item>
-              <t-descriptions-item label="任务名称">{{ detail.name }}</t-descriptions-item>
+            <ResourceDescriptions :columns="2">
+              <t-descriptions-item label="任务名称" :span="2">{{ detail.name }}</t-descriptions-item>
               <t-descriptions-item label="平台">{{ platformLabel(detail.platform) }}</t-descriptions-item>
-              <t-descriptions-item label="明细间隔">{{ detail.interval_seconds }} 秒</t-descriptions-item>
               <t-descriptions-item label="状态"><ResourceStatusBadge v-bind="interactionStatus(detail.status)" /></t-descriptions-item>
+              <t-descriptions-item label="作品间默认间隔">{{ detail.interval_seconds }} 秒</t-descriptions-item>
+              <t-descriptions-item label="动作步默认间隔">{{ detail.step_interval_seconds ?? 3 }} 秒</t-descriptions-item>
               <t-descriptions-item label="成功 / 总数">{{ detail.completed_count }} / {{ detail.total_count }}</t-descriptions-item>
               <t-descriptions-item label="失败明细">{{ detail.failed_count }}</t-descriptions-item>
-              <t-descriptions-item label="创建时间">{{ formatTime(detail.created_at) }}</t-descriptions-item>
             </ResourceDescriptions>
+            <ResourceAuditStrip :items="[
+              { label: '任务 ID', value: String(detail.id) },
+              { label: '创建时间', value: formatTime(detail.created_at) },
+            ]" />
           </ResourceSection>
         </ResourceCard>
         <ResourceCard class="detail-card">
@@ -399,11 +417,11 @@ function resultOf(item, step) {
       <p>请在原账号页面完成登录或安全验证，保留该页面，完成后继续原互动任务。</p>
       <p v-if="humanScene">任务 {{ humanScene.taskId }} · 明细 {{ humanScene.itemId }}</p>
       <template #footer>
-        <t-button theme="default" variant="outline" :disabled="busy" @click="humanScene = null">暂不处理</t-button>
-        <t-button :loading="busy" :disabled="busy" @click="continueHumanScene">已经处理，继续执行</t-button>
+        <t-button theme="default" variant="base" :disabled="busy" @click="humanScene = null">暂不处理</t-button>
+        <t-button theme="primary" :loading="busy" :disabled="busy" @click="continueHumanScene">已经处理，继续执行</t-button>
       </template>
     </ResourceOverlay>
-    <InteractionTaskEditor v-model:visible="editing" :actor="actor" :task="editingTask" @saved="afterSave" />
+    <InteractionSavedGuide v-if="savedGuide && actor" :task="savedGuide" :actor="actor" @close="closeSavedGuide" />
   </div>
 </template>
 

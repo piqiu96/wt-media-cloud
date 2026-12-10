@@ -26,7 +26,6 @@ import { opColumnWidth } from '../../shared/ui/resource/opColumnWidth.js'
 import { vField } from './CommentsField.js'
 import { CommentSubmissionStale, CommentSubmissionUncertain, createCommentsClient, createCommentSubmitter } from './CommentsApi.js'
 import CommentsReplyDialog from './CommentsReplyDialog.vue'
-import TemplateDrawer from './TemplateDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -76,7 +75,6 @@ const restoreError = ref('')
 const busy = ref(false)
 const operationError = ref('')
 const syncing = ref(false)
-const templatesOpen = ref(false)
 let listVersion = 0
 let disposed = false
 let commentSubmitter
@@ -109,14 +107,14 @@ const columns = computed(() => [
   { colKey: 'id', title: '评论 ID', width: 128, ellipsis: true },
   { colKey: 'content', title: '评论内容', minWidth: 212 },
   { colKey: 'author_name', title: '评论人', width: 120, ellipsis: true },
-  { colKey: 'work', title: '所属作品', width: 160, ellipsis: true },
+  { colKey: 'work', title: '所属作品', width: 200, ellipsis: true },
   { colKey: 'account', title: '账号 / 平台', width: 164, ellipsis: true },
   { colKey: 'reply_status', title: '回复状态', width: 112 },
   { colKey: 'commented_at', title: '评论时间', width: 148 },
-  ...(canExecute.value ? [{ colKey: 'actions', title: '操作', fixed: 'right', width: opColumnWidth(['回复', '取消置顶', '删除'], { variant: 'text', primary: true }) }] : []),
+  ...(canExecute.value ? [{ colKey: 'actions', title: '操作', fixed: 'right', width: opColumnWidth(['回复', '取消置顶', '删除'], { variant: 'text', primary: true }) + 24 }] : []),
 ])
 
-const refreshPaused = () => loading.value || selected.value.length || operation.value || syncing.value || templatesOpen.value
+const refreshPaused = () => loading.value || selected.value.length || operation.value || syncing.value
 
 async function load({ quiet = false } = {}) {
   const version = ++listVersion
@@ -309,9 +307,9 @@ useAutoRefresh(() => load({ quiet: true }), {
   <div class="wt-resource-page resource-visual-approved resource-list-page">
     <ResourcePageHeader title="评论管理">
       <template #actions>
-        <t-button theme="default" variant="outline" @click="templatesOpen = true">评论模板</t-button>
+        <t-button theme="default" variant="base" @click="router.push('/comment-templates')">评论模板</t-button>
         <span v-if="canExecute" :title="syncRestriction">
-          <t-button :disabled="Boolean(syncRestriction)" :loading="syncing" @click="syncComments">拉取评论</t-button>
+          <t-button theme="primary" :disabled="Boolean(syncRestriction)" :loading="syncing" @click="syncComments">拉取评论</t-button>
         </span>
       </template>
     </ResourcePageHeader>
@@ -337,14 +335,12 @@ useAutoRefresh(() => load({ quiet: true }), {
           <span class="wt-filter-field__label">关键词</span>
           <t-input v-model="filters.keyword" :maxlength="100" placeholder="评论内容或评论人" clearable @enter="query" />
         </label>
-        <label v-if="lockedWorkId" class="wt-filter-field">
-          <span class="wt-filter-field__label">作品 ID</span>
-          <t-input :value="lockedWorkId" readonly />
-        </label>
         <div class="wt-filter-actions">
-          <t-button v-if="lockedWorkId" variant="text" @click="unlockWork">解除作品锁定</t-button>
           <t-button theme="primary" @click="query">查询</t-button>
-          <t-button theme="default" variant="outline" @click="reset">重置</t-button>
+          <t-button theme="default" variant="base" @click="reset">重置</t-button>
+        </div>
+        <div v-if="lockedWorkId" class="comment-work-lock">
+          <t-tag theme="primary" variant="light" closable @close="unlockWork">已锁定作品 {{ lockedWorkId }}</t-tag>
         </div>
         <ResourceAdvancedToggle v-model="advanced" :count="advancedCount + Number(Boolean(applied.work_id && !lockedWorkId))" controls="comment-advanced-filters" />
         <div v-if="advanced" id="comment-advanced-filters" class="wt-advanced-filters">
@@ -364,13 +360,13 @@ useAutoRefresh(() => load({ quiet: true }), {
         </div>
       </ResourceFilterBar>
       <ResourceSelectionToolbar :count="selectedRows.length" unit="条评论" @clear="selected = []">
-        <t-button size="small" @click="openAction('reply', selectedRows)">批量回复</t-button>
-        <t-button size="small" variant="outline" :disabled="selectedRows.some((row) => row.is_pinned)" title="可置顶尚未置顶的评论" @click="openAction('pin', selectedRows)">批量置顶</t-button>
-        <t-button size="small" variant="outline" :disabled="selectedRows.some((row) => !row.is_pinned)" title="可取消已置顶评论的置顶状态" @click="openAction('unpin', selectedRows)">批量取消置顶</t-button>
-        <t-button size="small" theme="danger" variant="outline" @click="openAction('delete', selectedRows)">批量删除</t-button>
+        <t-button theme="primary" size="small" @click="openAction('reply', selectedRows)">批量回复</t-button>
+        <t-button theme="default" variant="base" size="small" :disabled="selectedRows.some((row) => row.is_pinned)" title="可置顶尚未置顶的评论" @click="openAction('pin', selectedRows)">批量置顶</t-button>
+        <t-button theme="default" variant="base" size="small" :disabled="selectedRows.some((row) => !row.is_pinned)" title="可取消已置顶评论的置顶状态" @click="openAction('unpin', selectedRows)">批量取消置顶</t-button>
+        <t-button class="wt-danger-button" theme="danger" variant="base" size="small" @click="openAction('delete', selectedRows)">批量删除</t-button>
       </ResourceSelectionToolbar>
       <t-table
-        v-model:selected-row-keys="selected" class="resource-data-table" row-key="id" :columns="columns" :data="rows" :loading="loading"
+        v-model:selected-row-keys="selected" class="resource-data-table" row-key="id" table-layout="fixed" :columns="columns" :data="rows" :loading="loading"
         :pagination="{ current: page, pageSize, total, pageSizeOptions: [10, 20, 50], showJumper: false }"
         :disable-data-page="true" @page-change="changePage"
       >
@@ -380,7 +376,7 @@ useAutoRefresh(() => load({ quiet: true }), {
         </template>
         <template #work="{ row }">
           <RouterLink :to="{ name: 'Work', query: { work_id: row.work_id } }" custom v-slot="{ href, navigate }">
-            <ResourceNameLink as="a" :href="href" @click="navigate">{{ row.work_title || `作品 ${row.work_id}` }}</ResourceNameLink>
+            <ResourceNameLink as="a" class="comment-work-link" :href="href" :title="row.work_title || `作品 ${row.work_id}`" @click="navigate">{{ row.work_title || `作品 ${row.work_id}` }}</ResourceNameLink>
           </RouterLink>
         </template>
         <template #account="{ row }">{{ row.account_name || `账号 ${row.media_account_id}` }} · {{ platformLabel(row.platform) }}</template>
@@ -394,19 +390,13 @@ useAutoRefresh(() => load({ quiet: true }), {
           </ResourceRowActions>
         </template>
         <template #empty>
-          <ResourceEmptyState v-if="listError?.status === 403" title="暂无评论查看权限" :description="listError.message" />
-          <ResourceEmptyState v-else-if="listError" title="评论加载失败" :description="listError.message"><t-button variant="outline" @click="load()">重试</t-button></ResourceEmptyState>
-          <ResourceEmptyState v-else-if="!loading && activeFilters.length" title="当前条件下没有评论">
-            <t-button v-if="workLockOnly" variant="outline" @click="unlockWork">解除作品锁定</t-button>
-            <t-button v-else variant="outline" @click="reset">重置筛选</t-button>
-          </ResourceEmptyState>
-          <ResourceEmptyState v-else-if="!loading" title="暂无评论" description="作品的评论将在同步后显示。">
-            <t-button v-if="canExecute" variant="outline" :disabled="Boolean(syncRestriction)" :title="syncRestriction" :loading="syncing" @click="syncComments">拉取评论</t-button>
-          </ResourceEmptyState>
+          <ResourceEmptyState v-if="listError?.status === 403" variant="forbidden" title="暂无评论查看权限" :description="listError.message" />
+          <ResourceEmptyState v-else-if="listError" variant="error" title="评论加载失败" :description="listError.message" @action="load" />
+          <ResourceEmptyState v-else-if="!loading && activeFilters.length" variant="filtered-empty" title="当前条件下没有评论" @action="workLockOnly ? unlockWork() : reset()" />
+          <ResourceEmptyState v-else-if="!loading" variant="empty" title="暂无评论" />
         </template>
       </t-table>
     </ResourceCard>
-    <TemplateDrawer v-if="templatesOpen" v-model:visible="templatesOpen" :actor="actor" />
     <CommentsReplyDialog
       v-if="operation?.action === 'reply'" :targets="operationTargets" :actor="actor" :busy="busy" :pending="operation.pending" :error="operationError"
       @close="closeAction" @save="enqueue"
@@ -427,4 +417,6 @@ useAutoRefresh(() => load({ quiet: true }), {
 
 <style scoped>
 .comment-content { overflow-wrap: anywhere; white-space: pre-wrap; }
+.comment-work-lock { display: inline-flex; align-items: center; flex-basis: 100%; }
+.comment-work-link { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 </style>

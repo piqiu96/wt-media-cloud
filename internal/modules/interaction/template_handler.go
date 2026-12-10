@@ -43,7 +43,7 @@ func templateRoute(handle func(templateService, context.Context, *app.RequestCon
 }
 
 func (s templateService) listHTTP(ctx context.Context, c *app.RequestContext, a identity.PublicUser) (any, error) {
-	f := templateFilter{scope: c.Query("scope"), templateType: c.Query("template_type")}
+	f := templateFilter{scope: c.Query("scope"), platform: c.Query("platform"), templateType: c.Query("template_type")}
 	if raw := c.Query("team_id"); raw != "" {
 		var err error
 		f.teamID, err = parseTemplateDecimal(raw, false)
