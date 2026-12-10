@@ -15,9 +15,10 @@ import (
 )
 
 type (
-	Protocol    = model.Protocol
-	ProxySource = model.ProxySource
-	Proxy       = model.Proxy
+	Protocol       = model.Protocol
+	ProxySource    = model.ProxySource
+	ProxyUsageType = model.ProxyUsageType
+	Proxy          = model.Proxy
 
 	CreateProxyInput                 = dto.CreateProxyInput
 	BulkImportRow                    = dto.BulkImportRow
@@ -34,8 +35,10 @@ const (
 	ProtocolHTTP      = model.ProtocolHTTP
 	ProtocolHTTPS     = model.ProtocolHTTPS
 	ProtocolSOCKS5    = model.ProtocolSOCKS5
-	ProxySourceStatic = model.ProxySourceStatic
-	ProxySourceAPI    = model.ProxySourceAPI
+	ProxySourceStatic       = model.ProxySourceStatic
+	ProxySourceAPI          = model.ProxySourceAPI
+	ProxyUsageProfileBound  = model.ProxyUsageProfileBound
+	ProxyUsageAnonymousPool = model.ProxyUsageAnonymousPool
 
 	CheckOK         = model.CheckOK
 	CheckConnFailed = model.CheckConnFailed
@@ -240,6 +243,7 @@ func (s *proxyService) create(input CreateProxyInput, teamID sharedidentity.Team
 		TeamID:      teamID,
 		Name:        normalized.Name,
 		Source:      normalized.Source,
+		UsageType:   normalized.UsageType,
 		Protocol:    normalized.Protocol,
 		Host:        normalized.Host,
 		Port:        normalized.Port,
@@ -274,6 +278,7 @@ func (s *proxyService) CreateDiscovered(input CreateProxyInput, teamID sharedide
 		TeamID:      teamID,
 		Name:        fmt.Sprintf("%s:%d", input.Host, input.Port),
 		Source:      ProxySourceStatic,
+		UsageType:   ProxyUsageProfileBound,
 		Protocol:    input.Protocol,
 		Host:        input.Host,
 		Port:        input.Port,
@@ -344,6 +349,11 @@ func (s *proxyService) Update(id string, input CreateProxyInput, govern bool) (P
 		p.Port != normalized.Port || p.Username != username || p.Password != password
 	p.Name = normalized.Name
 	p.Source = normalized.Source
+	if input.UsageType != "" {
+		p.UsageType = normalized.UsageType
+	} else if p.UsageType == "" {
+		p.UsageType = ProxyUsageProfileBound
+	}
 	p.Protocol = normalized.Protocol
 	p.Host = normalized.Host
 	p.Port = normalized.Port
@@ -431,6 +441,12 @@ func normalizeCreateInput(input CreateProxyInput, creating bool) (CreateProxyInp
 	}
 	if normalized.Source != ProxySourceStatic && normalized.Source != ProxySourceAPI {
 		return CreateProxyInput{}, fmt.Errorf("%w: 不支持的来源类型", ErrInvalidInput)
+	}
+	if normalized.UsageType == "" {
+		normalized.UsageType = ProxyUsageProfileBound
+	}
+	if normalized.UsageType != ProxyUsageProfileBound && normalized.UsageType != ProxyUsageAnonymousPool {
+		return CreateProxyInput{}, fmt.Errorf("%w: 不支持的代理用途", ErrInvalidInput)
 	}
 	normalized.ExtractURL = strings.TrimSpace(input.ExtractURL)
 	if creating && normalized.Source == ProxySourceAPI && normalized.ExtractURL == "" {
@@ -560,6 +576,9 @@ var errStoreLockTimeout = errors.New("proxy assignment lock timed out")
 // AssignmentBlocker 说明资源为何不可分配；空串表示全部前置条件成立。
 // remaining 是剩余可用名额。
 func AssignmentBlocker(p Proxy, now time.Time, remaining int) string {
+	if p.UsageType == ProxyUsageAnonymousPool {
+		return "匿名采集池代理不可绑定账号窗口"
+	}
 	if !p.Enabled {
 		return "代理已停用"
 	}

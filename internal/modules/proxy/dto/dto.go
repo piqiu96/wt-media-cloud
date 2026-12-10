@@ -13,6 +13,7 @@ type CreateProxyInput struct {
 	TeamID      *sharedidentity.TeamID `json:"team_id,omitempty"`
 	Name        string                 `json:"name"`
 	Source      model.ProxySource      `json:"source"`
+	UsageType   model.ProxyUsageType   `json:"usage_type,omitempty"`
 	Protocol    model.Protocol         `json:"protocol"`
 	Host        string                 `json:"host"`
 	Port        int                    `json:"port"`
@@ -109,6 +110,7 @@ type ProxyFilter struct {
 	TeamSearch string                 `json:"team_search"`
 	Platform   string                 `json:"platform"`
 	Supplier   string                 `json:"supplier"`
+	UsageType  model.ProxyUsageType   `json:"usage_type"`
 	Enabled    *bool                  `json:"enabled"`
 	Region     string                 `json:"region"`
 	Search     string                 `json:"search"`

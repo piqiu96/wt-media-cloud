@@ -19,7 +19,7 @@ func TestFindByIDUsesGORM(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT " + proxyColumns)).
 		WithArgs("proxy-1").
 		WillReturnRows(sqlmock.NewRows(proxyColumnNames()).
-			AddRow("proxy-1", 7, "香港-01", "static", "socks5", "127.0.0.1", 1080, nil, nil, nil, nil, `["备用","直播"]`, nil, now, true, 3, now, "ok", "ok", "", now, now))
+			AddRow("proxy-1", 7, "香港-01", "static", "profile_bound", "socks5", "127.0.0.1", 1080, nil, nil, nil, nil, `["备用","直播"]`, nil, now, true, 3, now, "ok", "ok", "", now, now))
 
 	proxy, found, err := findByID(db, "proxy-1")
 	if err != nil || !found {
@@ -115,7 +115,7 @@ func TestListConnectionKeysIsTeamScoped(t *testing.T) {
 
 func proxyColumnNames() []string {
 	return []string{
-		"id", "team_id", "name", "source", "protocol", "host", "port",
+		"id", "team_id", "name", "source", "usage_type", "protocol", "host", "port",
 		"username", "password", "region", "supplier", "tags", "extract_url",
 		"expires_at", "enabled", "max_profiles", "last_check_at",
 		"last_check_result", "last_check_message", "remark", "created_at", "updated_at",

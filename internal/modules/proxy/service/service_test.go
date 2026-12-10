@@ -421,6 +421,7 @@ func TestAssignmentBlockerForExistingBindingOnlyWaivesQuota(t *testing.T) {
 		{"existing expired", Proxy{Enabled: true, ExpiresAt: &expired, LastCheckResult: CheckOK}, true, "代理已到期"},
 		{"existing unchecked", Proxy{Enabled: true}, true, "代理尚未检测"},
 		{"existing failed", Proxy{Enabled: true, LastCheckResult: CheckAuthFailed}, true, "代理认证失败"},
+		{"anonymous pool cannot bind profile", Proxy{Enabled: true, UsageType: ProxyUsageAnonymousPool, LastCheckResult: CheckOK}, false, "匿名采集池代理不可绑定账号窗口"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -428,5 +429,26 @@ func TestAssignmentBlockerForExistingBindingOnlyWaivesQuota(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestUsageTypeValidationAndDefault(t *testing.T) {
+	store := newFakeStore()
+	svc := newTestProxyService(store)
+	created, err := svc.Create(CreateProxyInput{
+		Name: "匿名池-01", Source: ProxySourceStatic, UsageType: ProxyUsageAnonymousPool,
+		Protocol: ProtocolSOCKS5, Host: "10.0.0.8", Port: 1080,
+	}, 7)
+	if err != nil {
+		t.Fatalf("Create(anonymous_pool) error = %v", err)
+	}
+	if created.UsageType != ProxyUsageAnonymousPool {
+		t.Fatalf("UsageType = %q, want %q", created.UsageType, ProxyUsageAnonymousPool)
+	}
+	if _, err := svc.Create(CreateProxyInput{
+		Name: "非法用途", Source: ProxySourceStatic, UsageType: "invalid_mode",
+		Protocol: ProtocolHTTP, Host: "10.0.0.9", Port: 8080,
+	}, 7); err == nil {
+		t.Fatal("expected error for invalid usage_type")
 	}
 }

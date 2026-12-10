@@ -10,6 +10,7 @@ import (
 	hertzapp "github.com/cloudwego/hertz/pkg/app"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identityservice "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	profilebindingservice "github.com/wt-media/wt-media-cloud/internal/modules/profilebinding/service"
 	repository "github.com/wt-media/wt-media-cloud/internal/modules/proxy/repository"
 	proxyservice "github.com/wt-media/wt-media-cloud/internal/modules/proxy/service"
@@ -202,6 +203,7 @@ func ListProxies(ctx context.Context, c *hertzapp.RequestContext) {
 	proxies, err := proxyservice.List(proxyservice.ProxyFilter{
 		TeamID:     scope,
 		TeamSearch: teamSearch,
+		UsageType:  proxyservice.ProxyUsageType(strings.TrimSpace(c.Query("usage_type"))),
 		Enabled:    enabled,
 		Supplier:   c.Query("supplier"),
 		Region:     c.Query("region"),
@@ -913,6 +915,46 @@ func ownedActiveProfile(actor identityservice.PublicUser, profileID string) (pro
 		return profilebindingservice.BrowserProfile{}, errProfileProxyUnauthorized
 	}
 	return profile, nil
+}
+
+type agentAnonymousProxy struct {
+	ID       string `json:"id"`
+	Protocol string `json:"protocol"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	Region   string `json:"region,omitempty"`
+}
+
+// ListAgentAnonymousProxies returns enabled, healthy anonymous_pool proxies scoped to the Agent's team.
+func ListAgentAnonymousProxies(ctx context.Context, c *hertzapp.RequestContext) {
+	auth, ok := localagent.AgentAuthFrom(c)
+	if !ok {
+		return
+	}
+	if auth.User.TeamID == nil {
+		api.Success(c, []agentAnonymousProxy{})
+		return
+	}
+	proxies, err := proxyservice.ListAnonymousPool(auth.User.TeamID, time.Now().UTC())
+	if err != nil {
+		writeProxyError(c, err)
+		return
+	}
+	items := make([]agentAnonymousProxy, 0, len(proxies))
+	for _, p := range proxies {
+		items = append(items, agentAnonymousProxy{
+			ID:       p.ID,
+			Protocol: string(p.Protocol),
+			Host:     p.Host,
+			Port:     p.Port,
+			Username: p.Username,
+			Password: p.Password,
+			Region:   p.Region,
+		})
+	}
+	api.Success(c, items)
 }
 
 func writeProxyError(c *hertzapp.RequestContext, err error) {

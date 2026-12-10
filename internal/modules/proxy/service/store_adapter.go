@@ -22,6 +22,7 @@ func (mysqlStore) List(filter dto.ProxyFilter) ([]model.Proxy, error) {
 		TeamSearch: filter.TeamSearch,
 		Platform:   filter.Platform,
 		Supplier:   filter.Supplier,
+		UsageType:  string(filter.UsageType),
 		Enabled:    filter.Enabled,
 		Region:     filter.Region,
 		Search:     filter.Search,

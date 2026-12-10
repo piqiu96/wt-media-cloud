@@ -8,6 +8,7 @@ type ProxyFilter struct {
 	TeamSearch string
 	Platform   string
 	Supplier   string
+	UsageType  string
 	Enabled    *bool
 	Region     string
 	Search     string

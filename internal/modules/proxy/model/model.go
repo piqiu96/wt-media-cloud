@@ -31,11 +31,19 @@ const (
 	ProxySourceAPI    ProxySource = "api"
 )
 
+type ProxyUsageType string
+
+const (
+	ProxyUsageProfileBound  ProxyUsageType = "profile_bound"
+	ProxyUsageAnonymousPool ProxyUsageType = "anonymous_pool"
+)
+
 type Proxy struct {
 	ID                    string                `json:"id"`
 	TeamID                sharedidentity.TeamID `json:"team_id"`
 	Name                  string                `json:"name"`
 	Source                ProxySource           `json:"source"`
+	UsageType             ProxyUsageType        `json:"usage_type"`
 	Protocol              Protocol              `json:"protocol"`
 	Host                  string                `json:"host"`
 	Port                  int                   `json:"port"`
