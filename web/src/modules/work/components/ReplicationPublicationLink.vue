@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue';
 import { replicationPublicationLocation } from '../replication.js';
 
 const props = defineProps({ to: { type: Object, required: true }, variant: String, size: String });
@@ -21,6 +22,6 @@ function open(event) {
 <template>
   <router-link :to="location" custom v-slot="{ href }">
     <t-button v-if="variant" tag="a" theme="default" :variant="variant" :size="size" :href="href" @click="open"><slot /></t-button>
-    <a v-else :href="href" @click="open"><slot /></a>
+    <ResourceNameLink v-else :href="href" @click="open"><slot /></ResourceNameLink>
   </router-link>
 </template>

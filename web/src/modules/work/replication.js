@@ -40,7 +40,7 @@ export const replicationStatuses = {
   material_preparing: badge('素材准备中', 'info'),
   material_failed: badge('素材准备失败', 'danger'),
   composing: badge('合成与配内容中', 'info'),
-  compose_partial: badge('合成待处理（缺量）', 'warning'),
+  compose_partial: badge('合成缺量', 'warning'),
   publish_ready: badge('待确认发布', 'warning'),
   publishing: badge('发布中', 'info'),
   completed: badge('已完成', 'success'),
@@ -61,7 +61,30 @@ const itemStatuses = {
 export const replicationStatus = status => Object.hasOwn(replicationStatuses, status) ? replicationStatuses[status] : badge('状态未知');
 export const replicationItemStatus = item => item.status === 'pending' && isReplicationID(item.publication_task_id)
   ? badge('待执行') : Object.hasOwn(itemStatuses, item.status) ? itemStatuses[item.status] : badge('状态未知');
-export const replicationCounts = task => `目标 ${task.target_count} / 合成 ${task.composed_count} / 公开 ${task.published_count}`;
+export function replicationStage(task) {
+  if (['publish_ready', 'publishing', 'completed', 'partial_completed', 'failed'].includes(task.status)) return 2;
+  if (['composing', 'compose_partial'].includes(task.status)) return 1;
+  if (task.status === 'cancelled') {
+    if (isReplicationID(task.publication_batch_id)) return 2;
+    if (isReplicationID(task.compose_batch_id)) return 1;
+  }
+  return 0;
+}
+
+export function replicationCounts(task) {
+  return replicationStage(task) === 2 && task.status !== 'publish_ready'
+    ? `已公开 ${task.published_count}/${task.target_count}`
+    : `已合成 ${task.composed_count}/${task.target_count}`;
+}
+
+export function replicationDegradeCount(task) {
+  return (task.items || []).filter(row => row.status === 'composed' && isReplicationID(row.composite_output_id)).length;
+}
+
+export function replicationCompositionFailures(task) {
+  return (task.items || []).filter(row => row.status === 'compose_failed' ||
+    (['dropped', 'cancelled'].includes(row.status) && isReplicationID(row.compose_task_id) && !isReplicationID(row.composite_output_id))).length;
+}
 
 const stageActions = {
   pending: ['edit', 'start', 'cancel'],
@@ -72,8 +95,8 @@ const stageActions = {
   publishing: ['process-batch'],
 };
 const actionLabels = {
-  edit: '编辑', start: '执行', cancel: '取消', 'retry-material': '重试', 'upload-material': '上传素材',
-  'retry-compose': '重试', 'degrade-to-publish': '降量发布', publish: '发布', 'edit-batch': '编辑', 'process-batch': '去处理',
+  edit: '编辑', start: '执行', cancel: '取消任务', 'retry-material': '重试', 'upload-material': '上传素材',
+  'retry-compose': '重试合成', 'degrade-to-publish': '降量发布', publish: '发布', 'edit-batch': '编辑', 'process-batch': '去处理',
 };
 export function replicationActions(task, actor, item) {
   if (!task || !canWriteReplication(actor)) return [];
@@ -87,11 +110,22 @@ export function replicationActions(task, actor, item) {
     if (!reason && !isReplicationID(task.revision)) reason = '任务版本不可用，请重新加载详情';
     if (!reason && key === 'degrade-to-publish') {
       if (isReplicationID(task.publication_batch_id)) reason = '已有关联发布批次';
-      else if (Array.isArray(task.items) && !task.items.some(row => row.status === 'composed' && isReplicationID(row.composite_output_id))) reason = '至少需要一条成功成片';
+      else if (Array.isArray(task.items) && !replicationDegradeCount(task)) reason = '至少需要一条成功成片';
     }
     if (!reason && ['publish', 'edit-batch', 'process-batch'].includes(key) && !isReplicationID(task.publication_batch_id)) reason = '关联发布批次尚未就绪';
     return { key, label: actionLabels[key], reason, disabled: Boolean(reason) };
   });
+}
+
+export function replicationListPrimary(task, actor) {
+  const actions = replicationActions(task, actor);
+  const publish = actions.find(action => action.key === 'publish');
+  if (publish) return publish;
+  const process = actions.find(action => action.key === 'process-batch');
+  if (process) return { ...process, label: task.has_exception ? process.label : '查看批次' };
+  if (['compose_partial', 'material_failed'].includes(task.status) && actions.some(action => !action.disabled)) {
+    return { key: 'detail', label: '去处理', disabled: false };
+  }
 }
 
 const entity = (path, key, id, extra = {}) => isReplicationID(id) ? { path, query: { ...extra, [key]: id } } : undefined;

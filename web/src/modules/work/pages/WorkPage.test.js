@@ -78,7 +78,7 @@ it("returning to list prevents a delayed detail from opening itself", async () =
   await pending;
   expect(state.detail.value).toBe(null);
 });
-it("queries actual publication dates and displays scoped today count", async () => {
+it("queries the actual publication dates without requesting a summary", async () => {
   state.filters.value = {
     search: "三角洲",
     platform: "baidu",
@@ -86,8 +86,7 @@ it("queries actual publication dates and displays scoped today count", async () 
     media_account_id: "9",
     published_range: ["2026-11-20", "2026-11-20"],
   };
-  state.query();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await state.query();
   expect(mocks.work.list).toHaveBeenCalledWith(
     expect.objectContaining({
       published_from: "2026-11-19T16:00:00.000Z",
@@ -96,10 +95,7 @@ it("queries actual publication dates and displays scoped today count", async () 
       search: "三角洲",
     }),
   );
-  expect(mocks.work.summary).toHaveBeenCalledWith(
-    mocks.work.list.mock.calls[0][0],
-  );
-  expect(state.summary.value.today).toBe(1);
+  expect(mocks.work.summary).not.toHaveBeenCalled();
 });
 it("opens the exact source task without changing the work record", () => {
   state.sourceTask({ publication_id: "9007199254740993" });
@@ -308,19 +304,48 @@ it("edits the tags of the displayed work and preserves inputs when saving fails"
   expect(state.tagsVisible.value).toBe(false);
 });
 
-it('limits first-comment entry to the work owner on a supported available work', () => {
+it('limits both interaction entries to the work owner on a supported available work', () => {
   const work = { id: '9007199254740993', operator_id: '7', platform: 'bilibili', work_status: 'normal' };
   state.interactionActor.value = { id: 7, role: 'operator' };
-  state.openFirstComment(work);
-  expect(state.firstCommentWork.value).toEqual(work);
-  state.firstCommentWork.value = null;
-  state.openFirstComment({ ...work, operator_id: '8' });
-  state.openFirstComment({ ...work, work_status: 'unavailable' });
-  state.openFirstComment({ ...work, platform: 'xiaohongshu' });
-  expect(state.firstCommentWork.value).toBe(null);
+  state.openInteraction(work);
+  expect(state.interactionWork.value).toEqual(work);
+  state.interactionWork.value = null;
+  state.openInteraction({ ...work, operator_id: '8' });
+  state.openInteraction({ ...work, work_status: 'unavailable' });
+  state.openInteraction({ ...work, platform: 'xiaohongshu' });
+  expect(state.interactionWork.value).toBe(null);
   state.interactionActor.value = { id: 7, role: 'admin' };
-  state.openFirstComment(work);
-  expect(state.firstCommentWork.value).toBe(null);
+  state.openInteraction(work);
+  expect(state.interactionWork.value).toBe(null);
+});
+
+it('only offers comment preview when the supported work has comment data', () => {
+  const work = { platform: 'baidu' };
+  expect(state.hasCommentPreview(work)).toBe(false);
+  expect(state.hasCommentPreview({ ...work, comment_count: 0, unread_comment_count: 0 })).toBe(false);
+  expect(state.hasCommentPreview({ ...work, comment_count: 5, unread_comment_count: 0 })).toBe(true);
+  expect(state.hasCommentPreview({ ...work, has_pinned_comment: true })).toBe(true);
+  expect(state.hasCommentPreview({ platform: 'xhs', comment_count: 5 })).toBe(false);
+});
+
+it('returns to the filtered list page when the interaction save guide closes', async () => {
+  const work = { id: '9007199254740993', operator_id: '7', platform: 'baidu' };
+  state.interactionActor.value = { id: '7', role: 'operator' };
+  state.filters.value.search = '原筛选';
+  await state.query();
+  state.page.value = 2;
+  state.pageSize.value = 20;
+  state.detail.value = work;
+  state.openInteraction(work);
+  mocks.work.list.mockResolvedValueOnce({ items: [{ ...work, comment_count: 1 }], total: 25 });
+  await state.onInteractionSaved();
+  expect(mocks.work.list).toHaveBeenLastCalledWith(expect.objectContaining({
+    search: '原筛选', page: 2, page_size: 20,
+  }));
+  expect(state.rows.value[0].comment_count).toBe(1);
+  expect(state.detail.value).toBe(null);
+  expect(state.interactionWork.value).toBe(null);
+  expect(mocks.router.push).not.toHaveBeenCalled();
 });
 
 it('opens comment management filtered to the exact work and closes the preview', () => {

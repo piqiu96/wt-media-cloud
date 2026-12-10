@@ -8,8 +8,9 @@ defineProps({ task: { type: Object, required: true } });
 <template>
   <span class="replication-progress">
     <ResourceStatusBadge v-bind="replicationStatus(task.status)" />
-    <ResourceStatusBadge v-if="task.has_exception" tone="warning" label="含异常" />
-    <span class="replication-progress__counts">{{ replicationCounts(task) }}</span>
+    <span class="replication-progress__counts">
+      {{ replicationCounts(task) }}<template v-if="task.has_exception && ['composing', 'publishing'].includes(task.status)"> · 有异常</template>
+    </span>
   </span>
 </template>
 

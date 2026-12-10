@@ -6,6 +6,7 @@ import { publicObjectReadUrl } from '../../../shared/utils/objectReadUrl.js';
 import { platformLabel } from '../../../shared/utils/platforms.js';
 import { formatPublicationTime } from '../../publication/dateTime.js';
 import FileThumbnail from '../../../shared/ui/resource/FileThumbnail.vue';
+import ResourceAuditStrip from '../../../shared/ui/resource/ResourceAuditStrip.vue';
 import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue';
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue';
 import ResourceDetailPage from '../../../shared/ui/resource/ResourceDetailPage.vue';
@@ -13,35 +14,59 @@ import ResourceEmptyState from '../../../shared/ui/resource/ResourceEmptyState.v
 import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue';
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue';
+import ResourceStatGrid from '../../../shared/ui/resource/ResourceStatGrid.vue';
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue';
+import ResourceWizardSteps from '../../../shared/ui/resource/ResourceWizardSteps.vue';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
 import ReplicationPublicationLink from './ReplicationPublicationLink.vue';
-import ReplicationProgress from './ReplicationProgress.vue';
-import { replicationActions, replicationHttpURL, replicationItemStatus, replicationLinks, replicationModes } from '../replication.js';
+import ReplicationReferenceLink from './ReplicationReferenceLink.vue';
+import {
+  replicationActions, replicationCompositionFailures, replicationDegradeCount, replicationHttpURL, replicationItemStatus,
+  replicationLinks, replicationModes, replicationStage, replicationStatus,
+} from '../replication.js';
 
 const props = defineProps({ task: Object, actor: Object, categoryName: String, strategyName: String, accountNames: Object, busy: Boolean,
-  pending: Boolean, waitingForPublish: Boolean });
-const emit = defineEmits(['back', 'action', 'replay', 'overlay', 'navigate']);
+  pending: Boolean, waitingForPublish: Boolean, dependencyError: String });
+const emit = defineEmits(['back', 'action', 'replay', 'overlay', 'navigate', 'retry-dependencies']);
 const compose = createComposeClient(), files = createFilesClient();
 const loadCover = (resourcePath, options) => files.readImage({ resource_path: resourcePath }, options);
 const links = computed(() => replicationLinks(props.task));
-const external = computed(() => replicationHttpURL(props.task.source_url));
 const rows = computed(() => [...(props.task.items || [])].sort((a, b) => a.item_order - b.item_order)
   .map(item => ({ ...item, links: replicationLinks(props.task, item) })));
-const publicationRows = computed(() => rows.value.filter(item => item.links.publication || item.links.work || item.status === 'publish_ready'));
+const steps = [{ title: '素材准备' }, { title: '合成与配内容' }, { title: '确认并发布' }];
+const stats = computed(() => [
+  { key: 'target', label: '目标成片', value: props.task.target_count },
+  { key: 'composed', label: '已合成就绪', value: props.task.composed_count },
+  { key: 'failed', label: '合成失败', value: replicationCompositionFailures(props.task) },
+  { key: 'published', label: '已公开作品', value: props.task.published_count },
+]);
+const auditItems = computed(() => [
+  { label: '任务 ID', value: props.task.id },
+  { label: '创建时间', value: formatPublicationTime(props.task.created_at) },
+]);
 const actions = computed(() => replicationActions(props.task, props.actor));
 const primary = computed(() => actions.value.find(action =>
   ['start', 'publish', 'retry-material', 'degrade-to-publish'].includes(action.key))?.key);
+const footerActions = computed(() => [
+  ...actions.value.filter(action => action.key !== primary.value),
+  ...actions.value.filter(action => action.key === primary.value),
+]);
+const reducedCount = computed(() => replicationDegradeCount(props.task));
 const preview = ref(null), previewURL = ref(''), previewLoading = ref(false), previewError = ref('');
 let previewSequence = 0;
 const columns = [
   { colKey: 'item_order', title: '序号', width: 64 },
   { colKey: 'account', title: '配对账号', minWidth: 125 },
   { colKey: 'cover', title: '封面', width: 102 },
-  { colKey: 'content', title: '标题与成片', minWidth: 194 },
-  { colKey: 'status', title: '状态', minWidth: 150 },
-  { colKey: 'records', title: '关联记录', minWidth: 135 },
+  { colKey: 'content', title: 'AI 标题与成片', minWidth: 194 },
+  { colKey: 'status', title: '状态与失败原因', minWidth: 160 },
+  { colKey: 'records', title: '关联记录', minWidth: 150 },
 ];
+function footerLabel(action) {
+  if (action.key === 'degrade-to-publish' && reducedCount.value) return `按现有 ${reducedCount.value} 条发布`;
+  if (action.key === 'process-batch' && !props.task.has_exception) return '查看批次';
+  return action.label;
+}
 async function openPreview(item) {
   const current = ++previewSequence;
   preview.value = item;
@@ -74,45 +99,45 @@ function closePreview() {
       <FeedbackAlert v-if="pending" theme="warning" message="操作结果待确认">
         <template #operation><t-button size="small" variant="text" :disabled="busy" @click="emit('replay')">核实结果</t-button></template>
       </FeedbackAlert>
+      <FeedbackAlert v-else-if="dependencyError" theme="warning" :message="dependencyError">
+        <template #operation><t-button size="small" variant="text" @click="emit('retry-dependencies')">重试</t-button></template>
+      </FeedbackAlert>
     </template>
+    <ResourceWizardSteps :steps="steps" :current="replicationStage(task)" :allow-step-jump="false" />
     <ResourceCard class="detail-card">
       <ResourceSection title="任务信息">
-        <ResourceDescriptions>
-          <t-descriptions-item label="任务 ID">{{ task.id }}</t-descriptions-item>
+        <ResourceDescriptions :columns="2">
+          <t-descriptions-item label="任务名称" :span="2">{{ task.name }}</t-descriptions-item>
+          <t-descriptions-item label="任务状态">
+            <ResourceStatusBadge v-bind="replicationStatus(task.status)" />
+            <span v-if="task.has_exception && ['composing', 'publishing'].includes(task.status)" class="replication-task-exception">有异常</span>
+          </t-descriptions-item>
           <t-descriptions-item label="复刻模式">{{ replicationModes[task.mode] || '—' }}</t-descriptions-item>
           <t-descriptions-item label="目标平台">{{ platformLabel(task.platform) }}</t-descriptions-item>
           <t-descriptions-item label="游戏类目">{{ categoryName }}</t-descriptions-item>
           <t-descriptions-item label="合成策略">{{ strategyName }}</t-descriptions-item>
-          <t-descriptions-item label="创建时间">{{ formatPublicationTime(task.created_at) }}</t-descriptions-item>
-          <t-descriptions-item label="任务进度" :span="2"><ReplicationProgress :task="task" /></t-descriptions-item>
-          <t-descriptions-item v-if="task.error_message && task.status !== 'material_failed'" label="异常原因" :span="2">{{ task.error_message }}</t-descriptions-item>
-        </ResourceDescriptions>
-      </ResourceSection>
-    </ResourceCard>
-    <ResourceCard class="detail-card">
-      <ResourceSection title="素材准备">
-        <ResourceDescriptions>
-          <t-descriptions-item label="来源参考" :span="2">
-            <router-link v-if="links.source" :to="links.source" @click="emit('navigate')">{{ task.reference_title || `作品 ${task.source_work_id}` }}</router-link>
-            <a v-else-if="external" :href="external" target="_blank" rel="noopener noreferrer">{{ task.source_url }}</a>
-            <span v-else>—</span>
+          <t-descriptions-item v-if="links.batch" label="发布批次">
+            <ReplicationPublicationLink :to="links.batch">批次 {{ task.publication_batch_id }}</ReplicationPublicationLink>
           </t-descriptions-item>
-          <t-descriptions-item v-if="!links.source && task.reference_title" label="参考标题" :span="2">{{ task.reference_title }}</t-descriptions-item>
+          <t-descriptions-item label="来源视频" :span="2">
+            <ReplicationReferenceLink :task="task" @overlay="emit('overlay', $event)" @navigate="emit('navigate')" />
+          </t-descriptions-item>
           <t-descriptions-item label="关联素材">
-            <router-link v-if="links.material" :to="links.material" @click="emit('navigate')">素材 {{ task.material_id }}</router-link>
-            <span v-else>尚未关联</span>
+            <ReplicationReferenceLink :task="task" material @overlay="emit('overlay', $event)" @navigate="emit('navigate')" />
           </t-descriptions-item>
           <t-descriptions-item v-if="task.uploaded_file_id" label="补传文件">文件 {{ task.uploaded_file_id }}</t-descriptions-item>
-          <t-descriptions-item v-if="task.status === 'material_failed' && task.error_message" label="失败原因" :span="2">{{ task.error_message }}</t-descriptions-item>
+          <t-descriptions-item v-if="task.error_message" label="异常原因" :span="2">{{ task.error_message }}</t-descriptions-item>
         </ResourceDescriptions>
+        <ResourceAuditStrip :items="auditItems" />
       </ResourceSection>
     </ResourceCard>
     <ResourceCard class="detail-card">
-      <ResourceSection title="合成与内容预览">
+      <ResourceSection title="合成进度与成片明细">
         <template v-if="links.composeBatch" #actions>
-          <router-link :to="links.composeBatch" @click="emit('navigate')">合成批次 {{ task.compose_batch_id }}</router-link>
+          <ResourceNameLink as="router-link" :to="links.composeBatch" @click="emit('navigate')">查看合成批次</ResourceNameLink>
         </template>
-        <t-table class="resource-data-table" :data="rows" :columns="columns" row-key="id" size="small">
+        <ResourceStatGrid :items="stats" inset />
+        <t-table class="resource-data-table resource-embedded-table" :data="rows" :columns="columns" row-key="id" size="small">
           <template #account="{ row }">{{ accountNames[row.media_account_id] || `账号 ${row.media_account_id}` }}</template>
           <template #cover="{ row }">
             <FileThumbnail v-if="row.cover_url" class="replication-cover" :id="row.id" :sha256="row.cover_version || row.cover_url" :retry-key="row.cover_url"
@@ -136,39 +161,25 @@ function closePreview() {
           </template>
           <template #records="{ row }">
             <div class="replication-item-stack">
-              <router-link v-if="row.links.composeTask" :to="row.links.composeTask" @click="emit('navigate')">合成任务 {{ row.compose_task_id }}</router-link>
-              <router-link v-if="row.links.output" :to="row.links.output" @click="emit('navigate')">成片 {{ row.composite_output_id }}</router-link>
-              <span v-if="!row.links.composeTask && !row.links.output">—</span>
+              <ResourceNameLink v-if="row.links.composeTask" as="router-link" :to="row.links.composeTask" @click="emit('navigate')">合成任务 {{ row.compose_task_id }}</ResourceNameLink>
+              <ResourceNameLink v-if="row.links.output" as="router-link" :to="row.links.output" @click="emit('navigate')">成片 {{ row.composite_output_id }}</ResourceNameLink>
+              <ReplicationPublicationLink v-if="row.links.publication" :to="row.links.publication">发布任务 {{ row.publication_task_id }}</ReplicationPublicationLink>
+              <ResourceNameLink v-if="row.links.work" as="router-link" :to="row.links.work" @click="emit('navigate')">作品 {{ row.work_id }}</ResourceNameLink>
+              <span v-if="!row.links.composeTask && !row.links.output && !row.links.publication && !row.links.work">—</span>
             </div>
           </template>
           <template #empty><ResourceEmptyState title="暂无成片明细" /></template>
         </t-table>
       </ResourceSection>
     </ResourceCard>
-    <ResourceCard class="detail-card">
-      <ResourceSection title="发布承接">
-        <template v-if="links.batch" #actions>
-          <ReplicationPublicationLink :to="links.batch">发布批次 {{ task.publication_batch_id }}</ReplicationPublicationLink>
-        </template>
-        <div v-if="links.batch" class="replication-publication" role="list" aria-label="发布明细">
-          <div v-for="row in publicationRows" :key="row.id" role="listitem">
-            <span>{{ accountNames[row.media_account_id] || `账号 ${row.media_account_id}` }}</span>
-            <ResourceStatusBadge v-bind="replicationItemStatus(row)" />
-            <ReplicationPublicationLink v-if="row.links.publication" :to="row.links.publication">发布任务 {{ row.publication_task_id }}</ReplicationPublicationLink>
-            <router-link v-if="row.links.work" :to="row.links.work" @click="emit('navigate')">作品 {{ row.work_id }}</router-link>
-          </div>
-        </div>
-        <span v-else>尚未生成发布批次</span>
-      </ResourceSection>
-    </ResourceCard>
-    <template v-if="actions.length" #footer>
+    <template v-if="footerActions.length" #footer>
       <span v-if="waitingForPublish" class="resource-footer-status" role="status">发布任务已提交</span>
-      <span v-for="action in actions" :key="action.key" :title="action.reason">
+      <span v-for="action in footerActions" :key="action.key" :title="action.reason">
         <ReplicationPublicationLink v-if="!action.disabled && !pending && !busy && ['edit-batch', 'process-batch'].includes(action.key)" variant="outline"
-          :to="action.key === 'edit-batch' ? links.editBatch : links.batch">{{ action.label }}</ReplicationPublicationLink>
-        <t-button v-else :theme="action.key === primary ? 'primary' : 'default'"
+          :to="action.key === 'edit-batch' ? links.editBatch : links.batch">{{ footerLabel(action) }}</ReplicationPublicationLink>
+        <t-button v-else :theme="action.key === 'cancel' ? 'danger' : action.key === primary ? 'primary' : 'default'"
           :variant="action.key === primary ? 'base' : 'outline'" :aria-description="action.reason || undefined"
-          :disabled="busy || pending || action.disabled || (waitingForPublish && action.key === 'publish')" @click="emit('action', action.key)">{{ action.label }}</t-button>
+          :disabled="busy || pending || action.disabled || (waitingForPublish && action.key === 'publish')" @click="emit('action', action.key)">{{ footerLabel(action) }}</t-button>
       </span>
     </template>
   </ResourceDetailPage>
@@ -176,7 +187,7 @@ function closePreview() {
     <t-loading :loading="previewLoading" size="small">
       <video v-if="previewURL && !previewError" :src="previewURL" controls playsinline preload="none" aria-label="复刻成片" @error="previewError = '成片暂不可播放'" />
       <ResourceEmptyState v-else-if="!previewLoading" title="成片无法预览" :description="previewError">
-        <router-link v-if="preview.links.output" :to="preview.links.output" @click="emit('navigate')">成片 {{ preview.composite_output_id }}</router-link>
+        <ResourceNameLink v-if="preview.links.output" as="router-link" :to="preview.links.output" @click="emit('navigate')">成片 {{ preview.composite_output_id }}</ResourceNameLink>
       </ResourceEmptyState>
     </t-loading>
   </ResourceOverlay>
@@ -185,7 +196,6 @@ function closePreview() {
 <style scoped>
 .replication-cover { width: 72px; height: 48px; }
 .replication-item-stack { display: grid; justify-items: start; gap: 4px; overflow-wrap: anywhere; }
-.replication-publication { display: grid; gap: 8px; }
-.replication-publication > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.replication-task-exception { margin-inline-start: 8px; }
 video { display: block; width: 100%; max-height: 70vh; background: var(--wt-bg-page); }
 </style>

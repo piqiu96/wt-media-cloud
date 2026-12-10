@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createReplicationClient, replicationActions, replicationRequest, isReplicationID,
   replicationInput, replicationFormErrors, eligibleReplicationAccounts, eligibleReplicationCover, replicationLinks,
-  replicationPublicationLocation, replicationReturn,
+  replicationPublicationLocation, replicationReturn, replicationStage, replicationDegradeCount, replicationListPrimary,
+  replicationCounts, replicationCompositionFailures,
 } from './replication.js';
 
 const actor = { id: '9', role: 'operator', team_id: 5 };
@@ -92,6 +93,47 @@ describe('replication API and actions', () => {
       path: '/work-replication', query: origin, state: { replicationScroll: 170, replicationListScroll: 280 },
     });
     expect(replicationReturn('https://outside.test')).toBeNull();
+  });
+
+  it('shows the current lifecycle stage, including the furthest recorded stage after cancellation', () => {
+    const stage = (status, patch) => replicationStage({ status, ...patch });
+    expect(['pending', 'material_preparing', 'material_failed'].map(status => stage(status))).toEqual([0, 0, 0]);
+    expect(['composing', 'compose_partial'].map(status => stage(status))).toEqual([1, 1]);
+    expect(['publish_ready', 'publishing', 'completed', 'partial_completed', 'failed'].map(status => stage(status))).toEqual([2, 2, 2, 2, 2]);
+    expect(stage('cancelled', { material_id: '2' })).toBe(0);
+    expect(stage('cancelled', { compose_batch_id: '3' })).toBe(1);
+    expect(stage('cancelled', { compose_batch_id: '3', publication_batch_id: '4' })).toBe(2);
+  });
+
+  it('keeps list routing separate from writes and only offers the existing authorized publication actions', () => {
+    const action = (status, patch, currentActor = actor) => replicationListPrimary({ ...task, status, ...patch }, currentActor);
+    expect(action('pending')).toBeUndefined();
+    expect(action('material_failed')).toMatchObject({ key: 'detail', label: '去处理' });
+    expect(action('compose_partial')).toMatchObject({ key: 'detail', label: '去处理' });
+    expect(action('publish_ready', { publication_batch_id: '4' })).toMatchObject({ key: 'publish', label: '发布', disabled: false });
+    expect(action('publish_ready')).toMatchObject({ key: 'publish', disabled: true });
+    expect(action('publishing', { publication_batch_id: '4' })).toMatchObject({ key: 'process-batch', label: '查看批次' });
+    expect(action('publishing', { publication_batch_id: '4', has_exception: true })).toMatchObject({ key: 'process-batch', label: '去处理' });
+    expect(action('compose_partial', {}, { ...actor, id: '12' })).toBeUndefined();
+    expect(action('publish_ready', { publication_batch_id: '4' }, { ...actor, id: '12' })).toMatchObject({ disabled: true });
+    expect(action('publish_ready', { publication_batch_id: '4' }, { ...actor, role: 'admin' })).toBeUndefined();
+  });
+
+  it('distinguishes confirmed composition, eligible reduced quantity and verified publication', () => {
+    const items = [
+      { status: 'composed', composite_output_id: '8' },
+      { status: 'prepare_failed', composite_output_id: '9' },
+      { status: 'compose_failed' },
+      { status: 'dropped', compose_task_id: '16' },
+      { status: 'dropped', compose_task_id: '17', composite_output_id: '10' },
+      { status: 'composing' },
+    ];
+    const result = { ...task, status: 'compose_partial', target_count: 6, composed_count: 3, published_count: 1, items };
+    expect(replicationDegradeCount(result)).toBe(1);
+    expect(replicationCompositionFailures(result)).toBe(2);
+    expect(replicationCounts(result)).toBe('已合成 3/6');
+    expect(replicationCounts({ ...result, status: 'publish_ready' })).toBe('已合成 3/6');
+    expect(replicationCounts({ ...result, status: 'publishing' })).toBe('已公开 1/6');
   });
 
   it('links to existing batch, task, material and Work destinations', () => {

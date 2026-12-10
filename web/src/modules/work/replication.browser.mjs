@@ -7,7 +7,8 @@ import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { assertOverlayClosed, auditPageUI } from '../../../scripts/lib/uiAudit.mjs';
+import { assertOverlayClosed } from '../../../scripts/lib/uiAudit.mjs';
+import { auditPageUI, isolateWorkPage, workFixtureOnly } from '../../../scripts/lib/workWalkthrough.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = 'virtual:replication-browser';
@@ -46,14 +47,15 @@ const baseTask = {
   status: 'compose_partial', items: [firstItem, otherItem],
 };
 
-let server, browser;
+let base = process.env.WT_MEDIA_BROWSER_BASE_URL, browser;
 
 before(async t => {
+  if (!base) {
   const cacheDir = await mkdtemp(join(tmpdir(), 'wt-replication-vite-'));
-  server = createHttpServer();
+  const server = createHttpServer();
   const vite = await createServer({
     root, cacheDir, server: { middlewareMode: true, hmr: { server } },
-    plugins: [{
+    plugins: [workFixtureOnly(), {
       name: 'replication-browser',
       resolveId(id) { if (id === entry) return `\0${id}`; },
       load(id) { if (id === `\0${entry}`) return source; },
@@ -70,7 +72,12 @@ before(async t => {
   server.on('request', vite.middlewares);
   t.after(async () => { server.close(); await vite.close(); await rm(cacheDir, { recursive: true, force: true }); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  browser = await chromium.launch({ executablePath: process.env.WT_REPLICATION_CHROMIUM });
+  base = `http://127.0.0.1:${server.address().port}`;
+  }
+  browser = await chromium.launch({
+    executablePath: process.env.WT_REPLICATION_CHROMIUM,
+    channel: process.env.WT_MEDIA_BROWSER_CHANNEL || (process.env.WT_MEDIA_BROWSER_BASE_URL ? 'chrome' : undefined),
+  });
   t.after(() => browser.close());
 });
 
@@ -80,6 +87,7 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
   page.setDefaultTimeout(30_000);
   const errors = [], calls = [];
   page.on('pageerror', error => errors.push(error.message));
+  await isolateWorkPage(page, base);
   await page.route('https://preview.example.test/**', route => route.fulfill({ status: 200, contentType: 'video/mp4', body: '' }));
   let task = structuredClone(initialTask), attempts = 0, saveAttempts = 0, editAttempts = 0;
   await page.route('**/api/v1/**', async route => {
@@ -164,7 +172,7 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
       default: return route.fulfill({ status: 404, json: { errcode: 1, message: path } });
     }
   });
-  return { page, calls, errors, setTask: value => { task = value; }, visit: path => page.goto(`http://127.0.0.1:${server.address().port}${path}`, { waitUntil: 'domcontentloaded', timeout: 60_000 }) };
+  return { page, calls, errors, setTask: value => { task = value; }, visit: path => page.goto(new URL(path, base).href, { waitUntil: 'domcontentloaded', timeout: 60_000 }) };
 }
 
 const visible = locator => locator.waitFor({ state: 'visible' });
@@ -175,16 +183,21 @@ test('internal source prefill, account exclusion, uncertain create replay, and e
   const dialog = page.getByRole('dialog', { name: '新增复刻任务' });
   await visible(dialog.getByText('来源攻略', { exact: true }));
   await dialog.getByLabel('合成策略').click();
-  await page.getByText('攻略策略', { exact: true }).click();
+  await page.locator('.t-select-option').getByText('攻略策略', { exact: true }).click();
   await dialog.getByLabel('发布账号').click();
-  await visible(page.getByText('账号22', { exact: true }));
-  assert.equal(await page.getByText('账号21', { exact: true }).count(), 0);
-  assert.equal(await page.getByText('账号24', { exact: true }).count(), 0);
-  await page.getByText('账号22', { exact: true }).click();
+  await visible(page.locator('.t-select-option').getByText('账号22', { exact: true }));
+  assert.equal(await page.locator('.t-select-option').getByText('账号21', { exact: true }).count(), 0);
+  assert.equal(await page.locator('.t-select-option').getByText('账号24', { exact: true }).count(), 0);
+  await page.locator('.t-select-option').getByText('账号22', { exact: true }).click();
   await dialog.getByText('业务配置', { exact: true }).click();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await visible(dialog.getByText('保存结果待确认', { exact: false }));
   await dialog.getByRole('button', { name: '重试', exact: true }).click();
+  const savedDialog = page.getByRole('dialog', { name: '复刻任务已保存' });
+  await visible(savedDialog);
+  await savedDialog.getByRole('button', { name: '返回列表', exact: true }).click();
+  await savedDialog.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '详情', exact: true }).click();
   await visible(page.getByRole('heading', { name: '来源攻略' }));
   const creates = calls.filter(call => call.path === '/work-replication' && call.method === 'POST');
   assert.equal(creates.length, 2);
@@ -221,22 +234,27 @@ test('external editor validates source and account count before creating', async
   await dialog.getByLabel('作品链接').fill('https://v.douyin.com/test/');
   await dialog.getByLabel('参考标题').fill('外部攻略');
   await dialog.getByLabel('游戏类目').click();
-  await page.getByText('测试游戏', { exact: true }).last().click();
+  await page.locator('.t-select-option').getByText('测试游戏', { exact: true }).click();
   await dialog.getByLabel('目标平台').click();
-  await page.getByText('B站', { exact: true }).last().click();
+  await page.locator('.t-select-option').getByText('B站', { exact: true }).click();
   await dialog.getByLabel('合成策略').click();
-  await page.getByText('攻略策略', { exact: true }).last().click();
+  await page.locator('.t-select-option').getByText('攻略策略', { exact: true }).click();
   await dialog.getByLabel('封面模板').click();
-  await page.getByText('攻略封面', { exact: true }).click();
+  await page.locator('.t-select-option').getByText('攻略封面', { exact: true }).click();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await visible(dialog.getByText('请为每条目标成片选择一个不同的可用账号'));
   await dialog.getByLabel('发布账号').click();
-  await page.getByText('账号21', { exact: true }).click();
+  await page.locator('.t-select-option').getByText('账号21', { exact: true }).click();
   await dialog.getByText('业务配置', { exact: true }).click();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await visible(dialog.getByText('保存结果待确认', { exact: false }));
   await dialog.getByRole('button', { name: '重试', exact: true }).click();
-  await visible(page.getByRole('heading', { name: '新的外部任务' }));
+  const savedDialog = page.getByRole('dialog', { name: '复刻任务已保存' });
+  await visible(savedDialog);
+  await savedDialog.getByRole('button', { name: '返回列表', exact: true }).click();
+  await savedDialog.waitFor({ state: 'hidden' });
+  await visible(page.getByRole('heading', { name: '复刻任务' }));
+  await visible(page.getByText('新的外部任务', { exact: true }));
   const saved = calls.find(call => call.path === '/work-replication' && call.method === 'POST').body;
   assert.equal(saved.mode, 'external');
   assert.equal(saved.source_url, 'https://v.douyin.com/test/');
@@ -249,15 +267,14 @@ test('filtered page, failure preview, and exact retry after readback advances th
   const { page, calls, errors, visit } = await fixture(t);
   await visit('/work-replication?keyword=攻略&page=2');
   await page.getByRole('button', { name: '详情', exact: true }).click();
-  await visible(page.getByText('含异常', { exact: true }));
-  await visible(page.getByText('目标 2 / 合成 1 / 公开 0', { exact: true }));
+  await visible(page.getByText('合成缺量', { exact: true }));
   await page.getByRole('button', { name: '预览成片' }).click();
   await visible(page.locator('video'));
   assert.equal(await page.locator('video').getAttribute('src'), 'https://preview.example.test/output.mp4');
   assert.ok(calls.some(call => call.path === coverPath.slice('/api/v1'.length) + '/image'));
   assert.ok(calls.some(call => call.path === '/compose-outputs/71/video-url'));
   await page.getByRole('button', { name: '关闭成片预览' }).click();
-  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await page.getByRole('button', { name: '重试合成', exact: true }).click();
   await visible(page.getByText('合成与配内容中', { exact: true }));
   await page.getByRole('button', { name: '核实结果' }).click();
   await visible(page.getByText('任务已提交', { exact: true }));
@@ -275,10 +292,10 @@ test('filtered page, failure preview, and exact retry after readback advances th
 test('degrade preserves target, publish and linked task destinations, read-only team view', async t => {
   const { page, calls, errors, visit } = await fixture(t);
   await visit('/work-replication?keyword=攻略&page=2');
-  await page.getByRole('button', { name: '降量发布', exact: true }).click();
+  await page.getByRole('button', { name: '详情', exact: true }).click();
+  await page.getByRole('button', { name: '按现有 1 条发布', exact: true }).click();
   await page.locator('.resource-feedback-dialog').getByRole('button', { name: '降量发布', exact: true }).click();
   await visible(page.getByText('待确认发布', { exact: true }));
-  await visible(page.getByText('目标 2 / 合成 1 / 公开 0', { exact: true }));
   await page.getByRole('link', { name: '编辑', exact: true }).click();
   await visible(page.locator('button[aria-description="返回复刻任务"]'));
   assert.equal(new URL(page.url()).searchParams.get('view'), 'edit');
@@ -298,8 +315,8 @@ test('degrade preserves target, publish and linked task destinations, read-only 
   assert.deepEqual(errors, []);
   const readonly = await fixture(t, { actor: { id: 8, role: 'senior_operator', team_id: 8 } });
   await readonly.visit(`/work-replication?replication_id=${taskId}`);
-  await visible(readonly.page.getByRole('button', { name: '降量发布', exact: true }));
-  assert.equal(await readonly.page.getByRole('button', { name: '降量发布', exact: true }).isDisabled(), true);
+  await visible(readonly.page.getByRole('button', { name: '按现有 1 条发布', exact: true }));
+  assert.equal(await readonly.page.getByRole('button', { name: '按现有 1 条发布', exact: true }).isDisabled(), true);
   assert.deepEqual(readonly.errors, []);
 });
 

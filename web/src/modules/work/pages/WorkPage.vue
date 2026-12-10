@@ -14,17 +14,17 @@ import { createWorkClient } from "../../../shared/api/work.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
 import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createFilesClient } from "../../../shared/api/files.js";
-import { useMediaQuery } from "../../../shared/composables/useMediaQuery.js";
 import { platformLabel } from "../../../shared/utils/platforms.js";
 import {
   publicationCreatedRangeParams,
-  publicationScheduleInput,
   formatPublicationTime as date,
 } from "../../publication/dateTime.js";
 import { usePublicationPlatforms } from "../../publication/usePublicationPlatforms.js";
 import FileThumbnail from "../../../shared/ui/resource/FileThumbnail.vue";
-import ResourcePageHeader from "../../../shared/ui/resource/ResourcePageHeader.vue";
+import ResourcePageLayout from "../../../shared/ui/resource/ResourcePageLayout.vue";
 import ResourceStatGrid from "../../../shared/ui/resource/ResourceStatGrid.vue";
+import ResourceId from "../../../shared/ui/resource/ResourceId.vue";
+import ResourceAuditStrip from "../../../shared/ui/resource/ResourceAuditStrip.vue";
 import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
@@ -37,9 +37,9 @@ import ResourceSelectionToolbar from "../../../shared/ui/resource/ResourceSelect
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
 import WorkCommentPreviewDialog from "../components/WorkCommentPreviewDialog.vue";
-import InteractionTaskEditor from "../../interaction/InteractionTaskEditor.vue";
+import WorkInteractionDialog from "../components/WorkInteractionDialog.vue";
 import {
-  interactionCommentsPath, interactionTasksPath, interactionPlatforms, workInteractionReason,
+  interactionCommentsPath, interactionPlatforms, workInteractionReason,
 } from "../../interaction/InteractionTask.js";
 import WorkMetricTrend from "../components/WorkMetricTrend.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
@@ -69,7 +69,7 @@ const blank = () => ({
   sort_by: "published_at",
 });
 const publicationPlatforms = usePublicationPlatforms();
-const wideWorkList = useMediaQuery("(min-width: 1920px)");
+const advancedFilterKeys = ["media_account_id", "work_status", "tag", "category_id", "has_pinned_comment"];
 const filters = ref(blank()),
   applied = ref({}),
   advanced = ref(false),
@@ -78,6 +78,7 @@ const filters = ref(blank()),
   pageSize = ref(10),
   total = ref(0),
   loading = ref(false),
+  listFailure = ref(""),
   error = ref(""),
   detail = ref(null),
   detailLoading = ref(false),
@@ -94,18 +95,13 @@ watch(detail, async (next, previous) => {
   await nextTick();
   if (container && !disposed) container.scrollTop = next ? 0 : listScroll;
 });
-const summary = ref(null);
-const today = () => publicationScheduleInput(Date.now()).slice(0, 10);
-const todayActive = computed(
-  () =>
-    applied.value.published_range?.[0] === today() &&
-    applied.value.published_range?.[1] === today(),
+const advancedCount = computed(() =>
+  advancedFilterKeys.filter(key => applied.value[key]).length +
+  Number(Boolean(applied.value.published_range?.[0] && applied.value.published_range?.[1])),
 );
-function showToday() {
-  filters.value.published_range = [today(), today()];
-  advanced.value = true;
-  query();
-}
+const hasAppliedFilters = computed(() =>
+  Boolean(applied.value.search || applied.value.platform || advancedCount.value),
+);
 const accountOptions = ref([]),
   accountLoading = ref(false),
   accountError = ref(""),
@@ -192,11 +188,16 @@ async function saveTags() {
   }
 }
 const interactionActor = ref(null);
-const commentPreviewWork = ref(null), firstCommentWork = ref(null);
+const commentPreviewWork = ref(null), interactionWork = ref(null);
 const pinnedOptions = [{ value: "true", label: "已置顶" }, { value: "false", label: "未置顶" }];
-const canOfferFirstComment = row => canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform);
-const firstCommentReason = row => workInteractionReason(row, interactionActor.value);
-const commentCount = count => Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString("zh-CN") : "—";
+const canOfferInteraction = row => canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform);
+const interactionReason = row => workInteractionReason(row, interactionActor.value);
+const isCommentCount = count => Number.isSafeInteger(count) && count >= 0;
+const commentCount = count => isCommentCount(count) ? count.toLocaleString("zh-CN") : "—";
+const hasCommentPreview = row => interactionPlatforms.includes(row.platform) && (
+  row.has_pinned_comment === true ||
+  [row.comment_count, row.unread_comment_count].some(count => isCommentCount(count) && count > 0)
+);
 async function loadInteractionActor() {
   try {
     const actor = await createSessionClient().me();
@@ -212,8 +213,8 @@ function replicateWork(row) {
   return router.push({ path: '/work-replication', query: { source_work_id: String(row.id) } });
 }
 
-function openFirstComment(row) {
-  if (canOfferFirstComment(row) && !firstCommentReason(row)) firstCommentWork.value = row;
+function openInteraction(row) {
+  if (canOfferInteraction(row) && !interactionReason(row)) interactionWork.value = row;
 }
 function openCommentManagement() {
   const work = commentPreviewWork.value;
@@ -221,9 +222,10 @@ function openCommentManagement() {
   commentPreviewWork.value = null;
   return router.push({ path: interactionCommentsPath, query: { work_id: work.id } });
 }
-function openSavedInteraction(task) {
-  firstCommentWork.value = null;
-  return router.push({ path: interactionTasksPath, query: { interaction_task_id: task.id } });
+function onInteractionSaved() {
+  interactionWork.value = null;
+  if (detail.value) back();
+  return load();
 }
 const metricsSupported = (row) => ["bilibili", "baidu"].includes(row.platform);
 const refreshing = ref([]);
@@ -320,7 +322,7 @@ async function pollMetrics() {
     loading.value ||
     detailLoading.value ||
     commentPreviewWork.value ||
-    firstCommentWork.value ||
+    interactionWork.value ||
     (typeof document !== "undefined" && document.hidden)
   )
     return;
@@ -358,12 +360,12 @@ async function pollMetrics() {
 const columns = computed(() => [
   { colKey: "row-select", type: "multiple", width: 44,
     checkProps: ({ row }) => ({ disabled: !metricsSupported(row) || refreshingSelection.value }) },
-  { colKey: "id", title: "作品 ID", width: 150 },
+  { colKey: "id", title: "作品 ID", width: 156 },
   { colKey: "title", title: "作品", width: 320 },
   { colKey: "platform", title: "平台", width: 100 },
   { colKey: "work_status", title: "作品状态", width: 140 },
   { colKey: "tags", title: "表现标签", width: 160 },
-  { colKey: "metrics", title: "作品指标", width: 250 },
+  { colKey: "metrics", title: "作品指标", width: 288 },
   { colKey: "comments", title: "评论", width: 186 },
   { colKey: "account", title: "发布账号", width: 180 },
   { colKey: "category", title: "内容类目", width: 130 },
@@ -371,8 +373,8 @@ const columns = computed(() => [
   {
     colKey: "op",
     title: "操作",
-    width: opColumnWidth(["详情", "发起复刻", "发首评/置顶"], { variant: "text" }),
-    fixed: wideWorkList.value ? "right" : undefined,
+    width: opColumnWidth(["详情", "发起复刻", "发起互动"], { variant: "text", primary: true }) + 24,
+    fixed: "right",
   },
 ]);
 function params() {
@@ -390,19 +392,15 @@ async function load() {
   const n = ++listSequence;
   loading.value = true;
   error.value = "";
+  listFailure.value = "";
   try {
-    const input = params();
-    const [data, counts] = await Promise.all([
-      client.list(input),
-      client.summary(input),
-    ]);
+    const data = await client.list(params());
     if (!disposed && n === listSequence) {
       rows.value = data.items;
       total.value = data.total;
-      summary.value = counts;
     }
   } catch (e) {
-    if (!disposed && n === listSequence) error.value = e.message;
+    if (!disposed && n === listSequence) listFailure.value = e.status === 403 ? "forbidden" : "error";
   } finally {
     if (!disposed && n === listSequence) loading.value = false;
   }
@@ -418,7 +416,7 @@ function query() {
 }
 function reset() {
   filters.value = blank();
-  query();
+  return query();
 }
 async function loadCatalog() {
   catalogError.value = "";
@@ -541,90 +539,58 @@ onMounted(() => {
   <div
     ref="pageRoot"
     class="wt-resource-page resource-visual-approved work-page"
-    :class="{ 'resource-list-page': !detail }"
   >
-    <template v-if="!detail">
-      <ResourcePageHeader title="作品列表" />
-      <ResourceStatGrid
-        :items="[
-          {
-            key: 'today',
-            label: '今日已发布',
-            value: summary?.today ?? '—',
-            tone: 'success',
-          },
-        ]"
-        interactive
-        :active-key="todayActive ? 'today' : ''"
-        @select="showToday"
-      />
-      <FeedbackAlert v-if="detailError || error || catalogError" theme="error"
-        :message="[detailError, error, catalogError].filter(Boolean).join('；')">
-        <t-button v-if="detailError" variant="text" @click="retryDetail">重试打开作品</t-button>
-        <t-button v-if="detailError" variant="text" @click="back">返回作品列表</t-button>
-        <t-button v-if="error" variant="text" @click="load">重试</t-button>
-        <t-button v-if="catalogError" variant="text" @click="loadCatalog">重试加载类目</t-button>
-      </FeedbackAlert>
-      <ResourceCard class="resource-list-panel">
+    <ResourcePageLayout v-if="!detail" title="作品列表" class="resource-visual-approved resource-list-page">
+      <template #alert>
+        <FeedbackAlert v-if="detailError || error || catalogError" theme="error"
+          :message="[detailError, error, catalogError].filter(Boolean).join('；')">
+          <t-button v-if="detailError" variant="text" @click="retryDetail">重试打开作品</t-button>
+          <t-button v-if="detailError" variant="text" @click="back">返回作品列表</t-button>
+          <t-button v-if="catalogError" variant="text" @click="loadCatalog">重试加载类目</t-button>
+        </FeedbackAlert>
+      </template>
+      <ResourceCard class="resource-list-panel work-list-panel">
         <ResourceFilterBar>
-          <label class="wt-filter-field wt-filter-field--wide"
-            ><span class="wt-filter-field__label">作品</span
-            ><t-input
-              v-model="filters.search"
-              placeholder="搜索标题或作品 ID"
-              clearable
-              @enter="query"
-          /></label>
-          <label class="wt-filter-field"
-            ><span class="wt-filter-field__label">平台</span
-            ><t-select
-              v-model="filters.platform"
-              clearable
-              placeholder="全部"
-              :options="publicationPlatforms.options.value"
-              :loading="publicationPlatforms.loading.value"
-          /></label>
-          <label class="wt-filter-field"
-            ><span class="wt-filter-field__label">发布账号</span
-            ><t-select
-              v-model="filters.media_account_id"
-              filterable
-              remote
-              clearable
-              placeholder="全部"
-              :loading="accountLoading"
-              :options="accountOptions"
-              @search="searchAccount"
-            /><span v-if="accountError" class="work-field-error"
-              >{{ accountError
-              }}<t-button variant="text" size="small" @click="searchAccount()"
-                >重试</t-button
-              ></span
-            ></label
-          >
-          <label class="wt-filter-field">
-            <span class="wt-filter-field__label">作品状态</span>
-            <t-select v-model="filters.work_status" :options="statusOptions" clearable placeholder="全部" />
-          </label>
-          <label class="wt-filter-field">
-            <span class="wt-filter-field__label">表现标签</span>
-            <t-select v-model="filters.tag" :options="tagOptions" clearable placeholder="全部" />
-          </label>
-          <label class="wt-filter-field">
-            <span class="wt-filter-field__label">排序</span>
-            <t-select v-model="filters.sort_by" :options="sortOptions" placeholder="全部" />
-          </label>
-          <div class="wt-filter-actions">
-            <t-button @click="query">查询</t-button
-            ><t-button theme="default" variant="outline" @click="reset"
-              >重置</t-button
-            >
+          <div class="work-primary-filters">
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">作品</span>
+              <t-input v-model="filters.search" placeholder="搜索标题或作品 ID" clearable @enter="query" />
+            </label>
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">平台</span>
+              <t-select v-model="filters.platform" :options="publicationPlatforms.options.value"
+                :loading="publicationPlatforms.loading.value" clearable placeholder="全部" />
+            </label>
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">排序</span>
+              <t-select v-model="filters.sort_by" :options="sortOptions" placeholder="全部" />
+            </label>
+            <div class="wt-filter-actions">
+              <t-button theme="primary" @click="query">查询</t-button>
+              <t-button theme="default" variant="base" @click="reset">重置</t-button>
+            </div>
           </div>
-          <ResourceAdvancedToggle v-model="advanced" />
-          <div v-if="advanced" class="wt-advanced-filters">
+          <ResourceAdvancedToggle v-model="advanced" :count="advancedCount" controls="work-advanced-filters" />
+          <div v-if="advanced" id="work-advanced-filters" class="wt-advanced-filters">
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">发布账号</span>
+              <t-select v-model="filters.media_account_id" :options="accountOptions" :loading="accountLoading"
+                filterable remote clearable placeholder="全部" @search="searchAccount" />
+              <span v-if="accountError" class="work-field-error">
+                {{ accountError }}<t-button variant="text" size="small" @click="searchAccount()">重试</t-button>
+              </span>
+            </label>
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">作品状态</span>
+              <t-select v-model="filters.work_status" :options="statusOptions" clearable placeholder="全部" />
+            </label>
+            <label class="wt-filter-field">
+              <span class="wt-filter-field__label">表现标签</span>
+              <t-select v-model="filters.tag" :options="tagOptions" clearable placeholder="全部" />
+            </label>
             <label class="wt-filter-field">
               <span class="wt-filter-field__label">评论置顶</span>
-              <t-select v-model="filters.has_pinned_comment" :options="pinnedOptions" clearable placeholder="全部" aria-label="评论置顶" />
+              <t-select v-model="filters.has_pinned_comment" :options="pinnedOptions" clearable placeholder="全部" />
             </label>
             <label class="wt-filter-field"
               ><span class="wt-filter-field__label">内容类目</span
@@ -648,10 +614,12 @@ onMounted(() => {
           v-model:selected-row-keys="selectedRows"
           class="resource-data-table"
           row-key="id"
-          :data="rows"
+          table-layout="fixed"
+          disable-data-page
+          :data="listFailure ? [] : rows"
           :columns="columns"
           :loading="loading || detailLoading"
-          :pagination="{
+          :pagination="!listFailure && {
             current: page,
             pageSize,
             total,
@@ -667,6 +635,7 @@ onMounted(() => {
             }
           "
         >
+          <template #id="{ row }"><ResourceId class="work-id" :value="row.id" label="作品 ID" /></template>
           <template #title="{ row }"
             ><div class="work-title">
               <button
@@ -713,6 +682,7 @@ onMounted(() => {
             <template v-if="metricsSupported(row)">
               <div class="work-metrics-grid">
                 <span v-for="col in listMetricColumns" :key="col.colKey"
+                  :class="{ 'work-metrics-delta': col.colKey === 'delta_view_24h' }"
                   ><span class="work-metrics-label">{{ col.title }}</span>
                   {{ metricValue(row, col.colKey) }}</span
                 >
@@ -738,9 +708,9 @@ onMounted(() => {
           </template>
           <template #comments="{ row }">
             <div class="work-comments-summary">
-              <ResourceNameLink v-if="interactionPlatforms.includes(row.platform)" @click="commentPreviewWork = row"
+              <ResourceNameLink v-if="hasCommentPreview(row)" @click="commentPreviewWork = row"
                 :aria-label="`评论速览 ${row.title}`">{{ commentCount(row.comment_count) }} 条评论 · {{ commentCount(row.unread_comment_count) }} 条未回复</ResourceNameLink>
-              <span v-else>—</span>
+              <span v-else class="work-missing">—</span>
               <ResourceStatusBadge v-if="row.has_pinned_comment" label="已置顶" tone="info" />
             </div>
           </template>
@@ -748,20 +718,24 @@ onMounted(() => {
             date(row.published_at)
           }}</template>
           <template #op="{ row }">
-            <ResourceRowActions>
-              <t-button variant="text" size="small" @click="openDetail(row)">详情</t-button>
+            <ResourceRowActions class="work-row-actions">
+              <t-button variant="text" size="small" class="is-primary" @click="openDetail(row)">详情</t-button>
               <t-button v-if="canReplicateWork(row)" variant="text" size="small" @click="replicateWork(row)">发起复刻</t-button>
-              <span v-if="canOfferFirstComment(row)" :title="firstCommentReason(row) || undefined">
-                <t-button variant="text" size="small" :disabled="Boolean(firstCommentReason(row))"
-                  :aria-description="firstCommentReason(row) || undefined" @click="openFirstComment(row)">发首评/置顶</t-button>
+              <span v-if="canOfferInteraction(row)" :title="interactionReason(row) || undefined">
+                <t-button variant="text" size="small" :disabled="Boolean(interactionReason(row))"
+                  :aria-description="interactionReason(row) || undefined" @click="openInteraction(row)">发起互动</t-button>
               </span>
             </ResourceRowActions>
           </template>
-          <template #empty
-            ><ResourceEmptyState title="暂无已公开作品" /></template>
+          <template #empty>
+            <ResourceEmptyState v-if="!loading"
+              :variant="listFailure || (hasAppliedFilters ? 'filtered-empty' : 'empty')"
+              :title="!listFailure && !hasAppliedFilters ? '暂无已公开作品' : ''"
+              @action="listFailure ? load() : reset()" />
+          </template>
         </t-table>
       </ResourceCard>
-    </template>
+    </ResourcePageLayout>
     <ResourceDetailPage
       v-else
       title="作品详情"
@@ -772,9 +746,9 @@ onMounted(() => {
       <template #footer>
         <t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button>
         <t-button v-if="canReplicateWork(detail)" theme="primary" @click="replicateWork(detail)">发起复刻</t-button>
-        <span v-if="canOfferFirstComment(detail)" :title="firstCommentReason(detail) || undefined">
-          <t-button theme="default" variant="outline" :disabled="Boolean(firstCommentReason(detail))" :aria-description="firstCommentReason(detail) || undefined"
-            @click="openFirstComment(detail)">发首评/置顶</t-button>
+        <span v-if="canOfferInteraction(detail)" :title="interactionReason(detail) || undefined">
+          <t-button theme="default" variant="outline" :disabled="Boolean(interactionReason(detail))"
+            :aria-description="interactionReason(detail) || undefined" @click="openInteraction(detail)">发起互动</t-button>
         </span>
       </template>
       <template #alert>
@@ -785,9 +759,10 @@ onMounted(() => {
           <t-button v-if="metricsSupported(detail) && trendError" variant="text" @click="loadTrend(String(detail.id))">重试</t-button>
         </FeedbackAlert>
       </template>
-      <ResourceCard class="detail-card"
+      <ResourceCard class="detail-card work-identity"
         ><ResourceSection title="作品信息"
-          ><ResourceDescriptions>
+          ><ResourceDescriptions :columns="2">
+            <t-descriptions-item label="标题" full>{{ detail.title }}</t-descriptions-item>
             <t-descriptions-item label="作品 ID">{{
               detail.id
             }}</t-descriptions-item>
@@ -810,9 +785,8 @@ onMounted(() => {
             <t-descriptions-item label="真实 UID">{{
               detail.platform_account_uid
             }}</t-descriptions-item>
-            <t-descriptions-item label="标题" full>{{
-              detail.title
-            }}</t-descriptions-item>
+            <t-descriptions-item label="平台实际发布时间">{{ date(detail.published_at) }}</t-descriptions-item>
+            <t-descriptions-item label="首次核实公开时间">{{ date(detail.first_observed_at) }}</t-descriptions-item>
             <t-descriptions-item label="封面" full
               ><button
                 v-if="coverURL(detail)"
@@ -821,33 +795,34 @@ onMounted(() => {
                 aria-label="预览作品封面"
                 @click="previewCover(detail)"
               >
-                <img :src="coverURL(detail)" alt="作品封面" /></button
-            ></t-descriptions-item>
+                <img :src="coverURL(detail)" alt="作品封面" /></button>
+              <span v-else class="work-missing">—</span>
+            </t-descriptions-item>
             <t-descriptions-item label="公开链接" full
-              ><a
+              ><ResourceNameLink
                 v-if="publicURL(detail)"
                 :href="publicURL(detail)"
                 target="_blank"
                 rel="noopener noreferrer"
-                >{{ detail.work_url }}</a
-              ></t-descriptions-item
-            >
-            <t-descriptions-item label="平台实际发布时间">{{
-              date(detail.published_at)
-            }}</t-descriptions-item>
-            <t-descriptions-item label="首次核实公开时间">{{
-              date(detail.first_observed_at)
-            }}</t-descriptions-item>
-          </ResourceDescriptions></ResourceSection
+                >{{ detail.work_url }}</ResourceNameLink>
+              <span v-else class="work-missing">—</span>
+            </t-descriptions-item>
+          </ResourceDescriptions>
+          <ResourceAuditStrip :items="[
+            { label: '创建时间', value: date(detail.created_at) },
+            { label: '最近更新', value: date(detail.updated_at) },
+          ]" />
+        </ResourceSection
         ></ResourceCard
       >
       <ResourceCard v-if="interactionPlatforms.includes(detail.platform)" class="detail-card">
         <ResourceSection title="作品评论">
           <ResourceDescriptions>
             <t-descriptions-item label="评论 / 未回复">
-              <ResourceNameLink @click="commentPreviewWork = detail" aria-label="评论速览">
+              <ResourceNameLink v-if="hasCommentPreview(detail)" @click="commentPreviewWork = detail" aria-label="评论速览">
                 {{ commentCount(detail.comment_count) }} / {{ commentCount(detail.unread_comment_count) }}
               </ResourceNameLink>
+              <span v-else class="work-missing">—</span>
             </t-descriptions-item>
             <t-descriptions-item label="评论置顶">
               <ResourceStatusBadge :label="detail.has_pinned_comment ? '已置顶' : '未置顶'" :tone="detail.has_pinned_comment ? 'info' : 'neutral'" />
@@ -861,7 +836,7 @@ onMounted(() => {
       <ResourceCard v-if="metricsSupported(detail)" class="detail-card">
         <ResourceSection title="作品指标">
           <template #actions>
-            <t-button theme="default" variant="outline" :loading="refreshing.includes(String(detail.id))"
+            <t-button class="work-refresh-metrics" theme="default" variant="outline" :loading="refreshing.includes(String(detail.id))"
               @click="refreshMetrics(detail)">刷新指标</t-button>
           </template>
           <ResourceStatGrid
@@ -922,8 +897,8 @@ onMounted(() => {
       title="作品封面"
     />
     <WorkCommentPreviewDialog :work="commentPreviewWork" @close="commentPreviewWork = null" @manage="openCommentManagement" />
-    <InteractionTaskEditor :visible="Boolean(firstCommentWork)" :work="firstCommentWork" :actor="interactionActor"
-      @update:visible="visible => { if (!visible) firstCommentWork = null }" @saved="openSavedInteraction" />
+    <WorkInteractionDialog :visible="Boolean(interactionWork)" :work="interactionWork" :actor="interactionActor"
+      @update:visible="visible => { if (!visible) interactionWork = null }" @saved="onInteractionSaved" />
     <AccountSummaryDialog
       v-model:visible="accountSummaryVisible"
       :account-id="accountSummaryId"
@@ -935,6 +910,30 @@ onMounted(() => {
 .work-comments-summary { display: grid; gap: 4px; justify-items: start; }
 .work-page {
   min-width: 0;
+}
+.work-list-panel { container-type: inline-size; }
+.work-primary-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 16px 24px;
+  width: 100%;
+}
+@container (max-width: 600px) {
+  .work-primary-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 320px) {
+  .work-primary-filters { grid-template-columns: minmax(0, 1fr); }
+}
+.work-row-actions { flex-wrap: nowrap; white-space: nowrap; }
+:deep(.work-id) { min-width: 0; max-width: 100%; }
+:deep(.work-id .resource-id-value) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .work-title {
   display: flex;
@@ -969,15 +968,31 @@ onMounted(() => {
   gap: 4px 12px;
   font-variant-numeric: tabular-nums;
 }
+.work-metrics-delta { grid-column: 1 / -1; white-space: nowrap; }
 .work-metrics-label {
   color: var(--wt-color-text-secondary);
 }
 .work-metrics-status {
-  font-size: 12px;
+  font-size: var(--wt-font-size-assist);
   color: var(--wt-color-text-secondary);
 }
+.work-missing { color: var(--wt-color-text-assist); }
+.work-identity :deep(.resource-descriptions[data-columns="2"] .t-descriptions__body) {
+  --resource-description-label-width: 128px;
+}
+.work-refresh-metrics {
+  min-height: 36px;
+  border-color: transparent;
+  background: var(--wt-color-bg-secondary-action);
+  color: var(--wt-color-text-secondary-action);
+}
+.work-refresh-metrics:hover:not(:disabled, .t-is-loading) {
+  border-color: transparent;
+  background: var(--wt-color-bg-secondary-action-hover);
+  color: var(--wt-color-text-secondary-action);
+}
 .work-field-error {
-  font-size: 12px;
+  font-size: var(--wt-font-size-assist);
   color: var(--wt-color-danger-text);
 }
 </style>
