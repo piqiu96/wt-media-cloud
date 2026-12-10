@@ -37,7 +37,7 @@ const templateClient = createTemplateClient()
 const platforms = ACCOUNT_PLATFORM_OPTIONS.filter((opt) => interactionPlatforms.includes(opt.value))
 const scopeOptions = [
   { value: 'personal', label: '我的' },
-  { value: 'team', label: '团队公共' },
+  { value: 'team', label: '团队' },
 ]
 
 let nextRowUid = 1

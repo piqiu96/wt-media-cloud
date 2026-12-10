@@ -109,7 +109,7 @@ test('single-selects an enabled template, filters legacy rows, and ignores stale
     assert.equal(await page.evaluate(() => window.pickerFixture.selected.length), 0);
     await auditPageUI(page, { name: 'interaction-template-picker-selected' });
 
-    await selectFilter('scope', '团队公共');
+    await selectFilter('scope', '团队');
     assert.equal(await confirm.isDisabled(), true);
     await row('2').waitFor();
     assert.equal(await row(first.id).count(), 0);

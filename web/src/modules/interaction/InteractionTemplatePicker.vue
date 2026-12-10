@@ -18,7 +18,7 @@ const emit = defineEmits(['select', 'update:visible']);
 const client = createTemplateClient();
 const catalog = createDiscoveryClient();
 const radioName = `interaction-template-${useId()}`;
-const scopeOptions = [{ value: 'personal', label: '我的' }, { value: 'team', label: '团队公共' }];
+const scopeOptions = [{ value: 'personal', label: '我的' }, { value: 'team', label: '团队' }];
 const platforms = [{ value: 'general', label: '通用' }, ...ACCOUNT_PLATFORM_OPTIONS];
 const blankFilters = () => ({ platform: '', category: '', scope: '', keyword: '' });
 const filters = ref(blankFilters());

@@ -12,6 +12,7 @@ import ResourceCard from '../../shared/ui/resource/ResourceCard.vue'
 import ResourceEmptyState from '../../shared/ui/resource/ResourceEmptyState.vue'
 import ResourceFilterBar from '../../shared/ui/resource/ResourceFilterBar.vue'
 import ResourceForm from '../../shared/ui/resource/ResourceForm.vue'
+import ResourceId from '../../shared/ui/resource/ResourceId.vue'
 import ResourceOverlay from '../../shared/ui/resource/ResourceOverlay.vue'
 import ResourcePageLayout from '../../shared/ui/resource/ResourcePageLayout.vue'
 import ResourceRowActions from '../../shared/ui/resource/ResourceRowActions.vue'
@@ -26,7 +27,7 @@ const teamsClient = createComposeClient()
 
 const scopeOptions = [
   { value: 'personal', label: '我的' },
-  { value: 'team', label: '团队公共' },
+  { value: 'team', label: '团队' },
 ]
 const typeOptions = [
   { value: 'first_comment', label: '首评引导' },
@@ -100,10 +101,12 @@ const pagedRows = computed(() => {
 })
 
 const columns = computed(() => [
-  { colKey: 'title', title: '模板名称与正文', minWidth: 280 },
-  { colKey: 'platform', title: '适用平台', width: 112 },
-  { colKey: 'category', title: '类目 / 用途', width: 156 },
-  { colKey: 'scope', title: '归属', width: admin.value ? 128 : 96 },
+  { colKey: 'id', title: '模板 ID', width: 120 },
+  { colKey: 'title', title: '模板名称', width: 180, ellipsis: true },
+  { colKey: 'content', title: '模板正文', minWidth: 240 },
+  { colKey: 'platform', title: '适用平台', width: 104 },
+  { colKey: 'category', title: '类目 / 用途', width: 148 },
+  { colKey: 'scope', title: '归属', width: admin.value ? 120 : 88 },
   { colKey: 'enabled', title: '状态', width: 96 },
   ...(ownerScopes.value.length ? [{
     colKey: 'actions',
@@ -371,9 +374,14 @@ onBeforeUnmount(() => { disposed = true })
         :loading="loading" :disable-data-page="true"
         :pagination="{ current: page, pageSize, total: filteredRows.length, pageSizeOptions: [10, 20, 50], showJumper: false }"
         @page-change="p => { page = p.current; pageSize = p.pageSize }">
+        <template #id="{ row }">
+          <ResourceId :value="row.id" label="模板 ID" />
+        </template>
         <template #title="{ row }">
-          <div class="template-name">{{ row.title }}</div>
-          <small class="template-content-preview">{{ row.content }}</small>
+          <span class="template-name" :title="row.title">{{ row.title }}</span>
+        </template>
+        <template #content="{ row }">
+          <span class="template-content-preview" :title="row.content">{{ row.content || '—' }}</span>
         </template>
         <template #platform="{ row }">{{ row.platform ? platformLabel(row.platform) : '通用平台' }}</template>
         <template #category="{ row }">
@@ -457,11 +465,11 @@ onBeforeUnmount(() => { disposed = true })
 <style scoped>
 .template-name { color: var(--wt-text-primary); }
 .template-content-preview {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  display: block;
   overflow: hidden;
-  color: var(--wt-text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wt-text-secondary);
 }
 .template-form-grid {
   display: grid;
