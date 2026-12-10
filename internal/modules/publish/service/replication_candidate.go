@@ -59,15 +59,18 @@ func (s *Service) replicationRowResources(a identity.PublicUser, platform string
 func replicationCandidateBasis(a identity.PublicUser, in ReplicationBatchInput, row model.BatchCandidate, style config.CopyStyle) string {
 	// 预设指纹独立于批次名称、行位置和请求键，降量后仍可复用已生成的候选。
 	return batchCommandHash(struct {
-		TeamID          identity.TeamID
-		OperatorID      identity.UserID
-		Platform        string
-		OriginalTitle   string
-		StyleKey        string
-		StyleGuide      string
-		CoverTemplateID uint64
-		Pair            model.BatchPair
-	}{*a.TeamID, a.ID, in.Platform, in.OriginalTitle, style.Key, style.Guide, in.CoverTemplateID, row.BatchPair})
+		TeamID                 identity.TeamID
+		OperatorID             identity.UserID
+		Platform               string
+		OriginalTitle          string
+		StyleKey               string
+		StyleGuide             string
+		SourcePublicationID    uint64
+		CoverMode              string
+		CoverTemplateID        uint64
+		BackgroundImageAssetID uint64
+		Pair                   model.BatchPair
+	}{*a.TeamID, a.ID, in.Platform, in.OriginalTitle, style.Key, style.Guide, in.SourcePublicationID, in.effectiveCoverMode(), in.CoverTemplateID, in.BackgroundImageAssetID, row.BatchPair})
 }
 
 func (s *Service) restoreReplicationCandidate(ctx context.Context, a identity.PublicUser, platform string, row *model.BatchCandidate, cached ReplicationPreparedCandidate, digest string) (bool, error) {

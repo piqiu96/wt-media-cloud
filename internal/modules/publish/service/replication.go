@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -23,16 +24,33 @@ type ReplicationPair struct {
 }
 
 type ReplicationBatchInput struct {
-	Name               string
-	RequestKey         string
-	CategoryID         int64
-	Platform           string
-	OriginalTitle      string
-	AIStyle            string
-	CoverTemplateID    uint64
-	Pairs              []ReplicationPair
-	PreparedCandidates []ReplicationPreparedCandidate `json:"-"`
-	PrepareOnly        bool                           `json:"-"`
+	Name                   string
+	RequestKey             string
+	CategoryID             int64
+	Platform               string
+	OriginalTitle          string
+	AIStyle                string
+	SourcePublicationID    uint64
+	CoverMode              string
+	CoverTemplateID        uint64
+	BackgroundImageAssetID uint64
+	Pairs                  []ReplicationPair
+	PreparedCandidates     []ReplicationPreparedCandidate `json:"-"`
+	PrepareOnly            bool                           `json:"-"`
+}
+
+func (in ReplicationBatchInput) effectiveCoverMode() string {
+	switch in.CoverMode {
+	case "direct":
+		return "direct"
+	case "template":
+		return "template"
+	default:
+		if in.CoverTemplateID > 0 {
+			return "template"
+		}
+		return "direct"
+	}
 }
 
 type ReplicationPreparedCandidate struct {
@@ -111,7 +129,13 @@ func (s *Service) prepareReplicationBatch(ctx context.Context, a identity.Public
 	in.Name = strings.TrimSpace(in.Name)
 	in.OriginalTitle = strings.TrimSpace(in.OriginalTitle)
 	in.AIStyle = strings.TrimSpace(in.AIStyle)
-	if !validBatchName(in.Name) || !validBatchKey(in.RequestKey) || in.CategoryID <= 0 || in.CoverTemplateID == 0 ||
+	if in.CoverMode != "" && in.CoverMode != "direct" && in.CoverMode != "template" {
+		return ReplicationBatch{}, ErrInvalid
+	}
+	coverMode := in.effectiveCoverMode()
+	if !validBatchName(in.Name) || !validBatchKey(in.RequestKey) || in.CategoryID <= 0 ||
+		(coverMode == "template" && in.CoverTemplateID == 0) ||
+		(coverMode == "direct" && (in.CoverTemplateID != 0 || in.BackgroundImageAssetID != 0)) ||
 		utf8.RuneCountInString(in.AIStyle) > 500 || utf8.RuneCountInString(in.OriginalTitle) > 1000 ||
 		len(in.Pairs) == 0 || len(in.Pairs) > s.batchLimits().MaxCandidates || len(in.PreparedCandidates) > s.batchLimits().MaxCandidates {
 		return ReplicationBatch{}, ErrInvalid
@@ -221,6 +245,11 @@ func (s *Service) replicationBatchInput(ctx context.Context, a identity.PublicUs
 	}
 	failure := &ReplicationPreparationError{Failures: make(map[int64][]model.BatchIssue)}
 	style := styles[styleIndex]
+	inherited := s.loadReplicationSourceDefaults(in)
+	coverMode := in.effectiveCoverMode()
+	needGen := make([]int, 0, len(rows))
+	eligibleIdx := make([]bool, len(rows))
+	digests := make([]string, len(rows))
 	for i := range rows {
 		if err := ctx.Err(); err != nil {
 			failure.causes = append(failure.causes, err)
@@ -232,22 +261,51 @@ func (s *Service) replicationBatchInput(ctx context.Context, a identity.PublicUs
 			continue
 		}
 		digest := replicationCandidateBasis(a, in, *row, style)
+		digests[i] = digest
 		reused, err := s.restoreReplicationCandidate(ctx, a, in.Platform, row, cached[row.CompositeOutputID], digest)
 		if err != nil {
 			failure.record(batchRowError(*row, "cover", "cover_unavailable", "无法读取已生成的封面", err))
 			continue
 		}
-		if !reused {
-			if err := s.generateReplicationContent(ctx, a, in, style.Guide, row); err != nil {
+		eligibleIdx[i] = true
+		if reused {
+			failure.PreparedCandidates = append(failure.PreparedCandidates, ReplicationPreparedCandidate{OutputID: row.CompositeOutputID, BasisHash: digest, Row: *row})
+		} else {
+			needGen = append(needGen, i)
+		}
+	}
+	batchDone := make(map[int]bool, len(needGen))
+	if len(needGen) > 1 && ctx.Err() == nil {
+		batchDone = s.generateReplicationContentsBatch(ctx, a, in, style.Guide, coverMode, inherited, rows, needGen)
+	}
+	usedTitles := make([]string, 0, len(rows))
+	for i := range rows {
+		if eligibleIdx[i] && (batchDone[i] || !slices.Contains(needGen, i)) {
+			if t := strings.TrimSpace(rows[i].Content.PublicationTitle(in.Platform)); t != "" {
+				usedTitles = append(usedTitles, t)
+			}
+		}
+	}
+	for _, i := range needGen {
+		if err := ctx.Err(); err != nil {
+			failure.causes = append(failure.causes, err)
+			return replicationBatchDraft{}, failure
+		}
+		row := &rows[i]
+		if !batchDone[i] {
+			if err := s.generateReplicationContent(ctx, a, in, style.Guide, coverMode, inherited, usedTitles, row); err != nil {
 				failure.record(batchRowError(*row, "content", "generation_failed", "自动生成文案失败", err))
 				continue
 			}
-			if err := cover(ctx, a, in, row); err != nil {
-				failure.record(batchRowError(*row, "cover", "cover_generation_failed", "自动生成封面失败", err))
-				continue
+			if t := strings.TrimSpace(row.Content.PublicationTitle(in.Platform)); t != "" {
+				usedTitles = append(usedTitles, t)
 			}
 		}
-		failure.PreparedCandidates = append(failure.PreparedCandidates, ReplicationPreparedCandidate{OutputID: row.CompositeOutputID, BasisHash: digest, Row: *row})
+		if err := cover(ctx, a, in, row); err != nil {
+			failure.record(batchRowError(*row, "cover", "cover_generation_failed", "自动生成封面失败", err))
+			continue
+		}
+		failure.PreparedCandidates = append(failure.PreparedCandidates, ReplicationPreparedCandidate{OutputID: row.CompositeOutputID, BasisHash: digests[i], Row: *row})
 	}
 	if err := ctx.Err(); err != nil {
 		failure.causes = append(failure.causes, err)
@@ -271,21 +329,262 @@ func (s *Service) replicationBatchInput(ctx context.Context, a identity.PublicUs
 	return replicationBatchDraft{Input: input, Readiness: readiness, Prepared: failure.PreparedCandidates}, nil
 }
 
-func (s *Service) generateReplicationContent(ctx context.Context, a identity.PublicUser, in ReplicationBatchInput, guide string, row *model.BatchCandidate) error {
-	titleField := "description"
-	fields := []string{titleField, "topics", "cover_title"}
-	if in.Platform == "bilibili" {
-		titleField = "title"
-		fields = []string{titleField, "description", "tags", "cover_title"}
+type replicationSourceDefaults struct {
+	HasTopics   bool
+	Topics      string
+	Declaration string
+	HasTags     bool
+	Tags        []string
+	PartitionID int64
+	Partition   string
+	Statement   string
+	Visibility  string
+}
+
+func (s *Service) loadReplicationSourceDefaults(in ReplicationBatchInput) replicationSourceDefaults {
+	if in.SourcePublicationID == 0 || s.Repo == nil {
+		return replicationSourceDefaults{}
+	}
+	task, err := s.Repo.Get(in.SourcePublicationID)
+	if err != nil || task.Platform != in.Platform {
+		return replicationSourceDefaults{}
+	}
+	var out replicationSourceDefaults
+	if in.Platform == "baidu" {
+		out.HasTopics = true
+		out.Topics = strings.TrimSpace(task.Content.Topics)
+		out.Declaration = strings.TrimSpace(task.Content.Declaration)
+		return out
+	}
+	if in.Platform == "bilibili" && task.Content.Bilibili != nil {
+		if len(task.Content.Bilibili.Tags) > 0 && validGeneratedTags(strings.Join(task.Content.Bilibili.Tags, "\n")) {
+			out.HasTags = true
+			out.Tags = append([]string(nil), task.Content.Bilibili.Tags...)
+		}
+		out.PartitionID = task.Content.Bilibili.PartitionID
+		out.Partition = task.Content.Bilibili.PartitionName
+		out.Statement = task.Content.Bilibili.Statement
+		out.Visibility = task.Content.Bilibili.Visibility
+	}
+	return out
+}
+
+func replicationGenerationFields(platform, coverMode string, inherited replicationSourceDefaults) (string, []string) {
+	if platform == "bilibili" {
+		fields := []string{"title", "description"}
+		if !inherited.HasTags {
+			fields = append(fields, "tags")
+		}
+		if coverMode == "template" {
+			fields = append(fields, "cover_title")
+		}
+		return "title", fields
+	}
+	fields := []string{"description"}
+	if !inherited.HasTopics {
+		fields = append(fields, "topics")
+	}
+	if coverMode == "template" {
+		fields = append(fields, "cover_title")
+	}
+	return "description", fields
+}
+
+func applyReplicationGeneratedContent(platform, coverMode string, inherited replicationSourceDefaults, generated map[string]string, revisions map[string]string, row *model.BatchCandidate) error {
+	row.FieldRevisions = revisions
+	if coverMode == "template" {
+		row.CoverTitle = strings.TrimSpace(generated["cover_title"])
+	} else {
+		row.CoverTitle = ""
+	}
+	row.Content = model.Content{Description: generated["description"], Confirmed: true}
+	for _, rules := range GetPlatformRules().Platforms {
+		if rules.Platform != platform {
+			continue
+		}
+		if platform == "baidu" {
+			if inherited.HasTopics {
+				row.Content.Topics = inherited.Topics
+			} else {
+				row.Content.Topics = generated["topics"]
+			}
+			if publicationTextLength(row.Content.Description, row.Content.Topics) > 50 {
+				return errors.New("百度标题与话题合计超过50字")
+			}
+			if inherited.Declaration != "" && slices.Contains(rules.StatementOptions, inherited.Declaration) {
+				row.Content.Declaration = inherited.Declaration
+			} else {
+				row.Content.Declaration, _ = rules.Defaults["declaration"].(string)
+			}
+			return nil
+		}
+		tags := inherited.Tags
+		if !inherited.HasTags {
+			tags = strings.Split(generated["tags"], "\n")
+		}
+		partitionID, partitionName := inherited.PartitionID, inherited.Partition
+		if partitionID <= 0 || partitionName == "" {
+			for _, partition := range rules.PartitionOptions {
+				if partition.Name == "游戏" {
+					partitionID, partitionName = partition.ID, partition.Name
+					break
+				}
+			}
+		}
+		if partitionID > 0 && partitionName != "" {
+			statement, _ := rules.Defaults["statement"].(string)
+			visibility, _ := rules.Defaults["visibility"].(string)
+			if inherited.Statement != "" && slices.Contains(rules.StatementOptions, inherited.Statement) {
+				statement = inherited.Statement
+			}
+			if inherited.Visibility != "" && slices.Contains(rules.VisibilityOptions, inherited.Visibility) {
+				visibility = inherited.Visibility
+			}
+			row.Content.Title = generated["title"]
+			row.Content.Bilibili = &model.BilibiliContent{PartitionID: partitionID, PartitionName: partitionName,
+				Tags: tags, Statement: statement, Visibility: visibility}
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: missing replication platform defaults", ErrInvalid)
+}
+
+func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identity.PublicUser, in ReplicationBatchInput, guide, coverMode string, inherited replicationSourceDefaults, rows []model.BatchCandidate, indices []int) map[int]bool {
+	done := make(map[int]bool, len(indices))
+	if s.GenerateJSON == nil || len(indices) < 2 {
+		return done
+	}
+	titleField, fields := replicationGenerationFields(in.Platform, coverMode, inherited)
+	limits := generationLimits(in.Platform)
+	if limits == nil {
+		return done
+	}
+	var categoryName string
+	if s.BatchCategory != nil {
+		if category, found, err := s.BatchCategory(identity.CategoryID(in.CategoryID)); err == nil && found {
+			categoryName = category.Name
+		}
+	}
+	rowKeys := make([]string, 0, len(indices))
+	for _, idx := range indices {
+		rowKeys = append(rowKeys, rows[idx].RowKey)
+	}
+	itemExample := map[string]string{"row_key": rowKeys[0]}
+	for _, field := range fields {
+		itemExample[field] = "生成的字符串"
+	}
+	current := map[string]string{titleField: in.OriginalTitle}
+	if in.Platform == "baidu" && inherited.HasTopics && inherited.Topics != "" {
+		current["topics"] = inherited.Topics
+	}
+	basis, _ := json.Marshal(map[string]any{
+		"platform": in.Platform, "category_name": categoryName, "original_title": in.OriginalTitle,
+		"current_content": current, "count": len(indices), "row_keys": rowKeys,
+		"selected_fields": fields, "instruction": guide,
+		"output_example": map[string]any{"items": []map[string]string{itemExample}},
+	})
+	system := fmt.Sprintf("你是视频矩阵运营文案助手。请一次性为同一来源视频的 %d 个不同发布账号生成 %d 套互不重复、切入角度和措辞明显不同的发布文案。只返回一个 JSON 对象，格式为 {\"items\": [...]}，数组长度必须恰好为 %d，且每项必须包含 row_key 以及 selected_fields 中的全部字符串字段。不得虚构视频情节或数据，不得照抄原标题，各条标题之间不得重复或仅做近义词微调。", len(indices), len(indices), len(indices))
+	if in.Platform == "baidu" {
+		system += "description为百度标题，与话题合计（含分隔空格）不得超过50字；如已有固定话题请控制description长度确保总字数不超过50字。"
+	} else {
+		system += "title为B站标题（1-80字，不含换行）；description默认返回空字符串；如包含tags须为1-10个换行分隔的独立标签。"
+	}
+	if coverMode == "template" {
+		system += "cover_title为独立简短封面短标题，各条互不重复且不照抄整句标题。"
+	}
+	if s.Prompts.Copywriting.Prompt != "" {
+		system = s.Prompts.Copywriting.Prompt + "\n" + system
+	}
+	raw, err := s.GenerateJSON(ctx, system, string(basis))
+	if err != nil {
+		return done
+	}
+	var payload struct {
+		Items []map[string]string `json:"items"`
+	}
+	if json.Unmarshal([]byte(raw), &payload) != nil || len(payload.Items) == 0 {
+		return done
+	}
+	byKey := make(map[string]map[string]string, len(payload.Items))
+	for _, item := range payload.Items {
+		if k := strings.TrimSpace(item["row_key"]); k != "" {
+			byKey[k] = item
+		}
 	}
 	revisions := make(map[string]string, len(fields))
 	for _, field := range fields {
 		revisions[field] = "1"
 	}
+	seenTitles := make(map[string]bool, len(indices))
+	for pos, idx := range indices {
+		row := &rows[idx]
+		item := byKey[row.RowKey]
+		if item == nil && pos < len(payload.Items) {
+			item = payload.Items[pos]
+		}
+		if item == nil {
+			continue
+		}
+		valid := true
+		generated := make(map[string]string, len(fields))
+		for _, field := range fields {
+			val, exists := item[field]
+			if !exists {
+				valid = false
+				break
+			}
+			length := platformTextLength(in.Platform, val)
+			if field == "cover_title" {
+				length = utf8.RuneCountInString(val)
+			}
+			if length > limits[field] || field == "title" && strings.ContainsAny(val, "\r\n") ||
+				field != "topics" && !(in.Platform == "bilibili" && field == "description") && strings.TrimSpace(val) == "" {
+				valid = false
+				break
+			}
+			if field == "tags" && !validGeneratedTags(val) {
+				valid = false
+				break
+			}
+			generated[field] = val
+		}
+		if !valid {
+			continue
+		}
+		normTitle := strings.TrimSpace(generated[titleField])
+		if seenTitles[normTitle] {
+			continue
+		}
+		if err := applyReplicationGeneratedContent(in.Platform, coverMode, inherited, generated, revisions, row); err != nil {
+			continue
+		}
+		seenTitles[normTitle] = true
+		done[idx] = true
+	}
+	return done
+}
+
+func (s *Service) generateReplicationContent(ctx context.Context, a identity.PublicUser, in ReplicationBatchInput, guide, coverMode string, inherited replicationSourceDefaults, usedTitles []string, row *model.BatchCandidate) error {
+	titleField, fields := replicationGenerationFields(in.Platform, coverMode, inherited)
+	revisions := make(map[string]string, len(fields))
+	for _, field := range fields {
+		revisions[field] = "1"
+	}
+	content := map[string]string{titleField: in.OriginalTitle}
+	if in.Platform == "baidu" && inherited.HasTopics && inherited.Topics != "" {
+		content["topics"] = inherited.Topics
+	}
+	instruction := guide
+	if len(usedTitles) > 0 {
+		avoid := strings.Join(usedTitles, "；")
+		if utf8.RuneCountInString(instruction)+utf8.RuneCountInString(avoid) < 460 {
+			instruction = strings.TrimSpace(instruction + "。请避开已生成的重复标题：" + avoid)
+		}
+	}
 	generate, err := s.PreparePublicationGeneration(a, GenerationInput{
 		RowKey: row.RowKey, InputRevision: row.InputRevision, Platform: in.Platform, CategoryID: in.CategoryID,
 		CompositeOutputID: row.CompositeOutputID, Fields: fields, FieldRevisions: revisions,
-		Content: map[string]string{titleField: in.OriginalTitle}, Instruction: guide,
+		Content: content, Instruction: instruction,
 	})
 	if err != nil {
 		return err
@@ -294,30 +593,7 @@ func (s *Service) generateReplicationContent(ctx context.Context, a identity.Pub
 	if err != nil {
 		return err
 	}
-	row.FieldRevisions = generated.FieldRevisions
-	row.CoverTitle = strings.TrimSpace(generated.Content["cover_title"])
-	row.Content = model.Content{Description: generated.Content["description"], Confirmed: true}
-	for _, rules := range GetPlatformRules().Platforms {
-		if rules.Platform != in.Platform {
-			continue
-		}
-		if in.Platform == "baidu" {
-			row.Content.Topics = generated.Content["topics"]
-			row.Content.Declaration, _ = rules.Defaults["declaration"].(string)
-			return nil
-		}
-		for _, partition := range rules.PartitionOptions {
-			if partition.Name == "游戏" {
-				statement, _ := rules.Defaults["statement"].(string)
-				visibility, _ := rules.Defaults["visibility"].(string)
-				row.Content.Title = generated.Content["title"]
-				row.Content.Bilibili = &model.BilibiliContent{PartitionID: partition.ID, PartitionName: partition.Name,
-					Tags: strings.Split(generated.Content["tags"], "\n"), Statement: statement, Visibility: visibility}
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("%w: missing replication platform defaults", ErrInvalid)
+	return applyReplicationGeneratedContent(in.Platform, coverMode, inherited, generated.Content, generated.FieldRevisions, row)
 }
 
 func (s *Service) readReplicationBatch(ctx context.Context, a identity.PublicUser, id uint64) (model.Batch, []model.Task, error) {

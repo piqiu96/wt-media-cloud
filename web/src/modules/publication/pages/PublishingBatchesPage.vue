@@ -361,6 +361,8 @@ async function leaveSaved(saved, publish = false) {
   allowLeave = true;
   try {
     if (publish) return await open("detail", saved, { replace: true, start: true });
+    const replication = replicationReturn(replicationContext());
+    if (replication) return await router.push(replication);
     if (saved.plan_id) {
       return await router.push(planReturn(route.query) || { name: "PublishPlans", query: { view: "detail", id: saved.plan_id } });
     }
@@ -378,6 +380,11 @@ async function closeSavedGuide(publish = false) {
 async function finishSaved(saved, mode) {
   routeDraftReady = false;
   formBaseline.value = JSON.stringify(dirtyInput());
+  if (replicationContext()) {
+    feedback.toast.success("发布内容已更新");
+    await leaveSaved(saved);
+    return;
+  }
   if (mode === "ready" && saved.configuration_status === "ready" && !saved.plan_id &&
     saved.execution_status === "not_started" && saved.operator_id === String(actor.value?.id) &&
     saved.allowed_actions?.includes("start")) {
@@ -934,11 +941,12 @@ onBeforeUnmount(() => {
     </div>
     <template #footer>
       <t-button v-if="step > (fixedResources ? 1 : 0) && !pending" theme="default" :disabled="freeze" @click="goStep(step - 1)">上一步</t-button>
-      <t-button v-if="step < 2" theme="primary" :disabled="freeze" @click="goStep(step + 1)">下一步</t-button>
-      <t-button v-if="step === 2 && !pending" theme="default" :disabled="freeze || validating" @click="save('draft')">保存草稿</t-button>
-      <t-button v-if="step === 2" theme="primary"
+      <t-button v-if="step < 2 && !fixedResources" theme="primary" :disabled="freeze" @click="goStep(step + 1)">下一步</t-button>
+      <t-button v-if="step === 1 && fixedResources && !pending" theme="default" :disabled="freeze" @click="goStep(2)">执行设置</t-button>
+      <t-button v-if="step === 2 && !pending && !fixedResources" theme="default" :disabled="freeze || validating" @click="save('draft')">保存草稿</t-button>
+      <t-button v-if="step === 2 || (step === 1 && fixedResources)" theme="primary"
         :loading="saving" :disabled="preparing || validating" @click="save()">
-        {{ pending ? "查询或重试原请求" : "保存" }}
+        {{ pending ? "查询或重试原请求" : (replicationContext() ? "保存并返回复刻任务" : "保存") }}
       </t-button>
     </template>
   </ResourceEditorPage>

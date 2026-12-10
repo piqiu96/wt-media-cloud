@@ -205,13 +205,22 @@ export function eligibleReplicationCover(template, category, platform) {
 }
 
 export function replicationDraftForm(task, sourceId) {
+  const rawPreset = task?.content_preset || {};
+  const coverMode = rawPreset.cover_mode === 'direct' || rawPreset.cover_mode === 'template'
+    ? rawPreset.cover_mode
+    : (isReplicationID(rawPreset.cover_template_id) ? 'template' : 'direct');
   return {
     name: task?.name ?? '', mode: task?.mode ?? (sourceId ? 'internal' : 'external'),
     source_work_id: task?.source_work_id ?? sourceId ?? '', source_url: task?.source_url ?? '',
     reference_title: task?.reference_title ?? '', category_id: task?.category_id ?? '', platform: task?.platform ?? '',
     compose_strategy_id: task?.compose_strategy_id ?? '', target_count: task?.target_count ?? 1,
     account_ids: [...(task?.items || [])].sort((a, b) => a.item_order - b.item_order).map(item => item.media_account_id),
-    content_preset: { copywriting_style_id: '', cover_template_id: '', ...task?.content_preset },
+    content_preset: {
+      copywriting_style_id: rawPreset.copywriting_style_id || '',
+      cover_mode: coverMode,
+      cover_template_id: coverMode === 'template' ? (rawPreset.cover_template_id || '') : '',
+      background_image_asset_id: coverMode === 'template' ? (rawPreset.background_image_asset_id || '') : '',
+    },
   };
 }
 
@@ -223,9 +232,15 @@ function validReplicationSource(value) {
   return ['www.douyin.com', 'douyin.com'].includes(url.hostname) && /^\/video\/[^/]+\/?$/.test(url.pathname);
 }
 
+export function replicationEffectiveCoverMode(preset = {}) {
+  if (preset.cover_mode === 'direct' || preset.cover_mode === 'template') return preset.cover_mode;
+  return isReplicationID(preset.cover_template_id) ? 'template' : 'direct';
+}
+
 export function replicationFormErrors(form, accountIDs) {
   const errors = {};
   const { name, mode, category_id, platform, compose_strategy_id, target_count, account_ids, content_preset } = form;
+  const coverMode = replicationEffectiveCoverMode(content_preset);
   if (!name.trim() || [...name.trim()].length > 60) errors.name = '请输入 1 至 60 个字符的任务名称';
   if (mode === 'external') {
     if (!validReplicationSource(form.source_url.trim())) errors.source_url = '请输入抖音作品链接或短链接';
@@ -237,19 +252,34 @@ export function replicationFormErrors(form, accountIDs) {
   if (!Number.isInteger(target_count) || target_count < 1 || target_count > replicationTargetLimit) errors.target_count = `请输入 1 至 ${replicationTargetLimit} 的整数`;
   if (account_ids.length !== target_count || new Set(account_ids).size !== account_ids.length ||
     account_ids.some(id => !isReplicationID(id) || !accountIDs.includes(id))) errors.account_ids = '请为每条目标成片选择一个不同的可用账号';
-  if (!content_preset.copywriting_style_id?.trim() || content_preset.copywriting_style_id.length > 64) errors.copywriting_style_id = '请选择文案风格';
-  if (!isReplicationID(content_preset.cover_template_id)) errors.cover_template_id = '请选择封面模板';
+  if (!content_preset.copywriting_style_id?.trim() || content_preset.copywriting_style_id.length > 64) errors.copywriting_style_id = '请选择 AI 文案风格';
+  if (coverMode === 'template') {
+    if (!isReplicationID(content_preset.cover_template_id)) errors.cover_template_id = '请选择封面模板';
+    if (content_preset.background_image_asset_id && !isReplicationID(content_preset.background_image_asset_id)) {
+      errors.background_image_asset_id = '请选择有效的图片库底图';
+    }
+  }
   return errors;
 }
 
-export function replicationInput(form) {
+export function replicationInput(form, { startImmediately = false } = {}) {
   const { name, mode, category_id, platform, compose_strategy_id, target_count, account_ids, content_preset } = form;
   const reference = form.reference_title.trim();
+  const coverMode = replicationEffectiveCoverMode(content_preset);
+  const preset = {
+    copywriting_style_id: content_preset.copywriting_style_id,
+    cover_mode: coverMode,
+    ...(coverMode === 'template' ? {
+      cover_template_id: content_preset.cover_template_id,
+      ...(isReplicationID(content_preset.background_image_asset_id) ? { background_image_asset_id: content_preset.background_image_asset_id } : {}),
+    } : {}),
+  };
   return {
     name: name.trim(), mode,
     ...(mode === 'internal' ? { source_work_id: form.source_work_id } : {
       source_url: form.source_url.trim(), ...(reference ? { reference_title: reference } : {}),
     }),
-    category_id, platform, compose_strategy_id, target_count, account_ids: [...account_ids], content_preset: { ...content_preset },
+    category_id, platform, compose_strategy_id, target_count, account_ids: [...account_ids], content_preset: preset,
+    ...(startImmediately ? { start_immediately: true } : {}),
   };
 }

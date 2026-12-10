@@ -154,10 +154,15 @@ describe('replication editor', () => {
     expect(replicationFormErrors(form, ['3']).account_ids).toBeTruthy();
     expect(replicationFormErrors({ ...form, target_count: 51 }, ids).target_count).toBeTruthy();
     expect(replicationFormErrors({ ...form, source_url: 'javascript:alert(1)' }, ids).source_url).toBeTruthy();
-    expect(replicationFormErrors({ ...form, content_preset: {} }, ids)).toMatchObject({
+    expect(replicationFormErrors({ ...form, content_preset: { copywriting_style_id: 'guide', cover_mode: 'direct' } }, ids)).toEqual({});
+    expect(replicationFormErrors({ ...form, content_preset: { cover_mode: 'template' } }, ids)).toMatchObject({
       copywriting_style_id: expect.any(String), cover_template_id: expect.any(String),
     });
-    expect(replicationInput(form)).toMatchObject({ name: '攻略复刻', reference_title: '攻略' });
+    expect(replicationInput(form)).toMatchObject({ name: '攻略复刻', reference_title: '攻略', content_preset: { cover_mode: 'template', cover_template_id: '6' } });
+    expect(replicationInput({ ...form, content_preset: { copywriting_style_id: 'guide', cover_mode: 'direct' } }, { startImmediately: true })).toMatchObject({
+      start_immediately: true,
+      content_preset: { copywriting_style_id: 'guide', cover_mode: 'direct' },
+    });
     const internal = { ...form, mode: 'internal', source_work_id: task.id };
     expect(replicationFormErrors(internal, ids)).toEqual({});
     expect(replicationInput(internal)).not.toHaveProperty('source_url');

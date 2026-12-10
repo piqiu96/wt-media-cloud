@@ -28,7 +28,10 @@ type ReplicationPublishInput struct {
 	Name, RequestKey                 string
 	CategoryID                       int64
 	Platform, OriginalTitle, AIStyle string
+	SourcePublicationID              uint64
+	CoverMode                        string
 	CoverTemplateID                  uint64
+	BackgroundImageAssetID           uint64
 	Pairs                            []ReplicationPublishPair
 	Prepared                         map[int64]string
 	PrepareOnly                      bool
@@ -123,7 +126,7 @@ func (s ReplicationService) advanceReplication(ctx context.Context, task model.R
 	case model.ReplicationMaterialPreparing:
 		return s.prepareReplicationMaterial(ctx, a, task)
 	case model.ReplicationComposing:
-		return advanceReplicationComposition(ctx, a, task, publisher)
+		return s.advanceReplicationComposition(ctx, a, task, publisher)
 	case model.ReplicationPublishReady:
 		if task.PublicationBatchID == nil {
 			return out, ErrReplicationConflict
@@ -214,11 +217,11 @@ func (s ReplicationService) prepareReplicationMaterial(ctx context.Context, a id
 	return repository.ReplicationUpdate{TaskFields: fields}, nil
 }
 
-func advanceReplicationComposition(ctx context.Context, a identity.PublicUser, task model.ReplicationTask, publisher ReplicationPublisher) (repository.ReplicationUpdate, error) {
+func (s ReplicationService) advanceReplicationComposition(ctx context.Context, a identity.PublicUser, task model.ReplicationTask, publisher ReplicationPublisher) (repository.ReplicationUpdate, error) {
 	var out repository.ReplicationUpdate
 	switch task.Operation {
 	case "prepare_publish":
-		return prepareReplicationPublication(ctx, a, task, publisher)
+		return s.prepareReplicationPublication(ctx, a, task, publisher)
 	case "start_compose":
 		if task.MaterialID == nil {
 			return out, ErrReplicationConflict
@@ -242,7 +245,7 @@ func advanceReplicationComposition(ctx context.Context, a identity.PublicUser, t
 				continue
 			}
 			if item.Status == "prepare_failed" || item.Status == "composed" {
-				return prepareReplicationPublication(ctx, a, task, publisher)
+				return s.prepareReplicationPublication(ctx, a, task, publisher)
 			}
 			if item.ComposeTaskID == nil {
 				return out, ErrReplicationConflict
@@ -340,7 +343,21 @@ func projectReplicationComposition(task model.ReplicationTask, composition produ
 	return repository.ReplicationUpdate{TaskFields: fields, Items: items}, nil
 }
 
+func (s ReplicationService) prepareReplicationPublication(ctx context.Context, a identity.PublicUser, task model.ReplicationTask, publisher ReplicationPublisher) (repository.ReplicationUpdate, error) {
+	var sourcePublicationID uint64
+	if task.Mode == "internal" && task.SourceWorkID != nil && s.Repo.DB != nil {
+		if source, err := ReadInteractionWork(s.Repo.DB.WithContext(ctx), a, *task.SourceWorkID, false); err == nil {
+			sourcePublicationID = source.PublicationID
+		}
+	}
+	return prepareReplicationPublicationWithSource(ctx, a, task, sourcePublicationID, publisher)
+}
+
 func prepareReplicationPublication(ctx context.Context, a identity.PublicUser, task model.ReplicationTask, publisher ReplicationPublisher) (repository.ReplicationUpdate, error) {
+	return prepareReplicationPublicationWithSource(ctx, a, task, 0, publisher)
+}
+
+func prepareReplicationPublicationWithSource(ctx context.Context, a identity.PublicUser, task model.ReplicationTask, sourcePublicationID uint64, publisher ReplicationPublisher) (repository.ReplicationUpdate, error) {
 	pairs := make([]ReplicationPublishPair, 0, len(task.Items))
 	prepared := make(map[int64]string)
 	for _, item := range task.Items {
@@ -363,7 +380,10 @@ func prepareReplicationPublication(ctx context.Context, a identity.PublicUser, t
 		return repository.ReplicationUpdate{}, err
 	}
 	batch, err := publisher.Prepare(ctx, a, ReplicationPublishInput{Name: task.Name, RequestKey: replicationStageKey(task, "prepare_publish/"+pairDigest), CategoryID: task.CategoryID,
-		Platform: task.Platform, OriginalTitle: replicationText(task.ReferenceTitle, 1000), AIStyle: task.ContentPreset.CopywritingStyleID, CoverTemplateID: task.ContentPreset.CoverTemplateID, Pairs: pairs, Prepared: prepared, PrepareOnly: prepareOnly})
+		Platform: task.Platform, OriginalTitle: replicationText(task.ReferenceTitle, 1000), AIStyle: task.ContentPreset.CopywritingStyleID,
+		SourcePublicationID: sourcePublicationID, CoverMode: task.ContentPreset.EffectiveCoverMode(),
+		CoverTemplateID: task.ContentPreset.CoverTemplateID, BackgroundImageAssetID: task.ContentPreset.BackgroundImageAssetID,
+		Pairs: pairs, Prepared: prepared, PrepareOnly: prepareOnly})
 	if err != nil || prepareOnly {
 		if err != nil && !errors.Is(err, ErrReplicationContent) {
 			return repository.ReplicationUpdate{}, errors.Join(errReplicationObservationRetry, err)

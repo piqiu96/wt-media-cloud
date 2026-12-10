@@ -1,6 +1,7 @@
 <script setup>
 import {
   computed,
+  h,
   onMounted,
   onBeforeUnmount,
   ref,
@@ -216,6 +217,22 @@ function replicateWork(row) {
 }
 function onReplicationSaved(saved) {
   replicatingWork.value = null;
+  if (saved?.status && saved.status !== 'pending') {
+    feedback.toast.success({
+      content: () => h('span', { class: 'work-replication-toast' }, [
+        '已开始复刻，后台正在准备素材与合成 ',
+        h('a', {
+          class: 'work-replication-toast-link',
+          href: 'javascript:void(0)',
+          onClick: (event) => {
+            event.preventDefault();
+            router.push({ path: '/work-replication', query: { replication_id: String(saved.id) } });
+          },
+        }, '查看进度'),
+      ]),
+    });
+    return;
+  }
   replicationSavedGuide.value = saved;
 }
 function closeReplicationSavedGuide(open = false) {
@@ -1013,4 +1030,9 @@ onMounted(() => {
   color: var(--wt-color-danger-text);
 }
 .work-replication-saved-msg { margin: 0; overflow-wrap: anywhere; }
+</style>
+<style>
+.work-replication-toast { display: inline-flex; align-items: center; gap: 8px; }
+.work-replication-toast-link { color: var(--wt-color-brand, #0052d9); text-decoration: none; font-weight: 500; }
+.work-replication-toast-link:hover { text-decoration: underline; }
 </style>

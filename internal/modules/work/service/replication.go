@@ -37,6 +37,7 @@ type ReplicationInput struct {
 	TargetCount       uint                    `json:"target_count"`
 	AccountIDs        []string                `json:"account_ids"`
 	ContentPreset     model.ReplicationPreset `json:"content_preset"`
+	StartImmediately  bool                    `json:"start_immediately,omitempty"`
 	RequestKey        string                  `json:"request_key"`
 	ExpectedRevision  uint64                  `json:"expected_revision,string"`
 }
@@ -129,7 +130,17 @@ func (s ReplicationService) validateDraft(tx *gorm.DB, a identity.PublicUser, in
 	}
 	name, title := strings.TrimSpace(in.Name), strings.TrimSpace(in.ReferenceTitle)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || utf8.RuneCountInString(title) > 2000 ||
-		in.TargetCount < 1 || in.TargetCount > 50 || len(in.AccountIDs) != int(in.TargetCount) || !replicationPlatform(in.Platform) || in.ComposeStrategyID <= 0 || in.ContentPreset.CoverTemplateID == 0 {
+		in.TargetCount < 1 || in.TargetCount > 50 || len(in.AccountIDs) != int(in.TargetCount) || !replicationPlatform(in.Platform) || in.ComposeStrategyID <= 0 {
+		return task, ErrInvalid
+	}
+	if in.ContentPreset.CoverMode != "" && in.ContentPreset.CoverMode != model.ReplicationCoverDirect && in.ContentPreset.CoverMode != model.ReplicationCoverTemplate {
+		return task, ErrInvalid
+	}
+	coverMode := in.ContentPreset.EffectiveCoverMode()
+	if coverMode == model.ReplicationCoverDirect && (in.ContentPreset.CoverTemplateID != 0 || in.ContentPreset.BackgroundImageAssetID != 0) {
+		return task, ErrInvalid
+	}
+	if coverMode == model.ReplicationCoverTemplate && in.ContentPreset.CoverTemplateID == 0 {
 		return task, ErrInvalid
 	}
 	var source *uint64
@@ -145,6 +156,9 @@ func (s ReplicationService) validateDraft(tx *gorm.DB, a identity.PublicUser, in
 			return task, err
 		}
 		if in.CategoryID != 0 && in.CategoryID != target.CategoryID {
+			return task, ErrInvalid
+		}
+		if in.Platform != target.Platform {
 			return task, ErrInvalid
 		}
 		original, source, category = target, &target.ID, target.CategoryID
@@ -168,9 +182,21 @@ func (s ReplicationService) validateDraft(tx *gorm.DB, a identity.PublicUser, in
 	if !found || !known.Enabled || known.Type != identity.CategoryTypeGame {
 		return task, ErrInvalid
 	}
-	if _, err := ReadReplicationCoverTemplate(a, in.ContentPreset.CoverTemplateID, category, in.Platform); err != nil {
-		return task, err
+	if coverMode == model.ReplicationCoverTemplate {
+		cover, err := ReadReplicationCoverTemplate(a, in.ContentPreset.CoverTemplateID, category, in.Platform)
+		if err != nil {
+			return task, err
+		}
+		if in.ContentPreset.BackgroundImageAssetID > 0 {
+			if cover.Document.BackgroundMode != "business" {
+				return task, ErrInvalid
+			}
+			if err := ValidateReplicationBackgroundAsset(a, in.ContentPreset.BackgroundImageAssetID, category); err != nil {
+				return task, err
+			}
+		}
 	}
+	in.ContentPreset.CoverMode = coverMode
 	strategy, err := production.GetComposeStrategy(a, in.ComposeStrategyID)
 	if err != nil {
 		return task, errors.Join(ErrInvalid, err)
@@ -233,6 +259,11 @@ func (s ReplicationService) Create(a identity.PublicUser, in ReplicationInput, n
 	v, err := s.validateDraft(s.Repo.DB, a, in, now)
 	if err != nil {
 		return empty, err
+	}
+	if in.StartImmediately {
+		v.Status = model.ReplicationMaterialPreparing
+		v.Operation = "material"
+		v.HasException = false
 	}
 	v.RequestKey, v.RequestHash = in.RequestKey, hash
 	return s.Repo.Create(a, v)

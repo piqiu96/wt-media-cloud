@@ -21,13 +21,13 @@ import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
 import ReplicationPublicationLink from './ReplicationPublicationLink.vue';
 import ReplicationReferenceLink from './ReplicationReferenceLink.vue';
 import {
-  replicationActions, replicationCompositionFailures, replicationDegradeCount, replicationHttpURL, replicationItemStatus,
+  canWriteReplication, isReplicationID, replicationActions, replicationCompositionFailures, replicationDegradeCount, replicationHttpURL, replicationItemStatus,
   replicationLinks, replicationModes, replicationStage, replicationStatus,
 } from '../replication.js';
 
 const props = defineProps({ task: Object, actor: Object, categoryName: String, strategyName: String, accountNames: Object, busy: Boolean,
   pending: Boolean, waitingForPublish: Boolean, dependencyError: String });
-const emit = defineEmits(['back', 'action', 'replay', 'overlay', 'navigate', 'retry-dependencies']);
+const emit = defineEmits(['back', 'action', 'edit-item', 'replay', 'overlay', 'navigate', 'retry-dependencies']);
 const compose = createComposeClient(), files = createFilesClient();
 const loadCover = (resourcePath, options) => files.readImage({ resource_path: resourcePath }, options);
 const links = computed(() => replicationLinks(props.task));
@@ -52,18 +52,27 @@ const footerActions = computed(() => [
   ...actions.value.filter(action => action.key === primary.value),
 ]);
 const reducedCount = computed(() => replicationDegradeCount(props.task));
+const canEditReadyItems = computed(() =>
+  props.task.status === 'publish_ready' &&
+  isReplicationID(props.task.publication_batch_id) &&
+  canWriteReplication(props.actor) &&
+  props.task.operator_id === String(props.actor?.id),
+);
 const preview = ref(null), previewURL = ref(''), previewLoading = ref(false), previewError = ref('');
 let previewSequence = 0;
-const columns = [
+const columns = computed(() => [
   { colKey: 'item_order', title: '序号', width: 64 },
   { colKey: 'account', title: '配对账号', minWidth: 125 },
   { colKey: 'cover', title: '封面', width: 102 },
   { colKey: 'content', title: 'AI 标题与成片', minWidth: 194 },
   { colKey: 'status', title: '状态与失败原因', minWidth: 160 },
   { colKey: 'records', title: '关联记录', minWidth: 150 },
-];
+  ...(canEditReadyItems.value ? [{ colKey: 'op', title: '操作', width: 88, fixed: 'right' }] : []),
+]);
 function footerLabel(action) {
   if (action.key === 'degrade-to-publish' && reducedCount.value) return `按现有 ${reducedCount.value} 条发布`;
+  if (action.key === 'edit-batch') return '批量调整内容';
+  if (action.key === 'publish') return '确认发布';
   if (action.key === 'process-batch' && !props.task.has_exception) return '查看批次';
   return action.label;
 }
@@ -167,6 +176,11 @@ function closePreview() {
               <ResourceNameLink v-if="row.links.work" as="router-link" :to="row.links.work" @click="emit('navigate')">作品 {{ row.work_id }}</ResourceNameLink>
               <span v-if="!row.links.composeTask && !row.links.output && !row.links.publication && !row.links.work">—</span>
             </div>
+          </template>
+          <template #op="{ row }">
+            <t-button v-if="row.status === 'publish_ready' && isReplicationID(row.composite_output_id)"
+              theme="primary" variant="text" size="small" :disabled="busy || pending" @click="emit('edit-item', row)">编辑</t-button>
+            <span v-else>—</span>
           </template>
           <template #empty><ResourceEmptyState title="暂无成片明细" /></template>
         </t-table>

@@ -1,14 +1,19 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"strings"
 	"testing"
 
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/render"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
@@ -210,6 +215,9 @@ func TestReplicationPreparationRetriesOnlyFailedOutput(t *testing.T) {
 	generated := make(map[string]int)
 	failSecond := true
 	svc.GenerateJSON = func(_ context.Context, _ string, input string) (string, error) {
+		if strings.Contains(input, `"row_keys"`) {
+			return "", errors.New("force single-row fallback for partial failure test")
+		}
 		// The existing prompt includes the material title as the generation basis.
 		key := "first"
 		if strings.Contains(input, "第二条素材") {
@@ -248,5 +256,85 @@ func TestReplicationPreparationRetriesOnlyFailedOutput(t *testing.T) {
 	out, err = svc.prepareReplicationBatch(context.Background(), actor, in, nil)
 	if err != nil || out.BatchID != 194 {
 		t.Fatalf("request replay without cached artifacts = %+v, %v", out, err)
+	}
+}
+
+type sourcePublicationRepoFixture struct {
+	batchOccupancyFixture
+	source model.Task
+}
+
+func (f sourcePublicationRepoFixture) Get(id uint64) (model.Task, error) {
+	if id == f.source.ID {
+		return f.source, nil
+	}
+	return model.Task{}, ErrNotFound
+}
+
+func TestReplicationBatchGenerationUsesSingleCallAndInheritsSourceTopics(t *testing.T) {
+	svc, actor, in, repo := replicationServiceFixture(t)
+	svc.Repo = sourcePublicationRepoFixture{source: model.Task{
+		ID: 501, Platform: "baidu",
+		Content: model.Content{Topics: "#三角洲行动", Declaration: "无需声明"},
+	}}
+	in.SourcePublicationID = 501
+	in.CoverMode = "direct"
+	in.CoverTemplateID = 0
+	in.Pairs = append(in.Pairs, ReplicationPair{MediaAccountID: 13, OutputID: 43, PlatformAccountUID: "real-uid"})
+	readOutput := svc.Output
+	svc.Output = func(a identity.PublicUser, id int64) (production.ComposeOutputDetail, error) {
+		out, err := readOutput(a, id)
+		out.Output.ID = id
+		return out, err
+	}
+	calls := 0
+	svc.GenerateJSON = func(_ context.Context, _ string, input string) (string, error) {
+		calls++
+		if strings.Contains(input, `"cover_title"`) || strings.Contains(input, `"topics"`) && strings.Contains(input, `"selected_fields":["description","topics"]`) {
+			t.Fatalf("direct mode with inherited topics should not request cover_title or topics: %s", input)
+		}
+		return `{"items":[{"row_key":"42","description":"第一版实战拆解"},{"row_key":"43","description":"第二版兜底高燃思路"}]}`, nil
+	}
+	cover := func(_ context.Context, _ identity.PublicUser, _ ReplicationBatchInput, row *model.BatchCandidate) error {
+		if row.CoverTitle != "" {
+			t.Fatalf("expected empty cover_title in direct mode, got %q", row.CoverTitle)
+		}
+		row.Content.CoverFileID, row.Content.PortraitCoverFileID = 1, 2
+		return nil
+	}
+	got, err := svc.prepareReplicationBatch(context.Background(), actor, in, cover)
+	if err != nil || calls != 1 || len(got.Items) != 2 {
+		t.Fatalf("batch prepare = %+v, err=%v, calls=%d", got, err, calls)
+	}
+	if repo.batch.Config.Candidates[0].Content.Description != "第一版实战拆解" ||
+		repo.batch.Config.Candidates[1].Content.Description != "第二版兜底高燃思路" ||
+		repo.batch.Config.Candidates[0].Content.Topics != "#三角洲行动" {
+		t.Fatalf("unexpected candidates = %+v", repo.batch.Config.Candidates)
+	}
+}
+
+func TestEncodeCenterCroppedCoverJPEGMeetsPlatformSlotSpecs(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 1080, 1920))
+	for y := 0; y < 1920; y++ {
+		for x := 0; x < 1080; x++ {
+			src.Set(x, y, color.RGBA{R: 30, G: 80, B: 160, A: 255})
+		}
+	}
+	for _, slotName := range []string{"baidu-landscape", "baidu-portrait", "bilibili-feed", "bilibili-space"} {
+		spec, ok := files.PublicationCoverSlot(slotName)
+		if !ok {
+			t.Fatalf("missing slot %s", slotName)
+		}
+		encoded, err := encodeCenterCroppedCoverJPEG(src, spec)
+		if err != nil {
+			t.Fatalf("slot %s encode failed: %v", slotName, err)
+		}
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(encoded))
+		if err != nil {
+			t.Fatalf("slot %s decode failed: %v", slotName, err)
+		}
+		if cfg.Width*spec.Height != cfg.Height*spec.Width || cfg.Width < spec.MinWidth || cfg.Height < spec.MinHeight || cfg.Width > 1920 || cfg.Height > 1920 {
+			t.Fatalf("slot %s got %dx%d", slotName, cfg.Width, cfg.Height)
+		}
 	}
 }

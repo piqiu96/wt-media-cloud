@@ -27,7 +27,9 @@ func (replicationPublisher) Prepare(ctx context.Context, a identity.PublicUser, 
 		}
 	}
 	batch, err := publishing.Wired().PrepareReplicationBatch(ctx, a, publishing.ReplicationBatchInput{Name: in.Name, RequestKey: in.RequestKey, CategoryID: in.CategoryID,
-		Platform: in.Platform, OriginalTitle: in.OriginalTitle, AIStyle: in.AIStyle, CoverTemplateID: in.CoverTemplateID, Pairs: pairs, PreparedCandidates: prepared, PrepareOnly: in.PrepareOnly})
+		Platform: in.Platform, OriginalTitle: in.OriginalTitle, AIStyle: in.AIStyle, SourcePublicationID: in.SourcePublicationID,
+		CoverMode: in.CoverMode, CoverTemplateID: in.CoverTemplateID, BackgroundImageAssetID: in.BackgroundImageAssetID,
+		Pairs: pairs, PreparedCandidates: prepared, PrepareOnly: in.PrepareOnly})
 	out := replicationPublication(batch)
 	candidates := batch.PreparedCandidates
 	var failed *publishing.ReplicationPreparationError

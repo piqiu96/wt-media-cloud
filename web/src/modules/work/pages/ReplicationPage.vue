@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { createComposeClient } from '../../../shared/api/compose.js';
 import { createFilesClient } from '../../../shared/api/files.js';
@@ -24,6 +24,7 @@ import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js';
 import { formatPublicationTime } from '../../publication/dateTime.js';
 import { usePublicationPlatforms } from '../../publication/usePublicationPlatforms.js';
 import ReplicationPublicationLink from '../components/ReplicationPublicationLink.vue';
+import ReplicationBatchItemDrawer from '../components/ReplicationBatchItemDrawer.vue';
 import ReplicationDetail from '../components/ReplicationDetail.vue';
 import ReplicationEditor from '../components/ReplicationEditor.vue';
 import ReplicationProgress from '../components/ReplicationProgress.vue';
@@ -39,7 +40,7 @@ const platformOptions = computed(() => publicationPlatforms.options.value.filter
 const api = createReplicationClient(), compose = createComposeClient(), accounts = createMediaAccountClient(), files = createFilesClient();
 const root = ref(null), actor = ref(null), actorError = ref(''), categories = ref([]), categoryError = ref('');
 const list = ref({ items: [], total: 0 }), listError = ref(null), detail = ref(null), detailError = ref(null), loading = ref(true);
-const strategies = ref({}), accountNames = ref({}), editor = ref(null), busy = ref(false), editorBusy = ref(false), previewOpen = ref(false);
+const strategies = ref({}), accountNames = ref({}), editor = ref(null), editingItem = ref(null), busy = ref(false), editorBusy = ref(false), previewOpen = ref(false);
 const pendingWrites = ref(new Map()), publishReceipt = ref(null), upload = ref(null), uploadError = ref('');
 const savedGuide = ref(null);
 const filters = ref({});
@@ -213,7 +214,32 @@ async function onSaved(saved) {
     applyDetail(saved);
     return;
   }
+  if (sourceId.value) {
+    rememberScroll();
+    await router.replace({ query: listQuery.value, state: { replicationScroll: window.history.state?.replicationScroll || 0 } });
+  }
+  if (saved.status !== 'pending') {
+    await read({ quiet: true });
+    feedback.toast.success({
+      content: () => h('span', { class: 'replication-toast-inline' }, [
+        '已开始复刻，后台正在准备素材与合成 ',
+        h('a', {
+          class: 'replication-toast-link',
+          href: 'javascript:void(0)',
+          onClick: (event) => { event.preventDefault(); openDetail(saved.id); },
+        }, '查看进度'),
+      ]),
+    });
+    return;
+  }
   savedGuide.value = saved;
+}
+function openItemEditor(row) {
+  if (busy.value || !detail.value?.publication_batch_id) return;
+  editingItem.value = row;
+}
+async function onItemSaved() {
+  await read({ quiet: true });
 }
 async function closeSavedGuide(open = false) {
   const saved = savedGuide.value;
@@ -325,7 +351,7 @@ onBeforeRouteLeave(() => !busy.value && !editorBusy.value);
 onBeforeRouteUpdate(() => !busy.value && !editorBusy.value);
 watch([detailId, () => JSON.stringify(listQuery.value)], ([id], [previous] = []) => {
   if (id && !previous) savedListScroll = window.history.state?.replicationListScroll ?? 0;
-  if (id !== previous) { detail.value = null; detailError.value = null; previewOpen.value = false; editor.value = null; }
+  if (id !== previous) { detail.value = null; detailError.value = null; previewOpen.value = false; editor.value = null; editingItem.value = null; }
   filters.value = { ...applied.value };
   read();
 }, { immediate: true });
@@ -334,7 +360,7 @@ watch([sourceId, canCreate, categoryError], ([id, allowed, categoryFailed]) => {
   else if (editor.value?.sourceId) editor.value = null;
 }, { immediate: true });
 useAutoRefresh(() => read({ quiet: true }), {
-  shouldSkip: () => loading.value || busy.value || Boolean(editor.value || upload.value || savedGuide.value) || previewOpen.value,
+  shouldSkip: () => loading.value || busy.value || Boolean(editor.value || editingItem.value || upload.value || savedGuide.value) || previewOpen.value,
 });
 </script>
 
@@ -404,7 +430,7 @@ useAutoRefresh(() => read({ quiet: true }), {
     <ReplicationDetail v-else-if="detail" :key="detail.id" :task="detail" :actor="actor" :category-name="categoryName(detail.category_id)"
       :strategy-name="strategyName(detail)" :account-names="accountNames" :busy="busy" :pending="pendingHere" :waiting-for-publish="waitingForPublish"
       :dependency-error="dependencyError" @retry-dependencies="retryDependencies"
-      @back="back" @action="handleAction" @replay="replay" @overlay="previewOpen = $event" @navigate="rememberScroll" />
+      @back="back" @action="handleAction" @edit-item="openItemEditor" @replay="replay" @overlay="previewOpen = $event" @navigate="rememberScroll" />
     <ResourceDetailPage v-else title="复刻任务详情" @back="back">
       <t-loading v-if="loading" size="small" text="正在加载" />
       <ResourceEmptyState v-else-if="detailError" :variant="[403, 404].includes(detailError.status) ? 'forbidden' : 'error'"
@@ -412,6 +438,13 @@ useAutoRefresh(() => read({ quiet: true }), {
     </ResourceDetailPage>
     <ReplicationEditor v-if="editor" :task="editor.task" :source-id="editor.sourceId" :actor="actor" :categories="categories"
       @close="closeEditor" @saved="onSaved" @busy="editorBusy = $event" />
+    <ReplicationBatchItemDrawer v-if="editingItem && detail?.publication_batch_id && actor"
+      :batch-id="detail.publication_batch_id"
+      :initial-output-id="editingItem.composite_output_id"
+      :actor="actor"
+      :category-name="categoryName(detail.category_id)"
+      @close="editingItem = null"
+      @saved="onItemSaved" />
     <ResourceOverlay v-if="savedGuide" visible title="复刻任务已保存" :width="440" form-actions @close="closeSavedGuide()">
       <p class="replication-saved-message">「{{ savedGuide.name }}」已保存。<template v-if="canStartSaved">执行后开始准备素材。</template></p>
       <template #footer>
@@ -439,4 +472,9 @@ useAutoRefresh(() => read({ quiet: true }), {
 .replication-list-text, :deep(.replication-list-id .resource-id-value) { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .replication-list-text.cell-secondary { color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); }
 .replication-saved-message { margin: 0; overflow-wrap: anywhere; }
+</style>
+<style>
+.replication-toast-inline { display: inline-flex; align-items: center; gap: 8px; }
+.replication-toast-link { color: var(--wt-color-brand, #0052d9); text-decoration: none; font-weight: 500; }
+.replication-toast-link:hover { text-decoration: underline; }
 </style>

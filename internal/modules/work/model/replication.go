@@ -62,9 +62,30 @@ func ValidReplicationStatus(status string) bool {
 	return false
 }
 
+const (
+	ReplicationCoverDirect   = "direct"
+	ReplicationCoverTemplate = "template"
+)
+
 type ReplicationPreset struct {
-	CopywritingStyleID string `json:"copywriting_style_id"`
-	CoverTemplateID    uint64 `json:"cover_template_id,string"`
+	CopywritingStyleID     string `json:"copywriting_style_id"`
+	CoverMode              string `json:"cover_mode,omitempty"`
+	CoverTemplateID        uint64 `json:"cover_template_id,string,omitempty"`
+	BackgroundImageAssetID uint64 `json:"background_image_asset_id,string,omitempty"`
+}
+
+func (p ReplicationPreset) EffectiveCoverMode() string {
+	switch p.CoverMode {
+	case ReplicationCoverDirect:
+		return ReplicationCoverDirect
+	case ReplicationCoverTemplate:
+		return ReplicationCoverTemplate
+	default:
+		if p.CoverTemplateID > 0 {
+			return ReplicationCoverTemplate
+		}
+		return ReplicationCoverDirect
+	}
 }
 
 type ReplicationTask struct {

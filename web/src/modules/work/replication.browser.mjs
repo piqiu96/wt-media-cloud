@@ -32,7 +32,7 @@ const source = `
 `;
 const taskId = '9007199254740993';
 const sourceId = '9007199254740997';
-const preset = { copywriting_style_id: 'guide', cover_template_id: '12' };
+const preset = { copywriting_style_id: 'guide', cover_mode: 'template', cover_template_id: '12' };
 const coverPath = `/api/v1/file-access/31/22/${'a'.repeat(64)}`;
 const firstItem = {
   id: '31', item_order: 1, media_account_id: '22', status: 'composed', title: 'AI 攻略标题',
@@ -115,6 +115,9 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
         { id: '12', name: '攻略封面', enabled: true, published_revision: 1, canvas_width: 1920, canvas_height: 1080, published_config: { width: 1920, height: 1080 }, platform_codes: ['baidu', 'bilibili'] },
         { id: '14', name: '新版封面', enabled: true, published_revision: 1, canvas_width: 1200, canvas_height: 900, published_config: { width: 1200, height: 900 }, platform_codes: ['bilibili'] },
       ] });
+      case '/image-asset': return ok({ total: 1, items: [
+        { id: '91', name: '干净底图', enabled: true, allow_as_background: true, category_ids: ['5'] },
+      ] });
       case '/publication/platform-rules': return ok({ revision: '2', platforms: [{ platform: 'bilibili', name: 'B站', enabled: true }, { platform: 'baidu', name: '百家号', enabled: true }, { platform: 'xiaohongshu', name: '小红书', enabled: false }] });
       case '/publication/copy-styles': return ok({ default_style: 'guide', styles: [{ key: 'guide', label: '攻略风格' }, { key: 'news', label: '资讯风格' }] });
       case `/work/${sourceId}`: return ok({ id: sourceId, title: '来源攻略', category_id: '5', platform: 'bilibili',
@@ -140,7 +143,7 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
           return ok({ total: 40, items: rows, page: Number(url.searchParams.get('page')), page_size: Number(url.searchParams.get('page_size')) });
         }
         if (++saveAttempts === 1) return route.abort('failed');
-        task = { ...task, ...body, items: body.account_ids.map((id, i) => ({ id: String(i + 31), item_order: i + 1, media_account_id: id, status: 'pending' })), status: 'pending' };
+        task = { ...task, ...body, items: body.account_ids.map((id, i) => ({ id: String(i + 31), item_order: i + 1, media_account_id: id, status: body.start_immediately ? 'composing' : 'pending' })), status: body.start_immediately ? 'material_preparing' : 'pending' };
         return ok(task);
       case `/work-replication/${taskId}`:
         if (method === 'PUT') {
@@ -177,38 +180,39 @@ async function fixture(t, { actor = { role: 'operator', id: 9, team_id: 8 }, ini
 
 const visible = locator => locator.waitFor({ state: 'visible' });
 
-test('internal source prefill, account exclusion, uncertain create replay, and edit/start', async t => {
-  const { page, calls, errors, visit } = await fixture(t);
+test('internal source prefill, locked platform, account exclusion, uncertain create replay, and legacy edit/start', async t => {
+  const { page, calls, errors, setTask, visit } = await fixture(t);
   await visit(`/work-replication?source_work_id=${sourceId}`);
-  const dialog = page.getByRole('dialog', { name: '新增复刻任务' });
+  const dialog = page.getByRole('dialog', { name: '一键复刻' });
   const sourceInput = dialog.locator('.replication-source-row input');
   await sourceInput.waitFor();
   assert.equal(await sourceInput.inputValue(), '来源攻略');
   assert.equal(await sourceInput.isDisabled(), true);
   assert.equal(await dialog.getByLabel('游戏类目').isDisabled(), true);
-  await dialog.getByLabel('合成策略').click();
-  await page.locator('.t-select-option').getByText('攻略策略', { exact: true }).click();
+  assert.equal(await dialog.getByLabel('目标平台').isDisabled(), true);
+  await visible(dialog.getByText('沿用原模板换字（攻略封面）', { exact: false }));
   await dialog.getByLabel('发布账号').click();
   await visible(page.locator('.t-select-option').getByText('账号22', { exact: true }));
   assert.equal(await page.locator('.t-select-option').getByText('账号21', { exact: true }).count(), 0);
   assert.equal(await page.locator('.t-select-option').getByText('账号24', { exact: true }).count(), 0);
   await page.locator('.t-select-option').getByText('账号22', { exact: true }).click();
   await dialog.getByText('业务配置', { exact: true }).click();
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await dialog.getByRole('button', { name: '开始复刻', exact: true }).click();
   await visible(dialog.getByText('保存结果待确认', { exact: false }));
   await dialog.getByRole('button', { name: '重试', exact: true }).click();
-  const savedDialog = page.getByRole('dialog', { name: '复刻任务已保存' });
-  await visible(savedDialog);
-  await savedDialog.getByRole('button', { name: '返回列表', exact: true }).click();
-  await savedDialog.waitFor({ state: 'hidden' });
+  await dialog.waitFor({ state: 'hidden' });
+  await visible(page.getByText('已开始复刻', { exact: false }));
   await page.getByRole('button', { name: '详情', exact: true }).click();
   await visible(page.getByRole('heading', { name: '来源攻略' }));
   const creates = calls.filter(call => call.path === '/work-replication' && call.method === 'POST');
   assert.equal(creates.length, 2);
   assert.deepEqual(creates[0].body, creates[1].body);
   assert.equal(creates[0].body.source_work_id, sourceId);
+  assert.equal(creates[0].body.start_immediately, true);
   assert.deepEqual(creates[0].body.account_ids, ['22']);
   assert.deepEqual(creates[0].body.content_preset, preset);
+  setTask({ ...baseTask, name: '来源攻略', mode: 'internal', source_work_id: sourceId, source_url: '', status: 'pending', target_count: 1, items: [firstItem] });
+  await visit(`/work-replication?replication_id=${taskId}`);
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByRole('dialog', { name: '编辑复刻任务' }).getByLabel('任务名称').fill('新的复刻名称');
   await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -225,12 +229,12 @@ test('internal source prefill, account exclusion, uncertain create replay, and e
   assert.deepEqual(errors, []);
 });
 
-test('external editor validates source and account count before creating', async t => {
+test('external editor validates source and account count before creating with direct cover default', async t => {
   const { page, calls, errors, visit } = await fixture(t);
   await visit('/work-replication');
   await page.getByRole('button', { name: '新增', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '新增复刻任务' });
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await dialog.getByRole('button', { name: '开始复刻', exact: true }).click();
   await visible(dialog.getByText('请输入抖音作品链接或短链接'));
   assert.equal(await dialog.getByLabel('作品链接').getAttribute('aria-invalid'), 'true');
   assert.equal(calls.find(call => call.method === 'POST'), undefined);
@@ -241,22 +245,17 @@ test('external editor validates source and account count before creating', async
   await page.locator('.t-select-option').getByText('测试游戏', { exact: true }).click();
   await dialog.getByLabel('目标平台').click();
   await page.locator('.t-select-option').getByText('B站', { exact: true }).click();
-  await dialog.getByLabel('合成策略').click();
-  await page.locator('.t-select-option').getByText('攻略策略', { exact: true }).click();
-  await dialog.getByLabel('封面模板').click();
-  await page.locator('.t-select-option').getByText('攻略封面', { exact: true }).click();
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await visible(dialog.getByText('封面：直接用图', { exact: false }));
+  await dialog.getByRole('button', { name: '开始复刻', exact: true }).click();
   await visible(dialog.getByText('请为每条目标成片选择一个不同的可用账号'));
   await dialog.getByLabel('发布账号').click();
   await page.locator('.t-select-option').getByText('账号21', { exact: true }).click();
   await dialog.getByText('业务配置', { exact: true }).click();
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await dialog.getByRole('button', { name: '开始复刻', exact: true }).click();
   await visible(dialog.getByText('保存结果待确认', { exact: false }));
   await dialog.getByRole('button', { name: '重试', exact: true }).click();
-  const savedDialog = page.getByRole('dialog', { name: '复刻任务已保存' });
-  await visible(savedDialog);
-  await savedDialog.getByRole('button', { name: '返回列表', exact: true }).click();
-  await savedDialog.waitFor({ state: 'hidden' });
+  await dialog.waitFor({ state: 'hidden' });
+  await visible(page.getByText('已开始复刻', { exact: false }));
   await visible(page.getByRole('heading', { name: '复刻任务' }));
   await visible(page.getByText('新的外部任务', { exact: true }));
   const saved = calls.find(call => call.path === '/work-replication' && call.method === 'POST').body;
@@ -264,6 +263,8 @@ test('external editor validates source and account count before creating', async
   assert.equal(saved.source_url, 'https://v.douyin.com/test/');
   assert.equal(saved.reference_title, '外部攻略');
   assert.equal(saved.source_work_id, undefined);
+  assert.equal(saved.start_immediately, true);
+  assert.deepEqual(saved.content_preset, { copywriting_style_id: 'guide', cover_mode: 'direct' });
   assert.deepEqual(errors, []);
 });
 
@@ -300,7 +301,7 @@ test('degrade preserves target, publish and linked task destinations, read-only 
   await page.getByRole('button', { name: '按现有 1 条发布', exact: true }).click();
   await page.locator('.resource-feedback-dialog').getByRole('button', { name: '降量发布', exact: true }).click();
   await visible(page.getByText('待确认发布', { exact: true }));
-  await page.getByRole('link', { name: '编辑', exact: true }).click();
+  await page.getByRole('link', { name: '批量调整内容', exact: true }).click();
   await visible(page.locator('button[aria-description="返回复刻任务"]'));
   assert.equal(new URL(page.url()).searchParams.get('view'), 'edit');
   await page.locator('button[aria-description="返回复刻任务"]').click();
@@ -308,7 +309,7 @@ test('degrade preserves target, publish and linked task destinations, read-only 
   assert.equal(new URL(page.url()).searchParams.get('replication_id'), taskId);
   assert.equal(new URL(page.url()).searchParams.get('keyword'), '攻略');
   assert.equal(new URL(page.url()).searchParams.get('page'), '2');
-  await page.getByRole('button', { name: '发布', exact: true }).click();
+  await page.getByRole('button', { name: '确认发布', exact: true }).click();
   await page.locator('.resource-feedback-dialog').getByRole('button', { name: '发布', exact: true }).click();
   await visible(page.getByRole('link', { name: '去处理', exact: true }));
   const taskLink = new URL(await page.getByRole('link', { name: '发布任务 77' }).getAttribute('href'), page.url());
@@ -385,7 +386,7 @@ test('409 reload replaces the whole draft before saving again and uses a plain n
   const initialTask = { ...baseTask, status: 'pending', target_count: 1, items: [firstItem] };
   const latest = { ...initialTask, revision: '12', name: '服务器最新任务', source_url: 'https://www.douyin.com/video/987',
     reference_title: '服务器参考标题', target_count: 2, items: [{ ...otherItem, item_order: 2 }, { ...firstItem, item_order: 1, media_account_id: '21' }],
-    content_preset: { cover_template_id: '14', copywriting_style_id: 'news' } };
+    content_preset: { cover_mode: 'template', cover_template_id: '14', copywriting_style_id: 'news' } };
   const { page, calls, errors, visit } = await fixture(t, { initialTask, conflictTask: latest });
   await visit(`/work-replication?replication_id=${taskId}`);
   await page.getByRole('button', { name: '编辑', exact: true }).click();

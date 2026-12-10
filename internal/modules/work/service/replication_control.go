@@ -34,9 +34,18 @@ func applyReplicationCommand(tx *gorm.DB, a identity.PublicUser, v model.Replica
 	if !ok || v.Operation != "" && !(action == "cancel" && v.Status == model.ReplicationMaterialPreparing) {
 		return ErrReplicationConflict
 	}
-	if action == "start" {
-		if _, err := ReadReplicationCoverTemplate(a, v.ContentPreset.CoverTemplateID, v.CategoryID, v.Platform); err != nil {
+	if action == "start" && v.ContentPreset.EffectiveCoverMode() == model.ReplicationCoverTemplate {
+		cover, err := ReadReplicationCoverTemplate(a, v.ContentPreset.CoverTemplateID, v.CategoryID, v.Platform)
+		if err != nil {
 			return err
+		}
+		if v.ContentPreset.BackgroundImageAssetID > 0 {
+			if cover.Document.BackgroundMode != "business" {
+				return ErrInvalid
+			}
+			if err := ValidateReplicationBackgroundAsset(a, v.ContentPreset.BackgroundImageAssetID, v.CategoryID); err != nil {
+				return err
+			}
 		}
 	}
 	updates := map[string]any{"status": next, "revision": v.Revision + 1, "updated_at": now, "error_message": ""}

@@ -61,3 +61,23 @@ func ReadReplicationCoverTemplate(a identity.PublicUser, id uint64, category int
 	}
 	return cover, errReplicationCoverInvalid
 }
+
+func ValidateReplicationBackgroundAsset(a identity.PublicUser, assetID uint64, category int64) error {
+	if assetID == 0 {
+		return nil
+	}
+	asset, err := images.Wired().GetImageAsset(a, assetID)
+	if errors.Is(err, images.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !asset.Enabled || !asset.AllowAsBackground {
+		return ErrInvalid
+	}
+	if category > 0 && len(asset.CategoryIDs) > 0 && !slices.Contains(asset.CategoryIDs, strconv.FormatInt(category, 10)) {
+		return ErrInvalid
+	}
+	return nil
+}
