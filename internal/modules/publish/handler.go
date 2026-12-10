@@ -51,6 +51,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.POST("/api/v1/cloud-agent/publication-task/:id/check", localagent.RequireAgent(localagent.ReportSafeMode), ObservePublication)
 	h.POST("/api/v1/cloud-agent/publication-task/:id/check/progress", localagent.RequireAgent(localagent.StrictMode), ReportCheckProgress)
 	h.POST("/api/v1/cloud-agent/publication-task/claim", localagent.RequireAgent(localagent.StrictMode), Claim)
+	h.POST("/api/v1/cloud-agent/publication-task/:id/manual-claim", localagent.RequireAgent(localagent.StrictMode), ManualClaim)
 	h.POST("/api/v1/cloud-agent/publication-task/:id/report", localagent.RequireAgent(localagent.ReportSafeMode), Report)
 	h.POST("/api/v1/cloud-agent/publication-task/:id/complete", localagent.RequireAgent(localagent.ReportSafeMode), Complete)
 }
@@ -73,6 +74,11 @@ func fail(c *app.RequestContext, err error) {
 	if failBatchControl(c, err) {
 		return
 	}
+	var dimensions *files.CoverDimensionsError
+	if errors.As(err, &dimensions) {
+		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, dimensions.Error(), "publication_invalid")
+		return
+	}
 	switch {
 	case errors.Is(err, images.ErrInvalid), errors.Is(err, service.ErrInvalid), errors.Is(err, files.ErrInvalid), errors.Is(err, production.ErrComposeOutputInvalid):
 		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, "请检查发布资源并确认文案、封面和声明", "publication_invalid")
@@ -86,7 +92,7 @@ func fail(c *app.RequestContext, err error) {
 		}
 		api.FailureCode(c, consts.StatusConflict, errcode.PublishConflict, "任务或输入已变化，请重新加载后编辑", "publication_conflict", details, false, "reload")
 	case errors.Is(err, service.ErrOccupied):
-		api.FailureNamed(c, consts.StatusConflict, errcode.PublishOutputOccupied, "该成片已被当前平台的任务占用", "publication_output_occupied")
+		api.FailureNamed(c, consts.StatusConflict, errcode.PublishOutputOccupied, "该成片已被当前平台的批次预占或任务占用", "publication_output_occupied")
 	case errors.Is(err, service.ErrClosed):
 		api.FailureNamed(c, consts.StatusConflict, errcode.PublishPlatformClosed, "当前平台尚未开放该操作", "publication_platform_closed")
 	default:
@@ -265,7 +271,7 @@ func failBatchControl(c *app.RequestContext, err error) bool {
 	case errors.Is(err, repository.ErrAdmissionClosed):
 		code, name, message, action, retryable = errcode.PublishAdmissionClosed, "publication_admission_closed", "发布正等待既有核验与窗口收尾", "retry", true
 	case item != nil && errors.Is(err, repository.ErrOccupied):
-		code, name, message, action = errcode.PublishOutputOccupied, "publication_output_occupied", "该成片已被当前平台的任务占用", "reload"
+		code, name, message, action = errcode.PublishOutputOccupied, "publication_output_occupied", "该成片已被当前平台的批次预占或任务占用", "reload"
 	case item != nil && errors.Is(err, repository.ErrConflict):
 		code, name, message, action = errcode.PublishConflict, "publication_conflict", "发布条件已变化，请重新检查", "reload"
 	default:

@@ -1,15 +1,17 @@
 <script setup>
 import { computed, ref } from "vue";
+import ResourceDateTime from "../../../shared/ui/resource/ResourceDateTime.vue";
+import ResourceForm from "../../../shared/ui/resource/ResourceForm.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
+import FormError from "../../../shared/ui/feedback/FormError.vue";
 import PublicationContentGenerator from "./PublicationContentGenerator.vue";
 import BilibiliContentFields from "./BilibiliContentFields.vue";
-import PublishingCoverEditor from "./PublishingCoverEditor.vue";
-import PublishingResourcePicker from "./PublishingResourcePicker.vue";
-import { createFilesClient } from "../../../shared/api/files.js";
-import { coverConfigFromReference, coverMatchesRatio, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
+import PublishingCoverPanel from "./PublishingCoverPanel.vue";
+import { coverConfigFromReference, coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, emptyCoverConfig } from "../coverPreparation.js";
 import { generationPatch, generationValues, platformCoverProfiles } from "../platformContent.js";
+import { publicationScheduleInput, publicationScheduleUTC } from '../dateTime.js';
 import { contentIssue, publicationTextLength } from "../eligibility.js";
 
 const props = defineProps({
@@ -23,11 +25,16 @@ const props = defineProps({
   recipes: { type: Object, required: true },
   covers: { type: Object, required: true },
   disabled: Boolean,
+  saving: Boolean,
+  saveError: String,
+  hasNext: Boolean,
 });
-const emit = defineEmits(["close", "edit", "recipe", "cover"]);
-const files = createFilesClient();
-const selection = ref(null);
+const emit = defineEmits(["close", "edit", "recipe", "cover", "schedule", "save"]);
+const coverBusy = ref(false);
+const locked = computed(() => props.disabled || coverBusy.value);
 const error = ref("");
+const schedule = ref(publicationScheduleInput(props.row.scheduled_publish_at));
+const scheduleError = ref('');
 const coverProfiles = computed(() => platformCoverProfiles(props.platform));
 const values = computed(() => generationValues(props.platform, props.row.content, props.row.cover_title || ''));
 const check = computed(() => contentIssue({ ...props.row, platform: props.platform, content: {
@@ -36,6 +43,18 @@ const check = computed(() => contentIssue({ ...props.row, platform: props.platfo
   cover_file_id: props.row.content.cover_file_id === "0" ? "" : props.row.content.cover_file_id,
   portrait_cover_file_id: props.row.content.portrait_cover_file_id === "0" ? "" : props.row.content.portrait_cover_file_id,
 } }));
+function save(advance = false) {
+  if (locked.value) return;
+  try {
+    const time = schedule.value === publicationScheduleInput(props.row.scheduled_publish_at)
+      ? props.row.scheduled_publish_at || null
+      : publicationScheduleUTC(schedule.value);
+    if (time && time !== props.row.scheduled_publish_at && Date.parse(time) <= Date.now()) throw new Error('请选择未来的发布时间');
+    scheduleError.value = '';
+    emit('schedule', time);
+    emit('save', advance);
+  } catch (failure) { scheduleError.value = failure.message; }
+}
 function adopt(field, value) {
   try { emit('edit', generationPatch(props.platform, props.row.content, field, value)); error.value = ''; }
   catch (failure) { error.value = failure.message; }
@@ -45,28 +64,28 @@ const generationContext = computed(() => ({
   outputId: props.row.composite_output_id, identityKey: props.row.input_revision,
 }));
 
-function url(file) {
-  try { return files.resourceURL(file); } catch { return undefined; }
-}
 const configs = computed(() => Object.fromEntries(coverProfiles.value.map(profile => {
   const saved = props.row.content[profile.render];
   const recipe = props.recipes[profile.key] || (saved ? coverConfigFromReference(saved) : emptyCoverConfig());
   return [profile.key, { ...recipe, title: props.row.cover_title || "" }];
 })));
+const selectedCovers = computed(() => Object.fromEntries(coverProfiles.value.flatMap(profile => {
+  const fileId = props.row.content[profile.file];
+  if (!fileId || fileId === "0") return [];
+  const resource = props.covers[profile.key];
+  return [[profile.key, resource?.fileId === fileId ? resource : { fileId }]];
+})));
 function setRecipe(profile, config) {
   if (config.title !== (props.row.cover_title || "")) emit("edit", { cover_title: config.title });
   emit("recipe", profile.key, config);
 }
-function useOutput(profile) {
-  const thumbnail = props.output?.thumbnail;
-  if (thumbnail?.file_id && coverMatchesRatio(thumbnail, ...profile.aspect)) {
-    emit("cover", profile, thumbnail, undefined);
+function selectCover(profile, file) {
+  if (coverMatchesProfile(file, profile, props.platform)) {
+    error.value = "";
+    emit("cover", profile, file, undefined);
+  } else {
+    error.value = "封面与发布规格不符";
   }
-}
-function selectedImage(file) {
-  if (!selection.value || !coverMatchesProfile(file,selection.value,props.platform)) return;
-  emit("cover", selection.value, { ...file, file_id: file.id }, undefined);
-  selection.value = null;
 }
 function matchesCurrentRender(profile, result) {
   const config = configs.value[profile.key];
@@ -88,59 +107,59 @@ function applyArtwork(profile, result) {
 </script>
 
 <template>
-  <ResourceOverlay form-actions :visible="true" :width="960" title="编辑发布内容"
+  <ResourceOverlay form-actions :visible="true" kind="drawer" :width="800" title="编辑发布内容" :busy="saving || coverBusy"
     @update:visible="!$event && emit('close')">
+    <template #alert>
+      <FeedbackAlert v-if="saveError || error" theme="error" :message="[saveError, error].filter(Boolean).join('；')" />
+    </template>
     <div class="batch-stack">
       <div class="batch-content-source"><div><small>发布账号</small><strong>{{accountName}}</strong><span>{{platform === 'bilibili' ? 'B站' : '百家号'}}</span></div><div><small>发布成片</small><strong :title="outputName">{{outputName}}</strong><span>成片 ID：{{row.composite_output_id}}</span></div></div>
-      <ResourceSection title="文案与创作声明" class="candidate-copy-section">
-        <template #title-extra><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="disabled" @adopt="adopt" /></template>
-        <BilibiliContentFields v-if="platform === 'bilibili'" :content="row.content" :disabled="disabled" @patch="emit('edit', $event)" />
+      <ResourceSection title="文案与创作声明">
+        <template #actions><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="locked" @adopt="adopt" /></template>
+        <BilibiliContentFields v-if="platform === 'bilibili'" :content="row.content" :disabled="locked" @patch="emit('edit', $event)" />
         <div v-else class="batch-form-grid">
-          <label class="batch-form-wide">发布文案
-            <t-textarea :value="row.content.description || ''" :maxlength="50" aria-label="发布文案" :disabled="disabled"
+          <label class="batch-form-wide">
+            <span class="batch-label-row">
+              <span>发布文案</span>
+              <span :class="publicationTextLength(row.content.description,row.content.topics)>50 ? 'batch-text-error' : 'batch-muted'" role="status">
+                文案+话题 {{ publicationTextLength(row.content.description, row.content.topics) }}/50 字
+              </span>
+            </span>
+            <t-textarea :value="row.content.description || ''" :maxlength="50" aria-label="发布文案" :disabled="locked"
               @change="emit('edit', { description: $event })" />
           </label>
-          <label>话题<t-input :value="row.content.topics || ''" :maxlength="50" aria-label="话题" :disabled="disabled"
+          <label>话题<t-input :value="row.content.topics || ''" :maxlength="50" aria-label="话题" :disabled="locked"
             @change="emit('edit', { topics: $event })" /></label>
-          <label>封面短标题<t-input :value="row.cover_title || ''" :maxlength="100" aria-label="封面短标题" :disabled="disabled"
-            @change="emit('edit', { cover_title: $event })" /></label>
-          <small class="batch-form-wide" :class="publicationTextLength(row.content.description,row.content.topics)>50 ? 'batch-text-error' : 'batch-muted'" role="status">文案和话题合计 {{ publicationTextLength(row.content.description, row.content.topics) }}/50 字（含分隔空格） · {{publicationTextLength(row.content.description,row.content.topics)>50 ? '已超出，请缩短后确认' : '剩余 '+(50-publicationTextLength(row.content.description,row.content.topics))+' 字'}}</small>
           <label>创作声明
             <t-select :value="row.content.declaration || ''" :options="[{ label: '无需声明', value: '无需声明' }]"
-              clearable placeholder="按内容事实选择" aria-label="创作声明" :disabled="disabled"
+              clearable placeholder="按内容事实选择" aria-label="创作声明" :disabled="locked"
               @change="emit('edit', { declaration: $event || '' })" />
           </label>
         </div>
-        <label v-if="platform === 'bilibili'">封面短标题<t-input :value="row.cover_title || ''" :maxlength="100" aria-label="封面短标题" :disabled="disabled" @change="emit('edit', { cover_title: $event })" /></label>
       </ResourceSection>
       <ResourceSection title="封面">
-        <FeedbackAlert v-if="error" theme="error" :message="error" />
-        <div v-for="profile in coverProfiles" :key="profile.key" class="batch-cover-row">
-          <h4>{{ profile.label }}</h4>
-          <div class="batch-cover-panes">
-            <div class="batch-cover-figure">
-              <img v-if="url(covers[profile.key])" :src="url(covers[profile.key])" :alt="`已采用${profile.label}`" />
-              <p v-else class="batch-muted">{{ row.content[profile.file] && row.content[profile.file] !== "0" ? "已选择封面，预览暂不可用" : "未选择封面" }}</p>
-            </div>
-            <PublishingCoverEditor :config="configs[profile.key]" :aspect="profile.aspect" :output="output"
-              :category="row.category_id" :disabled="disabled" :group-name="row.row_key"
-              :draft-key="draftKey" :slot="publicationCoverSlot(platform, profile)"
-              @update:config="setRecipe(profile, $event)" @rendered="applyArtwork(profile, $event)"
-              @use-output="useOutput(profile)" @choose-image="selection = profile" />
-          </div>
-        </div>
+        <PublishingCoverPanel :profiles="coverProfiles" :platform="platform" :configs="configs" :covers="selectedCovers"
+          :output="output" :category="row.category_id" :draft-key="draftKey" :disabled="disabled" :group-name="row.row_key"
+          @update:config="setRecipe" @selected="selectCover" @rendered="applyArtwork" @busy-change="coverBusy = $event" />
       </ResourceSection>
-      <t-checkbox :checked="!!row.content.confirmed" :disabled="disabled || (!row.content.confirmed && check?.field !== 'confirmation')" @change="emit('edit', { confirmed: $event })">
-        已核对当前文案、封面和声明，确认内容可用
-      </t-checkbox>
+      <ResourceForm @submit="save()">
+        <t-form-item label="平台定时发布时间（北京时间）">
+          <ResourceDateTime v-model:value="schedule" :disabled="locked" placeholder="留空即立即公开" aria-label="平台定时发布时间（北京时间）"
+            :aria-describedby="scheduleError ? 'candidate-schedule-error' : undefined"
+            :aria-invalid="scheduleError ? true : undefined" @change="scheduleError = ''" />
+          <FormError id="candidate-schedule-error" :message="scheduleError" />
+        </t-form-item>
+      </ResourceForm>
       <small v-if="check && check.field !== 'confirmation'" class="batch-muted">{{ check.message }}</small>
     </div>
-    <template #footer><t-button theme="primary" @click="emit('close')">完成</t-button></template>
+    <template #footer>
+      <t-button theme="default" variant="base" :disabled="saving || coverBusy" @click="emit('close')">取消</t-button>
+      <t-button :theme="hasNext ? 'default' : 'primary'" :loading="saving && !hasNext" :disabled="locked" @click="save()">保存</t-button>
+      <t-button v-if="hasNext" theme="primary" :loading="saving" :disabled="locked" @click="save(true)">保存并下一条</t-button>
+    </template>
   </ResourceOverlay>
-  <PublishingResourcePicker v-if="selection" visible kind="image" :platform="platform" :category="row.category_id" :aspect="selection.aspect"
-    @selected="selectedImage" @update:visible="selection = null" />
 </template>
+
 <style scoped>
-.candidate-copy-section :deep(.resource-section__header h3) { width:100%; }
-.candidate-copy-section :deep(.publication-copy-trigger) { margin-left:auto; }
+.batch-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 </style>

@@ -29,8 +29,13 @@ func TestBatchFirstStartRollsBackEveryTaskAndReplaysOriginalReceipt(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.Create(task("collision", 43, 1))
-	if err != nil {
+	injected := errors.New("isolated failure after first task insert")
+	const hook = "test:fail_second_batch_task"
+	if err = s.DB.Callback().Create().Before("gorm:create").Register(hook, func(tx *gorm.DB) {
+		if row, ok := tx.Statement.Dest.(*model.Task); ok && row.CompositeOutputID == 43 {
+			tx.AddError(injected)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	prepared := []model.Task{task("", 42, 1), task("", 43, 1)}
@@ -40,22 +45,30 @@ func TestBatchFirstStartRollsBackEveryTaskAndReplaysOriginalReceipt(t *testing.T
 	}
 	in := model.BatchStartInput{RequestKey: "start", ExpectedRevision: 1, IncludedRowKeys: []string{"first", "second"}, ExcludedRowKeys: []string{}, ExpectedShortfalls: []model.ExpectedShortfall{{CategoryID: 1, Shortfall: 0}}}
 	now := time.Now().UTC()
-	if _, err = s.StartBatch(batch.ID, 9, in, "digest", prepared, now); !errors.Is(err, repo.ErrOccupied) {
-		t.Fatalf("expected collision rollback, got %v", err)
+	if _, err = s.StartBatch(batch.ID, 9, in, "digest", prepared, now); !errors.Is(err, injected) {
+		t.Fatalf("expected second row rollback, got %v", err)
 	}
 	var count int64
-	if err = s.DB.Model(&model.Task{}).Count(&count).Error; err != nil || count != 1 {
+	if err = s.DB.Model(&model.Task{}).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("partial create: %d %v", count, err)
 	}
 	if saved, err := s.GetBatch(batch.ID); err != nil || saved.Revision != 1 || saved.StartedAt != nil {
 		t.Fatalf("changed batch after rollback: %+v %v", saved, err)
 	}
-	if err = s.DB.Model(&model.Task{}).Where("id=?", before.ID).Update("status", model.StatusAbandoned).Error; err != nil {
+	soft, err := s.OutputOccupancies("baidu", []int64{42, 43})
+	if err != nil || len(soft) != 2 || soft[0].Hard || soft[1].Hard || soft[0].BatchID != batch.ID || soft[1].BatchID != batch.ID {
+		t.Fatalf("rollback lost reservations: %+v %v", soft, err)
+	}
+	if err = s.DB.Callback().Create().Remove(hook); err != nil {
 		t.Fatal(err)
 	}
 	started, err := s.StartBatch(batch.ID, 9, in, "digest", prepared, now)
 	if err != nil || started.Revision != 2 || len(started.TaskIDs) != 2 {
 		t.Fatalf("start: %+v %v", started, err)
+	}
+	hard, err := s.OutputOccupancies("baidu", []int64{42, 43})
+	if err != nil || len(hard) != 2 || !hard[0].Hard || !hard[1].Hard || hard[0].BatchID != 0 || hard[1].BatchID != 0 {
+		t.Fatalf("start did not upgrade occupancy: %+v %v", hard, err)
 	}
 	replay, err := s.StartBatch(batch.ID, 9, in, "digest", nil, now.Add(time.Second))
 	if err != nil || !reflect.DeepEqual(replay, started) {
@@ -67,6 +80,11 @@ func TestBatchFirstStartRollsBackEveryTaskAndReplaysOriginalReceipt(t *testing.T
 }
 
 func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy string) (repo.ExecutionStore, model.Batch, time.Time) {
+	t.Helper()
+	return testExecutableBatchWithSchedule(t, n, exceptionLimit, policy, nil, time.Now().UTC().Truncate(time.Microsecond))
+}
+
+func testExecutableBatchWithSchedule(t *testing.T, n int, exceptionLimit uint32, policy string, firstSchedule *time.Time, now time.Time) (repo.ExecutionStore, model.Batch, time.Time) {
 	t.Helper()
 	s, _ := executionStore(t)
 	for i := 2; i < n; i++ {
@@ -92,6 +110,7 @@ func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy stri
 		keys[i] = key
 		rows[i] = model.BatchCandidate{BatchPair: model.BatchPair{CategoryID: 1, MediaAccountID: 12, CompositeOutputID: int64(42 + i)}, RowKey: key, Order: i, Content: v.Content}
 	}
+	rows[0].ScheduledPublishAt, tasks[0].ScheduledPublishAt = firstSchedule, firstSchedule
 	saved, err := s.CreateBatch(model.Batch{TeamID: 7, OperatorID: 9, CreatedBy: 9, Name: "batch", Platform: "baidu", Revision: 1,
 		RequestKey: "save", RequestHash: "save", ConfigurationStatus: model.BatchReady, ExecutionStatus: model.BatchNotStarted,
 		Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: int64(n)}}, Config: model.BatchConfig{Candidates: rows},
@@ -100,7 +119,6 @@ func testExecutableBatch(t *testing.T, n int, exceptionLimit uint32, policy stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
 	_, err = s.StartBatch(saved.ID, 9, model.BatchStartInput{RequestKey: "start", ExpectedRevision: 1, IncludedRowKeys: keys, ExcludedRowKeys: []string{},
 		ExpectedShortfalls: []model.ExpectedShortfall{{CategoryID: 1}}}, "body", tasks, now)
 	if err != nil {

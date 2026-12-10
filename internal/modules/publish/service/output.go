@@ -8,6 +8,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	outputmodel "github.com/wt-media/wt-media-cloud/internal/modules/production/model"
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 )
 
 // OutputPage is the production service read boundary, without a repository dependency.
@@ -18,9 +19,16 @@ type OutputPage struct {
 }
 type OutputCandidate struct {
 	outputmodel.CompositeOutput
-	CompositeOutputID int64 `json:"composite_output_id,string"`
-	Occupied          bool  `json:"occupied"`
+	CompositeOutputID int64          `json:"composite_output_id,string"`
+	Occupied          bool           `json:"occupied"`
+	OccupancyStatus   string         `json:"occupancy_status"`
+	ReservedBatch     *ReservedBatch `json:"reserved_batch,omitempty"`
 }
+type ReservedBatch struct {
+	ID   uint64 `json:"id,string"`
+	Name string `json:"name"`
+}
+
 type OutputCandidatePage struct {
 	Items    []OutputCandidate `json:"items"`
 	Total    int64             `json:"total"`
@@ -28,7 +36,7 @@ type OutputCandidatePage struct {
 	PageSize int               `json:"page_size"`
 }
 type outputOccupancyReader interface {
-	OccupiedOutputIDs(string, []int64) ([]int64, error)
+	OutputOccupancies(string, []int64) ([]model.OutputOccupancy, error)
 }
 
 func (s *Service) OutputCandidates(ctx context.Context, a identity.PublicUser, in production.ListComposeOutputsInput) (OutputCandidatePage, error) {
@@ -71,20 +79,39 @@ func (s *Service) OutputCandidates(ctx context.Context, a identity.PublicUser, i
 	for _, item := range page.Items {
 		ids = append(ids, item.ID)
 	}
-	reader, ok := s.Repo.(outputOccupancyReader)
-	if !ok {
-		return empty, errors.New("output occupancy reader unavailable")
-	}
-	occupied, err := reader.OccupiedOutputIDs(in.Platform, ids)
+	occupied, err := s.outputOccupancy(in.Platform, ids)
 	if err != nil {
 		return empty, err
 	}
-	used := make(map[int64]bool, len(occupied))
-	for _, id := range occupied {
-		used[id] = true
+	used := make(map[int64]model.OutputOccupancy, len(occupied))
+	for _, entry := range occupied {
+		used[entry.OutputID] = entry
 	}
 	for _, item := range page.Items {
-		result.Items = append(result.Items, OutputCandidate{CompositeOutput: item, CompositeOutputID: item.ID, Occupied: used[item.ID]})
+		row := OutputCandidate{CompositeOutput: item, CompositeOutputID: item.ID, OccupancyStatus: "none"}
+		entry := used[item.ID]
+		switch {
+		case entry.Hard:
+			row.OccupancyStatus = "hard_occupied"
+		case entry.BatchID != 0:
+			row.OccupancyStatus = "soft_reserved"
+			if entry.OperatorID == int64(a.ID) {
+				row.ReservedBatch = &ReservedBatch{ID: entry.BatchID, Name: entry.BatchName}
+			}
+		}
+		row.Occupied = entry.Hard || entry.BatchID != 0
+		result.Items = append(result.Items, row)
 	}
 	return result, nil
+}
+
+func (s *Service) outputOccupancy(platform string, ids []int64) ([]model.OutputOccupancy, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	reader, ok := s.Repo.(outputOccupancyReader)
+	if !ok {
+		return nil, errors.New("output occupancy reader unavailable")
+	}
+	return reader.OutputOccupancies(platform, ids)
 }

@@ -83,7 +83,8 @@ const emit = defineEmits(["tab-change", "retry", "cancel"])
 }
 .stat-value {
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 </style>

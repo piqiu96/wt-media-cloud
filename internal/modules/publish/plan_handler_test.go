@@ -22,12 +22,29 @@ import (
 func TestPlanRoutesRequireSession(t *testing.T) {
 	h := server.New()
 	RegisterRoutes(h)
-	for _, c := range []struct{ method, path string }{{"GET", "/api/v1/publication-plan"}, {"POST", "/api/v1/publication-plan"}, {"GET", "/api/v1/publication-plan/1"}, {"PUT", "/api/v1/publication-plan/1/structure"}, {"POST", "/api/v1/publication-plan/validate"}, {"POST", "/api/v1/publication-plan/recommend"}, {"GET", "/api/v1/publication-plan/1/batch"}, {"GET", "/api/v1/publication-plan/1/record"}, {"GET", "/api/v1/publication-plan/1/copy"}} {
+	for _, c := range []struct{ method, path string }{{"GET", "/api/v1/publication-plan"}, {"POST", "/api/v1/publication-plan"}, {"GET", "/api/v1/publication-plan/1"}, {"PUT", "/api/v1/publication-plan/1"}, {"POST", "/api/v1/publication-plan/validate"}, {"POST", "/api/v1/publication-plan/recommend"}, {"GET", "/api/v1/publication-plan/1/batch"}, {"GET", "/api/v1/publication-plan/1/record"}, {"GET", "/api/v1/publication-plan/1/copy"}} {
 		if r := ut.PerformRequest(h.Engine, c.method, c.path, nil).Result(); r.StatusCode() != http.StatusUnauthorized {
 			t.Fatalf("%s %d", c.path, r.StatusCode())
 		}
 	}
 }
+func TestPlanExecutionIsOnlyRegisteredOnBatches(t *testing.T) {
+	h := server.New()
+	RegisterRoutes(h)
+	for _, suffix := range []string{"start", "pause", "resume", "confirm-next", "takeover"} {
+		r := ut.PerformRequest(h.Engine, http.MethodPost, "/api/v1/publication-plan/1/"+suffix, nil).Result()
+		if r.StatusCode() != http.StatusNotFound {
+			t.Fatalf("legacy %s route: %d", suffix, r.StatusCode())
+		}
+	}
+	for _, path := range []string{"publication-batch/1/start", "publication-plan/1/cancel", "publication-plan/1/finish"} {
+		r := ut.PerformRequest(h.Engine, http.MethodPost, "/api/v1/"+path, nil).Result()
+		if r.StatusCode() != http.StatusUnauthorized {
+			t.Fatalf("%s route: %d", path, r.StatusCode())
+		}
+	}
+}
+
 func TestPlanDecoderRejectsClientResourceFactsAndOwner(t *testing.T) {
 	valid := `{"goals":[{"platform":"baidu","category_id":"1","target_count":1}],"batches":[]}`
 	for _, extra := range []string{`,"owner_id":"99"`, `,"resource_counts":{"available":99}`, `,"plan_id":"8"`, `,"instruction":"拆批"`} {

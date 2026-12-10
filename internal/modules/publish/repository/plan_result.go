@@ -54,12 +54,12 @@ func (s ExecutionStore) FinishPlan(id uint64, actor int64, in model.FinishPlanIn
 		ids := []uint64{}
 		for _, b := range rows {
 			ids = append(ids, b.ID)
-			if b.ExecutionStatus != model.BatchCancelled && (b.StartedAt == nil || b.HandedOffAt == nil && (p.CurrentBatchID == nil || b.ID != *p.CurrentBatchID) && b.ExecutionStatus != model.BatchEnded) {
+			if !model.PlanBatchClosed(b) {
 				return ErrUnresolved
 			}
 		}
 		for _, t := range state.Tasks {
-			if planTaskUnresolved(t, now) || t.Status == model.StatusReviewing {
+			if planTaskUnresolved(t, now) {
 				return ErrUnresolved
 			}
 		}
@@ -69,11 +69,13 @@ func (s ExecutionStore) FinishPlan(id uint64, actor int64, in model.FinishPlanIn
 		}
 		counts := map[string]int64{}
 		key := func(platform string, category int64) string { return fmt.Sprintf("%s/%d", platform, category) }
+		seen := map[uint64]bool{}
 		for _, t := range state.Tasks {
 			if t.Status == model.StatusPublished && !works[t.ID] {
 				return ErrUnresolved
 			}
-			if works[t.ID] {
+			if works[t.ID] && t.WorkID != nil && !seen[*t.WorkID] {
+				seen[*t.WorkID] = true
 				counts[key(t.Platform, t.CategoryID)]++
 			}
 		}
@@ -99,13 +101,6 @@ func (s ExecutionStore) FinishPlan(id uint64, actor int64, in model.FinishPlanIn
 		}
 		if unmet && in.EndReason != "unmet" || !unmet && in.EndReason != "achieved" {
 			return ErrConflict
-		}
-		for _, b := range rows {
-			if b.ExecutionStatus == model.BatchRunning || b.ExecutionStatus == model.BatchPaused {
-				if e = tx.Model(&model.Batch{}).Where("id=?", b.ID).Updates(map[string]any{"execution_status": model.BatchEnded, "ended_at": now, "finish_reason": in.EndNote, "pause_json": nil, "revision": b.Revision + 1, "updated_at": now}).Error; e != nil {
-					return e
-				}
-			}
 		}
 		if e = tx.Model(&model.Plan{}).Where("id=?", id).Updates(map[string]any{"status": "ended", "ended_at": now, "end_reason": in.EndReason, "end_note": in.EndNote, "resource_wait_json": nil, "revision": p.Revision + 1, "updated_at": now}).Error; e != nil {
 			return e

@@ -14,7 +14,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
 	"io"
 	"strconv"
-	"time"
 )
 
 func registerPlanRoutes(h *server.Hertz) {
@@ -22,15 +21,10 @@ func registerPlanRoutes(h *server.Hertz) {
 	h.POST("/api/v1/publication-plan", CreatePlan)
 	h.POST("/api/v1/publication-plan/validate", ValidatePlan)
 	h.POST("/api/v1/publication-plan/recommend", RecommendPlan)
-	h.POST("/api/v1/publication-plan/:id/start", StartPlan)
-	h.POST("/api/v1/publication-plan/:id/pause", PausePlan)
-	h.POST("/api/v1/publication-plan/:id/resume", ResumePlan)
-	h.POST("/api/v1/publication-plan/:id/confirm-next", ConfirmPlanNext)
-	h.POST("/api/v1/publication-plan/:id/takeover", TakeoverPlan)
 	h.POST("/api/v1/publication-plan/:id/cancel", CancelPlan)
 	h.POST("/api/v1/publication-plan/:id/finish", FinishPlan)
 	h.GET("/api/v1/publication-plan/:id", GetPlan)
-	h.PUT("/api/v1/publication-plan/:id/structure", EditPlan)
+	h.PUT("/api/v1/publication-plan/:id", EditPlan)
 	h.GET("/api/v1/publication-plan/:id/batch", ListPlanBatches)
 	h.GET("/api/v1/publication-plan/:id/record", ListPlanRecords)
 	h.GET("/api/v1/publication-plan/:id/copy", CopyPlan)
@@ -208,7 +202,7 @@ func RecommendPlan(ctx context.Context, c *app.RequestContext) {
 		api.FailureNamed(c, 503, errcode.PublishUnavailable, "AI 拆批服务未配置，请手动拆批或联系管理员", "publication_unavailable")
 		return
 	}
-	api.StreamOneWithTimeout(c, api.StreamItem{UserID: int64(a.ID)}, 180*time.Second, func(ctx context.Context, progress func(string) error) (any, error) {
+	api.StreamOneWithTimeout(c, api.StreamItem{UserID: int64(a.ID)}, aiStreamTimeout, func(ctx context.Context, progress func(string) error) (any, error) {
 		if e := progress("generating"); e != nil {
 			return nil, e
 		}

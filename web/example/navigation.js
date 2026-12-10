@@ -5,11 +5,8 @@ const isMiningBook = location.pathname === miningBookPath || location.pathname =
 if (isMiningBook && window === window.top) {
   const target = miningPageForScene(new URLSearchParams(location.search).get('scene'))
   location.replace(`/example/operations/${target.path}${location.search}${location.hash}`)
-} else if (window !== window.top && (isMiningBook || location.pathname === '/example/proto/content-mining/product.html')) {
-  const stylesheet = document.createElement('link')
-  stylesheet.rel = 'stylesheet'
-  stylesheet.href = '/example/common/workbench-scene.css'
-  document.head.append(stylesheet)
+} else if (window !== window.top && location.pathname === '/example/proto/content-mining/product.html') {
+  document.documentElement.classList.add('mining-workbench-frame')
 }
 
 document.addEventListener('click', event => {

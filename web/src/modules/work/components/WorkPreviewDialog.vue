@@ -34,11 +34,13 @@ watch([() => props.workId, reload], async ([id], _, onCleanup) => {
 
 <template>
   <ResourceOverlay :visible="!!workId" title="作品预览" :width="640" form-actions @update:visible="!$event && emit('close')">
-    <FeedbackAlert v-if="error" theme="error" :message="error">
-      <template #operation><Button variant="text" @click="reload++">重新读取</Button></template>
-    </FeedbackAlert>
-    <p v-else-if="!work" role="status">正在读取作品…</p>
-    <ResourceDescriptions v-else>
+    <template #alert>
+      <FeedbackAlert v-if="error" theme="error" :message="error">
+        <template #operation><Button variant="text" @click="reload++">重新读取</Button></template>
+      </FeedbackAlert>
+    </template>
+    <p v-if="!error && !work" role="status">正在读取作品…</p>
+    <ResourceDescriptions v-else-if="!error">
       <t-descriptions-item label="标题" full>{{ work.title || '—' }}</t-descriptions-item>
       <t-descriptions-item v-if="work.cover_resource_path || work.platform_cover_url" label="封面" full>
         <FileThumbnail class="work-preview-cover" :id="work.id" :preferred-src="work.platform_cover_url" :load-thumbnail="client.readThumbnail" />

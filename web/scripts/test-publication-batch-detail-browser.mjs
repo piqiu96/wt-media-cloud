@@ -1,6 +1,7 @@
 // Production batch detail, synthetic read-only Cloud facts; never posts or starts tasks.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { auditPageUI, isolatePublicationPage } from './lib/publicationBrowser.mjs';
 const base=process.env.WT_MEDIA_BROWSER_BASE_URL||'http://127.0.0.1:5173';
 const browser=await chromium.launch({channel:process.env.WT_MEDIA_BROWSER_CHANNEL||'chrome',headless:true});
 const longName='原型批次详情长成片名称，用于验证完整内容可读、两行收敛和容器不被撑开。'.repeat(5);
@@ -30,6 +31,7 @@ try {
       execution_setting:{concurrency_limit:5,group_interval_seconds:0,between_group_policy:'auto_continue',exception_task_limit:5},
       execution:{phase:scene.state,first_started_at:scene.started?'2026-11-25T10:00:00Z':null,stopped_at:scene.state==='cancelled'?'2026-11-25T10:00:00Z':null,
         stop_reason:scene.state==='cancelled'?'验收记录取消':null,target_count:scene.target,created_count:scene.started?1:0,published_count:scene.state==='ended'?1:0,creation_shortfall:scene.started?1:null,target_shortfall:scene.target-1,task_counts:scene.started?{[scene.state==='ended'?'published':'running']:1}:{},verification_required_count:0}};
+    await isolatePublicationPage(page, base);
     await page.route('**/api/v1/**',async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;calls.push({path,method:req.method()});
       assert.equal(req.method(),'GET','detail views may only read facts');
@@ -49,6 +51,12 @@ try {
     });
     await page.goto(base+'/publish-batches?view=detail&id=1');
     await page.getByRole('heading',{name:batch.name,exact:true}).waitFor();
+    const firstSection=page.locator('.resource-detail-page .resource-section').first();
+    await firstSection.getByRole('heading',{name:'批次信息',exact:true}).waitFor();
+    assert.equal(await firstSection.locator('.resource-descriptions').getAttribute('data-columns'),'2');
+    const auditStrip=firstSection.locator('.resource-audit-strip');
+    assert.deepEqual(await auditStrip.locator('dt').allTextContents(),['创建时间','最近更新']);
+    assert.equal(await auditStrip.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(246, 248, 251)');
     const candidateSection=page.getByRole('region',{name:'候选配置',exact:true});
     if(scene.started){
       assert.equal(await candidateSection.count(),0,'started batches use formal tasks, never candidate previews');
@@ -67,7 +75,12 @@ try {
       }else if(!scene.rows.length){
         await candidateSection.getByRole('heading',{name:'尚未配置发布内容',exact:true}).waitFor();
         assert.equal(await candidateSection.locator('.resource-data-table table').count(),0,'empty content must explain itself, not leave a bare table header');
-        if(scene.state==='cancelled')await page.getByText('此批次在开始发布前已取消。',{exact:true}).waitFor();
+        if(scene.state==='cancelled'){
+          const info=page.getByRole('region',{name:'批次信息',exact:true});
+          await info.getByText('取消原因',{exact:true}).waitFor();
+          await info.getByText('验收记录取消',{exact:true}).waitFor();
+          assert.equal(await page.getByText('此批次在开始发布前已取消。',{exact:true}).count(),0);
+        }
       }else{
         const content=page.getByRole('region',{name:'批次候选配置，可横向滚动'});
         assert.deepEqual(await content.locator('thead th').allTextContents(),['发布内容','发布账号','发布成片','配置状态']);
@@ -83,13 +96,14 @@ try {
           assert.equal(await content.locator('tbody tr').count(),10);await content.getByText('2',{exact:true}).click();
           await content.getByText(scene.rows[10].content.description,{exact:true}).waitFor();assert.equal(await content.locator('tbody tr').count(),3);
         }
-        if(scene.occupied)await content.getByText('成片已被当前平台任务占用',{exact:true}).waitFor();
+        if(scene.occupied)await content.getByText('成片已被当前平台的批次预占或任务占用',{exact:true}).waitFor();
         if(scene.catalogFailure)await content.getByText('成片信息暂不可用',{exact:true}).waitFor();
         if(scene.multi)await candidateSection.getByRole('columnheader',{name:'内容类目',exact:true}).waitFor();
       }
     }
     await page.getByText('安排本组任务',{exact:true}).waitFor();
     await page.getByText('批次执行结束',{exact:true}).waitFor();
+    await auditPageUI(page,{name:`publication-batch-detail-${scene.key}`});
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.deepEqual(errors,[]);assert.equal(calls.some(c=>c.method!=='GET'),false);

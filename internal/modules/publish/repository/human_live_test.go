@@ -11,6 +11,43 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestLiveHumanResumeManualAttemptKeepsItsHandoffMode(t *testing.T) {
+	s, makeTask := ownedStore(t)
+	task := makeTask(0)
+	now := time.Now().UTC()
+	claim, err := s.ManualClaim(task.ID, 9, model.ManualClaimRequest{
+		ExpectedRevision: task.Revision, RequestKey: "manual-human-scene", Capacity: acceptanceCapacity,
+	}, now)
+	if err != nil || claim == nil {
+		t.Fatalf("manual claim: %+v %v", claim, err)
+	}
+	r := model.ExecutionReport{AttemptID: claim.Attempt.ID, Seq: 1, Stage: model.AttemptStageReady,
+		PlatformUID: claim.Attempt.Input.PlatformUID, BitProfileID: claim.Attempt.Input.BitProfileID,
+		VideoSHA256: claim.Attempt.Input.VideoSHA256, CoverSHA256: claim.Attempt.Input.CoverSHA256,
+		PortraitCoverSHA256: claim.Attempt.Input.PortraitCoverSHA256}
+	if _, err := s.Report(claim.Task, 9, r, true, now); err != nil {
+		t.Fatal(err)
+	}
+	r.Seq, r.Stage, r.SceneParked = 2, model.AttemptStageAwaitingHuman, true
+	if ack, err := s.Report(claim.Task, 9, r, true, now); err != nil || !ack.SceneParked || ack.AllowSubmit {
+		t.Fatalf("park original window: %+v %v", ack, err)
+	}
+	waiting, err := s.Get(task.ID)
+	if err != nil || !waiting.ManualAttempt || waiting.ManualPublishReady {
+		t.Fatalf("manual awaiting-human projection: %+v %v", waiting, err)
+	}
+	resume, err := s.ResumeWithCapacity(waiting, 9, model.HumanContinuation{
+		AttemptID: claim.Attempt.ID, ExpectedRevision: waiting.Revision,
+	}, acceptanceCapacity, now)
+	if err != nil || resume.TaskStatus != model.StatusRunning || resume.SceneParked || resume.AllowSubmit || resume.AllowManualHandoff {
+		t.Fatalf("resume without submit permission: %+v %v", resume, err)
+	}
+	r.Seq, r.Stage, r.SceneParked = 3, model.AttemptStageSubmitting, false
+	if ack, err := s.Report(waiting, 9, r, true, now); err != nil || !ack.AllowManualHandoff || ack.AllowSubmit {
+		t.Fatalf("verified form must receive manual handoff only: %+v %v", ack, err)
+	}
+}
+
 func waitingScene(t *testing.T) (repo.ExecutionStore, model.Claim, model.Task) {
 	t.Helper()
 	s, makeTask := ownedStore(t)

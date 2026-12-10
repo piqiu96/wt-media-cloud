@@ -48,7 +48,7 @@ func TestPlanBatchPauseNamesQueuedWaitWithoutMaskingInFlightWork(t *testing.T) {
 	}
 }
 
-func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *testing.T) {
+func TestPlanFinalReviewSeparatesPendingExecutionFromPlatformReview(t *testing.T) {
 	s, p, bs, start, tasks := preparedPlan(t)
 	s.RecordWork = service.NewExecutionStore(s.DB).RecordWork
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -73,7 +73,7 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	team := identity.TeamID(7)
 	owner := identity.PublicUser{ID: 9, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, TeamID: &team, CategoryIDs: []identity.CategoryID{1}}
 	svc := service.Service{PlanRepo: s.Store, BatchRepo: s.Store, PlanExecutionRepo: s}
-	check := func(want string, canFinish bool) {
+	check := func(want, projected string, canFinish bool) {
 		t.Helper()
 		actual, e := s.PlanProgress(p.ID, time.Now().UTC())
 		if e != nil {
@@ -86,26 +86,16 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 		if e != nil {
 			t.Fatal(e)
 		}
-		if detail.Plan.Progress != want || slices.Contains(detail.Plan.AllowedActions, "finish") != canFinish {
-			t.Fatalf("detail progress/permission mismatch: %+v", detail.Plan)
+		if detail.Plan.Progress != projected || slices.Contains(detail.Plan.AllowedActions, "finish") != canFinish {
+			t.Fatalf("detail progress=%s actions=%v, want progress=%s finish=%t", detail.Plan.Progress, detail.Plan.AllowedActions, projected, canFinish)
 		}
 		page, e := svc.ListPlans(owner, repo.PlanFilter{Page: 1, PageSize: 10})
-		if e != nil || len(page.Items) != 1 || page.Items[0].Progress != want {
+		if e != nil || len(page.Items) != 1 || page.Items[0].Progress != projected {
 			t.Fatalf("list progress inconsistent: %+v %v", page, e)
 		}
-		if want == "awaiting_finish" {
-			blocked := false
-			for _, item := range detail.Plan.ActionBlockers {
-				if b, ok := item.(map[string]string); ok && b["action"] == "finish" && b["code"] == "awaiting_public_results" {
-					blocked = true
-				}
-			}
-			if !blocked {
-				t.Fatal("no explanation for final public-results wait")
-			}
-		}
+
 	}
-	check("awaiting_finish", false)
+	check("awaiting_finish", "ready_to_finish", true)
 	current, e := s.Get(second.Task.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -117,12 +107,12 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if _, e = s.ResolveResult(current, 9, pub, time.Now().UTC()); e != nil {
 		t.Fatal(e)
 	}
-	check("awaiting_finish", false) // Current is public; the handed-off prefix is still reviewing.
+	check("awaiting_finish", "ready_to_finish", true) // Current is public; the handed-off prefix is still reviewing.
 	accepted := now.Add(-25 * time.Hour)
 	if e = s.DB.Model(&model.Task{}).Where("id=?", first.Task.ID).Update("accepted_at", accepted).Error; e != nil {
 		t.Fatal(e)
 	}
-	check("waiting_verification", false)
+	check("waiting_verification", "waiting_verification", false)
 	original, e := s.Get(first.Task.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -138,7 +128,7 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if e != nil {
 		t.Fatal(e)
 	}
-	check("awaiting_finish", false)
+	check("awaiting_finish", "ready_to_finish", true)
 	unknown := publicResolution(*first, original)
 	unknown.Conclusion = model.StatusUncertain
 	unknown.PlatformSubmissionID = ""
@@ -152,13 +142,13 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if e != nil {
 		t.Fatal(e)
 	}
-	check("waiting_tasks", false)
+	check("waiting_tasks", "running", false)
 	review.ExpectedRevision = original.Revision
 	original, e = s.ResolveResult(original, 9, review, time.Now().UTC())
 	if e != nil {
 		t.Fatal(e)
 	}
-	check("awaiting_finish", false)
+	check("awaiting_finish", "ready_to_finish", true)
 	latest, _, e := s.GetPlan(p.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -166,7 +156,7 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if _, e = s.ControlPlan(p.ID, 9, latest.Revision, "pause", "等最终平台公开", 0, 0, time.Now().UTC()); e != nil {
 		t.Fatal(e)
 	}
-	check("manual_paused", false)
+	check("manual_paused", "ready_to_finish", true)
 	latest, _, e = s.GetPlan(p.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -174,7 +164,7 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if _, e = s.ControlPlan(p.ID, 9, latest.Revision, "resume", "", 0, 0, time.Now().UTC()); e != nil {
 		t.Fatal(e)
 	}
-	check("awaiting_finish", false)
+	check("awaiting_finish", "ready_to_finish", true)
 	original, e = s.Get(first.Task.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -184,7 +174,7 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if _, e = s.ResolveResult(original, 9, pub, time.Now().UTC()); e != nil {
 		t.Fatal(e)
 	}
-	check("ready_to_finish", true)
+	check("ready_to_finish", "ready_to_finish", true)
 	latest, _, e = s.GetPlan(p.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -192,5 +182,5 @@ func TestPlanFinalReviewWaitsForAllPrefixPublicFactsWithoutFinishPermission(t *t
 	if _, e = s.FinishPlan(p.ID, 9, model.FinishPlanInput{ExpectedRevision: latest.Revision, ExpectedShortfalls: []model.PlanGoalShortfall{{Platform: "baidu", CategoryID: 1, Shortfall: 0}}, EndReason: "achieved"}, time.Now().UTC()); e != nil {
 		t.Fatal(e)
 	}
-	check("ended", false)
+	check("ended", "ended", false)
 }

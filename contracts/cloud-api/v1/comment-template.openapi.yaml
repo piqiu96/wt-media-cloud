@@ -1,0 +1,194 @@
+openapi: 3.1.0
+info:
+  title: WT Media Comment Templates
+  version: 2026.12.09.1
+  description: 团队公共评论模板与运营个人私有模板。ID 与乐观锁版本均为十进制字符串。
+security: [{sessionCookie: []}]
+paths:
+  /api/v1/comment-template:
+    get:
+      operationId: listCommentTemplates
+      description: 公共模板对所属团队可见。管理员可查看任意团队的公共模板。个人模板仅对所属团队的本人可见。选用模板时传 enabled=true。
+      parameters:
+        - {in: query, name: scope, schema: {type: string, enum: [all, team, personal], default: all}}
+        - {in: query, name: team_id, schema: {$ref: '#/components/schemas/PositiveID'}}
+        - {in: query, name: category_id, schema: {$ref: '#/components/schemas/DecimalID'}, description: 精确筛选。0 仅匹配通用模板。}
+        - {in: query, name: platform, schema: {type: string, enum: [baidu, bilibili]}, description: 按适用平台筛选（返回通用平台及匹配平台）。}
+        - {in: query, name: template_type, schema: {$ref: '#/components/schemas/TemplateType'}}
+        - {in: query, name: enabled, schema: {type: boolean}}
+      responses:
+        '200':
+          description: 按 ID 降序返回模板，无结果时 items 为空数组。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [items, total]
+                        properties:
+                          items: {type: array, items: {$ref: '#/components/schemas/Template'}}
+                          total: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    post:
+      operationId: createCommentTemplate
+      description: 运营的团队由会话确定，个人所有者为本人。高级运营可在其团队中维护通用或获授权游戏类目的公共模板。管理员必须指定 team_id 且仅可新增公共模板。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateTemplate'}
+      responses:
+        '200': {$ref: '#/components/responses/TemplateResponse'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/comment-template/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/TemplateID'}
+    put:
+      operationId: updateCommentTemplate
+      description: 修改指定字段，省略的字段保持原值。新增或变更的非通用类目必须是已启用的游戏类目。团队、归属和所有者固定。保存成功后 revision 加一。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateTemplate'}
+      responses:
+        '200': {$ref: '#/components/responses/TemplateResponse'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    delete:
+      operationId: deleteCommentTemplate
+      parameters:
+        - {in: query, name: revision, required: true, schema: {$ref: '#/components/schemas/PositiveID'}}
+      responses:
+        '200':
+          description: 删除成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [deleted]
+                        properties:
+                          deleted: {const: true}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/comment-template/{id}/copy-to-personal:
+    post:
+      operationId: copyCommentTemplateToPersonal
+      description: 运营可将本团队已启用的公共模板复制为个人模板。副本保留源模板的标题、正文、类目和类型，版本从 1 开始。
+      parameters:
+        - {$ref: '#/components/parameters/TemplateID'}
+      responses:
+        '200': {$ref: '#/components/responses/TemplateResponse'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
+  parameters:
+    TemplateID: {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/PositiveID'}}
+  responses:
+    TemplateResponse:
+      description: 返回保存后的模板。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data: {$ref: '#/components/schemas/Template'}
+    Invalid: {description: '参数无效，错误码为 comment_template_invalid。'}
+    Unauthorized: {description: '需要有效的 Cloud 用户会话。'}
+    Forbidden: {description: '当前角色或团队范围不允许此操作，模板权限错误码为 comment_template_forbidden。'}
+    NotFound: {description: '模板不存在或不在可见范围内。复制仅限已启用的团队公共模板。错误码为 comment_template_not_found。'}
+    Conflict: {description: '版本已变化，请刷新后重试。错误码为 comment_template_revision_conflict。'}
+    InternalError: {description: '服务内部错误。'}
+  schemas:
+    Envelope:
+      type: object
+      required: [errcode, message, data, logid]
+      properties:
+        errcode: {type: integer, const: 0}
+        message: {type: string}
+        data: {}
+        logid: {type: string}
+    PositiveID: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
+    DecimalID: {type: string, pattern: '^(0|[1-9][0-9]{0,19})$'}
+    TemplateScope: {type: string, enum: [team, personal]}
+    TemplatePlatform: {type: string, enum: ['', baidu, bilibili], description: 空字符串表示通用平台。}
+    TemplateType: {type: string, enum: [reply, first_comment]}
+    Title: {type: string, minLength: 1, maxLength: 128}
+    Content: {type: string, minLength: 1, maxLength: 4096}
+    Template:
+      type: object
+      required: [id, team_id, scope, owner_id, category_id, platform, template_type, title, content, enabled, revision, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/PositiveID'}
+        team_id: {$ref: '#/components/schemas/PositiveID'}
+        scope: {$ref: '#/components/schemas/TemplateScope'}
+        owner_id: {$ref: '#/components/schemas/DecimalID', description: 公共模板的所有者字段为 0。}
+        category_id: {$ref: '#/components/schemas/DecimalID', description: 0 表示通用。}
+        platform: {$ref: '#/components/schemas/TemplatePlatform'}
+        template_type: {$ref: '#/components/schemas/TemplateType'}
+        title: {$ref: '#/components/schemas/Title'}
+        content: {$ref: '#/components/schemas/Content'}
+        enabled: {type: boolean}
+        revision: {$ref: '#/components/schemas/PositiveID'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CreateTemplate:
+      type: object
+      additionalProperties: false
+      required: [scope, template_type, title, content]
+      properties:
+        team_id: {$ref: '#/components/schemas/PositiveID'}
+        scope: {$ref: '#/components/schemas/TemplateScope'}
+        category_id: {$ref: '#/components/schemas/DecimalID', default: '0', description: 非通用类目必须是已启用的游戏类目。}
+        platform: {$ref: '#/components/schemas/TemplatePlatform', default: ''}
+        template_type: {$ref: '#/components/schemas/TemplateType'}
+        title: {$ref: '#/components/schemas/Title'}
+        content: {$ref: '#/components/schemas/Content'}
+        enabled: {type: boolean, default: true}
+    UpdateTemplate:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      anyOf:
+        - required: [category_id]
+        - required: [platform]
+        - required: [template_type]
+        - required: [title]
+        - required: [content]
+        - required: [enabled]
+      properties:
+        scope: {$ref: '#/components/schemas/TemplateScope', description: 若提供，必须等于原归属。}
+        revision: {$ref: '#/components/schemas/PositiveID'}
+        category_id: {$ref: '#/components/schemas/DecimalID'}
+        platform: {$ref: '#/components/schemas/TemplatePlatform'}
+        template_type: {$ref: '#/components/schemas/TemplateType'}
+        title: {$ref: '#/components/schemas/Title'}
+        content: {$ref: '#/components/schemas/Content'}
+        enabled: {type: boolean}

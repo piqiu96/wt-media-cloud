@@ -2,17 +2,25 @@
 import { ref, watch, onBeforeUnmount, computed } from "vue";
 import { createImageClient } from "../../../shared/api/image.js";
 import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredLabel.vue";
+import ResourceChoiceCards from "../../../shared/ui/resource/ResourceChoiceCards.vue";
 import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import PublishingResourcePicker from "./PublishingResourcePicker.vue";
-import { coverRenderInput, coverResultMatches, coverMatchesRatio } from "../coverPreparation.js";
+import PublishingCoverPanel from "./PublishingCoverPanel.vue";
+import { coverCropMatches, coverRenderInput, coverResultMatches, coverMatchesRatio, coverProfileProblem } from "../coverPreparation.js";
+import { writePublicationCover } from "../publicationCoverEdits.js";
 const props = defineProps({
   config: Object,
+  profiles: Array,
+  configs: Object,
+  covers: Object,
+  platform: { type: String, default: "baidu" },
   aspect: {type:Array, default:()=>[16,9]},
   output: Object,
   category: String,
   disabled: Boolean,
   batchSettings: Boolean,
+  templateOnly: Boolean,
   cropExisting: Boolean,
   draftKey: String,
   slot: String,
@@ -23,10 +31,16 @@ const emit = defineEmits([
   "rendered",
   "choose-image",
   "use-output",
+  "selected",
+  "busy-change",
 ]);
 const client = createImageClient();
 const candidate = ref(null);
-const outputMatches = computed(() => coverMatchesRatio(props.output?.thumbnail, ...props.aspect));
+const slotPlatform = computed(() => props.slot?.startsWith('bilibili-') ? 'bilibili' : 'baidu');
+const outputMatches = computed(() => {
+  const thumbnail = props.output?.thumbnail;
+  return thumbnail && !coverProfileProblem({ ...thumbnail, format: 'png' }, { aspect: props.aspect }, slotPlatform.value);
+});
 const canCropOutput = computed(() => props.cropExisting && !!props.output?.thumbnail?.resource_path && !outputMatches.value);
 const templates = ref([]),
   templateSearch = ref(""),
@@ -205,13 +219,19 @@ async function generate(confirm = false) {
       if (confirm) input.expected_render_input_hash = candidate.value.hash;
     }
     progress.value = confirm ? "正在保存封面" : "正在生成封面";
-    const response = await client.renderCover(input, {
-      signal: controller.signal,
+    const stillCurrent = () => sequence === renderSequence && !props.disabled &&
+      signature === JSON.stringify({ config: props.config, output: props.output?.id });
+    const render = () => client.renderCover(input, {
+      signal: confirm && props.draftKey && props.slot ? undefined : controller.signal,
       onEvent: ({ event, data }) => {
         if (sequence === renderSequence && event === "progress")
           progress.value = data.message || "正在生成封面";
       },
     });
+    const response = confirm && props.draftKey && props.slot
+      ? await writePublicationCover(props.draftKey, props.slot, stillCurrent, render)
+      : await render();
+    if (!stillCurrent()) return;
     const result = response.artwork;
     if (
       sequence !== renderSequence ||
@@ -221,7 +241,8 @@ async function generate(confirm = false) {
     )
       return;
     if (input.preview_only) {
-      if (!result?.preview || !result.preview_image || !result.render_input_hash || result.row_key !== input.row_key || result.input_revision !== input.input_revision)
+      if (!result?.preview || !result.preview_image || !result.render_input_hash || result.row_key !== input.row_key || result.input_revision !== input.input_revision ||
+          !coverCropMatches(result.snapshot?.background_crop, input.background_crop))
         throw new Error("封面预览与当前配置不一致，请重新生成");
       candidate.value = { src: `data:image/png;base64,${result.preview_image}`, hash: result.render_input_hash };
       progress.value = "请核对预览后确认封面";
@@ -229,6 +250,10 @@ async function generate(confirm = false) {
     }
     if (!coverResultMatches(result, input))
       throw new Error("封面结果与当前配置不一致，请重新生成");
+    if (props.slot?.startsWith('baidu-')) {
+      const problem = coverProfileProblem(result.file, { aspect: props.aspect }, slotPlatform.value);
+      if (problem) throw new Error(problem);
+    }
     candidate.value = null;
     emit("rendered", result);
     progress.value = confirm ? "已确认封面" : "已生成实际封面，请预览并核对";
@@ -254,13 +279,13 @@ watch(
   { deep: true, flush: "sync" },
 );
 watch(
-  () => props.config.template_id,
+  () => props.config?.template_id,
   (id) => readSelected(id),
   { immediate: true },
 );
 watch(
   [
-    () => props.config.method,
+    () => props.config?.method,
     () => props.category,
     () => props.aspect[0],
     () => props.aspect[1],
@@ -268,7 +293,7 @@ watch(
   () => {
     lookupSequence++;
     loading.value = false;
-    if (props.config.method === "template") loadTemplate();
+    if (!props.profiles?.length && props.config?.method === "template") loadTemplate();
   },
   { immediate: true, flush: "sync" },
 );
@@ -281,39 +306,18 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div class="publication-cover-controls">
-    <div class="quick-cover-methods" role="radiogroup" aria-label="封面来源">
-      <label
-        v-for="choice in [
-          {
-            value: 'image',
-            title: '使用现成封面',
-            note: '默认使用成片封面，可从图片库更换',
-          },
-          {
-            value: 'template',
-            title: '模板合成',
-            note: '选择模板、底图并填写封面文字',
-          },
-        ]"
-        :key="choice.value"
-        class="quick-cover-method"
-        :class="{ selected: config.method === choice.value }"
-      >
-        <input
-          type="radio"
-          :name="`${groupName}-cover-method-${aspect.join('-')}`"
-          :value="choice.value"
-          :checked="config.method === choice.value"
-          :disabled="disabled"
-          @change="update({ method: choice.value })"
-        />
-        <span
-          ><strong>{{ choice.title }}</strong
-          ><small>{{ choice.note }}</small></span
-        >
-      </label>
-    </div>
+  <PublishingCoverPanel v-if="profiles?.length" :profiles="profiles" :configs="configs" :covers="covers" :platform="platform"
+    :output="output" :category="category" :disabled="disabled" :draft-key="draftKey" :group-name="groupName"
+    @update:config="(profile, config) => emit('update:config', profile, config)"
+    @rendered="(profile, artwork) => emit('rendered', profile, artwork)"
+    @selected="(profile, file) => emit('selected', profile, file)" @busy-change="emit('busy-change', $event)" />
+  <div v-else class="publication-cover-controls">
+    <ResourceChoiceCards v-if="!templateOnly" :model-value="config.method"
+      aria-label="封面来源" :name="`${groupName}-cover-method-${aspect.join('-')}`" :disabled="disabled"
+      :options="[
+        { value: 'image', label: '使用现成封面', description: '默认使用成片封面，可从图片库更换' },
+        { value: 'template', label: '模板合成', description: '选择模板、底图并填写封面文字' },
+      ]" @update:model-value="update({ method: $event })" />
     <template v-if="config.method === 'image'">
       <div v-if="!batchSettings" class="publication-cover-image-actions">
         <t-button
@@ -442,35 +446,6 @@ onBeforeUnmount(() => {
   min-width: 0;
   width: 100%;
 }
-.quick-cover-methods {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.quick-cover-method {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--td-component-border);
-  border-radius: var(--td-radius-default);
-  cursor: pointer;
-}
-.quick-cover-method.selected {
-  border-color: var(--td-brand-color);
-  background: var(--td-brand-color-light);
-}
-.quick-cover-method span {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.quick-cover-method strong {
-  font-weight: 500;
-  font-size: 14px;
-}
-.quick-cover-method small,
 .publication-cover-note {
   color: var(--td-text-color-secondary);
   font-size: 12px;
@@ -492,10 +467,5 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-@media (max-width: 600px) {
-  .quick-cover-methods {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

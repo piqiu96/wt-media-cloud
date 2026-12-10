@@ -73,7 +73,7 @@ try {
           await page.getByText('走查任务1', { exact: true }).waitFor();
           if (role === 'admin') {
             for (const name of ['快速发布', '执行', '重试', '去处理', '复制']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, `${app}: admin ${name}`);
-            for (const name of ['编辑', '终止', '放弃', '核实结果', '补录结果']) assert(await page.getByRole('button', { name, exact: true }).count() > 0, `${app}: preserve ${name}`);
+            for (const name of ['编辑', '终止', '放弃', '补录结果']) assert(await page.getByRole('button', { name, exact: true }).count() > 0, `${app}: preserve ${name}`);
             await page.getByRole('button', { name: '详情', exact: true }).first().click();
             await page.getByRole('heading', { name: '发布任务详情', exact: true }).waitFor();
             await page.goto(base + '/publish?output_id=130');
@@ -95,7 +95,7 @@ try {
             checks.push(`${app}: admin Cloud management retained, publication entries/deep link/Agent/draft blocked`);
           } else {
             for (const name of ['快速发布', '执行', '重试', '去处理', '复制']) assert(await page.getByRole('button', { name, exact: true }).count() > 0, `${app}: ${role} ${name}`);
-            for (const [id, names] of [['7',['执行']], ['8',['重试','复制']], ['9',['去处理']], ['10',['核实结果']], ['11',['终止']]]) {
+            for (const [id, names] of [['7',['执行']], ['8',['重试','复制']], ['9',['去处理']], ['10',['补录结果']], ['11',['终止']]]) {
               const row=page.getByRole('row').filter({hasText:`走查任务${id}`});
               for (const name of names) {
                 const button=row.getByRole('button',{name,exact:true});

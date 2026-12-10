@@ -86,11 +86,12 @@ type CheckActor struct {
 }
 
 type CheckClaimInput struct {
-	WindowFreeCheck    bool              `json:"window_free_check,omitempty"`
-	SupportedPlatforms []string          `json:"supported_platforms,omitempty"`
-	RequestKey         string            `json:"request_key"`
-	Capacity           ExecutionCapacity `json:"capacity"`
-	SettleUnreceived   bool              `json:"settle_unreceived"`
+	SupportsScheduledPublish bool              `json:"supports_scheduled_publish,omitempty"`
+	WindowFreeCheck          bool              `json:"window_free_check,omitempty"`
+	SupportedPlatforms       []string          `json:"supported_platforms,omitempty"`
+	RequestKey               string            `json:"request_key"`
+	Capacity                 ExecutionCapacity `json:"capacity"`
+	SettleUnreceived         bool              `json:"settle_unreceived"`
 }
 
 type CancelledCheckClaim struct {

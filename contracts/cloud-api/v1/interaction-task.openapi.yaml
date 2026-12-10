@@ -1,0 +1,195 @@
+openapi: 3.1.0
+info:
+  title: WT Media Interaction Tasks
+  version: 2026.12.09.1
+security: [{session: []}]
+paths:
+  /api/v1/interaction-task:
+    get:
+      parameters:
+        - {in: query, name: page, schema: {type: integer, minimum: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {in: query, name: status, schema: {$ref: '#/components/schemas/Status'}}
+        - {in: query, name: platform, schema: {type: string, enum: [bilibili, baidu]}}
+      responses:
+        '200': {$ref: '#/components/responses/TaskPage'}
+    post:
+      requestBody: {$ref: '#/components/requestBodies/TaskInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/interaction-task/{id}:
+    parameters: [{$ref: '#/components/parameters/TaskID'}]
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+    put:
+      requestBody: {$ref: '#/components/requestBodies/TaskInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/interaction-task/{id}/start:
+    parameters: [{$ref: '#/components/parameters/TaskID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Revision'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/interaction-task/{id}/cancel:
+    parameters: [{$ref: '#/components/parameters/TaskID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Revision'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/interaction-task/{id}/items/{item_id}/retry:
+    parameters: [{$ref: '#/components/parameters/TaskID'}, {$ref: '#/components/parameters/ItemID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Revision'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/interaction-task/{id}/items/{item_id}/abandon:
+    parameters: [{$ref: '#/components/parameters/TaskID'}, {$ref: '#/components/parameters/ItemID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Revision'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: header, name: X-Session-Token}
+  parameters:
+    TaskID: {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+    ItemID: {name: item_id, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+  requestBodies:
+    TaskInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name, items]
+            properties:
+              name: {type: string, minLength: 1, maxLength: 160}
+              interval_seconds: {type: integer, minimum: 0, maximum: 600, default: 10}
+              step_interval_seconds: {type: integer, minimum: 0, maximum: 600, default: 3}
+              request_key: {type: string, maxLength: 64, description: Required for task creation.}
+              revision: {type: integer, minimum: 1, description: Required for task editing.}
+              items:
+                type: array
+                minItems: 1
+                maxItems: 100
+                items:
+                  type: object
+                  required: [work_id, actions]
+                  additionalProperties: false
+                  properties:
+                    work_id: {$ref: '#/components/schemas/ID'}
+                    step_interval_seconds: {type: integer, minimum: 0, maximum: 600}
+                    actions: {type: array, minItems: 1, maxItems: 8, items: {$ref: '#/components/schemas/Action'}}
+    Revision:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [revision]
+            additionalProperties: false
+            properties:
+              revision: {type: integer, minimum: 1}
+  responses:
+    Task:
+      description: Standard envelope containing task detail.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data: {$ref: '#/components/schemas/Task'}
+    TaskPage:
+      description: Standard envelope containing the scoped task page.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data:
+                    type: object
+                    required: [items, total, page, page_size]
+                    properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/Task'}}
+                      total: {type: integer, minimum: 0}
+                      page: {type: integer, minimum: 1}
+                      page_size: {type: integer, minimum: 1, maximum: 100}
+  schemas:
+    Envelope:
+      type: object
+      required: [errcode, message, logid, data]
+      properties:
+        errcode: {const: 0}
+        message: {type: string}
+        logid: {type: string}
+    Task:
+      type: object
+      required: [id, team_id, operator_id, platform, name, interval_seconds, step_interval_seconds, total_count, completed_count, failed_count, status, revision, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        team_id: {$ref: '#/components/schemas/ID'}
+        operator_id: {$ref: '#/components/schemas/ID'}
+        platform: {type: string, enum: [bilibili, baidu]}
+        name: {type: string}
+        interval_seconds: {type: integer, minimum: 0, maximum: 600}
+        step_interval_seconds: {type: integer, minimum: 0, maximum: 600}
+        total_count: {type: integer, minimum: 1}
+        completed_count: {type: integer, minimum: 0}
+        failed_count: {type: integer, minimum: 0}
+        status: {$ref: '#/components/schemas/Status'}
+        revision: {type: integer, minimum: 1}
+        started_at: {type: [string, 'null'], format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        items: {type: array, items: {$ref: '#/components/schemas/Item'}}
+    Item:
+      type: object
+      required: [id, work_id, media_account_id, item_order, actions, step_results, status, attempt_count, failure_code, failure_message, human_scene_open]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        work_id: {$ref: '#/components/schemas/ID'}
+        media_account_id: {$ref: '#/components/schemas/ID'}
+        target_comment_id: {$ref: '#/components/schemas/ID'}
+        item_order: {type: integer, minimum: 1}
+        actions: {type: array, items: {$ref: '#/components/schemas/Action'}}
+        step_interval_seconds: {type: integer, minimum: 0, maximum: 600}
+        step_results: {type: array, items: {$ref: '#/components/schemas/StepResult'}}
+        status: {type: string, enum: [pending, queued, running, awaiting_human, completed, failed, uncertain, cancelled, abandoned]}
+        attempt_count: {type: integer, minimum: 0}
+        failure_code: {type: string}
+        failure_message: {type: string}
+        human_scene_open: {type: boolean}
+        finished_at: {type: [string, 'null'], format: date-time}
+    StepResult:
+      type: object
+      additionalProperties: false
+      required: [step, status]
+      properties:
+        step: {type: integer, minimum: 1, maximum: 8}
+        status: {type: string, enum: [completed, failed, uncertain]}
+        platform_comment_id: {type: string, maxLength: 255}
+        finished_at: {type: string, format: date-time}
+        error_code: {type: string, maxLength: 64}
+        error_message: {type: string, maxLength: 500}
+    ID: {type: string, pattern: '^[1-9][0-9]*$'}
+    Status: {type: string, enum: [pending, queued, running, awaiting_human, completed, partial_completed, failed, cancelled]}
+    Action:
+      type: object
+      required: [step, action]
+      additionalProperties: false
+      properties:
+        step: {type: integer, minimum: 1, maximum: 8}
+        action: {type: string, enum: [first_comment, supplement_comment, reply, pin, unpin, delete, like, favorite]}
+        params:
+          type: object
+          additionalProperties: false
+          properties:
+            content: {type: string, minLength: 1, maxLength: 1000}
+            target_comment_id: {type: string, minLength: 1, maxLength: 255}
+            target_from_step: {type: integer, minimum: 1, maximum: 7}

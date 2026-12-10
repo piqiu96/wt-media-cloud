@@ -47,7 +47,23 @@ func parseColor(s string) (color.NRGBA, error) {
 
 var errTextOverflow = errors.New("文字区域不足，请缩短标题或调整文字区域")
 
+type BackgroundCrop struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+func (c BackgroundCrop) Valid() bool {
+	return c.X >= 0 && c.X <= 1 && c.Y >= 0 && c.Y <= 1
+}
+
 func Render(ctx context.Context, d Document, title string, background image.Image) ([]byte, []Issue, error) {
+	return RenderWithBackgroundCrop(ctx, d, title, background, nil)
+}
+
+func RenderWithBackgroundCrop(ctx context.Context, d Document, title string, background image.Image, crop *BackgroundCrop) ([]byte, []Issue, error) {
+	if crop != nil && (d.BackgroundMode != "business" || !crop.Valid()) {
+		return nil, nil, errors.New("底图裁切位置无效")
+	}
 	if e := ValidateDraft(d); e != nil {
 		return nil, nil, e
 	}
@@ -69,7 +85,7 @@ func Render(ctx context.Context, d Document, title string, background image.Imag
 		if background == nil {
 			add(Layer{ID: "background", Name: "背景"}, "background", "image", "缺少可读取的底图")
 		} else {
-			fitBackground(out, background, d)
+			fitBackground(out, background, d, crop)
 		}
 	}
 	for _, l := range d.Layers {
@@ -112,9 +128,15 @@ func Render(ctx context.Context, d Document, title string, background image.Imag
 	}
 	return data.Bytes(), issues, nil
 }
-func fitBackground(out *image.RGBA, src image.Image, d Document) {
+func fitBackground(out *image.RGBA, src image.Image, d Document, crop *BackgroundCrop) {
 	b := src.Bounds()
 	position := func(space int, axis string) int {
+		if crop != nil {
+			if axis == "x" {
+				return int(math.Round(float64(space) * crop.X))
+			}
+			return int(math.Round(float64(space) * crop.Y))
+		}
 		if strings.Contains(d.ImageAnchor, axis+"Min") {
 			return 0
 		}
@@ -123,7 +145,7 @@ func fitBackground(out *image.RGBA, src image.Image, d Document) {
 		}
 		return space / 2
 	}
-	if d.ImageFit == "meet" {
+	if d.ImageFit == "meet" && crop == nil {
 		scale := math.Min(float64(d.Width)/float64(b.Dx()), float64(d.Height)/float64(b.Dy()))
 		w, h := max(1, int(math.Round(float64(b.Dx())*scale))), max(1, int(math.Round(float64(b.Dy())*scale)))
 		x, y := position(d.Width-w, "x"), position(d.Height-h, "Y")

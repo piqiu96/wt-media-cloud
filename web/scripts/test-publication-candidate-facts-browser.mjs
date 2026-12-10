@@ -12,7 +12,7 @@ const coverPath = "/api/v1/file-resources/" + "a".repeat(64),
 try {
   for (const [scene, message] of [
     ["disabled", "账号当前不可用"],
-    ["occupied", "成片已被当前平台任务占用"],
+    ["occupied", "该成片已被当前平台的任务占用"],
     ["unknown", "视频文件不可用"],
     ["missing", "资源待核实"],
     ["wrong-category", "成片类目不匹配"],
@@ -147,8 +147,7 @@ try {
       return send({ items: [], total: 0 });
     });
     await page.goto(base + "/publish-batches?view=edit&id=2");
-    await page.getByRole("button", { name: "确认资源", exact: true }).click();
-    await page.getByRole("button", { name: "进入内容配置", exact: true }).click();
+    await page.getByRole("button", { name: "下一步", exact: true }).click();
     for (const sectionName of ["内容配置", "发布内容"]) {
       const section = page.getByRole("region", {
         name: sectionName,
@@ -173,15 +172,15 @@ try {
       }
       if (scene === "cover-missing") {
         assert.equal(
-          await candidate.getByAltText("发布封面", { exact: true }).count(),
+          await candidate.getByAltText("横版封面 · 16:9", { exact: true }).count(),
           0,
         );
         await candidate
-          .getByText("发布封面引用待核实", { exact: true })
+          .getByText("封面暂不可预览", { exact: true })
           .waitFor();
       }
       if (scene === "cover-known") {
-        const image = candidate.getByAltText("发布封面", { exact: true });
+        const image = candidate.getByAltText("横版封面 · 16:9", { exact: true });
         assert.ok((await image.getAttribute("src")).endsWith(coverPath));
         assert.notEqual(await image.getAttribute("src"), thumbPath);
       }

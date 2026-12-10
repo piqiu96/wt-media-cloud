@@ -33,7 +33,10 @@ func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/file-access/:file_id/:expires/:signature/image", ProtectedImageBytes)
 }
 func fail(c *hertzapp.RequestContext, err error) {
+	var dimensions *fileservice.CoverDimensionsError
 	switch {
+	case errors.As(err, &dimensions):
+		api.FailureNamed(c, consts.StatusBadRequest, 17001, dimensions.Error(), "file_invalid")
 	case errors.Is(err, fileservice.ErrInvalid):
 		api.FailureNamed(c, consts.StatusBadRequest, 17001, "请填写有效文件名并选择可读取的图片或视频", "file_invalid")
 	case errors.Is(err, fileservice.ErrInUse):

@@ -667,7 +667,8 @@ defineExpose({ requestClose });
 }
 .cover-canvas-settings summary {
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--wt-font-size-body);
+  line-height: var(--wt-line-height-table);
   font-weight: 500;
   padding: 8px 0;
 }

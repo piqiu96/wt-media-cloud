@@ -7,44 +7,64 @@ import (
 	"unicode/utf8"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
-// Bilibili's upload text inputs enforce JavaScript/HTML UTF-16 lengths.
-// Keep Baidu's established Unicode code-point rule unchanged.
-func platformTextLength(platform, value string) int {
-	if platform == "bilibili" {
+const (
+	baiduTopicsMaxLength        = 200
+	bilibiliPartitionNameMaxLen = 100
+)
+
+// platformTextLength measures text length using the unit declared in PlatformRule.
+// Bilibili's upload text inputs enforce JavaScript/HTML UTF-16 lengths;
+// Baidu uses Unicode code points.
+func platformTextLength(p, value string) int {
+	if rule, ok := platformRule(p); ok && rule.LengthUnit == "utf16_code_units" {
 		return len(utf16.Encode([]rune(value)))
 	}
 	return utf8.RuneCountInString(value)
 }
 
-func contentValidFor(platform string, c model.Content) bool {
-	if platform == "baidu" {
+func contentValidFor(p string, c model.Content) bool {
+	rule, ok := platformRule(p)
+	if !ok || !rule.Enabled {
+		return false
+	}
+	switch p {
+	case platform.Baidu:
 		return c.Title == "" && c.Bilibili == nil && c.SpaceCoverFileID == 0 && c.SpaceCoverRender == nil &&
-			strings.TrimSpace(c.Description) != "" && publicationTextLength(c.Description, c.Topics) <= 50 && c.CoverFileID > 0 && c.PortraitCoverFileID > 0 && c.Declaration == "无需声明" && utf8.RuneCountInString(c.Topics) <= 200 && c.Confirmed
-	}
-	if platform != "bilibili" || c.Bilibili == nil || !c.Confirmed || c.CoverFileID <= 0 || c.SpaceCoverFileID <= 0 || c.PortraitCoverFileID != 0 || c.PortraitCoverRender != nil || c.Topics != "" || c.Declaration != "" || strings.TrimSpace(c.Title) == "" || strings.ContainsAny(c.Title, "\r\n") || platformTextLength(platform, c.Title) > 80 || platformTextLength(platform, c.Description) > 2000 {
-		return false
-	}
-	b := c.Bilibili
-	if b.PartitionID <= 0 || strings.TrimSpace(b.PartitionName) == "" || utf8.RuneCountInString(b.PartitionName) > 100 || len(b.Tags) < 1 || len(b.Tags) > 10 || b.Visibility != "public" && b.Visibility != "private" {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, tag := range b.Tags {
-		if tag == "" || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, ",，\r\n") || platformTextLength(platform, tag) > 20 || seen[tag] {
+			strings.TrimSpace(c.Description) != "" && publicationTextLength(c.Description, c.Topics) <= rule.DescriptionMaxLength &&
+			c.CoverFileID > 0 && c.PortraitCoverFileID > 0 && slices.Contains(rule.StatementOptions, c.Declaration) &&
+			utf8.RuneCountInString(c.Topics) <= baiduTopicsMaxLength && c.Confirmed
+	case platform.Bilibili:
+		if c.Bilibili == nil || !c.Confirmed || c.CoverFileID <= 0 || c.SpaceCoverFileID <= 0 || c.PortraitCoverFileID != 0 || c.PortraitCoverRender != nil ||
+			c.Topics != "" || c.Declaration != "" || strings.TrimSpace(c.Title) == "" || strings.ContainsAny(c.Title, "\r\n") ||
+			platformTextLength(p, c.Title) > rule.TitleMaxLength || platformTextLength(p, c.Description) > rule.DescriptionMaxLength {
 			return false
 		}
-		seen[tag] = true
-	}
-	if !slices.Contains(bilibiliStatements, b.Statement) {
+		b := c.Bilibili
+		if b.PartitionID <= 0 || strings.TrimSpace(b.PartitionName) == "" || utf8.RuneCountInString(b.PartitionName) > bilibiliPartitionNameMaxLen ||
+			len(b.Tags) < 1 || len(b.Tags) > rule.TagsMaxCount || !slices.Contains(rule.VisibilityOptions, b.Visibility) {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, tag := range b.Tags {
+			if tag == "" || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, ",，\r\n") || platformTextLength(p, tag) > rule.TagMaxLength || seen[tag] {
+				return false
+			}
+			seen[tag] = true
+		}
+		if !slices.Contains(rule.StatementOptions, b.Statement) {
+			return false
+		}
+		if platformTextLength(p, b.Source) > rule.SourceMaxLength {
+			return false
+		}
+		if b.Statement == rule.SourceRequiredStatement {
+			return strings.TrimSpace(b.Source) != "" && !b.RightsReserved
+		}
+		return b.Source == ""
+	default:
 		return false
 	}
-	if platformTextLength(platform, b.Source) > 200 {
-		return false
-	}
-	if b.Statement == "内容为转载" {
-		return strings.TrimSpace(b.Source) != "" && !b.RightsReserved
-	}
-	return b.Source == ""
 }

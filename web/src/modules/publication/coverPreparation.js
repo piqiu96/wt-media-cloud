@@ -28,6 +28,7 @@ export function coverRenderInput(config, output, rowKey, revision) {
         throw new Error("成片没有可用封面，请从图片库选择底图");
       input.background_output_id = String(output.id);
     }
+    if (config.background_crop) input.background_crop = { ...config.background_crop };
   }
   return input;
 }
@@ -58,11 +59,15 @@ export function coverResultMatches(result, input) {
     String(s.template_id) === input.template_id &&
     s.published_revision === input.expected_published_revision &&
     s.title === input.title &&
+    coverCropMatches(s.background_crop, input.background_crop) &&
     (!input.background_output_id ||
       String(s.background_output_id) === input.background_output_id) &&
     (!input.background_image_asset_id ||
       String(s.background_image_asset_id) === input.background_image_asset_id)
   );
+}
+export function coverCropMatches(actual, expected) {
+  return !expected || (actual?.x === expected.x && actual?.y === expected.y);
 }
 export function emptyCoverConfig() {
   return {
@@ -96,6 +101,7 @@ export function coverConfigFromReference(ref, snapshot) {
       ref.background_image_asset_id === "0"
         ? ""
         : ref.background_image_asset_id,
+    ...(snapshot?.background_crop && { background_crop: { ...snapshot.background_crop } }),
   };
 }
 
@@ -109,9 +115,23 @@ export function coverMatchesRatio(file, width, height) {
   );
 }
 
+export function coverProfileProblem(file, profile, platform = 'baidu') {
+  const [width, height] = profile.aspect;
+  if (!coverMatchesRatio(file, width, height)) return `请选择 ${width}:${height} 且不超过 5MB 的封面`;
+  const metadata = file?.metadata || file;
+  if (platform === 'bilibili' && !['png', 'jpeg'].includes(metadata?.format)) {
+    return 'B站封面仅支持PNG或JPEG图片';
+  }
+  const minimum = platform === 'baidu' && (width === 16 && height === 9 ? [720, 405]
+    : width === 3 && height === 4 ? [414, 552] : null);
+  if (minimum && (metadata.width < minimum[0] || metadata.height < minimum[1])) {
+    return `请选择至少 ${minimum[0]}×${minimum[1]} 像素的百家号封面`;
+  }
+  return '';
+}
+
 export function coverMatchesProfile(file, profile, platform = 'baidu') {
-  if (!coverMatchesRatio(file, ...profile.aspect)) return false;
-  return platform !== 'bilibili' || ['png', 'jpeg'].includes((file?.metadata || file)?.format);
+  return !coverProfileProblem(file, profile, platform);
 }
 
 export async function selectMatchingCover(client, category, profile, platform) {

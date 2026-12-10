@@ -12,7 +12,7 @@ import (
 
 // A group is assigned once. Free space after assignment is never filled by
 // another row. A busy actual Profile is not reserved by group membership.
-func (s ExecutionStore) prepareBatchGroups(user int64, cap model.ExecutionCapacity, supported []string, now time.Time) error {
+func (s ExecutionStore) prepareBatchGroups(user int64, cap model.ExecutionCapacity, supported, scheduledPlatforms []string, now time.Time) error {
 	var after uint64
 	for {
 		var ids []uint64
@@ -21,8 +21,9 @@ func (s ExecutionStore) prepareBatchGroups(user int64, cap model.ExecutionCapaci
 			Where(`EXISTS (SELECT 1 FROM publication_task pending
 			WHERE pending.batch_id=publication_batch.id AND pending.status IN ?
 			AND pending.execution_group_no IS NULL AND pending.authorized_at IS NOT NULL
-			AND pending.cancel_requested_at IS NULL AND (pending.not_before IS NULL OR pending.not_before<=?))`,
-				[]model.Status{model.StatusPending, model.StatusQueued}, now).
+			AND pending.cancel_requested_at IS NULL AND (pending.not_before IS NULL OR pending.not_before<=?)
+			AND (pending.scheduled_publish_at IS NULL OR pending.platform IN ?))`,
+				[]model.Status{model.StatusPending, model.StatusQueued}, now, scheduledPlatforms).
 			Where("platform IN ?", supported).Where("id>?", after).Order("id").Limit(100).Pluck("id", &ids).Error; err != nil {
 			return err
 		}
@@ -54,8 +55,8 @@ func (s ExecutionStore) prepareBatchGroups(user int64, cap model.ExecutionCapaci
 					return nil
 				}
 				rows := []model.Task{}
-				if err = tx.Where("batch_id=? AND status IN ? AND execution_group_no IS NULL AND authorized_at IS NOT NULL AND cancel_requested_at IS NULL AND (not_before IS NULL OR not_before<=?)",
-					b.ID, []model.Status{model.StatusPending, model.StatusQueued}, now).Order("task_order,id").Find(&rows).Error; err != nil {
+				if err = tx.Where("batch_id=? AND status IN ? AND execution_group_no IS NULL AND authorized_at IS NOT NULL AND cancel_requested_at IS NULL AND (not_before IS NULL OR not_before<=?) AND (? OR scheduled_publish_at IS NULL)",
+					b.ID, []model.Status{model.StatusPending, model.StatusQueued}, now, slices.Contains(scheduledPlatforms, b.Platform)).Order("task_order,id").Find(&rows).Error; err != nil {
 					return err
 				}
 				next := uint32(1)

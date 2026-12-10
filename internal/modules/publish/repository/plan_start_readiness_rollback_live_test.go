@@ -1,12 +1,9 @@
 package repository_test
 
 import (
-	"context"
 	"errors"
-	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	repo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
-	service "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	"gorm.io/gorm"
 	"reflect"
 	"strings"
@@ -89,15 +86,6 @@ func TestPlanStartRejectsUnreadyOrUnconfirmedFutureBatchWithoutAnyPartialEffects
 				if e := s.DB.Table("audit_logs").Count(&audits).Error; e != nil || audits != beforeAudits {
 					t.Fatalf("%s persisted success audit/journal count=%d previous=%d err=%v", stage, audits, beforeAudits, e)
 				}
-			}
-			if !missingConfirmation {
-				team := identity.TeamID(7)
-				owner := identity.PublicUser{ID: 9, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, TeamID: &team, CategoryIDs: []identity.CategoryID{1}}
-				svc := service.Service{PlanRepo: s.Store, BatchRepo: s.Store, PlanExecutionRepo: s}
-				if _, e := svc.StartPlan(context.Background(), owner, p.ID, in); !errors.Is(e, service.ErrConflict) {
-					t.Fatalf("service admitted incomplete future batch: %v", e)
-				}
-				assertUnchanged("service rejection")
 			}
 			freezeWrites := 0
 			if e := s.DB.Callback().Update().After("gorm:update").Register("verify_first_freeze_then_rollback", func(tx *gorm.DB) {

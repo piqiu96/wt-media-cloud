@@ -50,18 +50,28 @@ type PlanCancelResult struct {
 	SettlingBatchIDs []string `json:"settling_batch_ids"`
 }
 
+const PublicCheckLifetime = 24 * time.Hour
+
+func (t Task) PublicCheckStart() *time.Time {
+	if t.Status == StatusScheduled {
+		return t.ScheduledPublishAt
+	}
+	return t.AcceptedAt
+}
+
 // VerificationRequired is a projection of original facts, not a new task state.
 func (t Task) VerificationRequiredAt(now time.Time) bool {
 	if t.Status == StatusPublished {
 		return t.WorkID == nil || t.VerificationRequired
 	}
-	if t.Status != StatusReviewing {
+	if !t.Status.AwaitingPublicVerification() {
 		return false
 	}
-	if t.AcceptedAt == nil || t.CurrentAttemptID == nil {
+	start := t.PublicCheckStart()
+	if t.AcceptedAt == nil || start == nil || t.CurrentAttemptID == nil {
 		return true
 	}
-	cutoff := t.AcceptedAt.Add(24 * time.Hour)
+	cutoff := start.Add(PublicCheckLifetime)
 	stopped := t.CheckStoppedAt != nil || !now.Before(cutoff)
 	if !stopped {
 		return false

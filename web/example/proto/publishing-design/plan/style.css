@@ -1,4 +1,4 @@
-/* 用户发布计划 V1 原型布局；视觉 Token 来自 common/example.css，不进入正式 Runtime。 */
+/* 用户发布计划原型布局，复用正式视觉 Token。 */
 :root{--ink:var(--wt-color-text-primary);--ink-2:var(--wt-color-text-secondary);--muted:var(--wt-color-text-assist);--line:var(--wt-color-border);--line2:var(--wt-color-border-control);--bg:var(--wt-color-bg-page);--white:var(--wt-color-bg-container);--nav:var(--wt-color-bg-container);--nav2:var(--wt-color-bg-subtle);--brand:var(--wt-color-primary);--brand2:var(--wt-color-primary-light);--brand-strong:var(--wt-color-primary-hover);--success:var(--wt-color-success);--success-bg:var(--wt-color-success-bg);--warn:var(--wt-color-warning-text);--warn-bg:var(--wt-color-warning-bg);--danger:var(--wt-color-danger);--danger-bg:var(--wt-color-danger-bg);--radius:8px;--shadow:none;color-scheme:light}
 
 *{box-sizing:border-box}

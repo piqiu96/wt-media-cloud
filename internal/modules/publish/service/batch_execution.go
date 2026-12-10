@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -101,7 +102,7 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 	for _, row := range rows {
 		ids = append(ids, row.CompositeOutputID)
 	}
-	occupied, err := s.batchOccupied(b.Platform, ids)
+	occupied, err := s.batchOccupied(b.Platform, ids, b.ID)
 	if err != nil {
 		return result, nil, err
 	}
@@ -117,7 +118,7 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 		preview := BatchPreviewRow{RowKey: row.RowKey, Issues: []model.BatchIssue{}}
 		switch {
 		case occupied[row.CompositeOutputID]:
-			preview.Issues = append(preview.Issues, batchIssue(row, "composite_output_id", "output_occupied", "成片已被当前平台的任务占用"))
+			preview.Issues = append(preview.Issues, batchIssue(row, "composite_output_id", "output_occupied", "成片已被当前平台的批次预占或任务占用"))
 		case !contentValidFor(b.Platform, row.Content):
 			preview.Issues = append(preview.Issues, batchIssue(row, "content", "content_incomplete", "请完成并确认文案、声明和全部封面"))
 		default:
@@ -128,8 +129,14 @@ func (s *Service) prepareBatchExecution(ctx context.Context, a identity.PublicUs
 				preview.Issues = append(preview.Issues, batchIssue(row, "cover_title", "cover_outdated", "当前封面短标题与已采用封面不匹配"))
 				break
 			}
-			input := CreateInput{Platform: b.Platform, CategoryID: row.CategoryID, MediaAccountID: row.MediaAccountID, CompositeOutputID: row.CompositeOutputID, Content: row.Content, NotBefore: row.NotBefore}
+			input := CreateInput{Platform: b.Platform, CategoryID: row.CategoryID, MediaAccountID: row.MediaAccountID, CompositeOutputID: row.CompositeOutputID, Content: row.Content, NotBefore: row.NotBefore, ScheduledPublishAt: row.ScheduledPublishAt}
 			task, e := s.prepareTask(ctx, a, input, true)
+			if e == nil && b.SourceType == model.BatchSourceReplication {
+				expected := b.ReplicationAccounts[strconv.FormatUint(row.MediaAccountID, 10)]
+				if expected == "" || task.PlatformAccountUID != expected {
+					e = ErrInvalid
+				}
+			}
 			if e == nil {
 				task.RowKey = &row.RowKey
 				e = s.BatchExecutionRepo.ValidatePreparedTask(task)
@@ -292,28 +299,31 @@ func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
 	if v.CanCancel && !stopped && (v.Status != model.StatusRunning || owner) {
 		*v.AllowedActions = append(*v.AllowedActions, "cancel")
 	}
+	if owner && !stopped && (b.ExecutionStatus == model.BatchRunning || b.ExecutionStatus == model.BatchPaused) && canManualPublish(a, *v) {
+		*v.AllowedActions = append(*v.AllowedActions, "manual_publish")
+	}
 	switch v.Status {
 	case model.StatusPending:
-		if v.AuthorizedAt == nil && v.CurrentAttemptID == nil && !stopped && !b.PlanConfigurationFrozen {
+		if v.AuthorizedAt == nil && v.CurrentAttemptID == nil && !stopped {
 			*v.AllowedActions = append(*v.AllowedActions, "edit")
 		}
 	case model.StatusFailed:
-		if v.CanEditFailed && !stopped && !b.PlanConfigurationFrozen {
+		if v.CanEditFailed && !stopped {
 			*v.AllowedActions = append(*v.AllowedActions, "edit")
 		}
-		if owner && !stopped && b.ExecutionStatus == model.BatchRunning &&
+		if owner && !stopped && !v.FailedAttemptUnsafe && b.ExecutionStatus == model.BatchRunning &&
 			(v.ExecutionGroupNo == nil || b.ExecutionGroupNo == nil || *v.ExecutionGroupNo != *b.ExecutionGroupNo || b.GroupEndedAt != nil) {
 			*v.AllowedActions = append(*v.AllowedActions, "retry")
 		}
 	case model.StatusAwaitingHuman:
-		if owner && !stopped && b.ExecutionStatus == model.BatchRunning {
+		if owner && !stopped && (b.ExecutionStatus == model.BatchRunning || v.ManualAttempt && b.ExecutionStatus == model.BatchPaused) {
 			*v.AllowedActions = append(*v.AllowedActions, "resume")
 		}
 	case model.StatusUncertain:
-		if owner {
+		if owner && (!v.ManualAttempt || v.ManualResolveReady) {
 			*v.AllowedActions = append(*v.AllowedActions, "resolve")
 		}
-	case model.StatusReviewing:
+	case model.StatusReviewing, model.StatusScheduled:
 		*v.AllowedActions = append(*v.AllowedActions, "resolve")
 	}
 	if v.Status == model.StatusPending || v.Status == model.StatusQueued {

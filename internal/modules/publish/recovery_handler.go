@@ -2,12 +2,15 @@ package publish
 
 import (
 	"context"
+	"errors"
 	app "github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	api "github.com/wt-media/wt-media-cloud/internal/shared/api"
+	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
 	"strconv"
 )
 
@@ -27,6 +30,10 @@ func Resolve(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	v, e := service.WiredRecovery().Resolve(actor, id, in)
+	if errors.Is(e, service.ErrInvalid) {
+		api.FailureNamed(c, consts.StatusBadRequest, errcode.PublishInvalid, "请检查补录的链接、回执或时间", "publication_invalid")
+		return
+	}
 	if e != nil {
 		fail(c, e)
 		return

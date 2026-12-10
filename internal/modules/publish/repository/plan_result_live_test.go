@@ -35,6 +35,16 @@ func TestReviewingManualFourConclusionsRetainOriginalAttemptAndOccupancy(t *test
 				in.Evidence.NoPublishableWork = conclusion == model.StatusFailed
 			}
 			got, e := s.ResolveResult(v, 9, in, time.Now().UTC())
+			if conclusion == model.StatusFailed {
+				if !errors.Is(e, repo.ErrConflict) {
+					t.Fatalf("client assertion overrode an accepted receipt: %v", e)
+				}
+				current, err := s.Get(v.ID)
+				if err != nil || current.Status != v.Status || current.Revision != v.Revision {
+					t.Fatalf("rejected failure changed the accepted task: %s %v", current.Status, err)
+				}
+				return
+			}
 			if e != nil || got.Status != conclusion {
 				t.Fatalf("resolve %+v %v", got, e)
 			}
@@ -91,6 +101,9 @@ func TestPlanFinishRejectsEveryUnresolvedStateAndKeepsEndExplanation(t *testing.
 	}
 	s, p, bs, _, now := settledPlan(t, 0, 1)
 	s.DB.Model(&model.Batch{}).Where("id=?", bs[1].ID).Updates(map[string]any{"execution_status": model.BatchCancelled, "ended_at": now})
+	if e := s.DB.Model(&model.Batch{}).Where("id=?", bs[0].ID).Updates(map[string]any{"execution_status": model.BatchEnded, "ended_at": now}).Error; e != nil {
+		t.Fatal(e)
+	}
 	in := model.FinishPlanInput{ExpectedRevision: p.Revision, ExpectedShortfalls: []model.PlanGoalShortfall{{Platform: "baidu", CategoryID: 1, Shortfall: 1}}, EndReason: "unmet", EndNote: "核实失败，保留原目标"}
 	if _, e := s.FinishPlan(p.ID, 9, in, now); !errors.Is(e, repo.ErrConflict) {
 		t.Fatalf("stale goal gap %v", e)
@@ -411,8 +424,8 @@ func TestExpiredManualReviewingRemainsEffectiveAfterLateCheckSweep(t *testing.T)
 	if e = s.DB.Model(&model.Batch{}).Where("id=?", bs[1].ID).Updates(map[string]any{"execution_status": model.BatchCancelled, "ended_at": now}).Error; e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.FinishPlan(p.ID, 9, model.FinishPlanInput{ExpectedRevision: p.Revision, ExpectedShortfalls: []model.PlanGoalShortfall{{Platform: "baidu", CategoryID: 1, Shortfall: 2}}, EndReason: "unmet", EndNote: "不可将审核当公开"}, cutoff.Add(2*time.Second)); !errors.Is(e, repo.ErrUnresolved) {
-		t.Fatalf("manual reviewing incorrectly allows finish %v", e)
+	if _, e = s.FinishPlan(p.ID, 9, model.FinishPlanInput{ExpectedRevision: p.Revision, ExpectedShortfalls: []model.PlanGoalShortfall{{Platform: "baidu", CategoryID: 1, Shortfall: 1}}, EndReason: "unmet", EndNote: "不可将审核当公开"}, cutoff.Add(2*time.Second)); !errors.Is(e, repo.ErrConflict) {
+		t.Fatalf("manual reviewing incorrectly counts as public success %v", e)
 	}
 	// A genuinely later stopped/unclear check is a new basis and must block again.
 	newer := cutoff.Add(3 * time.Second)

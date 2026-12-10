@@ -50,7 +50,7 @@ func lockBatch(tx *gorm.DB, id uint64) (model.Batch, error) {
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&v, id).Error
 	if parent != nil {
 		v.PlanPermanentStopped = parent.StoppedAt != nil || parent.EndedAt != nil
-		v.PlanPositionBlocked = parent.StartedAt != nil && (parent.CurrentBatchID == nil || *parent.CurrentBatchID != v.ID) || v.HandedOffAt != nil
+		v.PlanPositionBlocked = v.HandedOffAt != nil
 	}
 	return v, missing(err)
 }
@@ -127,19 +127,37 @@ func (s ExecutionStore) StartBatch(id uint64, actor int64, in model.BatchStartIn
 	var out model.BatchStartResult
 	now = now.UTC().Truncate(time.Microsecond)
 	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
-		v, err := lockBatch(tx, id)
+		parent, err := lockBatchPlan(tx, id)
 		if err != nil {
 			return err
 		}
-		if prior, e := ReplayBatchStart(v, in.RequestKey, digest); e == nil && prior != nil {
-			out = *prior
-			return nil
+		var v model.Batch
+		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&v, id).Error; err != nil {
+			return missing(err)
 		}
-		if v.PlanID != nil {
-			return ErrParentBlocked
+		if v.OperatorID != actor {
+			return ErrNotFound
 		}
-		out, err = s.startBatchTx(tx, v, actor, in, digest, prepared, now)
-		return err
+		if prior, err := ReplayBatchStart(v, in.RequestKey, digest); err != nil || prior != nil {
+			if prior != nil {
+				out = *prior
+			}
+			return err
+		}
+		if parent != nil && !model.PlanAcceptsScheduling(*parent) {
+			return BatchConflict(v, ErrParentBlocked)
+		}
+		startedAt := now
+		if parent != nil && parent.StartedAt == nil {
+			// A structure edit can finish while the start request waits for the
+			// plan lock. Preserve those rows as part of the original plan.
+			startedAt = s.planNow(now).Truncate(time.Microsecond)
+		}
+		out, err = s.startBatchTx(tx, v, actor, in, digest, prepared, startedAt)
+		if err != nil || parent == nil {
+			return err
+		}
+		return recordPlanBatchStart(tx, *parent, actor, out)
 	})
 	if err != nil {
 		return model.BatchStartResult{}, err
@@ -187,7 +205,8 @@ func (s ExecutionStore) startBatchTx(tx *gorm.DB, v model.Batch, actor int64, in
 			task := prepared[i]
 			if task.RowKey == nil || *task.RowKey != row.RowKey || task.TeamID != v.TeamID || task.OperatorID != actor || task.Platform != v.Platform ||
 				task.CategoryID != row.CategoryID || task.MediaAccountID != row.MediaAccountID || task.CompositeOutputID != row.CompositeOutputID ||
-				!reflect.DeepEqual(task.Content, row.Content) || !equalSchedule(task.NotBefore, row.NotBefore) {
+				!reflect.DeepEqual(task.Content, row.Content) || !equalSchedule(task.NotBefore, row.NotBefore) ||
+				!equalSchedule(task.ScheduledPublishAt, row.ScheduledPublishAt) {
 				return BatchConflict(v, ErrConflict)
 			}
 			hold = append(hold, taskCoverIDs(task)...)
@@ -197,6 +216,12 @@ func (s ExecutionStore) startBatchTx(tx *gorm.DB, v model.Batch, actor int64, in
 		}
 		slices.Sort(hold)
 		if err = s.LockFiles(tx, slices.Compact(hold)); err != nil {
+			return err
+		}
+		if err = replaceBatchReservations(tx, v, included); err != nil {
+			return err
+		}
+		if err = releaseBatchReservations(tx, v.ID); err != nil {
 			return err
 		}
 		out = model.BatchStartResult{BatchID: id, Revision: v.Revision + 1, ExecutionStatus: model.BatchRunning, FirstStartedAt: now, TaskIDs: make([]string, 0, len(prepared)), CreatedCount: int64(len(prepared))}

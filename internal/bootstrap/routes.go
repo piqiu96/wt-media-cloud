@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	hertzapp "github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -21,6 +22,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/image"
 	imagemodel "github.com/wt-media/wt-media-cloud/internal/modules/image/model"
 	imageservice "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/interaction"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	"github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production"
@@ -70,7 +72,12 @@ func registerModuleRoutes(engine *server.Hertz) {
 	files.RegisterRoutes(engine)
 	image.RegisterRoutes(engine)
 	publish.RegisterRoutes(engine)
+	workservice.SetReplicationPublisher(replicationPublisher{})
 	work.RegisterRoutes(engine)
+	interaction.RegisterTaskRoutes(engine)
+	interaction.RegisterAgentRoutes(engine)
+	interaction.RegisterCommentRoutes(engine, nil)
+	interaction.RegisterTemplateRoutes(engine)
 }
 
 func bootstrapIdentity(username, password string) error {
@@ -109,6 +116,7 @@ func ConfigureFileReferences() {
 			{"成片封面", productionservice.CheckOutputFileReferences, false},
 			{"发布任务、批次或执行记录", publishservice.CheckFileReferences, true},
 			{"已发布作品", workservice.CheckFileReferences, false},
+			{"复刻任务", workservice.CheckReplicationFileReferences, false},
 		} {
 			if source.publication && !includePublications {
 				continue
@@ -137,7 +145,10 @@ func ConfigureFileReferences() {
 		if e := publishservice.CheckFileReferences(tx, id); e != nil {
 			return e
 		}
-		return workservice.CheckFileReferences(tx, id)
+		if e := workservice.CheckFileReferences(tx, id); e != nil {
+			return e
+		}
+		return workservice.CheckReplicationFileReferences(tx, id)
 	}, func(a identityservice.PublicUser, id int64) ([]imagemodel.Reference, error) {
 		rows, e := publishservice.ListFileReference(a, id)
 		if e != nil {
@@ -161,6 +172,20 @@ func ConfigureFileReferences() {
 		}
 		for _, outputID := range outputIDs {
 			out = append(out, imagemodel.Reference{Kind: "composite_output", ID: outputID})
+		}
+		workIDs, e := workservice.ListWorkFileReferences(a, id)
+		if e != nil {
+			return nil, e
+		}
+		for _, workID := range workIDs {
+			out = append(out, imagemodel.Reference{Kind: "work", ID: strconv.FormatUint(workID, 10)})
+		}
+		replicationIDs, e := workservice.ListReplicationFileReferences(a, id)
+		if e != nil {
+			return nil, e
+		}
+		for _, replicationID := range replicationIDs {
+			out = append(out, imagemodel.Reference{Kind: "work_replication", ID: strconv.FormatUint(replicationID, 10)})
 		}
 		return out, nil
 	})

@@ -1,5 +1,23 @@
 <script setup>
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
+import { BrowseIcon } from 'tdesign-icons-vue-next'
 import './resource-name-link.css'
-defineProps({ as: { type:String, default:'button' }, href:String })
+
+const props = defineProps({
+  behavior: { type: String, default: 'navigate', validator: value => ['navigate', 'preview'].includes(value) },
+  as: [String, Object],
+  href: String,
+  title: String,
+})
+const preview = computed(() => props.behavior === 'preview')
+const tag = computed(() => props.as === 'router-link' ? RouterLink : (props.as || (!preview.value && props.href ? 'a' : 'button')))
 </script>
-<template><component :is="as" class="resource-name-link" :href="as === 'a' ? href : undefined" :type="as === 'button' ? 'button' : undefined"><slot /></component></template>
+<template>
+  <component :is="tag" v-bind="tag === 'a' ? { href } : tag === 'button' ? { type: 'button' } : {}"
+    class="resource-name-link" :class="{ 'resource-name-link--preview': preview }"
+    :title="title" :aria-haspopup="preview ? 'dialog' : undefined">
+    <template v-if="preview"><span class="resource-name-link__label"><slot /></span><BrowseIcon aria-hidden="true" /></template>
+    <slot v-else />
+  </component>
+</template>

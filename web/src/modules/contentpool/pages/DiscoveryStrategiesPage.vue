@@ -657,7 +657,10 @@ function latestStats(row) {
             </div>
           </ResourceSection>
           <ResourceSection title="挖掘目标" variant="form">
-            <template #title-extra><span class="goal-context"><t-tag v-if="form.platform" variant="outline">{{ platformLabel(form.platform) }}</t-tag><t-tag v-if="form.category_id" variant="outline">{{ categoryName(form.category_id) }}</t-tag></span></template>
+            <ResourceDescriptions v-if="form.platform || form.category_id" class="goal-context">
+              <t-descriptions-item v-if="form.platform" label="平台">{{ platformLabel(form.platform) }}</t-descriptions-item>
+              <t-descriptions-item v-if="form.category_id" label="所属类目">{{ categoryName(form.category_id) }}</t-descriptions-item>
+            </ResourceDescriptions>
             <template v-if="form.strategy_type === 'keyword'">
               <t-form-item v-if="'goal' in form.config" required-mark>
                 <template #label>目标描述<ResourceFieldHelp label="目标描述" content="描述想找的内容、优先和排除条件，以及期望新增入池的数量。" /></template>
@@ -677,8 +680,7 @@ function latestStats(row) {
               <t-form-item v-if="scheduleMode === 'scheduled'" label="执行周期" required-mark><div class="mining-time-field"><span>每天</span><t-time-picker v-model="scheduleTime" format="HH:mm" value-type="HH:mm" clearable /></div></t-form-item>
             </div>
           </ResourceSection>
-          <ResourceSection title="转素材规则" variant="form">
-            <template #title-extra><ResourceFieldHelp label="转素材规则" content="按优先级依次匹配，首条命中决定是否转素材。没有规则时，仅采集内容。" /></template>
+          <ResourceSection title="转素材规则" variant="form" description="按优先级依次匹配，首条命中决定是否转素材。没有规则时，仅采集内容。">
             <div v-for="(rule, index) in form.config.material_rules" :key="rule.priority" class="mining-rule">
               <ResourceReorderActions :item-key="String(rule.priority)" scope="mining-material-rules" :index="index" :count="form.config.material_rules.length" :draggable="false" @move="moveRule(index, $event)" @remove="removeRule(index)">优先级 {{ rule.priority }}</ResourceReorderActions>
               <div class="resource-form-grid">
@@ -725,15 +727,12 @@ function latestStats(row) {
 </template>
 
 <style scoped>
-.strategy-form { counter-reset: strategy-section; }
-.strategy-form :deep(.resource-section--form) { counter-increment: strategy-section; }
 .strategy-form :deep(.resource-section--form + .resource-section--form) { border-top:1px solid var(--wt-border); padding-top:16px; }
-.strategy-form :deep(.resource-section__header h3) { width:100%; }
-.strategy-form :deep(.resource-section__header h3::before) { content:counter(strategy-section, decimal-leading-zero); display:grid; place-items:center; width:24px; height:24px; border-radius:4px; background:var(--td-brand-color-light); color:var(--wt-primary); font-size:12px; }
 .strategy-inline { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
 .strategy-form :deep(.strategy-inline .t-form__label) { padding:0; width:auto; }
-.goal-context,.goal-footer,.rule-footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.goal-context,.goal-count,.rule-footer .t-button { margin-inline-start:auto; }
+.goal-context { margin-bottom: 16px; }
+.goal-footer,.rule-footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.goal-count,.rule-footer .t-button { margin-inline-start:auto; }
 .goal-footer,.rule-footer { width:100%; color:var(--wt-text-tertiary); font-size:12px; }
 .goal-count { font-variant-numeric:tabular-nums; }
 .strategy-goal { width:100%; min-height:112px; resize:vertical; }

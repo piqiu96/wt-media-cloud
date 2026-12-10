@@ -54,11 +54,19 @@ function state(row){
       <template #content="{row}"><span class="batch-readonly-title" :title="publicationTitle(batch.platform,row.content)">{{publicationTitle(batch.platform,row.content)||'待填写发布文案'}}</span><small>{{categoryName(row.category_id)}}</small></template>
       <template #account="{row}"><span class="batch-readonly-text" :title="accountName(row)">{{accountName(row)}}</span></template>
       <template #output="{row}"><span class="batch-readonly-text batch-readonly-output" :title="outputName(row)">{{outputName(row)}}</span><small>成片 ID：{{row.composite_output_id}} · 时长：{{formatDurationMs(output(row)?.media?.duration_ms)}}</small></template>
-      <template #configuration="{row}"><ResourceStatusBadge :label="state(row)" :tone="state(row)==='已就绪'?'success':'warning'"/><small v-if="issues(row).length" class="batch-readonly-text">{{issues(row)[0].message}}</small><details v-if="issues(row).length>1" class="batch-readonly-issues"><summary>另 {{issues(row).length-1}} 项</summary><ul><li v-for="(issue,index) in issues(row).slice(1)" :key="index">{{issue.message}}</li></ul></details></template>
+      <template #configuration="{row}">
+        <ResourceStatusBadge :label="state(row)" :tone="state(row)==='已就绪'?'success':'warning'"/>
+        <small v-if="issues(row).length" class="batch-readonly-text">{{issues(row)[0].message}}</small>
+        <t-popup v-if="issues(row).length > 1" trigger="click" placement="bottom">
+          <t-button variant="text" theme="primary" size="small">另 {{ issues(row).length - 1 }} 项</t-button>
+          <template #content><ul class="batch-readonly-issues"><li v-for="issue in issues(row).slice(1)" :key="issue.message">{{ issue.message }}</li></ul></template>
+        </t-popup>
+      </template>
     </t-table>
   </div>
 </template>
 
 <style scoped>
-.batch-readonly-candidates{overflow-x:auto;min-width:0;max-width:100%}.batch-readonly-title,.batch-readonly-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal}.batch-readonly-title{font-weight:500}.batch-readonly-candidates small{display:block;margin-top:4px;white-space:normal;font-size:12px;line-height:20px;color:var(--wt-text-tertiary)}.batch-readonly-issues{font-size:12px;line-height:20px;color:var(--wt-text-secondary)}.batch-readonly-issues summary{cursor:pointer;color:var(--wt-primary)}.batch-readonly-issues ul{padding-left:16px;margin:6px 0 0}
+.batch-readonly-candidates{overflow-x:auto;min-width:0;max-width:100%}.batch-readonly-title,.batch-readonly-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal}.batch-readonly-title{font-weight:400}.batch-readonly-candidates small{display:block;margin-top:4px;white-space:normal;font-size:12px;line-height:20px;color:var(--wt-text-tertiary)}
+.batch-readonly-issues { max-width: min(320px, 75vw); padding-inline-start: 16px; margin: 0; }
 </style>

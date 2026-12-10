@@ -93,7 +93,7 @@ document.addEventListener('change',e=>{if(e.target.name==='category'){const pick
 // Capture replaces only these prototype-specific actions, leaving the base business demonstrations shared.
 document.addEventListener('click',e=>{const chip=e.target.closest('[data-keyword-remove]');if(chip){const d=chip.closest('dialog'),input=$('#strategy-keywords',d);input.value=input.value.split(/[,，\n]/).map(w=>w.trim()).filter(w=>w&&w!==chip.dataset.keywordRemove).join(', ');d.keywordRefresh();d.dataset.dirty='true';e.stopImmediatePropagation();return}const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action,d=b.closest('dialog'),id=Number(b.dataset.id);if(d&&/^(add-rule|rule-|condition-)/.test(a))d.dataset.dirty='true';
  if(a==='open-original'){modal('查看原作品','<p>此评审样本未配置真实作品链接。</p><p class="rules-help">正式产品保留打开原作品的入口，由内容来源链接跳转。</p>',button('返回','close'),'small');e.stopImmediatePropagation();return}
- if(a==='copy-strategy'||a==='delete-strategy')window.WTControls?.dismiss();
+ if(a==='copy-strategy'||a==='delete-strategy')window.PrototypeControls?.dismiss();
  if(a==='edit'&&d?.getAttribute('aria-label')==='策略详情'){
    d.close();editor(id);
    const returnScene=miningSceneId,editorDialog=document.querySelector('.strategy-editor[open]');

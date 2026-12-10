@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -26,26 +27,35 @@ type GenerationResult struct {
 	FieldRevisions map[string]string `json:"field_revisions"`
 }
 
-var generationFieldLimit = map[string]int{"description": 50, "cover_title": 100, "topics": 50}
+const coverTitleMaxLength = 100
 
-func generationLimits(platform string) map[string]int {
-	if platform == "baidu" {
-		return generationFieldLimit
+func generationLimits(p string) map[string]int {
+	rule, ok := platformRule(p)
+	if !ok {
+		return nil
 	}
-	if platform == "bilibili" {
-		return map[string]int{"title": 80, "description": 2000, "cover_title": 100, "tags": 209}
+	switch p {
+	case platform.Baidu:
+		return map[string]int{"description": rule.DescriptionMaxLength, "cover_title": coverTitleMaxLength, "topics": rule.DescriptionMaxLength}
+	case platform.Bilibili:
+		return map[string]int{"title": rule.TitleMaxLength, "description": rule.DescriptionMaxLength, "cover_title": coverTitleMaxLength, "tags": rule.TagsMaxCount*(rule.TagMaxLength+1) - 1}
+	default:
+		return nil
 	}
-	return nil
 }
 
 func validGeneratedTags(raw string) bool {
+	rule, ok := platformRule(platform.Bilibili)
+	if !ok {
+		return false
+	}
 	tags := strings.Split(raw, "\n")
-	if len(tags) < 1 || len(tags) > 10 {
+	if len(tags) < 1 || len(tags) > rule.TagsMaxCount {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, tag := range tags {
-		if tag == "" || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, ",，\r") || platformTextLength("bilibili", tag) > 20 || seen[tag] {
+		if tag == "" || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, ",，\r") || platformTextLength(platform.Bilibili, tag) > rule.TagMaxLength || seen[tag] {
 			return false
 		}
 		seen[tag] = true
@@ -81,7 +91,7 @@ func generationSelection(in GenerationInput) (map[string]string, map[string]stri
 			limit = 2000
 		case "description":
 			limit = 1000
-			if in.Platform == "bilibili" {
+			if in.Platform == platform.Bilibili {
 				limit = 2000
 			}
 		case "title":
@@ -205,11 +215,11 @@ func (s *Service) PreparePublicationGeneration(a identity.PublicUser, in Generat
 			if field == "cover_title" {
 				length = utf8.RuneCountInString(value)
 			}
-			if !exists || length > limit || field == "title" && strings.ContainsAny(value, "\r\n") || field != "topics" && !(in.Platform == "bilibili" && field == "description") && strings.TrimSpace(value) == "" {
+			if !exists || length > limit || field == "title" && strings.ContainsAny(value, "\r\n") || field != "topics" && !(in.Platform == platform.Bilibili && field == "description") && strings.TrimSpace(value) == "" {
 				return GenerationResult{}, errors.New("model field invalid")
 			}
 		}
-		if in.Platform == "baidu" {
+		if in.Platform == platform.Baidu {
 			if _, descriptionSelected := selected["description"]; descriptionSelected || selected["topics"] != "" {
 				description, topics := current["description"], current["topics"]
 				if value, ok := content["description"]; ok {
@@ -218,7 +228,7 @@ func (s *Service) PreparePublicationGeneration(a identity.PublicUser, in Generat
 				if value, ok := content["topics"]; ok {
 					topics = value
 				}
-				if publicationTextLength(description, topics) > 50 {
+				if rule, ok := platformRule(platform.Baidu); ok && publicationTextLength(description, topics) > rule.DescriptionMaxLength {
 					return GenerationResult{}, errors.New("百度标题与话题合计超过50字，请缩短文案或同时生成标题和话题")
 				}
 			}

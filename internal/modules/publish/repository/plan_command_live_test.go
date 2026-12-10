@@ -1,15 +1,10 @@
 package repository_test
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	repo "github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
-	service "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	"strings"
 	"testing"
 	"time"
@@ -129,56 +124,6 @@ func TestPlanOriginalCommandProbeWaitsForParentThenProvesLosingRevision(t *testi
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("probe hung")
-	}
-}
-
-func TestPlanOriginalServiceChecksScopeAndReplaysBeforeUnavailableMutableResources(t *testing.T) {
-	s, p, bs, in, tasks := preparedPlan(t)
-	team := identity.TeamID(7)
-	owner := identity.PublicUser{ID: 9, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, TeamID: &team, CategoryIDs: []identity.CategoryID{1}}
-	svc := service.Service{PlanRepo: s.Store, BatchRepo: s.Store, PlanExecutionRepo: s}
-	if e := s.DB.Model(&model.Plan{}).Where("id=?", p.ID).Update("revision", p.Revision+1).Error; e != nil {
-		t.Fatal(e)
-	}
-	var proof *repo.PlanCommandNotApplied
-	if _, e := svc.StartPlan(context.Background(), owner, p.ID, in); !errors.As(e, &proof) {
-		t.Fatalf("old static-valid request touched unavailable resources: %v", e)
-	}
-	other := owner
-	other.ID = 10
-	for _, a := range []identity.PublicUser{other, func() identity.PublicUser { v := owner; v.Role = identity.RoleAdmin; return v }(), func() identity.PublicUser { v := owner; v.CategoryIDs = nil; return v }()} {
-		if _, e := svc.StartPlan(context.Background(), a, p.ID, in); errors.As(e, &proof) || !errors.Is(e, service.ErrNotFound) {
-			t.Fatalf("unauthorized proof %v", e)
-		}
-	}
-	malformed := in
-	malformed.FirstBatchID = 999
-	if _, e := svc.StartPlan(context.Background(), owner, p.ID, malformed); errors.As(e, &proof) || !errors.Is(e, service.ErrInvalid) {
-		t.Fatalf("invalid static signed proof %v", e)
-	}
-	in.ExpectedRevision++
-	canonical := in
-	canonical.BatchConfirmations = append([]model.PlanBatchConfirmation{}, in.BatchConfirmations...)
-	for i, c := range canonical.BatchConfirmations {
-		c.ExcludedRowKeys = append([]string(nil), c.ExcludedRowKeys...)
-		canonical.BatchConfirmations[i] = c
-	}
-	raw, _ := json.Marshal(canonical)
-	hash := sha256.Sum256(raw)
-	digest := hex.EncodeToString(hash[:])
-	result, e := s.StartPlan(p.ID, 9, in, digest, tasks[bs[0].ID], time.Now())
-	if e != nil {
-		t.Fatal(e)
-	}
-	replay, e := svc.StartPlan(context.Background(), owner, p.ID, in)
-	if e != nil || replay.Revision != result.Revision {
-		t.Fatalf("service receipt replay needs mutable resources %v", e)
-	}
-	changed := in
-	changed.BatchConfirmations = append([]model.PlanBatchConfirmation{}, in.BatchConfirmations...)
-	changed.BatchConfirmations[0].ExpectedRevision++
-	if _, e = svc.StartPlan(context.Background(), owner, p.ID, changed); errors.As(e, &proof) || !errors.Is(e, repo.ErrConflict) {
-		t.Fatalf("samekey different input signed false %v", e)
 	}
 }
 

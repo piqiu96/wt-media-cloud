@@ -1,3 +1,42 @@
+.t-form .t-form__label {
+  color: var(--wt-text-primary);
+  font-size: var(--wt-font-size-body);
+  font-weight: 400;
+  line-height: var(--wt-line-height-table);
+}
+
+.t-descriptions .t-descriptions__label,
+.t-descriptions .t-descriptions__content {
+  font-size: var(--wt-font-size-body);
+  font-weight: 400;
+  line-height: var(--wt-line-height-body);
+}
+
+.t-descriptions .t-descriptions__label { color: var(--wt-text-tertiary); }
+.t-descriptions .t-descriptions__content { color: var(--wt-text-primary); }
+
+.t-dialog .t-dialog__header,
+.t-dialog .t-dialog__header-content,
+.t-drawer .t-drawer__header {
+  font-size: var(--wt-font-size-dialog);
+  line-height: var(--wt-line-height-dialog);
+  font-weight: 500;
+}
+
+.t-table .t-table__header th,
+.wt-resource-page .wt-filter-field__label,
+.wt-resource-page .wt-resource-filter .t-form__label {
+  color: var(--wt-text-tertiary);
+  font-size: var(--wt-font-size-table);
+  font-weight: 400;
+  line-height: var(--wt-line-height-table);
+}
+
+/* TDesign adds an ellipsis wrapper to header text for condensed columns. */
+.t-table .t-table__header .t-table__th-cell-inner .t-text-ellipsis {
+  line-height: inherit;
+}
+
 .wt-resource-page {
   min-height: 100%;
   color: var(--wt-text-secondary);
@@ -93,9 +132,6 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  color: var(--wt-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -133,7 +169,7 @@
   padding-top: 16px;
 }
 
-.wt-resource-page .t-button--theme-primary:not(.t-button--variant-text) {
+.wt-resource-page .t-button--theme-primary.t-button--variant-base {
   min-height: 36px;
   border-radius: var(--wt-radius-sm);
   background: var(--wt-primary);
@@ -141,7 +177,7 @@
   font-size: 14px;
 }
 
-.wt-resource-page .t-button--theme-primary:not(.t-button--variant-text):hover:not([disabled]) {
+.wt-resource-page .t-button--theme-primary.t-button--variant-base:hover:not([disabled]) {
   background: var(--wt-primary-hover);
   border-color: var(--wt-primary-hover);
 }
@@ -156,7 +192,7 @@
 }
 
 /* Preserve the disabled state after the shared button appearance overrides. */
-.wt-resource-page .t-button--theme-primary:not(.t-button--variant-text):not(.t-is-loading)[disabled] {
+.wt-resource-page .t-button--theme-primary.t-button--variant-base:not(.t-is-loading)[disabled] {
   background: var(--wt-color-bg-subtle);
   border-color: transparent;
   color: var(--wt-color-text-assist);
@@ -166,8 +202,6 @@
   background: var(--td-bg-color-component-disabled);
   border-color: var(--td-border-level-1-color);
 }
-
-.wt-resource-page .wt-danger-button { color: var(--wt-danger); }
 
 /* 「点下载会先准备视频」这类跟在动作下面的补充说明。它比正文小一号、颜色更淡，
    但必须**可见**：这句话要说的是「按钮为什么不是灰的」，藏进 hover 提示里就等于没说。
@@ -192,10 +226,7 @@
 
 .wt-resource-page .wt-resource-table .t-table__header th {
   height: 44px;
-  color: var(--wt-text-tertiary);
   background: var(--wt-bg-page);
-  font-size: 13px;
-  font-weight: 500;
   border-bottom: 1px solid var(--wt-border);
   white-space: nowrap;
 }
@@ -213,7 +244,6 @@
 /* 已审批新筛选布局显式接入，旧模块横排标签保持兼容。 */
 .wt-resource-page.resource-visual-approved .filter-bar { align-items: flex-end; gap: 20px 24px; padding-bottom: 24px; margin-bottom: 20px; }
 .wt-resource-page.resource-visual-approved .wt-filter-field { flex-direction: column; align-items: stretch; gap: 8px; }
-.wt-resource-page.resource-visual-approved .wt-filter-field__label { color: var(--wt-text-tertiary); font-weight: 400; }
 .wt-resource-page.resource-visual-approved .wt-filter-field > .t-input__wrap,
 .wt-resource-page.resource-visual-approved .wt-filter-field > .t-select__wrap { flex: 0 0 auto; }
 .wt-resource-page.resource-visual-approved .filter-bar > .wt-filter-field { flex-basis: 180px; }

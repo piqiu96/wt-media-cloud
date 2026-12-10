@@ -15,6 +15,7 @@ const props = defineProps({
   statusLabels: { type: Object, default: () => ({}) },
   retryLabel: { type: String, default: '重试失败项' },
   verifyLabel: { type: String, default: '核实待确认项' },
+  doneLabel: { type: String, default: '完成' },
 })
 
 const emit = defineEmits(['retry', 'verify', 'done'])
@@ -101,7 +102,7 @@ function badgeTone(status) {
       <t-space>
         <t-button v-if="failedCount" theme="default" variant="outline" @click="emit('retry')">{{ retryLabel }}（{{ failedCount }}）</t-button>
         <t-button v-if="unconfirmedCount" theme="default" variant="outline" @click="emit('verify')">{{ verifyLabel }}（{{ unconfirmedCount }}）</t-button>
-        <t-button theme="primary" @click="emit('done')">完成</t-button>
+        <t-button theme="primary" @click="emit('done')">{{ doneLabel }}</t-button>
       </t-space>
     </template>
   </ResourceOverlay>
@@ -111,7 +112,7 @@ function badgeTone(status) {
 .operation-progress { color: var(--wt-text-secondary); }
 .operation-progress__running { margin-bottom: 16px; }
 .operation-progress__running p, .operation-progress__notice { margin: 8px 0 0; color: var(--wt-text-tertiary); font-size: 12px; line-height: 1.6; }
-.operation-progress__item-label { color: var(--wt-text-primary); font-weight: 500; overflow-wrap: anywhere; }
+.operation-progress__item-label { color: var(--wt-text-primary); font-weight: 400; overflow-wrap: anywhere; }
 .operation-progress__reason { color: var(--wt-text-tertiary); line-height: 1.6; overflow-wrap: anywhere; }
 .operation-progress__notice { margin-top: 14px; }
 </style>

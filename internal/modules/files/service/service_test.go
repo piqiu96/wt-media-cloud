@@ -413,3 +413,30 @@ func TestDirectoryLocksTypeAndKeepsSearchScope(t *testing.T) {
 		t.Fatalf("unexpected directory accepted: %v", err)
 	}
 }
+
+func TestPublicationCropSupportsEveryCoverSlot(t *testing.T) {
+	service := Service{}
+	for _, slot := range []string{"baidu-landscape", "baidu-portrait", "bilibili-feed", "bilibili-space"} {
+		t.Run(slot, func(t *testing.T) {
+			_, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", slot, strings.NewReader(""))
+			if !errors.Is(err, ErrPrivateStorageUnavailable) {
+				t.Fatalf("publication crop must use private storage for %s: %v", slot, err)
+			}
+		})
+	}
+	if _, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", "unknown", strings.NewReader("")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown crop slot: %v", err)
+	}
+}
+
+func TestPlatformCoverSlots(t *testing.T) {
+	if slots, ok := PlatformCoverSlots("baidu"); !ok || slots != [2]string{"baidu-landscape", "baidu-portrait"} {
+		t.Fatalf("unexpected baidu cover slots: %v %v", slots, ok)
+	}
+	if slots, ok := PlatformCoverSlots("bilibili"); !ok || slots != [2]string{"bilibili-feed", "bilibili-space"} {
+		t.Fatalf("unexpected bilibili cover slots: %v %v", slots, ok)
+	}
+	if _, ok := PlatformCoverSlots("xiaohongshu"); ok {
+		t.Fatal("expected unknown platform cover slots to fail")
+	}
+}

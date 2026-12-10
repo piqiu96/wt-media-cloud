@@ -23,5 +23,5 @@ defineProps({
 .metric-list__item { display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 16px; white-space: nowrap; }
 .metric-list__label { color: var(--wt-text-tertiary); }
 /* 等宽数字：同一列里各位对齐，扫读时不会跳。 */
-.metric-list__value { color: var(--wt-text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.metric-list__value { color: var(--wt-text-primary); font-weight: 400; font-variant-numeric: tabular-nums; }
 </style>

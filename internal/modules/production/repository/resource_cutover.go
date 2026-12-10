@@ -69,6 +69,9 @@ func retireLegacyResources(db *gorm.DB, apply bool, save func(CutoverBackup) err
 		if err := read("composite_outputs", "compose_task_id IN ? OR compose_strategy_id IN ? OR material_id IN ? OR (object_key <> '' AND object_key NOT LIKE 's3://wt-media/%')", ids("compose_tasks"), ids("compose_strategies"), ids("materials")); err != nil {
 			return err
 		}
+		if err := checkRetiredOutputReferences(tx, ids("composite_outputs")); err != nil {
+			return err
+		}
 		// A current object or unfinished run is never collateral for template removal.
 		for _, table := range []string{"materials", "composite_outputs", "compose_tasks"} {
 			for _, r := range b.Rows[table] {
@@ -175,4 +178,25 @@ func cutoverString(v any) string {
 		return string(b)
 	}
 	return fmt.Sprint(v)
+}
+
+// 外键兜底并发变化，预查用于返回具体的引用来源。
+func checkRetiredOutputReferences(tx *gorm.DB, ids []any) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, source := range []struct{ table, name string }{
+		{"publication_batch_reservation", "发布批次预占"},
+		{"publication_task", "发布任务"},
+		{"work", "已公开作品"},
+	} {
+		var outputID uint64
+		if err := tx.Table(source.table).Select("composite_output_id").Where("composite_output_id IN ?", ids).Limit(1).Scan(&outputID).Error; err != nil {
+			return err
+		}
+		if outputID != 0 {
+			return fmt.Errorf("成片 %d 已被%s引用，无法删除", outputID, source.name)
+		}
+	}
+	return nil
 }

@@ -428,6 +428,14 @@ components:
         background_image_asset_id:
           type: string
           pattern: ^[0-9]+$
+        background_crop:
+          type: object
+          description: Normalized crop position for a business background, from top left to bottom right.
+          required: [x, y]
+          properties:
+            x: {type: number, minimum: 0, maximum: 1}
+            y: {type: number, minimum: 0, maximum: 1}
+          additionalProperties: false
         row_key:
           type: string
           minLength: 1

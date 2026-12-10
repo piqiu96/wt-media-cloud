@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Task
-  version: 2026.12.01.1
+  version: 2026.12.09.1
   description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may cancel unclaimed tasks; stopping a claimed scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing results or abandon failed tasks only against the exact original recorded safe disposition, checked by the existing transaction. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. Baidu task preparation is available. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
 paths:
   /api/v1/publication/platform-rules:
@@ -121,7 +121,7 @@ paths:
         - {in: query, name: category_id, schema: {$ref: '#/components/schemas/ID'}}
         - {in: query, name: created_from, schema: {type: string, format: date-time}}
         - {in: query, name: created_before, schema: {type: string, format: date-time}}
-        - {in: query, name: status, schema: {type: string, enum: [pending, queued, running, awaiting_human, uncertain, reviewing, failed, published, cancelled, abandoned]}}
+        - {in: query, name: status, schema: {type: string, enum: [pending, queued, running, awaiting_human, uncertain, reviewing, scheduled, failed, published, cancelled, abandoned]}}
       responses:
         '200': {description: '{items:[Publication],total,page,page_size,summary:{all,awaiting_human,running,uncertain}}. Summary uses the same non-status filters and actor scope, independent of pagination. Scope uses account owner, team and category; creator is audit only.'}
         '400': {description: 'Invalid query.'}
@@ -143,7 +143,8 @@ paths:
                 media_account_id: {$ref: '#/components/schemas/ID'}
                 composite_output_id: {$ref: '#/components/schemas/ID'}
                 content: {$ref: '#/components/schemas/Content'}
-                not_before: {type: [string, 'null'], format: date-time}
+                not_before: {type: [string, 'null'], format: date-time, description: Earliest local execution.}
+                scheduled_publish_at: {type: [string, 'null'], format: date-time, description: Whole-minute platform appointment time. Null selects immediate publishing upon local submission.}
       responses:
         '201': {description: 'Pending Publication, without authorization or attempt. Same creator/key/input returns the original record even if resources later change.'}
         '400': {description: 'Invalid content or unavailable resource.'}
@@ -154,7 +155,7 @@ paths:
     get:
       operationId: listPublicationOutputCandidates
       security: [{sessionCookie: []}]
-      description: Publication narrows the actor's production output scope to permitted publication categories before count and pagination. Publication adds an exact decimal composite_output_id alias and occupied for the selected platform, from all tasks still holding formal occupancy, including terminal states and irrespective of occupying task owner. The generated occupied_output_id column releases abandoned tasks, matching the existing create uniqueness constraint. Occupied rows remain visible with a reason; no occupying task identity is returned. This read creates no reservation and the existing atomic create uniqueness remains authoritative.
+      description: Publication preserves the authorized production page and adds platform-specific occupancy. Saved unpublished batches hold soft reservations and formal tasks hold hard occupancy until safely abandoned. Occupied rows remain visible. The batch summary is visible to the batch operator only.
       parameters:
         - {in: query, name: platform, required: true, schema: {type: string, enum: [baidu, bilibili, xiaohongshu]}}
         - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
@@ -164,7 +165,7 @@ paths:
         - {in: query, name: output_ids, schema: {type: string, pattern: '^[1-9][0-9]*(,[1-9][0-9]*)*$'}, description: Comma-separated distinct IDs (up to 1000). Applies along with filters before pagination.}
       responses:
         '200':
-          description: Existing compose-output read projection plus a decimal-string composite_output_id and a required boolean occupied on every row; total/page/page_size retain the production page. No task details, credentials or additional grants.
+          description: Authorized production projection with the output ID, occupancy level and optional reservation summary.
           content:
             application/json:
               schema:
@@ -177,13 +178,7 @@ paths:
                     properties:
                       items:
                         type: array
-                        items:
-                          type: object
-                          description: Existing authorized compose-output projection extended only with occupied.
-                          required: [id, occupied]
-                          properties:
-                            id: {type: integer}
-                            occupied: {type: boolean}
+                        items: {$ref: '#/components/schemas/OutputCandidate'}
                       total: {type: integer}
                       page: {type: integer}
                       page_size: {type: integer}
@@ -216,7 +211,8 @@ paths:
               properties:
                 expected_revision: {$ref: '#/components/schemas/ID'}
                 content: {$ref: '#/components/schemas/Content'}
-                not_before: {type: [string, 'null'], format: date-time}
+                not_before: {type: [string, 'null'], format: date-time, description: Earliest local execution. Omission preserves the stored value and null clears it.}
+                scheduled_publish_at: {type: [string, 'null'], format: date-time, description: Whole-minute platform appointment time. Omission preserves the stored value and null selects immediate publishing upon local submission.}
       responses:
         '200': {description: 'Updated Publication, revision incremented. A verified failed task without acceptance may save content while retaining its failure, earliest start and attempt history. Saving does not authorize or start a retry.'}
         '400': {description: 'Invalid or unconfirmed content.'}
@@ -252,10 +248,10 @@ paths:
       operationId: resolvePublication
       security: [{sessionCookie: []}]
       parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResultResolution'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ManualResultResolution'}}}}
       responses:
-        '200': {description: 'Revision-checked current-attempt verification, preserving the original result. The task owner may record all four conclusions for uncertain or reviewing; management of another owner remains limited to published supplement for reviewing. Every manual conclusion including uncertain updates latest_manual_verification and preserves the immutable original receipt/result and occupancy. Normal reviewing participates in plan handoff but blocks final finish; stopped/expired automatic checking without newer effective explicit manual verification blocks plan handoff as verification_required. Time expiry is computed at transaction current time, not delayed until sweep. Published requires exact public identity, actual published_at and explicit public/content evidence. Work deduplication and task association are atomic. The original submission ID is preserved separately from public work ID. Failure requires explicit no-publishable-work and closed-scene evidence from the original account, not merely a missing submit flag.'}
-        '409': {description: 'Stale revision/attempt, active scene, unsafe or unsupported conclusion. No input, occupancy or original result is changed.'}
+        '200': {description: 'Saves the conclusion against the current original attempt and revision. Management supplementation is limited to published results of eligible tasks. Public links are canonicalized and bound to the work ID. Existing submission IDs are preserved. Audit and work association are saved atomically.'}
+        '409': {description: 'Stale revision/attempt, active scene, unsafe or unsupported conclusion. A definitive manual publication conclusion requires the original Agent to have acknowledged verified closure.'}
   /api/v1/publication/{id}/retry:
     post:
       operationId: retryPublication
@@ -321,6 +317,34 @@ components:
   securitySchemes:
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
   schemas:
+    OutputCandidate:
+      type: object
+      required: [id, composite_output_id, occupied, occupancy_status]
+      properties:
+        id: {type: integer}
+        composite_output_id: {$ref: '#/components/schemas/ID'}
+        occupied: {type: boolean, description: True for either occupancy level.}
+        occupancy_status: {type: string, enum: [none, soft_reserved, hard_occupied]}
+        reserved_batch:
+          type: object
+          required: [id, name]
+          additionalProperties: false
+          properties:
+            id: {$ref: '#/components/schemas/ID'}
+            name: {type: string}
+      if:
+        properties:
+          occupancy_status: {const: none}
+      then:
+        properties:
+          occupied: {const: false}
+      else:
+        properties:
+          occupied: {const: true}
+      dependentSchemas:
+        reserved_batch:
+          properties:
+            occupancy_status: {const: soft_reserved}
     GenerationInput:
       type: object
       additionalProperties: false
@@ -335,6 +359,53 @@ components:
         field_revisions: {type: object, additionalProperties: {type: string, pattern: '^(0|[1-9][0-9]*)$'}, description: Exactly the selected fields.}
         content: {type: object, additionalProperties: false, properties: {title: {type: string, maxLength: 1000}, description: {type: string, maxLength: 2000}, cover_title: {type: string, maxLength: 2000}, topics: {type: string, maxLength: 200}, tags: {type: string, maxLength: 2000, description: Bilibili tags use newline-separated strings for generation only. Adoption parses into the Content.bilibili.tags array after validation; never split or truncate silently.}}}
         instruction: {type: string, maxLength: 500}
+    ManualResultResolution:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, expected_revision, conclusion, evidence]
+      properties:
+        attempt_id: {$ref: '#/components/schemas/ID'}
+        expected_revision: {$ref: '#/components/schemas/ID'}
+        conclusion: {type: string, enum: [failed, uncertain, reviewing, published]}
+        platform_submission_id: {type: string, maxLength: 255, pattern: '^([1-9][0-9]*)?$'}
+        target_url: {type: string, maxLength: 2048, description: Review link from which the submission ID can be derived.}
+        platform_work_id: {type: string, maxLength: 255, pattern: '^([1-9][0-9]*)?$'}
+        work_url: {type: string, maxLength: 2048, description: Baidu public video URL or Bilibili BV or av video URL. Sharing query parameters are stripped.}
+        published_at: {type: [string, 'null'], format: date-time}
+        evidence:
+          type: object
+          additionalProperties: false
+          required: [platform_uid]
+          properties:
+            platform_uid: {type: string, minLength: 1, maxLength: 255}
+            reason: {type: string, maxLength: 200}
+            basis: {type: string, maxLength: 2000}
+            scene_closed: {type: boolean}
+            no_publishable_work: {type: boolean}
+            work_matched: {type: boolean}
+            publicly_accessible: {type: boolean}
+      allOf:
+        - if: {properties: {conclusion: {enum: [failed, uncertain]}}}
+          then:
+            properties:
+              platform_submission_id: {const: ''}
+              target_url: {const: ''}
+        - if: {properties: {conclusion: {const: reviewing}}}
+          then:
+            anyOf:
+              - {required: [platform_submission_id], properties: {platform_submission_id: {minLength: 1}}}
+              - {required: [target_url], properties: {target_url: {minLength: 1, format: uri}}}
+        - if: {properties: {conclusion: {const: published}}}
+          then:
+            required: [work_url, published_at]
+            properties:
+              work_url: {minLength: 1, format: uri}
+              published_at: {type: string, format: date-time}
+          else:
+            properties:
+              platform_work_id: {const: ''}
+              work_url: {const: ''}
+              published_at: {type: 'null'}
     ResultResolution:
       type: object
       additionalProperties: false
@@ -544,7 +615,7 @@ components:
         confirmed: {type: boolean, const: true}
     TaskStatus:
       type: string
-      enum: [pending, queued, running, awaiting_human, uncertain, reviewing, failed, published, cancelled, abandoned]
+      enum: [pending, queued, running, awaiting_human, uncertain, reviewing, scheduled, failed, published, cancelled, abandoned]
     Publication:
       type: object
       required: [id, platform, status, revision, content, resources, operator_id, composite_output_id]
@@ -566,10 +637,12 @@ components:
             message: {type: string}
         allowed_actions:
           type: array
-          items: {type: string, enum: [edit, start, cancel, retry, resume, resolve, abandon, copy]}
+          description: The task owner sees manual_publish when eligible for a manual claim. An uncertain task with failure_code MANUAL_SUBMISSION_PENDING is waiting for manual publication verification. It exposes resolve after the original Agent acknowledges safe closure.
+          items: {type: string, enum: [edit, start, cancel, retry, resume, resolve, abandon, copy, manual_publish]}
         operator_id: {$ref: '#/components/schemas/ID'}
         composite_output_id: {$ref: '#/components/schemas/ID'}
         content: {$ref: '#/components/schemas/Content'}
+        scheduled_publish_at: {type: [string, 'null'], format: date-time, description: Configured platform appointment time. Retained as historical input after verification.}
         resources: {type: object, description: 'Frozen resource snapshot. Task detail adds *_original_reclaimed flags when historical thumbnails replace reclaimed originals.'}
         can_edit_failed: {type: boolean, readOnly: true, description: 'The exact current failed attempt is safely resolved and no platform acceptance or publication is recorded. Batch allowed_actions still applies.'}
         verification_required: {type: boolean, readOnly: true, description: 'Computed from original receipt, check stop/expiry at current time and latest effective manual conclusion. Neither timeout nor a note proves failure or public success.'}
@@ -581,4 +654,4 @@ components:
         check_retry_available: {type: boolean, readOnly: true, description: 'Automatic original-submission verification ended with a recoverable failure.'}
         manual_check_requested_at: {type: [string, 'null'], format: date-time, readOnly: true, description: 'An operator-triggered original-submission check is queued or executing.'}
         last_checked_at: {type: [string, 'null'], format: date-time, readOnly: true, description: Most recent independent original-submission observation time; never the platform publication time.}
-        last_check_message: {type: [string, 'null'], readOnly: true, description: Latest read-only observation reason. Incomplete evidence keeps the task reviewing.}
+        last_check_message: {type: [string, 'null'], readOnly: true, description: Latest read-only observation reason. Incomplete evidence preserves the original reviewing or scheduled state.}

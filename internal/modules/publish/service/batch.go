@@ -24,9 +24,11 @@ import (
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 )
 
-const maxSafeTarget = 9007199254740991
+// IEEE-754 Number.MAX_SAFE_INTEGER (2^53 - 1).
+const maxSafeTarget = 1<<53 - 1
 
 func (s *Service) batchLimits() config.PublicationBatchConfig { return s.BatchLimits.WithDefaults() }
 
@@ -144,20 +146,10 @@ func projectBatch(a identity.PublicUser, v model.Batch) model.Batch {
 			blocked := false
 			code := ""
 			message := ""
-			if v.PlanConfigurationFrozen && (act == "edit" || act == "start") {
-				blocked = true
-				code = "plan_configuration_frozen"
-				message = "计划已启动，配置固定；请从计划当前位置处理"
-			}
 			if (v.PlanPermanentStopped || v.PlanPositionBlocked) && act != "copy" {
 				blocked = true
 				code = "plan_position_blocked"
-				message = "所属计划已停止或该批次不在当前执行位置"
-			}
-			if act == "start" {
-				blocked = true
-				code = "plan_position_blocked"
-				message = "所属计划批次需从计划统一启动，请到计划完成全批确认"
+				message = "所属计划已停止或该批次已交接"
 			}
 			if blocked {
 				v.ActionBlockers = append(v.ActionBlockers, model.BatchActionBlocker{Action: act, Code: code, Message: message})
@@ -166,9 +158,6 @@ func projectBatch(a identity.PublicUser, v model.Batch) model.Batch {
 			}
 		}
 		v.AllowedActions = filtered
-		if ownsBatch(a, v) && v.PlanTakeoverAvailable {
-			v.AllowedActions = append(v.AllowedActions, "takeover")
-		}
 	}
 
 	return v
@@ -289,7 +278,7 @@ func validBatchCandidate(row model.BatchCandidate) bool {
 			return false
 		}
 	}
-	return row.NotBefore == nil || row.NotBefore.Year() >= 1000 && row.NotBefore.Year() <= 9999
+	return validScheduleTime(row.ScheduledPublishAt) && (row.NotBefore == nil || row.NotBefore.Year() >= 1000 && row.NotBefore.Year() <= 9999)
 }
 func shortfalls(targets []model.BatchTarget, rows []model.BatchCandidate) []model.BatchShortfall {
 	counts := make(map[int64]int, len(targets))
@@ -322,21 +311,25 @@ func batchResourceMissing(err error) bool {
 		errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, images.ErrNotFound)
 }
 
-func secondaryCoverDigestIndex(platform string) int {
-	if platform == "bilibili" {
+func secondaryCoverDigestIndex(p string) int {
+	switch p {
+	case platform.Bilibili:
 		return 2
+	case platform.Baidu:
+		return 1
+	default:
+		return -1
 	}
-	return 1
 }
 
-func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUser, platform string, row model.BatchCandidate, retained map[int64]bool, save bool) ([]model.BatchIssue, model.BatchCoverResource, error) {
+func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUser, p string, row model.BatchCandidate, retained map[int64]bool, save bool) ([]model.BatchIssue, model.BatchCoverResource, error) {
 	var issues []model.BatchIssue
 	resources := model.BatchCoverResource{RowKey: row.RowKey}
-	mainWidth, mainHeight := 16, 9
-	if platform == "bilibili" {
-		mainWidth, mainHeight = 4, 3
+	primarySpec, primaryOK := primaryCoverSpec(p)
+	secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey, secondaryOK := secondaryCover(p, row.Content)
+	if !primaryOK || !secondaryOK {
+		return nil, resources, ErrInvalid
 	}
-	secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey := secondaryCover(platform, row.Content)
 	for _, cover := range []struct {
 		id            int64
 		ref           *model.CoverRender
@@ -344,8 +337,8 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		field         string
 		digestIndex   int
 	}{
-		{row.Content.CoverFileID, row.Content.CoverRender, mainWidth, mainHeight, "cover_file_id", 0},
-		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id", secondaryCoverDigestIndex(platform)},
+		{row.Content.CoverFileID, row.Content.CoverRender, primarySpec.Width, primarySpec.Height, "cover_file_id", 0},
+		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id", secondaryCoverDigestIndex(p)},
 	} {
 		if cover.id == 0 {
 			issues = append(issues, batchIssue(row, cover.field, "cover_missing", "请选择所需规格的封面"))
@@ -380,14 +373,23 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		if file.ResourceToken != "" {
 			if cover.field == "cover_file_id" {
 				resources.CoverResourcePath = files.AccessPath(file)
-			} else if platform == "bilibili" {
-				resources.SpaceCoverResourcePath = files.AccessPath(file)
 			} else {
-				resources.PortraitCoverResourcePath = files.AccessPath(file)
+				switch p {
+				case platform.Bilibili:
+					resources.SpaceCoverResourcePath = files.AccessPath(file)
+				case platform.Baidu:
+					resources.PortraitCoverResourcePath = files.AccessPath(file)
+				}
 			}
 		}
-		if len(file.SHA256) != 64 || verifyPlatformCoverSpec(platform, file, cover.width, cover.height) != nil {
-			issues = append(issues, batchIssue(row, cover.field, "cover_invalid", "封面必须是符合平台规格的正式图片"))
+		specErr := verifyPlatformCoverSpec(p, file, cover.width, cover.height)
+		if len(file.SHA256) != 64 || specErr != nil {
+			message := "封面必须是符合平台规格的正式图片"
+			var dimensions *files.CoverDimensionsError
+			if errors.As(specErr, &dimensions) {
+				message = dimensions.Error()
+			}
+			issues = append(issues, batchIssue(row, cover.field, "cover_invalid", message))
 			continue
 		}
 		if _, err = verifyCoverRender(file, model.Content{CoverRender: cover.ref}, row.CompositeOutputID); err != nil ||
@@ -440,7 +442,11 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 			break
 		}
 	}
-	occupied, err := s.batchOccupied(in.Platform, ids)
+	var batchID uint64
+	if prior != nil {
+		batchID = prior.ID
+	}
+	occupied, err := s.batchOccupied(in.Platform, ids, batchID)
 	if err != nil {
 		return checks, err
 	}
@@ -486,7 +492,7 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 			}
 			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_mismatch", "成片与候选平台、类目或团队不一致"))
 		} else if occupied[row.CompositeOutputID] {
-			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_occupied", "此成片已被当前平台任务占用"))
+			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_occupied", "此成片已被当前平台的批次预占或任务占用"))
 		} else if !outputReady(output) {
 			checks.Issues = append(checks.Issues, batchIssue(row, "composite_output_id", "output_unavailable", "成片状态不可发布"))
 		}
@@ -553,6 +559,9 @@ func (s *Service) ValidateBatch(ctx context.Context, a identity.PublicUser, in V
 	if current.Platform != in.Platform {
 		return model.BatchReadiness{}, ErrInvalid
 	}
+	if !current.AllowsReplicationEdit(in.Targets, in.Config) {
+		return model.BatchReadiness{}, replicationBatchPairError()
+	}
 	reconcileBatchConfirmations(current.Config.Candidates, in.Config.Candidates)
 	return s.checkBatch(ctx, a, in.BatchInput, &current, false)
 }
@@ -563,6 +572,9 @@ func withBatchConfig(v model.Batch, name string, in BatchInput, readiness model.
 	v.Targets = in.Targets
 	v.Config = in.Config
 	v.Config.Candidates = slices.Clone(in.Config.Candidates)
+	for i := range v.Config.Candidates {
+		v.Config.Candidates[i].ScheduledPublishAt = normalizeScheduleTime(v.Config.Candidates[i].ScheduledPublishAt)
+	}
 	slices.SortFunc(v.Config.Candidates, func(a, b model.BatchCandidate) int { return a.Order - b.Order })
 	v.Readiness = readiness
 	v.CandidatesCount = len(in.Config.Candidates)
@@ -631,7 +643,8 @@ func reconcileBatchConfirmations(old []model.BatchCandidate, rows []model.BatchC
 		}
 		before, after := prior.Content, row.Content
 		before.Confirmed, after.Confirmed = false, false
-		if prior.BatchPair != row.BatchPair || prior.CoverTitle != row.CoverTitle || !reflect.DeepEqual(before, after) {
+		if prior.BatchPair != row.BatchPair || prior.CoverTitle != row.CoverTitle ||
+			!reflect.DeepEqual(normalizeScheduleTime(prior.ScheduledPublishAt), normalizeScheduleTime(row.ScheduledPublishAt)) || !reflect.DeepEqual(before, after) {
 			// Confirmation has its own field revision because changing an
 			// input or another field does not confirm the new content.
 			before, _ := strconv.ParseUint(prior.FieldRevisions["confirmed"], 10, 64)
@@ -668,6 +681,9 @@ func (s *Service) EditBatch(ctx context.Context, a identity.PublicUser, id uint6
 	}
 	if v.Platform != in.Platform {
 		return empty, ErrInvalid
+	}
+	if !v.AllowsReplicationEdit(in.Targets, in.Config) {
+		return empty, replicationBatchPairError()
 	}
 	reconcileBatchConfirmations(v.Config.Candidates, in.Config.Candidates)
 	readiness, err := s.checkBatch(ctx, a, in.BatchInput, &v, true)

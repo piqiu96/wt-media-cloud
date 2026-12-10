@@ -1,4 +1,5 @@
 <script setup>
+import ResourceSection from "../../../src/shared/ui/resource/ResourceSection.vue";
 import PublishCopyDialog from './PublishCopyDialog.vue';
 import { computed, nextTick, ref, watch } from "vue";
 import Overlay from "./PrototypeOverlay.vue";
@@ -677,10 +678,9 @@ defineExpose({ open, resume, edit, hasDraft });
     <div ref="form" class="quick-publish">
       <t-alert v-if="error" theme="warning" :message="error" />
       <p v-if="notice" class="quick-notice" role="status">{{ notice }}</p>
-      <section class="quick-block resource-editor-section" :class="{ 'is-locked': !!editing }" data-field="resources" tabindex="-1">
-        <div class="quick-section-heading">
-          <h3><span>01</span>{{ editing ? "发布资源（已锁定）" : "选择发布平台与账号" }}</h3>
-        </div>
+      <ResourceSection class="quick-block resource-editor-section" :class="{ 'is-locked': !!editing }" data-field="resources" tabindex="-1"
+        :title="editing ? '发布资源' : '选择发布平台与账号'">
+        <p v-if="editing" class="quick-notice">发布资源已锁定。</p>
         <div class="quick-resource-grid">
           <label
             ><RequiredLabel>发布平台</RequiredLabel
@@ -750,14 +750,13 @@ defineExpose({ open, resume, edit, hasDraft });
             >预览</t-button
           >
         </div>
-      </section>
-      <section v-if="row" class="quick-block resource-editor-section">
-        <div class="quick-section-heading">
-          <h3><span>02</span>发布内容</h3>
+      </ResourceSection>
+      <ResourceSection v-if="row" class="quick-block resource-editor-section" title="发布内容">
+        <template #actions>
           <t-button class="quick-ai-trigger" theme="default" variant="outline" :disabled="rendering || busy || !selectedAsset" @click="aiOpen = true"
             >AI 填写</t-button
           >
-        </div>
+        </template>
         <div class="quick-content-grid">
           <div class="quick-copy-fields">
             <label v-if="platform === '百家号'" data-field="description"
@@ -897,7 +896,7 @@ defineExpose({ open, resume, edit, hasDraft });
 
           </div>
         </div>
-      </section>
+      </ResourceSection>
       <PublishingExecutionSettings v-if="row" :row="row" number="03" @change="setField" />
     </div>
     <template #footer
@@ -997,7 +996,7 @@ defineExpose({ open, resume, edit, hasDraft });
   <PublishCopyDialog v-model:visible="aiOpen" :row="row" :asset="selectedAsset" @adopt="setField" />
 </template>
 <style scoped>
-.quick-section-heading .quick-ai-trigger.t-button { background:var(--wt-color-bg-container); color:var(--wt-color-primary); border-color:var(--wt-color-primary); min-height:32px; height:32px; }
+.quick-ai-trigger.t-button { background:var(--wt-color-bg-container); color:var(--wt-color-primary); border-color:var(--wt-color-primary); min-height:32px; height:32px; }
 .quick-account-input :deep(input:not(:disabled)) { cursor:pointer; }
 .quick-cover-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .quick-cover-methods > label { display:flex; flex-direction:row; align-items:flex-start; gap:10px; padding:14px; border:1px solid var(--wt-color-border); border-radius:6px; cursor:pointer; }
@@ -1030,33 +1029,6 @@ defineExpose({ open, resume, edit, hasDraft });
   margin-top: 0;
 }
 .quick-field-heading { display: flex; align-items: center; justify-content: flex-start !important; gap: 6px !important; }
-.quick-section-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  margin-bottom: 16px;
-}
-.quick-section-heading h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--wt-font-size-section, 16px);
-  line-height: var(--wt-line-height-section, 24px);
-  font-weight: 500;
-  margin: 0;
-}
-.quick-section-heading h3 > span {
-  font-size: 12px;
-  color: var(--wt-color-primary);
-  background: var(--wt-color-primary-light);
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  display: grid;
-  place-items: center;
-  font-weight: 500;
-}
 .quick-resource-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1070,10 +1042,10 @@ defineExpose({ open, resume, edit, hasDraft });
   display: flex;
   flex-direction: column;
   gap: 8px;
-  color: var(--wt-color-text-primary);
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
+  color: var(--wt-text-primary);
+  font-size: var(--wt-font-size-body);
+  line-height: var(--wt-line-height-table);
+  font-weight: 400;
   min-width: 0;
 }
 .quick-publish label > span:not(.publishing-field-label) {
@@ -1312,10 +1284,6 @@ defineExpose({ open, resume, edit, hasDraft });
   }
   .quick-cover-image {
     max-width: 220px;
-  }
-  .quick-section-heading {
-    align-items: flex-start;
-    flex-wrap: wrap;
   }
   .quick-selected-asset {
     flex-wrap: wrap;

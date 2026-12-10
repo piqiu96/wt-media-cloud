@@ -38,15 +38,30 @@ class PublicationPlanContractTest(unittest.TestCase):
 
     def test_changed_openapi_documents_validate(self):
         versions = {
-            "publication-plan.openapi.yaml": "2026.12.01.1",
-            "publication-batch.openapi.yaml": "2026.11.26.2",
-            "publication.openapi.yaml": "2026.12.01.1",
+            "publication-plan.openapi.yaml": "2026.12.09.1",
+            "publication-batch.openapi.yaml": "2026.12.08.4",
+            "work-replication.openapi.yaml": "2026.12.09.1",
+            "publication.openapi.yaml": "2026.12.09.1",
+            "work.openapi.yaml": "2026.12.08.2",
             "cover-template.openapi.yaml": "2026.11.26.2",
+            "comment-template.openapi.yaml": "2026.12.09.1",
+            "interaction-task.openapi.yaml": "2026.12.09.1",
         }
         for name, version in versions.items():
             with self.subTest(name=name):
                 OpenAPIV31SpecValidator(SchemaPath.from_dict(self.docs[name], base_uri=(API / name).as_uri())).validate()
                 self.assertEqual(self.docs[name]["info"]["version"], version)
+
+    def test_output_occupancy_and_reservation_summary(self):
+        schema = self.schema("OutputCandidate", "publication.openapi.yaml")
+        output = {"id": 92, "composite_output_id": "92"}
+        batch = {"id": "4", "name": "隔离批次"}
+        for status in ("none", "soft_reserved", "hard_occupied"):
+            row = {**output, "occupied": status != "none", "occupancy_status": status}
+            self.assertTrue(schema.is_valid(row))
+            self.assertFalse(schema.is_valid({**row, "occupied": not row["occupied"]}))
+            self.assertEqual(schema.is_valid({**row, "reserved_batch": batch}), status == "soft_reserved")
+        self.assertFalse(schema.is_valid(output))
 
     def test_batch_cover_specifications_are_platform_specific(self):
         schema = self.schema('BatchRenderRow', 'cover-template.openapi.yaml')
@@ -76,11 +91,15 @@ class PublicationPlanContractTest(unittest.TestCase):
         self.assertFalse(schema.is_valid({**bili, "bilibili": {**bili["bilibili"], "statement": "内容为转载"}}))
 
     def test_agent_publication_contracts_validate_and_legacy_defaults_remain_baidu(self):
-        for filename in ["publications.openapi.yaml", "compatibility.openapi.yaml"]:
+        for filename in ["publications.openapi.yaml", "compatibility.openapi.yaml", "interaction.openapi.yaml"]:
             path = ROOT / "contracts/cloud-agent-api/v1" / filename
             doc = yaml.safe_load(path.read_text())
             with self.subTest(filename=filename):
                 OpenAPIV31SpecValidator(SchemaPath.from_dict(doc, base_uri=path.as_uri())).validate()
+            if filename == "interaction.openapi.yaml":
+                self.assertEqual(doc["info"]["version"], "2026.12.09.1")
+                claim_props = doc["components"]["schemas"]["InteractionClaim"]["allOf"][1]["properties"]
+                self.assertIn("step_interval_seconds", claim_props)
             if filename == "publications.openapi.yaml":
                 capabilities = doc["components"]["schemas"]["SupportedPlatforms"]
                 self.assertEqual(capabilities["default"], ["baidu"])
@@ -88,6 +107,37 @@ class PublicationPlanContractTest(unittest.TestCase):
                 self.assertTrue(validator.is_valid(["baidu", "bilibili"]))
                 for invalid in [[], ["bilibili", "bilibili"], ["xiaohongshu"]]:
                     self.assertFalse(validator.is_valid(invalid))
+
+    def test_manual_publication_claim_and_recovery_contract(self):
+        path = ROOT / "contracts/cloud-agent-api/v1/publications.openapi.yaml"
+        doc = yaml.safe_load(path.read_text())
+        registry = self.registry.with_resource(
+            path.as_uri(), Resource.from_contents(doc, default_specification=DRAFT202012)
+        )
+
+        def schema(name):
+            return Draft202012Validator(
+                {"$ref": f"{path.as_uri()}#/components/schemas/{name}"}, registry=registry
+            )
+
+        request = {"expected_revision": "9007199254740993", "request_key": "manual-key",
+                   "capacity": {"automatic_slots": 1, "window_slots": 1}}
+        validator = schema("ManualClaimRequest")
+        self.assertTrue(validator.is_valid(request))
+        self.assertTrue(validator.is_valid({**request, "recovery_only": True}))
+        self.assertFalse(validator.is_valid({**request, "expected_revision": 9007199254740993}))
+        self.assertFalse(validator.is_valid({**request, "recovery_only": "true"}))
+        self.assertFalse(validator.is_valid({"request_key": "manual-key", "expected_revision": "1"}))
+
+        validator = schema("ManualClaimEnvelope")
+        envelope = {"errcode": 0, "message": "success", "logid": "test", "data": None}
+        self.assertTrue(validator.is_valid(envelope))
+        claim = {"task": {}, "replayed": False, "attempt": {"input_snapshot": {"auto_submit": False}}}
+        self.assertTrue(validator.is_valid({**envelope, "data": claim}))
+        for invalid_snapshot in ({}, {"auto_submit": True}):
+            self.assertFalse(validator.is_valid({
+                **envelope, "data": {**claim, "attempt": {"input_snapshot": invalid_snapshot}}
+            }))
 
     def test_running_list_filter_includes_manual_paused_without_changing_stored_states(self):
         parameters = self.plan["paths"]["/api/v1/publication-plan"]["get"]["parameters"]
@@ -99,9 +149,11 @@ class PublicationPlanContractTest(unittest.TestCase):
     def test_complete_surface_has_no_makeup_or_owner_mutation(self):
         operations = [op["operationId"] for path in self.plan["paths"].values()
                       for method, op in path.items() if method in {"get", "post", "put", "delete"}]
-        self.assertEqual(len(operations), 16)
-        self.assertEqual(len(set(operations)), 16)
+        self.assertEqual(len(operations), 11)
+        self.assertEqual(len(set(operations)), 11)
+        self.assertIn("put", self.plan["paths"]["/api/v1/publication-plan/{id}"])
         for path in self.plan["paths"]:
+            self.assertNotIn(path.rsplit("/", 1)[-1], {"start", "pause", "resume", "confirm-next", "takeover", "structure"})
             self.assertNotIn("makeup", path)
             self.assertNotIn("authorize", path)
             self.assertNotIn("advance", path)
@@ -110,10 +162,18 @@ class PublicationPlanContractTest(unittest.TestCase):
         return {"row_key": "row-a", "name": "第一批", "platform": "baidu", "group_order": 1,
                 "batch_order": 1, "targets": [{"category_id": "2", "target_count": 10}]}
 
+    def test_deleting_unstarted_batch_requires_expected_revision(self):
+        path = self.docs["publication-batch.openapi.yaml"]["paths"]["/api/v1/publication-batch/{id}"]
+        request = path["delete"]
+        self.assertEqual(request["parameters"], [{"in": "query", "name": "expected_revision", "required": True,
+                                                   "schema": {"$ref": "#/components/schemas/ID"}}])
+        self.assertIn("409", request["responses"])
+
     def test_create_and_structure_use_stable_owned_batch_identity(self):
         create = {"request_key": "create-1", "name": "计划", "date_start": "2026-11-25",
                   "date_end": "2026-11-26", "note": "", "goals": [{"platform": "baidu", "category_id": "2", "target_count": 10}],
                   "batches": [self.skeleton()]}
+        create["batches"][0].update(operator_id="8", planned_date="2026-11-25", note="补量")
         self.schema("CreatePlanInput").validate(create)
         for forbidden in ["plan_id", "owner_id", "batch_id"]:
             bad = copy.deepcopy(create)
@@ -216,13 +276,11 @@ class PublicationPlanContractTest(unittest.TestCase):
         self.assertIn("reviewing", field["description"])
         self.assertIn("ExceptionLimit", field["description"])
 
-    def test_final_review_progress_waits_for_public_results_without_new_status(self):
-        plan = self.plan["components"]["schemas"]["Plan"]
-        progress = plan["properties"]["progress"]
-        Draft202012Validator(progress).validate("awaiting_finish")
-        self.assertIn("reviewing", progress["description"])
-        self.assertIn("not a persisted status", progress["description"])
-        self.assertNotIn("awaiting_finish", plan["properties"]["status"]["enum"])
+    def test_progress_and_persisted_status_have_distinct_values(self):
+        plan = self.plan["components"]["schemas"]["Plan"]["properties"]
+        for value in ["running", "waiting_verification", "ready_to_finish"]:
+            Draft202012Validator(plan["progress"]).validate(value)
+        self.assertNotIn("ready_to_finish", plan["status"]["enum"])
 
     def test_handoff_into_cancelled_position_is_explicitly_not_a_start_receipt(self):
         value = {"plan_id": "1", "revision": "3", "previous_batch_id": "2", "current_batch_id": "3",
@@ -258,15 +316,22 @@ class PublicationPlanContractTest(unittest.TestCase):
         Draft202012Validator(actions).validate(["pause", "stop", "takeover"])
         self.assertFalse(Draft202012Validator(actions).is_valid(["authorize_other_user"]))
 
-    def test_manual_failure_requires_closed_scene_and_no_publishable_work(self):
-        resolve = {"attempt_id": "5", "expected_revision": "6", "conclusion": "failed",
-                   "evidence": {"platform_uid": "uid", "reason": "原稿被平台明确拒发", "basis": "核实原账号与指定原稿，平台已明确拒发且浏览器现场已经关闭", "scene_closed": True, "no_publishable_work": True}}
-        validator = self.schema("ResultResolution", "publication.openapi.yaml")
-        validator.validate(resolve)
-        for field in ["scene_closed", "no_publishable_work"]:
-            bad = copy.deepcopy(resolve)
-            bad["evidence"][field] = False
-            self.assertFalse(validator.is_valid(bad), field)
+    def test_manual_resolution_accepts_minimal_and_legacy_payloads(self):
+        inputs = {"attempt_id": "5", "expected_revision": "6", "evidence": {"platform_uid": "uid"}}
+        validator = self.schema("ManualResultResolution", "publication.openapi.yaml")
+        failed = dict(inputs, conclusion="failed")
+        validator.validate(failed)
+        validator.validate(dict(failed, evidence={"platform_uid": "uid", "basis": "备注", "scene_closed": False}))
+        for payload in [
+            dict(inputs, conclusion="reviewing", target_url="https://baijiahao.baidu.com/builder/preview/s?id=123"),
+            dict(inputs, conclusion="reviewing", platform_submission_id="123"),
+            dict(inputs, conclusion="published", work_url="https://www.bilibili.com/video/BV135WM6uE4A?share=1", published_at="2026-11-25T00:00:00Z"),
+        ]:
+            validator.validate(payload)
+        self.assertFalse(validator.is_valid(dict(inputs, conclusion="reviewing")))
+        self.assertFalse(validator.is_valid(dict(inputs, conclusion="published", work_url="https://www.bilibili.com/video/av123")))
+        self.assertFalse(validator.is_valid(dict(failed, evidence={"platform_uid": "uid", "basis": "据" * 2001})))
+        self.assertFalse(self.schema("ResultResolution", "publication.openapi.yaml").is_valid(failed))
 
     def test_actual_hertz_command_error_envelopes_validate(self):
         with tempfile.TemporaryDirectory(prefix="chg109-plan-error-") as directory:
@@ -303,9 +368,6 @@ class PublicationPlanContractTest(unittest.TestCase):
             bad = copy.deepcopy(details)
             del bad[key]
             self.assertFalse(self.schema("CommandNotApplied").is_valid(bad), key)
-        for command in ["start", "confirm-next"]:
-            response = self.plan["paths"][f"/api/v1/publication-plan/{{id}}/{command}"]["post"]["responses"]["409"]
-            self.assertEqual(response["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/Error")
 
     def test_recommendation_has_typed_terminal_and_adoption_events(self):
         events = self.plan["paths"]["/api/v1/publication-plan/recommend"]["post"]["responses"]["200"]["content"]["text/event-stream"]["x-sse-events"]
@@ -315,6 +377,34 @@ class PublicationPlanContractTest(unittest.TestCase):
         self.assertIn("logid", events["start"]["schema"]["required"])
         self.assertEqual(set(events["done"]["schema"]["required"]), {"total", "success", "failed"})
         self.schema("RecommendationResult").validate({"batches": [self.skeleton()], "resource_as_of": "2026-11-25T00:00:00Z", "issues": []})
+
+
+    def test_replication_and_interaction_additive_fields_validate(self):
+        tpl = self.schema("CreateTemplate", "comment-template.openapi.yaml")
+        tpl.validate({"scope": "personal", "platform": "baidu", "template_type": "first_comment", "title": "首评", "content": "欢迎讨论"})
+        tpl.validate({"scope": "personal", "platform": "", "template_type": "reply", "title": "通用", "content": "感谢支持"})
+        self.assertFalse(tpl.is_valid({"scope": "personal", "platform": "douyin", "template_type": "reply", "title": "非法", "content": "x"}))
+
+        rep_ref = f"{(API / 'work-replication.openapi.yaml').as_uri()}#/components/requestBodies/TaskInput/content/application~1json/schema"
+        rep = Draft202012Validator({"$ref": rep_ref}, registry=self.registry, format_checker=FormatChecker())
+        direct_body = {
+            "name": "一键复刻", "mode": "internal", "source_work_id": "10", "category_id": "2",
+            "platform": "bilibili", "compose_strategy_id": "3", "target_count": 1, "account_ids": ["9"],
+            "content_preset": {"copywriting_style_id": "concise", "cover_mode": "direct"},
+            "start_immediately": True, "request_key": "rep_key_1234",
+        }
+        rep.validate(direct_body)
+        rep.validate({**direct_body, "content_preset": {
+            "copywriting_style_id": "concise", "cover_mode": "template",
+            "cover_template_id": "5", "background_image_asset_id": "7",
+        }})
+
+        it_ref = f"{(API / 'interaction-task.openapi.yaml').as_uri()}#/components/requestBodies/TaskInput/content/application~1json/schema"
+        it = Draft202012Validator({"$ref": it_ref}, registry=self.registry, format_checker=FormatChecker())
+        it.validate({
+            "name": "互动任务", "interval_seconds": 10, "step_interval_seconds": 5, "request_key": "req-1",
+            "items": [{"work_id": "10", "step_interval_seconds": 4, "actions": [{"step": 1, "action": "like"}]}],
+        })
 
 
 if __name__ == "__main__":

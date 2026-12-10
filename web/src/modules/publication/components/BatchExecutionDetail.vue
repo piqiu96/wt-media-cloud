@@ -6,7 +6,6 @@ import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
 import ResourceProgress from "../../../shared/ui/resource/ResourceProgress.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
-import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import { formatPublicationTime } from "../dateTime.js";
 import { batchPhases, batchProgress, batchPendingCount } from "../batchExecution.js";
 
@@ -18,6 +17,9 @@ const pendingCount = computed(() => batchPendingCount(props.batch));
 const handedOffSettled = computed(() => !!props.batch.handed_off_at && pendingCount.value === 0);
 const currentGroup = computed(() => execution.value?.group_task_ids?.length || 0);
 const phase = computed(() => execution.value?.phase);
+const uploaded = computed(() => ["published", "reviewing", "scheduled"].reduce((total, status) =>
+  total + (execution.value?.task_counts?.[status] || 0), 0));
+const uploadRate = computed(() => counts.value?.created > 0 ? Math.round(uploaded.value * 10000 / counts.value.created) / 100 : 0);
 const checkedCounts = computed(() => [
   { status: "failed", label: "发布失败", count: execution.value?.task_counts?.failed || 0 },
   { status: "awaiting_human", label: "等待人工", count: execution.value?.task_counts?.awaiting_human || 0 },
@@ -44,19 +46,24 @@ const checkedCounts = computed(() => [
         <t-descriptions-item label="异常任务上限">{{batch.execution_setting.exception_task_limit}}</t-descriptions-item>
         <t-descriptions-item label="正式发布任务">{{ counts.created }} 条</t-descriptions-item>
         <t-descriptions-item v-if="counts.creationShortfall != null" label="创建缺口">{{ counts.creationShortfall }} 条</t-descriptions-item>
+        <t-descriptions-item label="已定时待公开">{{ batch.execution?.task_counts?.scheduled ?? 0 }} 条</t-descriptions-item>
         <t-descriptions-item label="待平台公开">{{ counts.reviewing }} 条</t-descriptions-item>
         <t-descriptions-item v-if="execution.ended_at" label="结束时间">{{ formatPublicationTime(execution.ended_at) }}</t-descriptions-item>
+        <t-descriptions-item v-if="execution.pause?.reason" label="暂停原因" full>{{ execution.pause.reason }}</t-descriptions-item>
+        <t-descriptions-item v-if="execution.stopped_at" label="终止说明" full>
+          {{ execution.stop_reason || (phase === 'stopping' ? '后续派发已终止，在途任务等待原尝试结果。' : '后续派发已终止。') }}
+        </t-descriptions-item>
+        <t-descriptions-item v-if="execution.finish_reason" label="结束原因" full>{{ execution.finish_reason }}</t-descriptions-item>
       </ResourceDescriptions>
-      <FeedbackAlert v-if="execution.pause" theme="warning" :message="execution.pause.reason" />
-      <FeedbackAlert v-if="execution.stopped_at" :message="execution.stop_reason || (phase === 'stopping' ? '后续派发已终止，在途任务等待原尝试结果。' : '后续派发已终止。')" />
-      <FeedbackAlert v-if="execution.finish_reason" :message="execution.finish_reason" />
       <ResourceStatGrid :items="[
         {key:'target',label:'发布目标',value:counts.target},
         {key:'published',label:'已发布',value:counts.published,tone:'success'},
         {key:'failed',label:'发布失败',value:execution.task_counts?.failed||0,tone:execution.task_counts?.failed?'danger':'neutral'},
         {key:'pending',label:'待处理',value:pendingCount===null?'待刷新':pendingCount,tone:pendingCount===0?'neutral':'warning'},
-      ]"/>
+      ]" inset />
       <div v-if="execution.first_started_at" class="batch-execution-progress">
+        <ResourceProgress label="本机上传进度" :percentage="uploadRate" :value-text="uploaded + ' / ' + counts.created + ' ·'"
+          help="计入已被平台受理的任务，包括待审核、待公开和已发布。" />
         <ResourceProgress label="公开发布率" :percentage="counts.rate"
           :value-text="counts.published + ' / ' + counts.target + ' ·'"
           help="以原发布目标为分母，只计已核实公开并关联作品的正式任务。" />
@@ -71,5 +78,6 @@ const checkedCounts = computed(() => [
         </t-button>
       </div>
     </ResourceSection>
+    <slot />
   </ResourceCard>
 </template>

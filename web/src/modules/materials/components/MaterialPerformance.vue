@@ -24,7 +24,7 @@ const displayedMetrics = () => props.detail ? [...metrics, ['share_count', 'è½¬å
 .material-performance__metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .material-performance__metrics > div { display: grid; gap: 2px; }
 .material-performance__metrics span, .material-performance small { color: var(--wt-text-tertiary); font-size: 12px; line-height: 18px; }
-.material-performance__metrics strong { color: var(--wt-text-primary); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.material-performance__metrics strong { color: var(--wt-text-primary); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
 .material-performance--detail .material-performance__metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .material-performance--detail { max-width: 560px; gap: 12px; }
 .material-performance--detail strong { font-size: 20px; }

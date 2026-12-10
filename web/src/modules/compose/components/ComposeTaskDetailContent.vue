@@ -191,7 +191,7 @@ function snapshotValue(row, field) {
 .compose-detail__section h4 { display:flex; align-items:center; gap:8px; margin: 0 0 16px; color: var(--wt-text-primary); font-size: 16px; font-weight: 500; line-height:24px; }
 /* 失败态用 --wt-danger：它定义在入口加载的 design-token.css 里，
    且与紧邻「当前状态」的失败徽标（statusTones.failed=danger）同色。 */
-.compose-detail__failure-reason { color: var(--wt-danger); font-weight: 500; }
+.compose-detail__failure-reason { color: var(--wt-danger); font-weight: 400; }
 .compose-detail__hint { margin: 0; color: var(--wt-text-secondary); font-size: 12px; line-height: 1.5; }
 .compose-detail__empty { margin: 0; color: var(--wt-text-secondary); font-size: 14px; }
 .compose-detail__attempt { padding: 0 0 20px;border:0;border-bottom:1px solid var(--wt-border); }
@@ -203,7 +203,7 @@ function snapshotValue(row, field) {
 .compose-detail__steps { margin: 20px 0 0 6px; padding: 0 0 0 20px;border-left:1px solid var(--wt-border); list-style: none; }
 .compose-detail__steps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; position:relative;padding:0 0 20px;border:0; color: var(--wt-text-secondary); font-size: 12px; line-height: 1.5; }
 .compose-detail__steps li::before{content:"";position:absolute;left:-25px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--wt-primary);box-shadow:0 0 0 4px var(--wt-bg-card);}
-.compose-detail__step-name { min-width: 108px; color: var(--wt-text-primary); font-weight: 500; }
+.compose-detail__step-name { min-width: 108px; color: var(--wt-text-primary); font-weight: 400; }
 .compose-detail__step-metrics { color: var(--wt-text-tertiary); }
 .compose-detail__step-error { color: var(--wt-danger); }
 .compose-detail__review { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }

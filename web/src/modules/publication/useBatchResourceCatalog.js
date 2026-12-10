@@ -1,15 +1,15 @@
 import { reactive } from "vue";
 import { createPublicationBatchClient, createPublicationClient } from "../../shared/api/publication.js";
 import { createMediaAccountClient } from "../../shared/api/mediaAccounts.js";
-import { outputUnavailable } from "./eligibility.js";
+import { outputOccupancy, outputUnavailable } from "./eligibility.js";
 
 export const batchOutputID = row => String(row.composite_output_id ?? row.id);
 export const batchOutputName = row => row?.name || row?.file_name || row?.material_title || "成片名称暂不可用";
 export const batchAccountName = row => row?.name || row?.platform_name || row?.platform_account_id || "账号名称暂不可用";
 
-export function batchOutputProblem(row, category, teamId, platform = 'baidu') {
-  if (typeof row.occupied !== "boolean") return "占用状态未知";
-  return outputUnavailable(row, category || row.category_id, teamId ? { team_id: teamId } : null, platform);
+export function batchOutputProblem(row, category, teamId, platform = 'baidu', batchId) {
+  if (!['none', 'soft_reserved', 'hard_occupied'].includes(outputOccupancy(row))) return "占用状态未知";
+  return outputUnavailable(row, category || row.category_id, teamId ? { team_id: teamId } : null, platform, batchId);
 }
 
 export function useBatchResourceCatalog() {

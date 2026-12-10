@@ -302,7 +302,7 @@ async function openDirectory() {
 .detail-workspace :deep(.resource-section) { margin-top: 0; }
 .detail-hero { display: flex; gap: 16px; align-items: center; }
 .detail-cover { width: 42px; height: 52px; flex-shrink: 0; }
-.detail-hero h3 { margin: 0; color: var(--wt-text-primary); font-size: 16px; font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
+.detail-hero h3 { margin: 0; color: var(--wt-text-primary); font-size: 16px; font-weight: 500; line-height: 24px; overflow-wrap: anywhere; }
 .detail-error { margin: 12px 0 0; color: var(--wt-danger); font-size: 13px; line-height: 1.5; }
 /* 整行铺开而不是塞进四列网格：目录可能很长，截断掉的恰好是「在哪个盘的哪个文件夹」。
    与上面那行网格用一条虚线分开，同 `.detail-usage` 的做法。 */
@@ -316,11 +316,11 @@ async function openDirectory() {
 .detail-download__progress { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .detail-download__head { display: flex; align-items: baseline; gap: 8px; }
 .detail-download__label { flex: 0 0 auto; color: var(--wt-text-tertiary); font-size: 12px; }
-.detail-download__percent { color: var(--wt-primary); font-size: 14px; font-weight: 600; }
+.detail-download__percent { color: var(--wt-primary); font-size: 14px; font-weight: 400; }
 .detail-download__pending { color: var(--wt-text-tertiary); font-size: 13px; }
 .detail-download__meta { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--wt-text-tertiary); font-size: 12px; }
 /* 页脚只放业务动作、靠右收：关闭走抽屉右上角的 ×（规范 §6.3），不再占页脚一格。 */
 .material-detail__actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-.wt-primary-link { color: var(--wt-primary); font-weight: 600; text-decoration: none; }
+.wt-primary-link { color: var(--wt-primary); font-weight: 400; text-decoration: none; }
 .wt-primary-link:hover, .wt-primary-link:focus-visible { text-decoration: underline; }
 </style>

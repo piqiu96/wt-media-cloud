@@ -16,7 +16,7 @@ import { batchActions, batchActionLabel } from './batchLifecycle.js'
 import { planStartIssue } from './relationships.js'
 import { batchCommand } from './batchApi.js'
 import planCSS from './plan/style.css?inline'
-import commonCSS from '../../common/example.css?inline'
+import nativeSurfaceCSS from '../legacy-ui/native-surface.css?inline'
 const props=defineProps({db:Object,persist:Function,commitPlanChange:Function,planReview:Boolean})
 const emit=defineEmits(['view-change','navigate'])
 const host=ref(null),previewBatch=ref(null),context=getCurrentInstance().appContext
@@ -38,10 +38,10 @@ function mountBasics(element, props){
  unmount.update=props=>update(options(props));return unmount;
 }
 onMounted(async()=>{
- await import('../../common/controls.js')
+ await import('../legacy-ui/native-controls.js')
  if(!host.value)return
  style=document.createElement('style');style.dataset.planStyles=''
- style.textContent='@scope (.plan-scope) {'+[commonCSS,planCSS].join('\n').replace(/:root|(?<![\w-])body(?![\w-])/g,':scope')+'}'
+ style.textContent='@scope (.plan-scope) {'+[nativeSurfaceCSS,planCSS].join('\n').replace(/:root|(?<![\w-])body(?![\w-])/g,':scope')+'}'
  document.head.append(style)
  controller=mountPlan(host.value,{
   routes,chooseDraft,planReview:props.planReview,canManage,batchShortcuts,startIssue:id=>planStartIssue(props.db,lookup(id)),

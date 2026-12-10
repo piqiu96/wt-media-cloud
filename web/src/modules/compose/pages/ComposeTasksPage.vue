@@ -607,15 +607,15 @@ onMounted(() => {
 
 
 .compose-date-filter :deep(.t-date-range-picker) { min-width: 0; width: 100%; }
-.compose-task-id { color: var(--wt-text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
-.compose-task-name { display: block; overflow: hidden; color: var(--wt-text-primary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.compose-task-id { color: var(--wt-text-primary); font-weight: 400; font-variant-numeric: tabular-nums; }
+.compose-task-name { display: block; overflow: hidden; color: var(--wt-text-primary); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 /* 策略名长起来会把行撑成两行；与成片页同一处理：一行截断，全名挂在 title 上。 */
 .compose-strategy-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compose-list-limit { margin: 8px 0 0; color: var(--wt-text-secondary); font-size: 12px; }
 .compose-detail { min-height: 320px; }
 .compose-detail__tabs { margin-top: 4px; }
 .compose-detail__section { margin-top: 24px; min-width:0; }
-.compose-detail__section h4 { padding-left:10px; border-left:3px solid var(--wt-primary); margin: 0 0 16px; color: var(--wt-text-primary); font-size: 15px; font-weight: 600; }
+.compose-detail__section h4 { padding-left:10px; border-left:3px solid var(--wt-primary); margin: 0 0 16px; color: var(--wt-text-primary); font-size: var(--wt-font-size-section); line-height: var(--wt-line-height-section); font-weight: 500; }
 .compose-detail__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; font-size: 14px; line-height: 1.5; }
 .compose-detail__grid > div { display: grid; grid-template-columns:112px minmax(0,1fr); gap:16px; min-width:0; color:var(--wt-text-primary);overflow-wrap:anywhere;align-items:start; }
 .compose-detail__label {color:var(--wt-text-tertiary);font-size:14px;}
@@ -624,7 +624,7 @@ onMounted(() => {
 .compose-detail__snapshot-fields { margin-top: 16px; }
 /* 失败态用 --wt-danger：它定义在入口加载的 design-token.css 里，
    且与紧邻「当前状态」的失败徽标（failed=danger）同色。 */
-.compose-detail__failure-reason { color: var(--wt-danger); font-weight: 500; }
+.compose-detail__failure-reason { color: var(--wt-danger); font-weight: 400; }
 .compose-detail__hint { margin: 0; color: var(--wt-text-secondary); font-size: 12px; line-height: 1.5; }
 .compose-detail__grid + .compose-detail__hint, .compose-detail__empty + .compose-detail__hint, .compose-detail__section > .compose-detail__hint + .compose-detail__grid { margin-top: 12px; }
 .compose-detail__empty { margin: 0; color: var(--wt-text-secondary); font-size: 14px; }
@@ -637,7 +637,7 @@ onMounted(() => {
 .compose-detail__steps { margin: 20px 0 0 6px; padding: 0 0 0 20px;border-left:1px solid var(--wt-border); list-style: none; }
 .compose-detail__steps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; position:relative;padding:0 0 20px;border:0; color: var(--wt-text-secondary); font-size: 12px; line-height: 1.5; }
 .compose-detail__steps li::before{content:"";position:absolute;left:-25px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--wt-primary);box-shadow:0 0 0 4px var(--wt-bg-card);}
-.compose-detail__step-name { min-width: 108px; color: var(--wt-text-primary); font-weight: 500; }
+.compose-detail__step-name { min-width: 108px; color: var(--wt-text-primary); font-weight: 400; }
 .compose-detail__step-metrics { color: var(--wt-text-tertiary); }
 .compose-detail__step-error { color: var(--wt-danger); }
 .compose-detail__review { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }

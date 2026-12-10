@@ -198,5 +198,5 @@ onUnmounted(()=>{loadSequence++;detailSequence++;if(downloadPoller)clearInterval
  </div></t-loading>
 </template>
 <style scoped>
-.compose-date-filter :deep(.t-date-range-picker){width:100%;min-width:0;}.output-filter-hint{font-size:12px;line-height:1.6;color:var(--wt-text-tertiary);}.wt-advanced-filters>.output-filter-hint{flex-basis:100%;margin:0;}.output-related{display:flex;flex-direction:column;gap:4px;min-width:0;}.output-related strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;}.output-related span{font-size:12px;color:var(--wt-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.compose-date-filter :deep(.t-date-range-picker){width:100%;min-width:0;}.output-filter-hint{font-size:12px;line-height:1.6;color:var(--wt-text-tertiary);}.wt-advanced-filters>.output-filter-hint{flex-basis:100%;margin:0;}.output-related{display:flex;flex-direction:column;gap:4px;min-width:0;}.output-related strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;}.output-related span{font-size:12px;color:var(--wt-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 </style>

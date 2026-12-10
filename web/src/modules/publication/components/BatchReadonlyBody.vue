@@ -1,8 +1,10 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount, useSlots } from "vue";
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
+import ResourceAuditStrip from "../../../shared/ui/resource/ResourceAuditStrip.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
+import ResourceId from "../../../shared/ui/resource/ResourceId.vue";
 import ResourceNotice from "../../../shared/ui/resource/ResourceNotice.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
 import { batchStatus, batchRecordLabel } from "../batchPresentation.js";
@@ -37,6 +39,10 @@ const configurationKnown = computed(() => Array.isArray(props.batch.config?.cand
 const candidateCount = computed(() => configurationKnown.value ? props.batch.config.candidates.length : null);
 const target = computed(() => props.batch.targets.reduce((total,row)=>total+row.target_count,0));
 const shortfalls = computed(() => configurationKnown.value ? candidateShortfalls(props.batch) : []);
+const auditItems = computed(() => [
+  { label: "创建时间", value: formatPublicationTime(props.batch.created_at) },
+  { label: "最近更新", value: formatPublicationTime(props.batch.updated_at) },
+]);
 const scope = ref({ page: 1, page_size: 10 }),
   recordPage = ref(1),
   recordTotal = ref(0),
@@ -85,11 +91,10 @@ onMounted(async () => {
 <template>
   <ResourceCard
     ><ResourceSection title="批次信息"
-      ><ResourceDescriptions
+      ><ResourceDescriptions :columns="2"
         ><t-descriptions-item
           v-for="item in [
-            { label: '批次名称', value: batch.name },
-            { label: '批次ID', value: batch.id },
+            { label: '批次 ID', value: batch.id, id: true },
             {
               label: '配置状态',
               value:
@@ -100,34 +105,37 @@ onMounted(async () => {
               value: batchStatus(batch),
             },
             { label: '发布平台', value: batch.platform === 'baidu' ? '百家号' : platformLabel(batch.platform) },
-            { label: '发布类目', value: batch.targets.map(row=>categoryName(row.category_id)).join('、') || '未选择' },
             { label: '所属计划', value: batch.plan_name || '独立批次' },
             { label: '创建人 ID', value: batch.created_by || '历史记录未提供' },
-            {
-              label: '创建时间',
-              value: formatPublicationTime(batch.created_at),
-            },
-            {
-              label: '最近更新',
-              value: formatPublicationTime(batch.updated_at),
-            },
           ]"
           :key="item.label"
           :label="item.label"
-          ><ResourceStatusBadge v-if="['配置状态','执行状态'].includes(item.label)" :label="item.value"/><template v-else>{{ item.value }}</template></t-descriptions-item
-        ></ResourceDescriptions>
-      <ResourceNotice v-if="cancelledBeforeStart"><span>此批次在开始发布前已取消。</span><p v-if="batch.execution?.stop_reason">{{batch.execution.stop_reason}}</p></ResourceNotice>
+          ><ResourceStatusBadge v-if="['配置状态','执行状态'].includes(item.label)" :label="item.value"/><ResourceId v-else-if="item.id" :value="item.value" :label="item.label" /><template v-else>{{ item.value }}</template></t-descriptions-item
+        >
+          <t-descriptions-item label="发布类目" full>{{ batch.targets.map(row => categoryName(row.category_id)).join("、") || "—" }}</t-descriptions-item>
+          <t-descriptions-item v-if="batch.execution?.stop_reason?.trim()" :label="cancelledBeforeStart ? '取消原因' : '终止原因'" full>
+            {{ batch.execution.stop_reason }}
+          </t-descriptions-item>
+        </ResourceDescriptions>
+        <ResourceAuditStrip :items="auditItems" />
       </ResourceSection
     ></ResourceCard
   ><BatchExecutionDetail
     v-if="started"
     :batch="batch"
     @tasks="emit('tasks', $event)"
-  /><ResourceCard v-if="!started"
+  >
+    <ResourceSection title="批次任务">
+      <slot name="tasks">
+        <BatchFormalTasks :batch="batch"
+          :account-name="row => batchAccountName(catalog.accounts.get(row.media_account_id))"
+          :output-name="row => batchOutputName(catalog.outputs.get(row.composite_output_id))"
+          :scope="scope" active :task-link="taskLink" @scope="scope = $event" />
+      </slot>
+    </ResourceSection>
+  </BatchExecutionDetail><ResourceCard v-else
     ><ResourceSection title="候选配置"
-      ><p v-if="batch.execution_status === 'not_started'" class="batch-muted">
-        批次尚未开始，正式发布任务 0 条。
-      </p>
+      >
       <ResourceDescriptions>
         <t-descriptions-item label="发布目标">{{target}} 条</t-descriptions-item>
         <t-descriptions-item label="候选">{{candidateCount === null ? '待刷新' : candidateCount+' 条'}}</t-descriptions-item>
@@ -140,8 +148,8 @@ onMounted(async () => {
         </t-table>
       </div>
       <slot name="candidates">
-        <ResourceEmptyState v-if="!configurationKnown" title="内容配置暂时无法读取" description="请重新读取批次详情，当前未将缺失内容视为零条。"/>
-        <ResourceEmptyState v-else-if="!candidateCount" title="尚未配置发布内容" :description="cancelledBeforeStart ? '批次已取消，不会生成发布任务。' : '该批次尚未保存发布内容；开始发布前需完成资源匹配及内容准备。'"/>
+        <ResourceEmptyState v-if="!configurationKnown" title="内容配置暂时无法读取" description="请重新读取批次详情"/>
+        <ResourceEmptyState v-else-if="!candidateCount" title="尚未配置发布内容"/>
         <BatchReadonlyCandidates v-else :batch="batch" :catalog="catalog" :category-name="categoryName"/>
       </slot>
     </ResourceSection>
@@ -182,21 +190,6 @@ onMounted(async () => {
         ></ResourceDescriptions
       ></ResourceSection
     ></ResourceCard
-  ><ResourceCard v-if="batch.execution?.first_started_at"
-    ><ResourceSection title="批次任务"
-      ><slot name="tasks"
-        ><BatchFormalTasks
-          :batch="batch"
-          :account-name="
-            (r) => batchAccountName(catalog.accounts.get(r.media_account_id))
-          "
-          :output-name="
-            (r) => batchOutputName(catalog.outputs.get(r.composite_output_id))
-          "
-          :scope="scope"
-          active
-          :task-link="taskLink"
-          @scope="scope = $event" /></slot></ResourceSection></ResourceCard
   ><ResourceCard
     ><ResourceSection title="操作记录"
       ><slot name="records"

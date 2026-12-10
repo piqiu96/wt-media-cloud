@@ -11,6 +11,7 @@ import (
 	production "github.com/wt-media/wt-media-cloud/internal/modules/production/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"testing"
+	"time"
 )
 
 func fixture() (*Service, identity.PublicUser, CreateInput) {
@@ -220,5 +221,39 @@ func TestFindCreationByRequestKeepsCreatorAndResourceScope(t *testing.T) {
 	actor.CategoryIDs = nil
 	if _, err := s.FindByRequest(actor, input.RequestKey); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoked category: %v", err)
+	}
+}
+
+func TestEditPlatformSchedulePreservesOmittedEarliestExecution(t *testing.T) {
+	s, actor, create := fixture()
+	notBefore := time.Date(2026, 12, 9, 6, 0, 0, 0, time.UTC)
+	create.NotBefore = &notBefore
+	v, err := s.Create(context.Background(), actor, create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := func(revision string, scheduled any) model.Task {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"expected_revision": revision, "content": create.Content, "scheduled_publish_at": scheduled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in EditInput
+		if err := json.Unmarshal(raw, &in); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := s.Edit(context.Background(), actor, v.ID, in)
+		if err != nil || saved.NotBefore == nil || !saved.NotBefore.Equal(notBefore) {
+			t.Fatalf("schedule edit reset earliest execution: %+v %v", saved, err)
+		}
+		return saved
+	}
+	updated := edit("1", "2026-12-12T15:30:00+08:00")
+	if updated.ScheduledPublishAt == nil || updated.ScheduledPublishAt.Format(time.RFC3339) != "2026-12-12T07:30:00Z" {
+		t.Fatalf("wrong UTC appointment: %v", updated.ScheduledPublishAt)
+	}
+	cleared := edit("2", nil)
+	if cleared.ScheduledPublishAt != nil {
+		t.Fatal("explicit null did not clear the appointment")
 	}
 }

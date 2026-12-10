@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { executionResult, executionTimeline } from './executionPresentation.js';
+import { currentPublicationProgress, executionResult, executionTimeline } from './executionPresentation.js';
 it('does not turn completion or an unknown result into a published result', () => {
   expect(executionResult({ status:'completed', stage:'finished' }).label).toBe('结果待确认');
   expect(executionResult({ status:'completed', result_status:'future-status' }).label).toBe('结果待确认');
@@ -24,4 +24,12 @@ it('keeps a recorded error visible even when no finish timestamp was saved', () 
 it('preserves a prototype step description instead of inventing a preparation step', () => {
   const result = executionTimeline({status:'running',steps:[{seq:1,at:'step-time',label:'上传 · 等待平台反馈'}]});
   expect(result[0].label).toBe('上传 · 等待平台反馈');
+});
+
+
+it("shows scheduled publication time without counting a platform receipt as public", () => {
+  const scheduled_publish_at = "2026-12-09T00:04:00Z";
+  expect(currentPublicationProgress({ status: "scheduled", scheduled_publish_at })).toEqual({
+    label: "已定时待公开", timeLabel: "预约公开时间", at: scheduled_publish_at,
+  });
 });

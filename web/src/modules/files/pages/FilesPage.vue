@@ -370,7 +370,7 @@ onMounted(load)
 .files-directory__item--child[aria-current] {
   color: var(--wt-primary);
   background: var(--td-brand-color-light);
-  font-weight: 600;
+  font-weight: 400;
 }
 .files-directory__toggle:focus-visible,
 .files-directory__item:focus-visible { outline: 2px solid var(--wt-primary); outline-offset: -2px; }
@@ -404,6 +404,6 @@ onMounted(load)
 .selected-file__preview{width:56px;height:56px;flex:none;object-fit:contain;border-radius:var(--wt-radius-sm);background:var(--wt-bg-page)}
 .selected-file__video{display:grid;place-items:center;font-size:28px;color:var(--wt-primary)}
 .selected-file__info{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px;font-size:13px}
-.selected-file__info strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.selected-file__info strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
 .selected-file__info span{color:var(--wt-text-tertiary)}
 </style>

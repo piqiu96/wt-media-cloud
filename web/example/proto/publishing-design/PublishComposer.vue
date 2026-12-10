@@ -296,7 +296,7 @@ async function applyRecommendations() {
   recommendTargets();
   syncResourceRows();
   await nextTick();
-  matchingSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  matchingSection.value?.$el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 async function changePlatform(value) {
   if (value === platform.value) return;
@@ -783,7 +783,7 @@ defineExpose({
     :busy="busy || contentBusy || (!!createdResult && !resultSaved)"
   >
     <div ref="root" class="batch-create">
-      <ResourceWizardSteps v-if="state.step < 4 && !state.replicationId" class="batch-stagebar" :current="stage" :steps="stages.map(([title])=>({title}))" />
+      <ResourceWizardSteps v-if="state.step < 4 && !state.replicationId" class="batch-stagebar" :current="stage" :steps="stages.map(([title])=>({title}))" :allow-step-jump="false" />
       <ResourceNotice v-if="state.replicationId && state.step === 2">
         逐条核对标题、封面、创作声明和平台字段。合适的内容可以直接保存并确认。发布平台、类目、账号和成片在此只读。
       </ResourceNotice>
@@ -803,24 +803,18 @@ defineExpose({
         class="batch-message"
       />
       <template v-if="state.step === 0">
-        <section class="batch-section" data-section="batch-scope">
-          <header class="batch-section-head"><div><span class="batch-number">01</span><h3>发布范围 <ResourceFieldHelp label="发布范围" content="选择单个平台与参与分配的类目。" /></h3></div></header>
-          <div class="batch-section-body">
+        <ResourceSection class="batch-section" data-section="batch-scope" title="发布范围" description="选择单个平台与参与分配的类目。">
+          <div>
             <div class="batch-form-grid batch-scope-grid">
               <label data-field="batch-name"><span><em>*</em> 批次名称</span><t-input v-model="state.name" :status="nameError ? 'error' : undefined" placeholder="请输入批次名称" :maxlength="60" /><small v-if="nameError" class="batch-field-error" role="alert">请输入批次名称</small></label>
               <label><span><em>*</em> 发布平台</span><t-select :popup-props="{ attach: 'body', zIndex: 5500 }" :value="platform" :options="allowedPlatforms.map(p => ({label:p,value:p}))" placeholder="选择一个平台" :disabled="!!state.planId || !!state.replicationId" @change="changePlatform" aria-label="批次发布平台" /></label>
             </div>
             <div class="batch-category-field"><label><span><em>*</em> 发布类目</span></label><t-checkbox-group v-model="state.categories" :disabled="!!state.planId"><t-checkbox v-for="c in allowedCategories" :key="c" :value="c" class="batch-category-chip">{{ c }}</t-checkbox></t-checkbox-group></div>
           </div>
-        </section>
-        <section v-if="platform && state.categories.length" class="batch-section">
-          <header class="batch-section-head">
-            <div>
-              <span class="batch-number">02</span>
-              <h3>类目数量与优先级 <ResourceFieldHelp label="类目数量与优先级" content="按目标数量与可匹配资源推荐；类目数量可自由调整，无需与目标数量相等。上方类目优先匹配。" /></h3>
-            </div>
-          </header>
-          <div class="batch-section-body">
+        </ResourceSection>
+        <ResourceSection v-if="platform && state.categories.length" class="batch-section" title="类目数量与优先级"
+          description="按目标数量与可匹配资源推荐；类目数量可自由调整，无需与目标数量相等。上方类目优先匹配。">
+          <div>
             <div class="batch-goal-row">
               <label class="batch-goal-field"><span>目标数量 <ResourceFieldHelp label="目标数量" content="用于推荐类目数量与提示差额。未填写、与类目合计不一致或资源不足以达到目标，均可继续配置。" /></span><t-input-number v-model="state.desiredQuantity" :min="1" :max="9999" :decimal-places="0" clearable :disabled="!!state.planId" placeholder="请输入目标数量" aria-label="目标数量" /></label>
             <t-button
@@ -894,13 +888,10 @@ defineExpose({
               目标 {{ target }} 条，可匹配 {{ suggested.length }} 条，缺口 {{ gap }} 条。{{ state.planId ? '可调整账号选择，或补充可用资源。' : '可调整账号选择、数量或补充可用资源。' }}
             </ResourceNotice>
           </div>
-        </section>
-        <section v-if="platform && state.categories.length" ref="matchingSection" class="batch-section" data-section="batch-matching">
-          <header class="batch-section-head">
-            <div>
-              <span class="batch-number">03</span>
-              <h3>账号与成片匹配 <ResourceFieldHelp label="账号与成片匹配" content="系统自动匹配，可人工调整后确认资源。" /></h3>
-            </div>
+        </ResourceSection>
+        <ResourceSection v-if="platform && state.categories.length" ref="matchingSection" class="batch-section"
+          data-section="batch-matching" title="账号与成片匹配" description="系统自动匹配，可人工调整后确认资源。">
+          <template #actions>
             <div class="batch-head-actions">
               <t-button variant="outline" @click="rematch"
                 ><template #icon><RefreshIcon /></template
@@ -909,8 +900,8 @@ defineExpose({
                 >检查资源冲突</t-button
               >
             </div>
-          </header>
-          <div class="batch-section-body">
+          </template>
+          <div>
             <div class="batch-match-summary">
               <t-tag :theme="gap ? 'warning' : 'success'" variant="light"
                 >已匹配 {{ state.rows.length }} / {{ target }}</t-tag
@@ -1020,7 +1011,7 @@ defineExpose({
             </p>
 
           </div>
-        </section>
+        </ResourceSection>
         <div v-if="platform && state.categories.length && missingResources" class="batch-shortage"><span>{{ missingResources }}。可调整发布范围或补充资源。</span></div>
       </template>
       <BatchContentWorkspace
@@ -1035,8 +1026,7 @@ defineExpose({
       <template v-else-if="state.step === 3">
         <ResourceNotice v-if="issues.length" tone="warning" class="batch-review-notice">{{issues.length}} 条内容待处理<template #actions><t-button variant="text" theme="primary" size="small" @click="showReviewPending">查看待处理</t-button></template></ResourceNotice>
         <ResourceCard class="detail-card batch-review-card"><ResourceSection :title="preparationOnly ? '准备结果' : '创建检查'">
-          <template #title-extra><span class="batch-review-ready">已就绪 {{ready}} / {{state.rows.length}} 条</span></template>
-          <div class="batch-review-summary"><label><span>批次名称 <em>*</em></span><t-input v-model="state.name" placeholder="请输入批次名称" :maxlength="60" /></label><div><span>发布平台</span><strong>{{platform}}</strong></div><div><span>{{ preparationOnly ? "候选配置" : "本次创建" }}</span><strong>{{state.rows.length}} 条</strong></div><div v-if="gap" class="batch-warning-text"><span>目标缺口</span><strong>{{gap}} 条</strong></div></div>
+          <div class="batch-review-summary"><label><span>批次名称 <em>*</em></span><t-input v-model="state.name" placeholder="请输入批次名称" :maxlength="60" /></label><div><span>发布平台</span><strong>{{platform}}</strong></div><div><span>{{ preparationOnly ? "候选配置" : "本次创建" }}</span><strong>{{state.rows.length}} 条</strong><span class="batch-review-ready">已就绪 {{ready}} / {{state.rows.length}} 条</span></div><div v-if="gap" class="batch-warning-text"><span>目标缺口</span><strong>{{gap}} 条</strong></div></div>
         </ResourceSection></ResourceCard>
         <ResourceCard class="detail-card batch-review-card"><ResourceSection title="发布设置">
           <div v-if="preparationOnly" class="batch-settings-grid">
@@ -1048,7 +1038,8 @@ defineExpose({
           <div v-else class="batch-settings-grid"><label><span>发布方式</span><t-input :value="publishMethodLabel" disabled /></label><label><span>任务间隔</span><t-input-number v-model="state.taskIntervalSeconds" :min="0" :decimal-places="0" suffix="秒" aria-label="任务间隔" /></label></div>
         </ResourceSection></ResourceCard>
         <ResourceCard class="detail-card batch-review-card batch-review-table"><ResourceSection title="发布内容">
-          <template #title-extra><span class="batch-review-ready">{{reviewRows.length}} 条</span><t-button v-if="reviewPending" variant="text" theme="primary" size="small" @click="reviewPending=false;reviewPage=1">查看全部</t-button></template>
+          <template v-if="reviewPending" #actions><t-button variant="text" theme="primary" size="small" @click="reviewPending=false;reviewPage=1">查看全部</t-button></template>
+          <p class="batch-review-ready">共 {{reviewRows.length}} 条</p>
           <BatchContentTable :rows="reviewRows" :db="db" :pagination="{current:reviewPage,pageSize:reviewPageSize,pageSizeOptions:[10,20,50],total:reviewRows.length,showJumper:false}" @page-change="value=>{reviewPage=value.current;reviewPageSize=value.pageSize}" @edit="editContent" @preview="emit('preview',$event)" />
         </ResourceSection></ResourceCard>
       </template>

@@ -23,8 +23,8 @@ function open() {
 <template>
   <t-button class="publication-copy-trigger" theme="default" variant="outline" :disabled="disabled" @click="open">AI 填写</t-button>
   <ResourceOverlay :visible="visible" title="AI 填写发布文案" :width="680" @update:visible="visible = $event">
+    <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
     <div class="publication-generation">
-      <FeedbackAlert v-if="error" theme="error" :message="error" />
       <PublicationCopyPrompt v-if="visible" v-model="instruction" :platform="context.platform" :category-name="categoryName" :output-name="outputName" :disabled="busy" @ready="styleReady=$event" @style-change="invalidate">
         <template #fields><div class="copy-option-group"><strong>生成字段</strong><t-checkbox-group v-model="selected" :disabled="busy" :options="fields.map(value => ({ value, label: labels[value] }))" /></div></template>
       </PublicationCopyPrompt>
@@ -47,7 +47,7 @@ function open() {
 <style scoped>
 .publication-generation { display: flex; flex-direction: column; gap: 16px; }
 .publication-generation > p { margin: 0; color: var(--wt-text-secondary); line-height: 1.6; }
-.publication-generation label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 500; }
+.publication-generation label { display: flex; flex-direction: column; gap: 8px; color: var(--wt-text-primary); font-size: var(--wt-font-size-body); font-weight: 400; line-height: var(--wt-line-height-table); }
 .publication-copy-trigger.t-button { height:32px; min-height:32px; color:var(--wt-primary); background:var(--wt-color-bg-container); border-color:var(--wt-primary); }
 .copy-option-group { display:grid; gap:9px; }.copy-option-group :deep(.t-checkbox-group) { display:flex; flex-wrap:wrap; gap:8px 18px; }
 .copy-option-group :deep(.t-checkbox){margin:0; flex-direction:row; align-items:center;}

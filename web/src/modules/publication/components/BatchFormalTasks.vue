@@ -94,7 +94,7 @@ function reset() {
 function taskAction(task) {
   const actions = task.allowed_actions || [];
   if (actions.includes("resume")) return "去处理";
-  if (actions.includes("resolve")) return task.status === "reviewing" ? "补录结果" : "核实结果";
+  if (actions.includes("resolve")) return "补录结果";
   if (actions.includes("retry")) return "处理失败";
   return "查看任务";
 }

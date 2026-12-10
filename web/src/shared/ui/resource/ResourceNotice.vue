@@ -19,7 +19,7 @@ defineProps({ tone: { type: String, default: 'neutral' }, title: { type: String,
 .resource-notice.is-warning { background: var(--wt-warning-bg); border-color: var(--wt-color-warning-border); }
 .resource-notice.is-info { background: var(--wt-info-bg); border-color: var(--wt-color-primary-border); }
 .resource-notice.is-success { background: var(--wt-success-bg); border-color: var(--wt-color-success-border); }
-.resource-notice__title { display: block; margin-bottom: 3px; font-size: 14px; font-weight: 600; }
+.resource-notice__title { display: block; margin-bottom: 3px; font-size: 14px; font-weight: 500; }
 .resource-notice > .resource-notice__actions { flex: 0 1 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 680px) { .resource-notice:has(.resource-notice__actions) { flex-wrap: wrap; } .resource-notice > .resource-notice__actions { flex-basis: 100%; margin-left: 24px; } }
 .resource-notice > div { flex: 1; min-width: 0; }

@@ -292,7 +292,7 @@ describe('compose tasks page', () => {
     expect(info).toContain("v-if=\"detail.status === 'failed'\"")
     expect(info).toContain('失败原因')
     expect(info).toContain('safeComposeError(detail.error_code)')
-    expect(source).toContain('.compose-detail__failure-reason { color: var(--wt-danger); font-weight: 500; }')
+    expect(source).toContain('.compose-detail__failure-reason { color: var(--wt-danger); font-weight: 400; }')
     expect(source).not.toContain("title: '失败原因'")
   })
 

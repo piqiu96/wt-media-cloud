@@ -5,7 +5,7 @@ export const batchPhases = {
 };
 
 export const batchControlLabels = {
-  start: "开始发布", pause: "暂停发布", resume: "继续发布", stop: "终止发布", finish: "结束批次", takeover: "接管当前批次",
+  start: "发布", pause: "暂停发布", resume: "继续发布", stop: "终止", finish: "结束批次", takeover: "接管当前批次",
 };
 
 const taskRef = ({ id, revision }) => ({ task_id: id, revision });

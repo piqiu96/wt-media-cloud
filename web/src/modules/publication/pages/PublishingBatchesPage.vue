@@ -2,22 +2,25 @@
 import { platformCoverProfiles } from '../platformContent.js';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
-import ResourcePageHeader from "../../../shared/ui/resource/ResourcePageHeader.vue";
+import ResourcePageLayout from "../../../shared/ui/resource/ResourcePageLayout.vue";
 import { batchStatus, batchListActions, batchActionLabel, batchRecordLabel } from "../batchPresentation.js";
 import { presentBatchIssues } from "../batchIssuePresentation.js";
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceDetailPage from "../../../shared/ui/resource/ResourceDetailPage.vue";
 import ResourceEditorPage from "../../../shared/ui/resource/ResourceEditorPage.vue";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
+import ResourceEmptyState from "../../../shared/ui/resource/ResourceEmptyState.vue";
+import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import ResourceId from "../../../shared/ui/resource/ResourceId.vue";
 import ResourceNameLink from "../../../shared/ui/resource/ResourceNameLink.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
+import { opColumnWidth } from "../../../shared/ui/resource/opColumnWidth.js";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge.vue";
 import ResourceWizardSteps from "../../../shared/ui/resource/ResourceWizardSteps.vue";
-import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
+import ResourceStatGrid from "../../../shared/ui/resource/ResourceStatGrid.vue";
 import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue";
-import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
+import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredLabel.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
 import { feedback } from "../../../shared/ui/feedback/index.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
@@ -27,6 +30,7 @@ import { createPublicationDraftClient } from "../../../shared/api/publicationDra
 import { createFilesClient } from "../../../shared/api/files.js";
 import { canRunLocalAgent } from "../../../utils.js";
 import { platformLabel } from "../../../shared/utils/platforms.js";
+import { usePublicationPlatforms } from "../usePublicationPlatforms.js";
 import { formatPublicationTime } from "../dateTime.js";
 import { batchAccountName, batchOutputName, useBatchResourceCatalog } from "../useBatchResourceCatalog.js";
 import {
@@ -38,10 +42,10 @@ import BatchCandidateWorkspace from "../components/BatchCandidateWorkspace.vue";
 import BatchExecutionControls from "../components/BatchExecutionControls.vue";
 import BatchReadonlyBody from "../components/BatchReadonlyBody.vue";
 import BatchFormalTasks from "../components/BatchFormalTasks.vue";
-import { batchPhases, batchTaskLocation, batchPendingCount } from "../batchExecution.js";
-import "../batchNumberStepper.css";
+import { batchPhases, batchTaskLocation, batchTaskReturn, batchPendingCount } from "../batchExecution.js";
 import "../batchPreparation.css";
 import {planReturn} from "../planPreparation.js";
+import { replicationReturn } from "../../work/replication.js";
 
 const api = createPublicationBatchClient();
 const session = createSessionClient();
@@ -64,9 +68,10 @@ const recordPage = ref(1);
 const recordTab = ref("candidates");
 const formBaseline = ref("");
 const step = ref(0);
-const resourcesConfirmed = ref(false);
-const resourceReview = ref(null);
 const pending = ref(null);
+const pendingMode = ref("ready");
+const savedGuide = ref(null);
+const preparedSources = new Set();
 const recipes = ref({});
 const coverFiles = ref({});
 const coverDraftKeys = ref({});
@@ -94,23 +99,22 @@ let executionReadSequence = 0;
 let executionRefresh = null;
 let epoch = 0;
 let recordEpoch = 0;
+let reviewEpoch = 0;
 let listScroll = 0;
 let allowLeave = false;
 let disposed = false;
 let routeDraftReady = false;
 
-const steps = [{ title: "资源配置" }, { title: "内容准备" }, { title: "结果总览" }];
-const listColumns = [
-  { colKey: 'id', title: '批次ID', width: 115 },
-  { colKey: 'name', title: '批次名称', width: 220 },
-  { colKey: 'platform', title: '发布平台', width: 105 },
-  { colKey: 'plan', title: '所属计划', width: 125 },
-  { colKey: 'coverage', title: '发布目标', width: 125 },
-  { colKey: 'progress', title: '发布进度', width: 172 },
-  { colKey: 'state', title: '批次状态', width: 108 },
-  { colKey: 'pending', title: '待处理', width: 72 },
-  { colKey: 'updated_at', title: '最近更新', width: 155 },
-  { colKey: 'op', title: '操作', width: 200, fixed: 'right' },
+const steps = [{ title: "选资源与配对" }, { title: "内容配置与审阅" }, { title: "确认与保存" }];
+const listFields = [
+  { colKey: 'id', title: '批次 ID', width: 96 },
+  { colKey: 'name', title: '批次名称', width: 160 },
+  { colKey: 'platform', title: '发布平台', width: 88 },
+  { colKey: 'plan', title: '所属计划', width: 104 },
+  { colKey: 'coverage', title: '发布目标', width: 112 },
+  { colKey: 'progress', title: '发布进度', width: 108 },
+  { colKey: 'state', title: '批次状态', width: 112 },
+  { colKey: 'updated_at', title: '最近更新', width: 148 },
 ];
 const batchPending = batchPendingCount;
 const batchRate = b => Number(targetSum(b.targets))>0?Math.round((b.execution?.published_count||0)/targetSum(b.targets)*10000)/100:0;
@@ -119,7 +123,8 @@ const recordColumns = [
   { colKey: "event", title: "事件", width: 250 },
   { colKey: "actor", title: "操作人", width: 160 },
 ];
-const platformOptions = ["baidu", "bilibili", "xiaohongshu"].map(value => ({ value, label: platformLabel(value) }));
+const platforms = usePublicationPlatforms();
+const platformOptions = platforms.options;
 const options = labels => Object.entries(labels).map(([value, label]) => ({ value, label }));
 const categoryOptions = computed(() => categories.value.filter(item => item.enabled !== false).map(item => ({ label: item.name, value: String(item.id) })));
 const canPrepare = computed(() => canRunLocalAgent(actor.value));
@@ -138,6 +143,7 @@ const canCopy = item => canPrepare.value && item?.allowed_actions?.includes("cop
 const formalTasks = computed(() => !!detail.value?.execution?.first_started_at);
 const taskAccountOptions = computed(() => [...new Set(detail.value?.config?.candidates?.map(row => row.media_account_id) || [])]
   .filter(id => catalog.accounts.has(id)).map(value => ({ value, label: batchAccountName(catalog.accounts.get(value)) })));
+const fixedResources = computed(() => view.value === "edit" && detail.value?.source_type === "replication");
 const isCreating = computed(() => view.value === "create" || view.value === "copy");
 const validationContext = computed(() => view.value === "edit" && detail.value
   ? { batch_id: detail.value.id, expected_revision: detail.value.revision } : {});
@@ -152,14 +158,44 @@ const rowLabel = row => `${outputName(row)} · ${accountName(row)}`;
 const configState = item => configurationLabels[item.configuration_status] || "配置状态未知";
 const executionState = batchStatus;
 const rowActions = item => batchListActions(item, canPrepare.value && item.operator_id === String(actor.value?.id));
+const listColumns = computed(() => {
+  const actionWidth = Math.max(120, ...(list.value.items || []).map(row => opColumnWidth(
+    rowActions(row).map(action => batchActionLabel(action, row)), { primary: true, variant: "text" },
+  ) + 12));
+  return [...listFields, { colKey: "op", title: "操作", width: actionWidth, fixed: "right" }];
+});
+const listWidth = computed(() => `${listColumns.value.reduce((width, column) => width + column.width, 0)}px`);
 function rowAction(item, action) {
   if (["edit", "copy", "detail"].includes(action)) return open(action, item);
   if (action === "process") return open("detail", item);
   return open("detail", item, { start: action });
 }
-const groupLabel = setting => groupPolicies.find(option => option.value === setting.between_group_policy)?.label || "未知";
-const currentStage = computed(() => detail.value ? `编辑批次 · ${detail.value.name}` : "新建发布批次");
+const currentStage = computed(() => detail.value ? `编辑批次 · ${detail.value.name}` : "新增发布批次");
 const readiness = computed(() => review.value?.readiness || null);
+const listHasFilters = computed(() => ["search", "platform", "configuration_status", "execution_status"].some(rawQuery));
+const reviewRows = computed(() => {
+  const byRow = new Map();
+  for (const issue of presentBatchIssues(readiness.value?.issues || [], form.value?.platform)) {
+    const key = issue.row_key || "";
+    if (!byRow.has(key)) byRow.set(key, []);
+    byRow.get(key).push(issue);
+  }
+  return {
+    batch: byRow.get("") || [],
+    candidates: (form.value?.config.candidates || []).flatMap(row => byRow.has(row.row_key) ? [{ row, issues: byRow.get(row.row_key) }] : []),
+  };
+});
+const reviewStats = computed(() => {
+  const candidates = form.value.config.candidates.length;
+  const incomplete = readiness.value ? reviewRows.value.candidates.length : "—";
+  return [
+    { key: "target", label: "目标", value: targetSum(form.value.targets) },
+    { key: "candidates", label: "候选", value: candidates },
+    { key: "ready", label: "已就绪", value: readiness.value ? candidates - incomplete : "—" },
+    { key: "incomplete", label: "待完善", value: incomplete },
+  ];
+});
+const shortfalls = computed(() => form.value ? candidateShortfalls(form.value).filter(entry => entry.shortfall > 0) : []);
 
 function problem(error, fallback) {
   const issue = error?.details?.issue;
@@ -167,8 +203,22 @@ function problem(error, fallback) {
   return issue?.message || error?.message || fallback;
 }
 
+function replicationContext() {
+  const direct = rawQuery("replication_return");
+  if (replicationReturn(direct)) return direct;
+  // 发布任务的现有返回入口只携带批次与任务筛选，复刻上下文从该任务的路由读取。
+  const previousPath = router.options.history.state.back;
+  if (rawQuery("tab") !== "tasks" || typeof previousPath !== "string") return "";
+  const previous = router.resolve(previousPath);
+  if (previous.name === "Publish" && batchTaskReturn(previous.query)?.query.id === rawQuery("id") &&
+      replicationReturn(previous.query.replication_return)) return previous.query.replication_return;
+  return "";
+}
+const replicationBackLabel = computed(() => replicationContext() ? "返回复刻任务" : undefined);
+
 function listLocation() {
-  return { ...Object.fromEntries(Object.entries(route.query).filter(([key,value]) => ["from_plan","plan_search","plan_status","plan_platform","plan_category_id","plan_page","plan_page_size","plan_scroll"].includes(key) && typeof value === "string")), ...Object.fromEntries(["search", "platform", "configuration_status", "execution_status", "page", "page_size"]
+  const replication = replicationContext();
+  return { ...(replication ? { replication_return: replication } : {}), ...Object.fromEntries(Object.entries(route.query).filter(([key,value]) => ["from_plan","plan_search","plan_status","plan_platform","plan_category_id","plan_page","plan_page_size","plan_scroll"].includes(key) && typeof value === "string")), ...Object.fromEntries(["search", "platform", "configuration_status", "execution_status", "page", "page_size"]
     .flatMap(key => rawQuery(key) ? [[key, rawQuery(key)]] : [])) };
 }
 function scrollHost(element) {
@@ -184,7 +234,10 @@ function taskContextFromRoute() {
   };
 }
 function taskLink(id) {
-  return batchTaskLocation(detail.value.id, id, listLocation(), taskScope.value);
+  const location = batchTaskLocation(detail.value.id, id, listLocation(), taskScope.value);
+  const replication = replicationContext();
+  if (replication) location.query.replication_return = replication;
+  return location;
 }
 function showTaskStatus(status) {
   taskScope.value = { ...taskScope.value, page: 1, status };
@@ -206,7 +259,7 @@ async function open(mode, item, { replace = false, start = false } = {}) {
   }
 }
 function back() {
-  const parent = planReturn(route.query);
+  const parent = replicationReturn(replicationContext()) || planReturn(route.query);
   if (parent) return router.push(parent);
   if (view.value === "edit" && detail.value) return open("detail", detail.value);
   return router.push({ query: listLocation() });
@@ -261,7 +314,7 @@ function payload() {
   const coverKeys = Object.fromEntries((form.value?.config.candidates || [])
     .filter(row => Object.hasOwn(coverDraftKeys.value, row.row_key))
     .map(row => [row.row_key, coverDraftKeys.value[row.row_key]]));
-  return { form: form.value, recipes: recipes.value, cover_draft_keys: coverKeys, step: step.value, resources_confirmed: resourcesConfirmed.value, pending: pending.value };
+  return { form: form.value, recipes: recipes.value, cover_draft_keys: coverKeys, step: step.value, pending: pending.value, pending_mode: pendingMode.value };
 }
 function dirtyInput() {
   return view.value === "edit" ? { form: form.value, recipes: recipes.value } : payload();
@@ -273,9 +326,11 @@ function updateCoverResources(configuration, resources) {
     for (const profile of platformCoverProfiles(configuration.platform)) {
       const resource_path = entry[profile.file.replace("_file_id", "_resource_path")];
       if (resource_path) {
+        const fileId = row.content[profile.file];
+        const previous = coverFiles.value[row.row_key]?.[profile.key];
         coverFiles.value[row.row_key] = {
           ...coverFiles.value[row.row_key],
-          [profile.key]: { fileId: row.content[profile.file], resource_path },
+          [profile.key]: { ...(previous?.fileId === fileId && previous), fileId, resource_path },
         };
       }
     }
@@ -298,24 +353,48 @@ function restore(value) {
       ? [[row.row_key, key]] : [];
   }));
   step.value = Math.max(0, Math.min(2, value.step || 0));
-  // Older drafts already beyond resources inherit the same one-way boundary.
-  resourcesConfirmed.value = value.resources_confirmed === true || step.value > 0;
-  if (resourcesConfirmed.value && step.value === 0) step.value = 1;
   pending.value = value.pending || null;
-  if (pending.value) { step.value = 2; resourcesConfirmed.value = true; }
+  pendingMode.value = value.pending_mode === "draft" ? "draft" : "ready";
+  if (pending.value) step.value = 2;
 }
-async function savedDetail(saved, startAfterSave = false) {
+async function leaveSaved(saved, publish = false) {
   allowLeave = true;
   try {
+    if (publish) return await open("detail", saved, { replace: true, start: true });
+    const replication = replicationReturn(replicationContext());
+    if (replication) return await router.push(replication);
     if (saved.plan_id) {
       return await router.push(planReturn(route.query) || { name: "PublishPlans", query: { view: "detail", id: saved.plan_id } });
     }
-    await open("detail", saved, { replace: true, start: startAfterSave });
+    return await router.replace({ query: listLocation() });
   } finally {
     allowLeave = false;
   }
 }
-async function finishCreated(saved, startAfterSave = false) {
+async function closeSavedGuide(publish = false) {
+  const saved = savedGuide.value;
+  if (!saved) return;
+  savedGuide.value = null;
+  await leaveSaved(saved, publish);
+}
+async function finishSaved(saved, mode) {
+  routeDraftReady = false;
+  formBaseline.value = JSON.stringify(dirtyInput());
+  if (replicationContext()) {
+    feedback.toast.success("发布内容已更新");
+    await leaveSaved(saved);
+    return;
+  }
+  if (mode === "ready" && saved.configuration_status === "ready" && !saved.plan_id &&
+    saved.execution_status === "not_started" && saved.operator_id === String(actor.value?.id) &&
+    saved.allowed_actions?.includes("start")) {
+    savedGuide.value = saved;
+    return;
+  }
+  feedback.toast.success(mode === "draft" ? "批次草稿已保存" : "批次已保存");
+  await leaveSaved(saved);
+}
+async function finishCreated(saved, mode = pendingMode.value) {
   routeDraftReady = false;
   const key = pending.value?.request_key;
   if (newDraft.value && key) {
@@ -327,8 +406,7 @@ async function finishCreated(saved, startAfterSave = false) {
     }
   }
   pending.value = null;
-  feedback.toast.success("批次已保存");
-  await savedDetail(saved, startAfterSave);
+  await finishSaved(saved, mode);
 }
 
 async function syncExecutionDetail(latest, background = false, reloadTasks = true) {
@@ -348,8 +426,10 @@ async function syncExecutionDetail(latest, background = false, reloadTasks = tru
       const updated = hasLatest ? latest : await api.get(id);
       if (!current() || updated.id !== id) return;
       const previouslyStarted = formalTasks.value;
-      const reviewsSettled = detail.value.execution?.task_counts?.reviewing > 0 &&
-        (updated.execution?.task_counts?.reviewing ?? 0) === 0;
+      const previousCounts = detail.value.execution?.task_counts;
+      const updatedCounts = updated.execution?.task_counts;
+      const reviewsSettled = ["scheduled", "reviewing"].some((status) =>
+        (previousCounts?.[status] ?? 0) !== (updatedCounts?.[status] ?? 0));
       detail.value = updated;
       if (!previouslyStarted && formalTasks.value) recordTab.value = "tasks";
       if (!background) loadRecords(id, recordPage.value);
@@ -369,6 +449,11 @@ async function syncExecutionDetail(latest, background = false, reloadTasks = tru
   }
 }
 
+function retryListAlerts() {
+  if (platforms.error.value) void platforms.reload();
+  if (pageError.value || resourceError.value) void refresh();
+}
+
 async function refresh() {
   const run = ++epoch;
   // Consume this navigation's intent before any asynchronous detail read.
@@ -383,6 +468,9 @@ async function refresh() {
   detail.value = null;
   review.value = null;
   pending.value = null;
+  pendingMode.value = "ready";
+  savedGuide.value = null;
+  preparedSources.clear();
   newDraft.value = null;
   pageError.value = "";
   draftError.value = "";
@@ -399,8 +487,6 @@ async function refresh() {
   coverDraftKeys.value = {};
   persisted.value = false;
   step.value = 0;
-  resourcesConfirmed.value = false;
-  resourceReview.value = null;
   routeDraftReady = false;
   try {
     const user = await session.me();
@@ -449,6 +535,7 @@ async function refresh() {
     }
     if (view.value === "edit") {
       form.value = emptyBatch(detail.value);
+      if (fixedResources.value) step.value = 1;
       updateCoverResources(form.value, detail.value.readiness?.cover_resources);
     } else {
       const client = createPublicationDraftClient({ userId: user.id, draftType: "batch" });
@@ -483,6 +570,7 @@ async function refresh() {
         restore(local);
       }
     }
+    form.value.execution_setting.exception_task_limit ??= 3;
     formBaseline.value = JSON.stringify(dirtyInput());
     if (pending.value) {
       try {
@@ -500,7 +588,10 @@ async function refresh() {
       catalog.hydrate(configuration.config, { owner: user.id, platform: configuration.platform })
         .catch(error => { if (run === epoch) resourceError.value = problem(error, "部分资源读取失败，已保留原配置"); }),
     ]);
-    if (run === epoch) routeDraftReady = true;
+    if (run === epoch) {
+      routeDraftReady = true;
+      if (step.value === 2 && !pending.value) void validate();
+    }
   } catch (error) {
     if (run === epoch) pageError.value = problem(error, "读取批次失败");
   } finally {
@@ -521,51 +612,46 @@ async function checkIdentity() {
   if (disposed || String(current.id) !== String(actor.value?.id) || !canRunLocalAgent(current))
     throw new Error("登录账号已变化，请重新打开发布批次");
 }
-async function saveDraft() {
-  if (!newDraft.value || saving.value || pending.value) return;
-  saving.value = true;
-  draftError.value = "";
-  try {
-    await checkIdentity();
-    await newDraft.value.save(snapshot(payload()));
-    formBaseline.value = JSON.stringify(dirtyInput());
-    feedback.toast.success(persisted.value ? "已保存草稿，可在本机继续编辑" : "已暂存当前填写");
-  } catch (error) {
-    draftError.value = problem(error, "续编保存失败，当前输入已保留");
-  } finally {
-    saving.value = false;
-  }
-}
-async function save(startAfterSave = false) {
-  if (saving.value || preparing.value || !form.value) return;
+async function save(mode = "ready") {
+  if (saving.value || preparing.value || validating.value || !form.value || savedGuide.value) return;
   formError.value = "";
   issueRowKey.value = "";
   const localProblem = batchFormProblem(form.value);
   if (!pending.value && localProblem) {
     formError.value = localProblem;
-    if (!resourcesConfirmed.value && (!form.value.name.trim() || !form.value.targets.length)) step.value = 0;
+    if (!fixedResources.value && (!form.value.name.trim() || !form.value.targets.length)) step.value = 0;
     return;
   }
   saving.value = true;
   try {
     await checkIdentity();
+    if (!pending.value && mode === "ready") {
+      const configuration = form.value;
+      const result = await readReadiness(batchInput(configuration));
+      review.value = { readiness: result };
+      updateCoverResources(configuration, result.cover_resources);
+      if (!result.ready) {
+        formError.value = "请完善批次配置后保存";
+        return;
+      }
+    }
     if (detail.value && view.value === "edit") {
       const saved = await api.update(detail.value.id, {
         ...batchInput(form.value), name: form.value.name.trim(), expected_revision: detail.value.revision,
       });
       if (!saved?.id || !saved?.revision) throw new Error("保存响应不完整，请重新核对批次记录");
-      feedback.toast.success("批次修改已保存");
-      await savedDetail(saved, startAfterSave);
+      await finishSaved(saved, mode);
       return;
     }
     const retry = !!pending.value;
     if (!pending.value) {
       const input = { ...batchInput(form.value), name: form.value.name.trim(), request_key: crypto.randomUUID() };
       // Persist the original frozen request before sending it.
-      await newDraft.value.save(snapshot({ ...payload(), pending: input }));
+      await newDraft.value.save(snapshot({ ...payload(), pending: input, pending_mode: mode }));
       pending.value = input;
+      pendingMode.value = mode;
     }
-    await finishCreated(await sendNewBatch(api, pending.value, { retry }), !retry && startAfterSave);
+    await finishCreated(await sendNewBatch(api, pending.value, { retry }));
   } catch (error) {
     if (error.batchSaveRejected) {
       pending.value = null;
@@ -578,59 +664,60 @@ async function save(startAfterSave = false) {
   }
 }
 
+async function readReadiness(input) {
+  const result = await api.validate({ ...input, ...validationContext.value });
+  if (typeof result?.ready !== "boolean" || !Array.isArray(result.issues)) throw new Error("批次检查结果不完整，请重试");
+  return result;
+}
 async function validate() {
   if (!form.value || saving.value || pending.value) return;
+  const check = ++reviewEpoch;
   const configuration = form.value;
   const localProblem = batchFormProblem(configuration, { requireName: false });
   if (localProblem) {
+    validating.value = false;
     review.value = { error: localProblem };
     return;
   }
   const input = batchInput(configuration);
   const fingerprint = JSON.stringify(input);
   const run = epoch;
+  const isCurrent = () => run === epoch && check === reviewEpoch && JSON.stringify(batchInput(form.value)) === fingerprint;
   validating.value = true;
   review.value = null;
   try {
-    const result = await api.validate({ ...input, ...validationContext.value });
-    if (run !== epoch || JSON.stringify(batchInput(form.value)) !== fingerprint) return;
+    const result = await readReadiness(input);
+    if (!isCurrent()) return;
     review.value = { readiness: result };
     updateCoverResources(configuration, result.cover_resources);
   } catch (error) {
-    if (run === epoch) review.value = { error: problem(error, "批次检查失败") };
+    if (isCurrent()) review.value = { error: problem(error, "批次检查失败") };
   } finally {
-    if (run === epoch) validating.value = false;
+    if (run === epoch && check === reviewEpoch) validating.value = false;
   }
 }
-function goStep(next) {
-  if (freeze.value || resourceReview.value) return;
-  if (resourcesConfirmed.value && next < 1) return;
+function goStep(next, key = "") {
+  if (freeze.value) return;
+  if (fixedResources.value && next < 1) return;
   if (step.value === 0 && next === 1) {
     formError.value = batchResourceProblem(form.value);
     if (formError.value) {
       nextTick(() => stageHost.value?.querySelector(!form.value.name.trim() ? '[aria-label="批次名称"] input' : '.t-input-number input')?.focus());
       return;
     }
-    resourceReview.value = snapshot(form.value);
-    return;
   }
   formError.value = "";
+  issueRowKey.value = typeof key === "string" ? key : "";
+  if (step.value === 2 && next !== 2) {
+    reviewEpoch++;
+    validating.value = false;
+  }
   step.value = next;
   if (next === 2) validate();
-  nextTick(() => stageHost.value?.focus({ preventScroll: true }));
-}
-function confirmResources() {
-  if (!resourceReview.value || freeze.value || step.value !== 0) return;
-  if (JSON.stringify(form.value) !== JSON.stringify(resourceReview.value)) {
-    resourceReview.value = null;
-    formError.value = "资源配置已变化，请重新确认";
-    return;
-  }
-  resourcesConfirmed.value = true;
-  resourceReview.value = null;
-  step.value = 1;
-  formError.value = "";
-  nextTick(() => stageHost.value?.focus({ preventScroll: true }));
+  if (!issueRowKey.value) nextTick(() => {
+    stageHost.value?.scrollIntoView({ block: "start" });
+    stageHost.value?.focus({ preventScroll: true });
+  });
 }
 async function guardNavigation(to, from) {
   if (allowLeave) {
@@ -650,7 +737,7 @@ async function guardNavigation(to, from) {
 }
 const executionPolling = computed(() => view.value === "detail" &&
   (["running", "paused", "stopping"].includes(detail.value?.execution_status) ||
-    detail.value?.execution?.task_counts?.reviewing > 0));
+    ["scheduled", "reviewing"].some((status) => detail.value?.execution?.task_counts?.[status] > 0)));
 watch(executionPolling, (enabled, _previous, onCleanup) => {
   if (!enabled) return;
   let timer;
@@ -676,10 +763,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="view === 'list'" ref="listRoot" class="publication-batches resource-list-page">
-    <ResourcePageHeader title="发布批次">
-      <template #actions><t-button v-if="canPrepare" theme="primary" @click="open('create')">新建批次</t-button></template>
-    </ResourcePageHeader>
+  <div v-if="view === 'list'" ref="listRoot">
+    <ResourcePageLayout title="发布批次" class="publication-batches resource-list-page">
+      <template #actions><t-button v-if="canPrepare" theme="primary" @click="open('create')">新增批次</t-button></template>
+      <template #alert>
+      <FeedbackAlert v-if="platforms.error.value || pageError || resourceError" :theme="platforms.error.value || pageError ? 'error' : 'warning'"
+        :message="[platforms.error.value, pageError, resourceError].filter(Boolean).join('；')">
+        <t-button theme="primary" variant="text" :disabled="loading || platforms.loading.value" @click="retryListAlerts">重试</t-button>
+      </FeedbackAlert>
+      </template>
     <ResourceCard class="resource-list-card resource-list-panel">
       <ResourceFilterBar>
         <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">搜索批次</span>
@@ -695,25 +787,33 @@ onBeforeUnmount(() => {
         </label>
         <div class="wt-filter-actions">
           <t-button theme="primary" :disabled="loading" @click="updateFilters()">查询</t-button>
-          <t-button theme="default" variant="outline" :disabled="loading" @click="listFilters = {}; updateFilters()">重置</t-button>
+          <t-button theme="default" :disabled="loading" @click="listFilters = {}; updateFilters()">重置</t-button>
         </div>
       </ResourceFilterBar>
-      <FeedbackAlert v-if="pageError" theme="error" :message="pageError" />
-      <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
       <div class="table-scroll-wrap resource-data-table">
         <t-table class="wt-resource-table" :columns="listColumns" :data="list.items || []" row-key="id" :loading="loading"
-           :scroll="{ x: '1497px' }" :empty="pageError ? '读取失败' : '暂无匹配的发布批次'">
+           :scroll="{ x: listWidth }">
+          <template #empty>
+            <ResourceEmptyState v-if="!loading" :variant="pageError ? 'error' : listHasFilters ? 'filtered-empty' : 'empty'"
+              :title="!pageError && !listHasFilters ? '暂无发布批次' : undefined"
+              @action="pageError ? retryListAlerts() : (listFilters = {}, updateFilters())" />
+          </template>
           <template #id="{ row }"><ResourceId :value="row.id" label="批次 ID" /></template>
           <template #name="{ row }"><ResourceNameLink @click="open('detail', row)">{{ row.name }}</ResourceNameLink></template>
           <template #platform="{ row }">{{ row.platform === 'baidu' ? '百家号' : platformLabel(row.platform) }}</template>
           <template #plan="{row}"><span class="batch-cell-text">{{row.plan_name||'独立批次'}}</span></template>
           <template #coverage="{ row }"><strong class="batch-target-value">{{targetSum(row.targets)}} <span>条</span></strong><small class="batch-muted batch-task-block">{{row.targets.map(t=>categoryName(t.category_id)+' '+t.target_count).join(' · ')}}</small></template>
-          <template #progress="{row}"><span v-if="!row.execution?.first_started_at">{{row.candidate_count||0}} 条候选 · 0 条任务</span><template v-else><div class="batch-progress-title"><span>{{row.execution.published_count}} / {{targetSum(row.targets)}}</span><span>{{batchRate(row)}}%</span></div><t-progress color="var(--wt-primary)" :percentage="Math.min(batchRate(row),100)" :label="false" :stroke-width="6"/></template></template>
-          <template #state="{row}"><ResourceStatusBadge :label="executionState(row)" :tone="batchPending(row)?'warning':row.execution_status==='running'?'info':'neutral'"/><small v-if="row.execution_status==='not_started'" class="batch-muted batch-task-block">{{configState(row)}}</small><small v-if="['running','paused','stopping'].includes(row.execution_status) && row.execution?.phase && row.execution.phase!==row.execution_status && batchPhases[row.execution.phase]!==executionState(row)" class="batch-muted batch-task-block">{{batchPhases[row.execution.phase]}}</small><small v-if="row.execution?.stopped_at && !['ended','cancelled'].includes(row.execution_status)" class="batch-muted batch-task-block">已终止后续派发</small></template>
-          <template #pending="{row}"><span v-if="batchPending(row) === null" class="batch-muted">待刷新</span><t-button v-else-if="batchPending(row)>0" theme="warning" variant="text" @click="open('detail',row)">{{batchPending(row)}} 项</t-button><span v-else>—</span></template>
+          <template #progress="{row}"><span v-if="!row.execution?.first_started_at">—</span><template v-else><div class="batch-progress-title"><span>{{row.execution.published_count}} / {{targetSum(row.targets)}}</span><span>{{batchRate(row)}}%</span></div><t-progress color="var(--wt-primary)" :percentage="Math.min(batchRate(row),100)" :label="false" :stroke-width="6"/></template></template>
+          <template #state="{row}">
+            <ResourceStatusBadge :label="executionState(row)" :tone="batchPending(row) ? 'warning' : row.execution_status === 'running' ? 'info' : 'neutral'" />
+            <small v-if="row.execution?.first_started_at && batchPending(row) > 0" class="batch-muted batch-task-block">{{ batchPending(row) }} 项异常</small>
+            <small v-if="row.execution_status === 'not_started'" class="batch-muted batch-task-block">{{ configState(row) }}</small>
+            <small v-if="['running','paused','stopping'].includes(row.execution_status) && row.execution?.phase && row.execution.phase!==row.execution_status && batchPhases[row.execution.phase]!==executionState(row)" class="batch-muted batch-task-block">{{ batchPhases[row.execution.phase] }}</small>
+            <small v-if="row.execution?.stopped_at && !['ended','cancelled'].includes(row.execution_status)" class="batch-muted batch-task-block">已终止后续派发</small>
+          </template>
           <template #updated_at="{ row }">{{ formatPublicationTime(row.updated_at) }}</template>
           <template #op="{ row }"><ResourceRowActions class="batch-list-actions">
-            <t-button v-for="(action,index) in rowActions(row)" :key="action" variant="text" size="small"
+            <t-button v-for="(action,index) in rowActions(row)" :key="action" :theme="action === 'stop' ? 'danger' : 'primary'" variant="text" size="small"
               :class="{ 'is-primary': index === 0, 'is-danger': action === 'stop' }"
               @click="rowAction(row,action)">{{batchActionLabel(action,row)}}</t-button>
           </ResourceRowActions></template>
@@ -724,18 +824,22 @@ onBeforeUnmount(() => {
           :show-jumper="false" @current-change="updateFilters($event)" @page-size-change="updateFilters(1, $event)" />
       </div>
     </ResourceCard>
+    </ResourcePageLayout>
   </div>
 
-  <ResourceDetailPage v-else-if="view === 'detail' && detail" :title="detail.name" :busy="executionBusy" @back="back">
-    <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
+  <ResourceDetailPage v-else-if="view === 'detail' && detail" :title="detail.name" :back-label="replicationBackLabel" :busy="executionBusy" @back="back">
+    <template #alert>
+      <FeedbackAlert v-if="recordsError || resourceError" :theme="recordsError ? 'error' : 'warning'"
+        :message="[recordsError, resourceError].filter(Boolean).join('；')">
+        <t-button v-if="recordsError" variant="text" @click="loadRecords(detail.id, recordPage)">重新读取记录</t-button>
+      </FeedbackAlert>
+    </template>
     <BatchReadonlyBody :batch="detail" :category-name="categoryName" :task-link="taskLink" :resource-catalog="catalog" :coverURL="(row,key)=>savedCoverURL(row,platformCoverProfiles(detail.platform).find(p=>p.file.replace('_file_id','_resource_path')===key))" @tasks="showTaskStatus">
       <template #tasks><div ref="taskPanel">          <BatchFormalTasks ref="taskTable" :batch="detail" :account-options="taskAccountOptions" :account-name="accountName" :output-name="outputName"
             :task-link="taskLink" :scope="taskScope" active @scope="taskScope = $event"
             @refresh-summary="syncExecutionDetail(null, false, false)" />
 </div></template>
       <template #records>          <div class="batch-tab">
-            <FeedbackAlert v-if="recordsError" theme="error" :message="recordsError" />
-            <t-button v-if="recordsError" variant="text" @click="loadRecords(detail.id, recordPage)">重新读取</t-button>
             <div class="table-scroll-wrap resource-data-table">
               <t-table class="wt-resource-table" :columns="recordColumns" :data="records.items || []" row-key="id"
                 :loading="recordsLoading" :scroll="{ x: '600px' }" :empty="recordsError ? '读取失败' : '暂无操作记录'">
@@ -755,95 +859,118 @@ onBeforeUnmount(() => {
       <span v-if="!canPrepare || detail.operator_id !== String(actor?.id)" class="resource-footer-status batch-muted">
         {{ !canPrepare ? '当前角色可查看批次' : detail.operator_id !== String(actor?.id) ? '批次配置由所属运营处理' : '当前状态不允许编辑或复制' }}
       </span>
-      <t-button v-if="canEdit(detail) && !pendingExecution" theme="default" variant="outline" :disabled="executionBusy" @click="open('edit', detail)">继续配置</t-button>
+      <t-button v-if="canEdit(detail) && !pendingExecution" theme="default" variant="outline" :disabled="executionBusy" @click="open('edit', detail)">编辑</t-button>
       <BatchExecutionControls ref="executionControls" :batch="detail" :actor="actor" :row-label="rowLabel" :category-name="categoryName"
         :task-link="taskLink" @updated="syncExecutionDetail" @busy="executionBusy = $event" @pending="pendingExecution = $event" />
     </template>
   </ResourceDetailPage>
 
-  <ResourceEditorPage v-else-if="form && !loading" :title="currentStage" :back-label="view === 'edit' ? '返回批次详情' : '返回列表'"
+  <ResourceEditorPage v-else-if="form && !loading" class="resource-form-actions-scope" :title="currentStage" :back-label="replicationBackLabel || (view === 'edit' ? '返回批次详情' : '返回列表')"
     :busy="saving || preparing" @back="back">
+    <template #alert>
+      <FeedbackAlert v-if="resourceError || draftError || formError || (step === 2 && review?.error)"
+        :theme="draftError || (formError && !pending) ? 'error' : 'warning'"
+        :message="[resourceError, draftError, formError, step === 2 && review?.error].filter(Boolean).join('；')" />
+    </template>
     <div ref="stageHost" tabindex="-1" class="batch-stack batch-editor">
-      <FeedbackAlert v-if="resourceError" theme="warning" :message="resourceError" />
-      <FeedbackAlert v-if="draftError" theme="error" :message="draftError" />
-      <FeedbackAlert v-if="formError" :theme="pending ? 'warning' : 'error'" :message="formError" />
-      <p v-if="issueRowKey && form.config.candidates.some(row => row.row_key === issueRowKey)" class="batch-muted">
-        {{ rowLabel(form.config.candidates.find(row => row.row_key === issueRowKey)) }}
-      </p>
-      <ResourceCard><ResourceWizardSteps :steps="steps" :current="step" /></ResourceCard>
+      <ResourceWizardSteps :steps="fixedResources ? steps.slice(1) : steps" :current="step - (fixedResources ? 1 : 0)"
+        :allow-step-jump="!freeze" @step-change="goStep($event + (fixedResources ? 1 : 0))" />
       <BatchResourceSetup v-if="step === 0" :form="form" :catalog="catalog" :categories="categoryOptions"
-         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :platform-locked="view === 'edit'" :disabled="freeze || !!resourceReview" @work="preparing = $event" />
+         :actor="actor" :recipes="recipes" :cover-files="coverFiles" :validation-context="validationContext" :inherited-targets="!!detail?.plan_id" :copied="view === 'copy'" :platform-locked="view === 'edit'" :disabled="freeze" @work="preparing = $event" />
       <BatchCandidateWorkspace v-if="step === 1" :form="form" :catalog="catalog" :categories="categoryOptions"
-        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :resources-locked="resourcesConfirmed" :focus-key="issueRowKey"
-        :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review = null" @work="preparing = $event" />
+        :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" resources-locked :focus-key="issueRowKey"
+        :validation-context="validationContext" :validation-issues="readiness?.issues || []" :prepared-sources="preparedSources"
+        @changed="review = null" @work="preparing = $event" />
       <template v-if="step === 2">
         <ResourceCard>
-          <ResourceSection title="准备结果">
-            <div class="batch-review-summary"><label>批次名称<t-input v-model="form.name" aria-label="复查批次名称" :disabled="freeze" :maxlength="100"/></label><div><span>发布平台</span><strong>{{form.platform === 'baidu' ? '百家号' : platformLabel(form.platform)}}</strong></div><div><span>候选配置</span><strong>{{form.config.candidates.length}} 条</strong></div></div>
-            <ul class="batch-categories">
-              <li v-for="entry in candidateShortfalls(form)" :key="entry.category_id">
-                <strong>{{ categoryName(entry.category_id) }}</strong>
-                <span>目标 {{ entry.target_count }} · 候选 {{ entry.candidate_count }} · 缺口 {{ entry.shortfall }}</span>
-              </li>
-            </ul>
-            <p v-if="pending" class="batch-muted">原保存请求已保留，查询或重试期间配置保持原样。</p>
+          <ResourceSection title="配置摘要">
+            <ResourceStatGrid :items="reviewStats" inset />
+            <p v-if="pending" class="batch-muted">上次保存结果待确认。</p>
             <div v-else class="batch-inline batch-section-actions">
-              <t-button theme="default" variant="outline" :loading="validating" :disabled="freeze" @click="validate">检查当前配置</t-button>
               <span v-if="validating" role="status" class="batch-muted">正在检查资源和内容</span>
-              <ResourceStatusBadge v-else-if="readiness" :tone="readiness.ready ? 'success' : 'warning'"
-                :label="readiness.ready ? '配置就绪' : '配置待完善'" />
+              <t-button v-else-if="review?.error" theme="default" :disabled="freeze" @click="validate">重新检查</t-button>
             </div>
-            <FeedbackAlert v-if="review?.error" theme="warning" :message="review.error" />
-            <p v-if="readiness?.issues?.some(issue=>issue.row_key)" class="batch-review-notice" role="status">当前有 {{new Set(readiness.issues.filter(issue=>issue.row_key).map(issue=>issue.row_key)).size}} 条候选待处理，请在下方发布内容中查看并编辑。</p>
-            <ul v-if="readiness?.issues?.some(issue=>!issue.row_key)" class="batch-issues"><li v-for="(issue,index) in presentBatchIssues(readiness.issues.filter(issue=>!issue.row_key))" :key="index">{{issue.message}}</li></ul>
+            <div v-if="shortfalls.length || reviewRows.batch.length || reviewRows.candidates.length"
+              class="resource-data-table resource-embedded-table batch-review-issues">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 34%">对象</th>
+                    <th>待完善说明</th>
+                    <th style="width: 96px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="entry in shortfalls" :key="`shortfall-${entry.category_id}`">
+                    <td>{{ categoryName(entry.category_id) }}</td>
+                    <td>缺少 {{ entry.shortfall }} 条候选</td>
+                    <td><t-button theme="primary" variant="text" size="small" :disabled="freeze" @click="!freeze && goStep(0)">去补充</t-button></td>
+                  </tr>
+                  <tr v-for="(issue, index) in reviewRows.batch" :key="`batch-${index}`">
+                    <td>{{ issue.category_id ? categoryName(issue.category_id) : '批次配置' }}</td>
+                    <td>{{ issue.message }}</td>
+                    <td>—</td>
+                  </tr>
+                  <tr v-for="{ row, issues } in reviewRows.candidates" :key="row.row_key">
+                    <td><div class="batch-review-row-label" :title="rowLabel(row)">{{ rowLabel(row) }}</div></td>
+                    <td>{{ issues.map(issue => issue.message).join('；') }}</td>
+                    <td><t-button theme="primary" variant="text" size="small" :disabled="freeze" @click="!freeze && goStep(1, row.row_key)">去处理</t-button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </ResourceSection>
         </ResourceCard>
         <ResourceCard>
-          <ResourceSection title="发布设置">
+          <ResourceSection title="执行设置">
             <div class="batch-settings-grid">
-              <label>并发数<t-input-number v-model="form.execution_setting.concurrency_limit" :min="1" :decimal-places="0"
-                aria-label="并发数" :disabled="freeze" @change="review = null" /></label>
-              <label>组间发布间隔（秒）<t-input-number v-model="form.execution_setting.group_interval_seconds" :min="0" :decimal-places="0"
-                aria-label="组间发布间隔（秒）" :disabled="freeze" @change="review = null" /></label>
+              <label>并发数<t-input-number theme="normal" v-model="form.execution_setting.concurrency_limit" :min="1" :decimal-places="0"
+                aria-label="并发数" :disabled="freeze" /></label>
+              <label>组间发布间隔（秒）<t-input-number theme="normal" v-model="form.execution_setting.group_interval_seconds" :min="0" :decimal-places="0"
+                aria-label="组间发布间隔（秒）" :disabled="freeze" /></label>
               <label>组间处理<t-select v-model="form.execution_setting.between_group_policy" aria-label="组间处理" :options="groupPolicies"
-                :disabled="freeze" @change="review = null" /></label>
-              <label><span class="batch-field-title">异常任务上限<ResourceFieldHelp label="异常任务上限" content="异常任务达到该数量时，暂停发布，人工决定继续或终止。" /><span class="batch-muted">（必填）</span></span>
-                <t-input-number v-model="form.execution_setting.exception_task_limit" aria-label="异常任务上限" :min="1" :max="4294967295"
-                  :decimal-places="0" placeholder="输入正整数" :disabled="freeze" @change="review = null" />
+                :disabled="freeze" /></label>
+              <label><span class="batch-field-title"><ResourceRequiredLabel>异常任务上限</ResourceRequiredLabel><ResourceFieldHelp label="异常任务上限" content="异常任务达到该数量时，暂停发布，人工决定继续或终止。" /></span>
+                <t-input-number theme="normal" v-model="form.execution_setting.exception_task_limit" aria-label="异常任务上限" :min="1" :max="4294967295"
+                  :decimal-places="0" placeholder="输入正整数" :disabled="freeze" />
               </label>
             </div>
           </ResourceSection>
         </ResourceCard>
-        <BatchCandidateWorkspace review-only :resources-locked="resourcesConfirmed" :form="form" :catalog="catalog" :categories="categoryOptions" :actor="actor" :recipes="recipes" :cover-files="coverFiles" :cover-draft-key="coverDraftKey" :disabled="freeze" :validation-context="validationContext" :validation-issues="readiness?.issues || []" @changed="review=null" @work="preparing=$event"/>
       </template>
     </div>
     <template #footer>
-      <span v-if="isCreating" class="batch-footer-note batch-muted">{{ persisted ? "草稿仅保存在本机，保存批次后进入批次详情。" : "未保存的输入仅在当前页面会话保留。" }}</span>
-      <t-button v-if="isCreating && persisted && !pending" theme="default" variant="outline" :disabled="freeze" @click="saveDraft">保存草稿</t-button>
-      <t-button v-if="step === 2 && !pending" theme="default" variant="outline" :disabled="freeze" @click="goStep(1)">返回内容配置</t-button>
-      <t-button v-if="step < 2" theme="primary" :disabled="freeze || !!resourceReview" @click="goStep(step + 1)">{{step === 0 ? '确认资源' : '下一步'}}</t-button>
-      <t-button v-else :theme="pending ? 'primary' : 'default'" :variant="pending ? 'base' : 'outline'"
-        :loading="saving" :disabled="preparing" @click="save()">
-        {{ pending ? "查询或重试原请求" : detail?.plan_id ? "保存并返回计划" : detail ? "保存修改" : "保存批次" }}
-      </t-button>
-      <t-button v-if="step === 2 && !pending && !detail?.plan_id" theme="primary" :loading="saving" :disabled="preparing" @click="save(true)">
-        {{ detail ? "开始发布" : "创建并发布" }}
+      <t-button v-if="step > (fixedResources ? 1 : 0) && !pending" theme="default" :disabled="freeze" @click="goStep(step - 1)">上一步</t-button>
+      <t-button v-if="step < 2 && !fixedResources" theme="primary" :disabled="freeze" @click="goStep(step + 1)">下一步</t-button>
+      <t-button v-if="step === 1 && fixedResources && !pending" theme="default" :disabled="freeze" @click="goStep(2)">执行设置</t-button>
+      <t-button v-if="step === 2 && !pending && !fixedResources" theme="default" :disabled="freeze || validating" @click="save('draft')">保存草稿</t-button>
+      <t-button v-if="step === 2 || (step === 1 && fixedResources)" theme="primary"
+        :loading="saving" :disabled="preparing || validating" @click="save()">
+        {{ pending ? "查询或重试原请求" : (replicationContext() ? "保存并返回复刻任务" : "保存") }}
       </t-button>
     </template>
   </ResourceEditorPage>
 
-  <ResourceDetailPage v-else :title="view === 'detail' ? '发布批次详情' : '发布批次配置'" :busy="loading" @back="back">
+  <ResourceDetailPage v-else :title="view === 'detail' ? '发布批次详情' : '发布批次配置'" :back-label="replicationBackLabel" :busy="loading" @back="back">
     <p v-if="loading" role="status">正在读取批次</p>
-    <FeedbackAlert v-if="pageError || draftError" theme="error" :message="pageError || draftError" />
-    <t-button v-if="pageError || draftError" theme="default" variant="outline" @click="refresh">重新读取</t-button>
+    <template #alert>
+      <FeedbackAlert v-if="pageError || draftError" theme="error" :message="pageError || draftError">
+        <t-button variant="text" @click="refresh">重新读取</t-button>
+      </FeedbackAlert>
+    </template>
   </ResourceDetailPage>
-  <ResourceOverlay :visible="!!resourceReview" title="确认资源" :width="560" @update:visible="!$event && (resourceReview = null)">
-    <div v-if="resourceReview" class="batch-stack">
-      <strong>已匹配 {{resourceReview.config.candidates.length}} 条候选</strong>
-      <p>确认后，本次配置及草稿续编不再返回资源配置；文案和封面仍可编辑。</p>
-      <p v-if="candidateShortfalls(resourceReview).some(row=>row.shortfall)" class="batch-muted">目标缺口 {{candidateShortfalls(resourceReview).reduce((sum,row)=>sum+row.shortfall,0)}} 条；可先保存待完善配置。</p>
-      <p class="batch-muted">此操作不创建正式任务、不占用成片。保存批次后，首次启动前仍可从“继续配置”重新调整资源。</p>
-    </div>
-    <template #footer><t-button theme="default" variant="outline" @click="resourceReview = null">继续调整</t-button><t-button theme="primary" @click="confirmResources">进入内容配置</t-button></template>
+
+  <ResourceOverlay v-if="savedGuide" visible title="批次已保存" :width="440" @update:visible="!$event && closeSavedGuide()">
+    <p class="batch-saved-message">「{{ savedGuide.name }}」已就绪，可以立即发布。</p>
+    <template #footer>
+      <t-button theme="default" @click="closeSavedGuide()">返回列表</t-button>
+      <t-button theme="primary" @click="closeSavedGuide(true)">立即发布</t-button>
+    </template>
   </ResourceOverlay>
 </template>
+
+<style scoped>
+.batch-saved-message { margin: 0; overflow-wrap: anywhere; }
+.batch-review-issues { margin-top: 12px; }
+.batch-review-row-label { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

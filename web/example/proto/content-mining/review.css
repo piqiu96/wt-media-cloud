@@ -1,4 +1,37 @@
-@import url("../../common/review-bar.css");
+.review-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.review-brand > span {
+  border-left: 1px solid var(--wt-color-border);
+  padding-left: 10px;
+  color: var(--wt-color-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.scene-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--wt-color-bg-subtle);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.scene-switch > span:first-child {
+  color: var(--wt-color-primary);
+  font-variant-numeric: tabular-nums;
+}
+.scene-switch strong { flex: 1; font-weight: 500; }
+.scene-switch > span:last-child { color: var(--wt-color-text-secondary); }
 body{overflow:hidden;background:var(--wt-color-bg-page)}
 #book-header{height:48px;display:flex;align-items:center;gap:28px;padding:0 24px;background:var(--wt-color-bg-container);border-bottom:1px solid var(--wt-color-border);position:relative;z-index:20}
 .book-tools{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:12px;color:var(--wt-color-text-secondary)}.book-tools .ex-text-button{font-size:12px;color:var(--wt-color-text-secondary)}.book-tools .ex-text-button:hover{color:var(--wt-color-primary)}.book-tools i{height:16px;border-left:1px solid var(--wt-color-border)}#scene-position{font-variant-numeric:tabular-nums}

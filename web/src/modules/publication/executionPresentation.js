@@ -7,6 +7,9 @@ const activityLabels = {
 
 export function currentPublicationProgress(task, attempt) {
   if (!task) return null;
+  if (task.status === PublicationStatus.Scheduled) {
+    return { label: publicationStatuses[task.status], timeLabel: '预约公开时间', at: task.scheduled_publish_at };
+  }
   if (task.status === PublicationStatus.Reviewing) {
     if (task.manual_check_requested_at) {
       return { label: '正在查询原稿', timeLabel: '核验发起', at: task.manual_check_requested_at };
@@ -46,7 +49,7 @@ export function executionResult(attempt, task) {
   if (isConfirmedPublishedAttempt(attempt, task)) return { label: publicationStatuses[PublicationStatus.Published], tone: 'success' };
   if (attempt.resolved_at && executionVerification(attempt)?.conclusion === 'failed') return { label: '已核实未发布', tone: 'danger' };
   const status = attempt.result_status || (attempt.status === 'interrupted' ? 'uncertain' : attempt.stage === 'awaiting_human' ? 'awaiting_human' : attempt.status === 'running' ? 'running' : 'uncertain');
-  return { label: publicationStatuses[status] || '结果待确认', tone: { reviewing: 'warning', failed: 'danger', uncertain: 'warning', awaiting_human: 'warning', running: 'info', published: 'success' }[status] || 'warning' };
+  return { label: publicationStatuses[status] || '结果待确认', tone: { scheduled: 'info', reviewing: 'warning', failed: 'danger', uncertain: 'warning', awaiting_human: 'warning', running: 'info', published: 'success' }[status] || 'warning' };
 }
 export function executionSummary(attempt, task) {
   if (isConfirmedPublishedAttempt(attempt, task)) return '已确认发布成功。';
@@ -54,6 +57,7 @@ export function executionSummary(attempt, task) {
   if (attempt.error_code === 'PREPARATION_ONLY_NOT_SUBMITTED') return '执行结束，未上传、未投稿';
   if (attempt.error_message) return attempt.error_message;
   const result = executionResult(attempt).label;
+  if (result === publicationStatuses[PublicationStatus.Scheduled]) return '平台已受理预约，等待公开核验。';
   if (result === '平台审核中') return '平台已接收，正在审核；尚未确认公开。';
   if (result === '已发布') return '已确认发布成功。';
   if (result === '结果待确认') return '结果尚未确认，请先核实，避免重复发布。';

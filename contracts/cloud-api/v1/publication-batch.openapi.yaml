@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Batch
-  version: 2026.11.26.2
-  description: Plan first start freezes every attached configuration including future batches; direct configuration/task-content/start/retry/claim/resume and submitting permission respect plan ownership, position and permanent stop. Manual plan pause only stops later batch starts; batch exception pause remains independent. Original check/result settlement remains allowed. Session API using errcode/message/data/logid. Saves store candidate configuration and current file references atomically with audit. Incomplete content or candidate shortfalls may be saved. Account ownership, category scope and input structure are mandatory. Only first start creates formal tasks and output occupancy. Attempts are created by actual claim.
+  version: 2026.12.08.4
+  description: Session API for independently configured and started batches. Saving a draft reserves its outputs. Starting atomically replaces the batch reservations with formal task occupancy. Deleting an unstarted batch releases its reservations and preserves its history. Only the owning operator can execute a batch.
 security: [{sessionCookie: []}]
 paths:
   /api/v1/publication-batch:
@@ -56,7 +56,7 @@ paths:
   /api/v1/publication-batch/allocate:
     post:
       operationId: allocatePublicationBatch
-      description: Read-only. Apply valid manual pairs first, then allocate by target order, account order and output order. A per-account limit is shared across categories. The same output appears at most once. Current occupation is checked without reserving anything.
+      description: Read-only. Apply valid manual pairs first, then allocate by target order, account order and output order. A per-account limit is shared across categories. The same output appears at most once. Checks current soft reservations and hard occupancy. During edit, batch_id permits reuse of reservations held by that actor’s own unpublished batch.
       requestBody:
         required: true
         content:
@@ -64,7 +64,7 @@ paths:
             schema:
               allOf:
                 - {$ref: '#/components/schemas/Allocation'}
-                - {required: [platform, targets, accounts, output_ids], properties: {platform: {type: string, enum: [baidu, bilibili]}, targets: {$ref: '#/components/schemas/Targets'}}}
+                - {required: [platform, targets, accounts, output_ids], properties: {platform: {type: string, enum: [baidu, bilibili]}, targets: {$ref: '#/components/schemas/Targets'}, batch_id: {$ref: '#/components/schemas/ID'}}}
               unevaluatedProperties: false
       responses:
         '200':
@@ -125,6 +125,25 @@ paths:
                   - {properties: {data: {$ref: '#/components/schemas/BatchDetail'}}}
         '404': {description: Missing or outside read scope.}
         '503': {description: Read unavailable.}
+    delete:
+      operationId: deleteUnstartedPublicationBatch
+      description: Close a saved unstarted batch and release its soft reservations in the same transaction. Keeps the batch and its audit history.
+      parameters:
+        - in: query
+          name: expected_revision
+          required: true
+          schema: {$ref: '#/components/schemas/ID'}
+      responses:
+        '200':
+          description: Closed batch execution summary.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - {properties: {data: {$ref: '#/components/schemas/BatchStopResult'}}}
+        '404': {description: Batch missing or outside operator scope.}
+        '409': {description: Stale revision or batch already started or closed.}
   /api/v1/publication-batch/{id}/configuration:
     parameters: [{$ref: '#/components/parameters/BatchID'}]
     put:
@@ -472,7 +491,8 @@ components:
         composite_output_id: {$ref: '#/components/schemas/ID'}
         order: {type: integer, minimum: 0, maximum: 9007199254740991}
         cover_title: {type: string, maxLength: 2000}
-        not_before: {type: [string, 'null'], format: date-time}
+        not_before: {type: [string, 'null'], format: date-time, description: Earliest local execution.}
+        scheduled_publish_at: {type: [string, 'null'], format: date-time, description: Whole-minute platform appointment time. Null selects immediate publishing upon local submission.}
         content:
           type: object
           additionalProperties: false
@@ -549,6 +569,7 @@ components:
         platform: {$ref: '#/components/schemas/Platform'}
         targets: {$ref: '#/components/schemas/Targets'}
         candidate_count: {type: integer, minimum: 0}
+        source_type: {type: string, enum: [manual, replication], readOnly: true, description: Replication configurations retain their original account and output pairs.}
         plan_id: {type: [string, 'null'], pattern: '^[1-9][0-9]*$', readOnly: true, description: 'Only plan transaction writes association; external create/save cannot set or move it.'}
         plan_name: {type: [string, 'null'], readOnly: true}
         plan_configuration_frozen: {type: boolean, readOnly: true}
@@ -841,18 +862,18 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Null until first start. Thereafter calculated from the frozen target and number of formal tasks.
-        published_count: {type: integer, minimum: 0, description: Distinct formal tasks with verified public work, excluding reviewing and attempts.}
+        published_count: {type: integer, minimum: 0, description: Distinct formal tasks with verified public work, Reviewing and scheduled tasks contribute after verified public work is linked.}
         target_shortfall: {type: integer, minimum: 0, description: The fixed target less the verified public count, floored at zero.}
         verification_required_count:
           type: integer
           minimum: 0
           readOnly: true
-          description: Count only reviewing tasks whose original facts require manual verification at the captured projection time. Normal reviewing and freshly valid manual reviewing count zero; uncertain stays in its own task_counts state and is never counted twice here. This projection does not change task states or the batch ExceptionLimit.
+          description: Count reviewing and scheduled tasks whose original facts require manual verification at the captured projection time. Normal reviewing and freshly valid manual reviewing count zero; uncertain stays in its own task_counts state and is never counted twice here. This projection does not change task states or the batch ExceptionLimit.
         task_counts:
           type: object
           propertyNames: {$ref: 'publication.openapi.yaml#/components/schemas/TaskStatus'}
           additionalProperties: {type: integer, minimum: 0}
-          description: Omitted task states have a count of zero.
+          description: Omitted task states have a count of zero. Scheduled counts platform appointments that have settled local execution and are awaiting public verification.
     BatchControlResult:
       type: object
       required: [batch_id, revision, execution_status, execution]

@@ -224,12 +224,12 @@ test('four task views share spacing and type hierarchy while the table header ha
   const style = await page.locator('.task-list-table th').first().evaluate(el => ({ background: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderBottomColor, weight: getComputedStyle(el).fontWeight }));
   assert.notEqual(style.background, style.border);
   assert.notEqual(style.background, 'rgba(0, 0, 0, 0)');
-  assert.equal(style.weight, '500');
+  assert.equal(style.weight, '400');
   assert.equal(await page.locator('.publishing-task-list .resource-stat-grid').evaluate(el => getComputedStyle(el).marginBottom), '16px');
   await shot(page, '08-list-review.png');
   await openDraft(page);
   assert.equal(await page.locator('.quick-block').last().evaluate(el => getComputedStyle(el).marginTop), '16px');
-  assert.deepEqual(await page.locator('.quick-section-heading h3').first().evaluate(el => ({ size: getComputedStyle(el).fontSize, weight: getComputedStyle(el).fontWeight, line: getComputedStyle(el).lineHeight })), { size: '16px', weight: '500', line: '24px' });
+  assert.deepEqual(await page.getByRole('heading', { name: '选择发布平台与账号', exact: true }).evaluate(el => ({ size: getComputedStyle(el).fontSize, weight: getComputedStyle(el).fontWeight, line: getComputedStyle(el).lineHeight })), { size: '16px', weight: '500', line: '24px' });
   await shot(page, '09-new-review.png');
   await page.locator('.publishing-task-page footer').getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('row').filter({ hasText: '1001' }).getByRole('button', { name: '编辑', exact: true }).click();

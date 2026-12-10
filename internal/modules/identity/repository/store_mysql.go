@@ -1067,3 +1067,5 @@ func FindUserIn(db *gorm.DB, id model.UserID) (model.User, bool, error) { return
 func FindCategoryIn(db *gorm.DB, id model.CategoryID) (model.Category, bool, error) {
 	return findCategory(db, id)
 }
+
+func AppendAuditIn(tx *gorm.DB, event model.AuditEvent) error { return appendAuditTx(tx, event) }

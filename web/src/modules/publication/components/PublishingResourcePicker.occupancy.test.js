@@ -26,3 +26,21 @@ it('clears previously available candidates if occupancy cannot be refreshed',asy
  await state.load();expect(state.rows.value).toHaveLength(1);
  await state.load();expect(state.error.value).toBe('无法读取成片占用');expect(state.rows.value).toEqual([]);
 });
+it('excludes another draft even when its summary is hidden, and allows only the matching draft', async () => {
+ const source = {category_id:'1',team_id:'1',platforms:['baidu'],video:{status:'ready'}};
+ const own = {...source,id:'1',occupied:true,occupancy_status:'soft_reserved',reserved_batch:{id:'42',name:'本批'}};
+ const other = {...source,id:'2',occupied:true,occupancy_status:'soft_reserved'};
+ const free = {...source,id:'3',occupancy_status:'none'};
+ const hard = {...source,id:'4',occupancy_status:'hard_occupied',occupied:true};
+ clients.publication.outputs.mockResolvedValue({items:[own,other,free,hard],total:4});
+ let batchPicker;
+ await renderToString(createSSRApp({setup(_,context){
+   batchPicker=Picker.setup({batch:true,batchId:'42',kind:'output',platform:'baidu',category:'1',teamId:'1',excludedIds:[]}, {...context,emit});
+   return ()=>null;
+ }}));
+ await batchPicker.load();
+ expect(batchPicker.rows.value).toEqual([own,free,hard]);
+ expect(batchPicker.reason(own)).toBe('');
+ expect(batchPicker.reason(other)).toBe('该成片已被其他批次预占');
+ expect(batchPicker.reason(hard)).toBe('该成片已被当前平台的任务占用');
+});

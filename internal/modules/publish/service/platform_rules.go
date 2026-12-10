@@ -1,5 +1,10 @@
 package service
 
+import (
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
+)
+
 const platformRulesRevision = "2026.11.27.1"
 
 var bilibiliStatements = []string{"内容无需标注", "含AI生成内容", "含虚构演绎内容", "内容含营销信息", "个人观点，仅供参考", "内容为转载"}
@@ -54,23 +59,32 @@ type PlatformRules struct {
 }
 
 func GetPlatformRules() PlatformRules {
-	cover := func(field string, width, height int) CoverRule {
-		formats := []string{"png", "jpeg", "webp"}
-		if field == "space_cover_file_id" || width == 4 && height == 3 {
-			formats = []string{"png", "jpeg"}
-		}
-		return CoverRule{Field: field, WidthRatio: width, HeightRatio: height, MaxBytes: 5 * 1024 * 1024, Required: true, Formats: formats}
+	cover := func(field, slot string, formats []string) CoverRule {
+		spec, _ := files.PublicationCoverSlot(slot)
+		return CoverRule{Field: field, WidthRatio: spec.Width, HeightRatio: spec.Height, MaxBytes: files.PublicationCoverMaxBytes, Required: true, Formats: formats}
 	}
+	baiduSlots, _ := files.PlatformCoverSlots(platform.Baidu)
+	bilibiliSlots, _ := files.PlatformCoverSlots(platform.Bilibili)
 	return PlatformRules{Revision: platformRulesRevision, Platforms: []PlatformRule{
-		{Platform: "baidu", Name: "百家号", Enabled: true, TitleMaxLength: 50, DescriptionMaxLength: 50, LengthUnit: "unicode_code_points", StatementOptions: []string{"无需声明"}, PartitionOptions: []PartitionOption{}, VisibilityOptions: []string{"public"},
-			Cover: cover("cover_file_id", 16, 9), SecondaryCover: cover("portrait_cover_file_id", 3, 4), Defaults: map[string]any{"declaration": "无需声明"}},
-		{Platform: "bilibili", Name: "B站", Enabled: true, TitleMaxLength: 80, DescriptionMaxLength: 2000, TagsMaxCount: 10, TagMaxLength: 20, LengthUnit: "utf16_code_units",
+		{Platform: platform.Baidu, Name: "百家号", Enabled: true, TitleMaxLength: 50, DescriptionMaxLength: 50, LengthUnit: "unicode_code_points", StatementOptions: []string{"无需声明"}, PartitionOptions: []PartitionOption{}, VisibilityOptions: []string{"public"},
+			Cover: cover("cover_file_id", baiduSlots[0], []string{"png", "jpeg", "webp"}), SecondaryCover: cover("portrait_cover_file_id", baiduSlots[1], []string{"png", "jpeg", "webp"}), Defaults: map[string]any{"declaration": "无需声明"}},
+		{Platform: platform.Bilibili, Name: "B站", Enabled: true, TitleMaxLength: 80, DescriptionMaxLength: 2000, TagsMaxCount: 10, TagMaxLength: 20, LengthUnit: "utf16_code_units",
 			StatementOptions: append([]string{}, bilibiliStatements...), PartitionOptions: bilibiliPartitions(), SourceMaxLength: 200, SourceRequiredStatement: "内容为转载", VisibilityOptions: []string{"public", "private"},
-			Cover: cover("cover_file_id", 4, 3), SecondaryCover: cover("space_cover_file_id", 16, 9),
+			Cover: cover("cover_file_id", bilibiliSlots[0], []string{"png", "jpeg"}), SecondaryCover: cover("space_cover_file_id", bilibiliSlots[1], []string{"png", "jpeg"}),
 			Defaults: map[string]any{"visibility": "public", "statement": "内容无需标注"}},
 	}}
 }
 
-func platformEnabled(platform string) bool {
-	return platform == "baidu" || platform == "bilibili"
+func platformRule(p string) (PlatformRule, bool) {
+	for _, rule := range GetPlatformRules().Platforms {
+		if rule.Platform == p {
+			return rule, true
+		}
+	}
+	return PlatformRule{}, false
+}
+
+func platformEnabled(p string) bool {
+	rule, ok := platformRule(p)
+	return ok && rule.Enabled
 }

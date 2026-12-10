@@ -35,8 +35,13 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
 </script>
 <template>
   <section class="resource-detail-page" :class="{ 'has-footer': returnButton || !!$slots.footer }" :style="{ '--detail-footer-height': `${footerHeight}px` }" :aria-label="title" :aria-busy="busy">
-    <div v-if="!hideTitle" ref="heading" class="resource-detail-page__heading" tabindex="-1" :aria-label="title"><ResourcePageHeader :title="title" /></div>
-    <div class="resource-detail-page__content"><slot /></div>
+    <div v-if="!hideTitle || $slots.heading" ref="heading" class="resource-detail-page__heading" tabindex="-1" :aria-label="title">
+      <slot name="heading"><ResourcePageHeader :title="title" /></slot>
+    </div>
+    <div class="resource-detail-page__content">
+      <slot name="alert" />
+      <slot />
+    </div>
     <footer v-if="returnButton || $slots.footer" ref="footer" :style="footerBounds" class="resource-detail-page__footer" aria-label="页面操作">
       <Button v-if="returnButton" class="resource-detail-page__back" theme="default" variant="outline" :aria-description="backLabel" :disabled="busy" @click="emit('back')">返回</Button>
       <div v-if="$slots.footer" class="resource-detail-page__actions"><slot name="footer" /></div>
@@ -59,8 +64,6 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
 .resource-detail-page__footer :deep(.t-button) { height: 36px; font-size: 14px; font-weight: 400; }
 .resource-detail-page__footer :deep(.resource-overlay__footer) { display: contents; }
 .resource-detail-page__footer :deep(.resource-footer-status), .resource-detail-page__footer :deep(.quick-footer-note), .resource-detail-page__footer :deep(.batch-footer-note), .resource-detail-page__footer :deep(.cover-save-status) { order: -1; margin-inline-end: auto; overflow-wrap: anywhere; }
-.resource-detail-page__footer :deep(.is-danger) { color: var(--wt-danger); background: var(--wt-danger-bg); }
-.resource-detail-page__footer :deep(.is-danger:hover:not(:disabled)) { color: var(--wt-danger); background: var(--wt-danger-bg); }
 @media (max-width: 1100px) { .resource-detail-page__footer { padding-inline: 20px; } }
 @media (max-width: 720px) { .resource-detail-page__heading :deep(.resource-page-header) { align-items: flex-start; } }
 @media (max-width: 680px) { .resource-detail-page__content :deep(.detail-card) { padding: 20px 16px; } .resource-detail-page__footer { padding: 12px 16px max(12px, env(safe-area-inset-bottom)); } }

@@ -3,6 +3,7 @@ import { ref, nextTick } from 'vue'
 import { useMediaQuery } from '../../../src/shared/composables/useMediaQuery.js'
 import BrandLogo from '../../../src/shared/ui/BrandLogo.vue'
 import SidebarMenu from '../../../src/shared/ui/SidebarMenu.vue'
+import { commonGalleryPath } from '../../common/routes.js'
 import { navigationGroups, operationURL, readOperationRoute } from './routes.js'
 import { prototypePeople } from './prototypeSession.js'
 
@@ -63,7 +64,10 @@ function handleActor(event, actor) {
             <option v-for="person in prototypePeople" :key="person.id" :value="person.name">{{ person.name }} · {{ person.role }}</option>
           </select>
         </label>
-        <a v-if="localEnabled" :href="operationURL('settings')" class="operations-nav-link operations-settings-entry"
+        <a :href="`${commonGalleryPath}/`" class="operations-footer-link" @click="close">
+          <t-icon name="view-module" /><span>公共组件画廊</span>
+        </a>
+        <a v-if="localEnabled" :href="operationURL('settings')" class="operations-nav-link operations-footer-link operations-settings-entry"
           :aria-current="page === 'settings' ? 'page' : undefined" @click.prevent="navigate(operationURL('settings'))">
           <t-icon name="setting" /><span>桌面设置</span>
         </a>
@@ -94,8 +98,8 @@ function handleActor(event, actor) {
 .operations-nav-footer { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--wt-border); }
 .operations-actor { display: flex; flex-direction: column; gap: 6px; color: var(--wt-text-secondary); font-size: 11px; }
 .operations-actor select { padding: 6px 4px; width: 100%; border: 1px solid var(--td-component-border); border-radius: 4px; background: var(--td-bg-color-container); color: var(--wt-text-primary); font: 12px var(--wt-font-family); }
-.operations-settings-entry { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-top: 8px; padding: 8px; border-radius: 6px; color: var(--wt-text-secondary); text-decoration: none; }
-.operations-settings-entry:hover { background: var(--wt-bg-hover); }
+.operations-footer-link { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-top: 8px; padding: 8px; border-radius: var(--wt-radius-md); color: var(--wt-text-secondary); text-decoration: none; }
+.operations-footer-link:hover { background: var(--wt-bg-hover); }
 .operations-settings-entry[aria-current] { background: var(--wt-primary-light); color: var(--wt-primary); }
 .operations-menu-toggle { position: fixed; top: 12px; left: 12px; z-index: 110; }
 .operations-nav::backdrop { background: rgba(0, 0, 0, .35); }

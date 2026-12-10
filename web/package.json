@@ -14,6 +14,7 @@
     "build:example": "vite build --config vite.config.example.js",
     "preview:example": "vite preview --config vite.config.example.js",
     "test:example": "node --test example/preview.test.mjs example/proto/publishing-design/production/tests/*.test.cjs",
+    "test:common-browser": "node scripts/test-common-gallery-browser.mjs",
     "test:publishing-prototype": "vitest run --config vite.config.example.js example/proto/publishing-design/tests/*.test.js",
     "test:publishing-plan": "node --test example/proto/publishing-design/plan/tests/plan.test.cjs",
     "test:publishing-browser": "node scripts/test-publishing-browser.mjs"

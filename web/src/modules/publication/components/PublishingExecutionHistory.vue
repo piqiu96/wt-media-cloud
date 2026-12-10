@@ -57,20 +57,22 @@ watch(() => props.task.id, () => { selectedKey.value = null; });
 .history-table { width:100%; border-collapse:collapse; table-layout:fixed; text-align:left; }
 .history-record-col { width:32%; }
 .history-action-col { width:136px; }
-.history-table th { padding:10px 12px; background:var(--wt-bg-page); font-weight:500; }
+.history-table th { padding:10px 12px; background:var(--wt-bg-page); color:var(--wt-text-tertiary); font-size:var(--wt-font-size-table); font-weight:400; line-height:var(--wt-line-height-table); }
 .history-table td { padding:16px 12px; vertical-align:top; border-bottom:1px solid var(--wt-border); overflow-wrap:anywhere; }
 .history-table tr:last-child td { border-bottom:0; }
-.history-number { display:block; font-weight:500; margin-bottom:6px; }
+.history-number { display:block; font-weight:400; margin-bottom:6px; }
 .history-table time { display:block; color:var(--wt-text-tertiary); font-size:13px; font-variant-numeric:tabular-nums; }
 .history-summary { margin:6px 0 0; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .history-empty { margin:0; color:var(--wt-text-tertiary); }
 .history-drawer-layer { position:fixed; inset:0; z-index:1800; pointer-events:none; }
 @container (max-width: 600px) {
   .history-table colgroup, .history-table thead { display:none; }
-  .history-table, .history-table tbody, .history-table tr, .history-table td { display:block; width:100%; box-sizing:border-box; }
-  .history-table tr { padding:16px 0; border-bottom:1px solid var(--wt-border); }
+  .history-table, .history-table tbody, .history-table td { display:block; width:100%; box-sizing:border-box; }
+  .history-table tr { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px 12px; padding:8px 0; border-bottom:1px solid var(--wt-border); }
   .history-table tr:last-child { border-bottom:0; }
-  .history-table td { padding:0; border:0; }
-  .history-table td + td { margin-top:12px; }
+  .history-table td { min-width:0; padding:0; border:0; }
+  .history-table td:first-child { grid-row:span 2; }
+  .history-number { margin-bottom:2px; }
+  .history-summary { margin-top:4px; line-height:20px; }
 }
 </style>

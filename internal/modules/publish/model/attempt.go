@@ -6,20 +6,33 @@ import (
 )
 
 type ExecutionInput struct {
-	Platform            string  `json:"platform,omitempty"`
-	PortraitCoverSHA256 string  `json:"portrait_cover_sha256"`
-	PortraitCoverSize   int64   `json:"portrait_cover_size"`
-	ProfileID           uint64  `json:"profile_id,string"`
-	BitProfileID        string  `json:"bit_profile_id"`
-	BitMainUserID       string  `json:"bit_main_user_id"`
-	PlatformUID         string  `json:"platform_uid"`
-	Content             Content `json:"content"`
-	VideoSHA256         string  `json:"video_sha256"`
-	VideoSize           int64   `json:"video_size"`
-	CoverSHA256         string  `json:"cover_sha256"`
-	CoverSize           int64   `json:"cover_size"`
-	SpaceCoverSHA256    string  `json:"space_cover_sha256,omitempty"`
-	SpaceCoverSize      int64   `json:"space_cover_size,omitempty"`
+	AutoSubmit          *bool      `json:"auto_submit,omitempty"`
+	ScheduledPublishAt  *time.Time `json:"scheduled_publish_at,omitempty"`
+	Platform            string     `json:"platform,omitempty"`
+	PortraitCoverSHA256 string     `json:"portrait_cover_sha256"`
+	PortraitCoverSize   int64      `json:"portrait_cover_size"`
+	ProfileID           uint64     `json:"profile_id,string"`
+	BitProfileID        string     `json:"bit_profile_id"`
+	BitMainUserID       string     `json:"bit_main_user_id"`
+	PlatformUID         string     `json:"platform_uid"`
+	Content             Content    `json:"content"`
+	VideoSHA256         string     `json:"video_sha256"`
+	VideoSize           int64      `json:"video_size"`
+	CoverSHA256         string     `json:"cover_sha256"`
+	CoverSize           int64      `json:"cover_size"`
+	SpaceCoverSHA256    string     `json:"space_cover_sha256,omitempty"`
+	SpaceCoverSize      int64      `json:"space_cover_size,omitempty"`
+}
+
+func (i ExecutionInput) AutomaticallySubmits() bool {
+	return i.AutoSubmit == nil || *i.AutoSubmit
+}
+
+type ManualClaimRequest struct {
+	ExpectedRevision uint64            `json:"expected_revision,string"`
+	RequestKey       string            `json:"request_key"`
+	Capacity         ExecutionCapacity `json:"capacity"`
+	RecoveryOnly     bool              `json:"recovery_only,omitempty"`
 }
 
 func (i ExecutionInput) PublicationPlatform() string {
@@ -37,6 +50,9 @@ type HumanContinuation struct {
 func (v HumanContinuation) Valid() bool { return v.AttemptID > 0 && v.ExpectedRevision > 0 }
 
 type Attempt struct {
+	ManualClaimRevision *uint64        `json:"-" gorm:"default:null"`
+	ManualReceipt       *ManualReceipt `json:"-" gorm:"column:manual_receipt_json;serializer:json;default:null"`
+
 	SceneClosedAt      *time.Time      `json:"-"`
 	ExecutionGroupNo   *uint32         `json:"execution_group_no"`
 	AutomaticSlot      *uint16         `json:"-"`

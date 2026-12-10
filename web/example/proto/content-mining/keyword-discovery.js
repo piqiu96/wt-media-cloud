@@ -83,7 +83,7 @@ function closeDiscoveryPage() {
   if (!discoveryView) return;
   const { root, listScroll } = discoveryView;
   discoveryView = null;
-  window.WTControls?.dismiss();
+  window.PrototypeControls?.dismiss();
   root.remove();
   document.body.classList.remove('discovering');
   $('.ex-main > .ex-content').hidden = false;

@@ -40,6 +40,6 @@ const tableScroll = computed(()=>({x:`${columns.value.reduce((sum,col)=>sum+(col
 <style scoped>
 .output-table__operator {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .output-table__related {display:flex;flex-direction:column;gap:3px;min-width:0;}
-.output-table__related strong,.output-table__related :deep(.t-link){font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}
+.output-table__related strong,.output-table__related :deep(.t-link){font-size:13px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}
 .output-table__related span{font-size:12px;color:var(--wt-text-tertiary);}
 </style>

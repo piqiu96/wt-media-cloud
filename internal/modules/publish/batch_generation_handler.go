@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/wt-media/wt-media-cloud/internal/infra/client/deepseek"
@@ -69,5 +68,5 @@ func generateBatchContent(c *app.RequestContext, a identity.PublicUser) {
 		api.FailureNamed(c, 503, errcode.PublishUnavailable, "AI 文案服务未配置，请联系管理员", "publication_unavailable")
 		return
 	}
-	api.StreamManyWithTimeout(c, int64(a.ID), 180*time.Second, jobs)
+	api.StreamManyWithTimeout(c, int64(a.ID), aiStreamTimeout, jobs)
 }

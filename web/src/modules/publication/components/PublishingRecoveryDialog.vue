@@ -1,299 +1,110 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import { PublicationStatus } from "../status.js";
-import { publicationPublishedUTC } from "../dateTime.js";
-import ResourceRequiredLabel from "../../../shared/ui/resource/ResourceRequiredLabel.vue";
+import { publicationPublishedUTC, publicationScheduleInput } from "../dateTime.js";
 import ResourceDateTime from "../../../shared/ui/resource/ResourceDateTime.vue";
+import ResourceForm from "../../../shared/ui/resource/ResourceForm.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
 import FeedbackAlert from "../../../shared/ui/feedback/FeedbackAlert.vue";
+import FormError from "../../../shared/ui/feedback/FormError.vue";
+
 const props = defineProps({
   visible: Boolean,
   task: Object,
   busy: Boolean,
   error: String,
   management: Boolean,
-  savedEvidence: Object,
 });
 const emit = defineEmits(["update:visible", "submit"]);
-const conclusion = ref(""),
-  reason = ref(""),
-  basis = ref(""),
-  validation = ref("");
-const submissionId = ref(""),
-  targetUrl = ref(""),
-  workId = ref(""),
-  workUrl = ref(""),
-  publishedTime = ref("");
-const sceneClosed = ref(false),
-  noPublishableWork = ref(false),
-  workMatched = ref(false),
-  publiclyAccessible = ref(false);
-const supplement = computed(
-  () => !!props.management && props.task?.status === PublicationStatus.Reviewing,
-);
-const hasReceipt = computed(() =>
-  [PublicationStatus.Reviewing, PublicationStatus.Published].includes(
-    conclusion.value,
-  ),
-);
-const conclusions = computed(() =>
-  supplement.value
-    ? [{ label: "已公开", value: PublicationStatus.Published }]
-    : [
-        { label: "已公开", value: PublicationStatus.Published },
-        { label: "仍在审核", value: PublicationStatus.Reviewing },
-        { label: "确认未发布", value: PublicationStatus.Failed },
-        { label: "仍无法判断", value: PublicationStatus.Uncertain },
-      ],
-);
-watch(
-  () => [props.visible, props.task?.id],
-  () => {
-    if (!props.visible) return;
-    conclusion.value = supplement.value ? PublicationStatus.Published : "";
-    reason.value = "";
-    basis.value = "";
-    validation.value = "";
-    submissionId.value = props.task?.platform_submission_id || "";
-    targetUrl.value = props.task?.target_url || "";
-    workId.value = "";
-    workUrl.value = "";
-    publishedTime.value = "";
-    sceneClosed.value = false;
-    noPublishableWork.value = false;
-    workMatched.value = false;
-    publiclyAccessible.value = false;
-  },
-  { immediate: true },
-);
+const conclusion = ref(PublicationStatus.Published);
+const receipt = ref("");
+const workUrl = ref("");
+const publishedTime = ref("");
+const note = ref("");
+const fieldError = ref({});
+const supplement = computed(() => props.management && [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(props.task?.status));
+const conclusions = computed(() => [
+  { label: "已公开", value: PublicationStatus.Published },
+  ...supplement.value ? [] : [
+    { label: "仍在审核", value: PublicationStatus.Reviewing },
+    { label: "未发布", value: PublicationStatus.Failed },
+  ],
+]);
+watch(() => [props.visible, props.task?.id], () => {
+  if (!props.visible) return;
+  const now = new Date();
+  conclusion.value = PublicationStatus.Published;
+  publishedTime.value = `${publicationScheduleInput(now)}:${now.toISOString().slice(17, 19)}`;
+  workUrl.value = "";
+  receipt.value = props.task?.platform_submission_id || "";
+  note.value = "";
+  fieldError.value = {};
+}, { immediate: true });
+
 function submit() {
-  validation.value = "";
-  if (props.busy) return;
-  if (props.management && (!supplement.value || conclusion.value !== PublicationStatus.Published || !props.savedEvidence?.scene_closed)) {
-    validation.value = "原尝试缺少安全结束记录，请由任务所属运营先核实。";
-    return;
-  }
-  const confirmedSceneClosed = props.management ? props.savedEvidence.scene_closed : sceneClosed.value;
-  if (
-    !conclusion.value ||
-    !props.task?.current_attempt_id ||
-    !reason.value.trim() ||
-    basis.value.trim().length < 10
-  ) {
-    validation.value = "请选择核实结论，填写原因及实际核实依据（至少 10 字）。";
-    return;
-  }
-  if (conclusion.value !== PublicationStatus.Uncertain && !confirmedSceneClosed) {
-    validation.value = "请先核实原执行进程与浏览器已安全结束。";
-    return;
-  }
-  if (
-    conclusion.value === PublicationStatus.Failed &&
-    !noPublishableWork.value
-  ) {
-    validation.value = "请确认原账号没有可继续发布的稿件。";
-    return;
-  }
-  if (
-    hasReceipt.value &&
-    (!/^[1-9][0-9]*$/.test(submissionId.value) || !workMatched.value)
-  ) {
-    validation.value = "请填写指定投稿回执 ID，并确认原账号、稿件和内容一致。";
-    return;
-  }
-  let publishedAt;
-  if (conclusion.value === PublicationStatus.Published) {
-    if (
-      !/^[1-9][0-9]*$/.test(workId.value) ||
-      !workUrl.value.trim() ||
-      !publiclyAccessible.value
-    ) {
-      validation.value = "请填写公开作品 ID和链接，并核实无需登录即可访问。";
-      return;
-    }
-    try {
-      publishedAt = publicationPublishedUTC(publishedTime.value);
-    } catch (e) {
-      validation.value = e.message;
-      return;
-    }
-  }
+  if (props.busy || !props.task?.current_attempt_id || props.management && (!supplement.value || conclusion.value !== PublicationStatus.Published)) return;
+  fieldError.value = {};
   const input = {
     attempt_id: props.task.current_attempt_id,
     expected_revision: props.task.revision,
     conclusion: conclusion.value,
-    evidence: {
-      platform_uid: props.task.platform_account_uid,
-      reason: reason.value.trim(),
-      basis: basis.value.trim(),
-      scene_closed: confirmedSceneClosed,
-      no_publishable_work:
-        conclusion.value === PublicationStatus.Failed &&
-        noPublishableWork.value,
-      work_matched: hasReceipt.value && workMatched.value,
-      publicly_accessible:
-        conclusion.value === PublicationStatus.Published &&
-        publiclyAccessible.value,
-    },
+    evidence: { platform_uid: props.task.platform_account_uid },
   };
-  if (hasReceipt.value) {
-    input.platform_submission_id = submissionId.value;
-    input.target_url = targetUrl.value.trim();
+  if (note.value.trim()) input.evidence.basis = note.value.trim();
+  if (conclusion.value === PublicationStatus.Reviewing) {
+    const value = props.task.platform_submission_id || receipt.value.trim();
+    if (/^[1-9][0-9]{0,254}$/.test(value)) input.platform_submission_id = value;
+    else if (/^https:\/\//.test(value)) input.target_url = value;
+    else fieldError.value.receipt = "请输入稿件链接或回执 ID";
   }
-  if (publishedAt) {
-    input.platform_work_id = workId.value;
+  if (conclusion.value === PublicationStatus.Published) {
     input.work_url = workUrl.value.trim();
-    input.published_at = publishedAt;
+    if (!/^https:\/\//.test(input.work_url)) fieldError.value.work = "请输入作品链接";
+    try {
+      input.published_at = publicationPublishedUTC(publishedTime.value);
+    } catch (e) {
+      fieldError.value.time = e.message;
+    }
   }
-  emit("submit", input);
+  if (!Object.keys(fieldError.value).length) emit("submit", input);
 }
 </script>
+
 <template>
-  <ResourceOverlay
-    form-actions
-    :visible="visible"
-    :title="supplement ? '补录公开作品' : '核实发布结果'"
-    :width="680"
-    :busy="busy"
-    @update:visible="emit('update:visible', $event)"
-  >
-    <FeedbackAlert
-      v-if="error || validation"
-      theme="error"
-      :message="error || validation"
-    />
-    <div class="publication-verification">
-      <p>
-        任务 {{ task?.id }} · 原尝试
-        {{ task?.current_attempt_id }}。请核对原账号的指定稿件和执行证据。
-      </p>
-      <label
-        ><ResourceRequiredLabel>核实结论</ResourceRequiredLabel
-        ><t-select
-          v-model="conclusion"
-          aria-label="核实结论"
-          :disabled="busy || supplement"
-          :options="conclusions"
-      /></label>
-      <p v-if="conclusion === PublicationStatus.Failed">
-        请检查原账号没有可继续发布的稿件。缺少提交标记不能单独作为未发布依据。
-      </p>
-      <template v-if="hasReceipt">
-        <label
-          ><ResourceRequiredLabel>投稿回执 ID</ResourceRequiredLabel
-          ><t-input
-            v-model="submissionId"
-            aria-label="投稿回执 ID"
-            :maxlength="255"
-            :disabled="busy || !!task?.platform_submission_id"
-        /></label>
-        <label
-          >平台目标链接<t-input
-            v-model="targetUrl"
-            aria-label="平台目标链接"
-            :maxlength="2048"
-            :disabled="busy"
-            placeholder="填写平台实际提供的指定稿件链接，尚未取得可留空"
-        /></label>
-      </template>
+  <ResourceOverlay form-actions :visible="visible" title="补录结果" :width="520" :busy="busy"
+    @update:visible="emit('update:visible', $event)">
+    <template #alert><FeedbackAlert v-if="error && !Object.keys(fieldError).length" theme="error" :message="error" /></template>
+    <ResourceForm @submit="submit">
+      <t-form-item label="发布结果" required-mark>
+        <t-select v-model="conclusion" aria-label="发布结果" :disabled="busy || supplement" :options="conclusions"
+          @change="fieldError = {}" />
+      </t-form-item>
       <template v-if="conclusion === PublicationStatus.Published">
-        <label
-          ><ResourceRequiredLabel>公开作品 ID</ResourceRequiredLabel
-          ><t-input
-            v-model="workId"
-            aria-label="公开作品 ID"
-            :maxlength="255"
-            :disabled="busy"
-        /></label>
-        <label
-          ><ResourceRequiredLabel>公开作品链接</ResourceRequiredLabel
-          ><t-input
-            v-model="workUrl"
-            aria-label="公开作品链接"
-            :maxlength="2048"
-            :disabled="busy"
-        /></label>
-        <label
-          ><ResourceRequiredLabel
-            >平台实际发布时间（北京时间）</ResourceRequiredLabel
-          ><ResourceDateTime
-            v-model:value="publishedTime"
-            seconds
-            :disabled="busy"
-            aria-label="平台实际发布时间"
-        /></label>
+        <t-form-item label="作品链接" required-mark>
+          <t-input v-model="workUrl" aria-label="作品链接" :maxlength="2048" :disabled="busy"
+            :aria-describedby="fieldError.work ? 'recovery-work-error' : undefined" @change="delete fieldError.work" />
+          <FormError id="recovery-work-error" :message="fieldError.work" />
+        </t-form-item>
+        <t-form-item label="发布时间" required-mark>
+          <ResourceDateTime v-model:value="publishedTime" seconds :disabled="busy" aria-label="发布时间"
+            :aria-describedby="fieldError.time ? 'recovery-time-error' : undefined" @change="delete fieldError.time" />
+          <FormError id="recovery-time-error" :message="fieldError.time" />
+        </t-form-item>
       </template>
-      <label
-        ><ResourceRequiredLabel>核实原因</ResourceRequiredLabel
-        ><t-input
-          v-model="reason"
-          aria-label="核实原因"
-          :maxlength="200"
-          :disabled="busy"
-      /></label>
-      <label
-        ><ResourceRequiredLabel>核实依据</ResourceRequiredLabel
-        ><t-textarea
-          v-model="basis"
-          aria-label="核实依据"
-          :maxlength="2000"
-          :autosize="{ minRows: 4, maxRows: 8 }"
-          :disabled="busy"
-          placeholder="记录如何核对原账号、指定稿件、视频及公开时间"
-      /></label>
-      <FeedbackAlert v-if="management" theme="info" :message="savedEvidence?.basis || '原尝试已记录现场安全结束'" />
-      <t-checkbox
-        v-if="!management && conclusion && conclusion !== PublicationStatus.Uncertain"
-        v-model="sceneClosed"
-        :disabled="busy"
-        >已核实原执行进程与浏览器已安全结束</t-checkbox
-      >
-      <t-checkbox
-        v-if="conclusion === PublicationStatus.Failed"
-        v-model="noPublishableWork"
-        :disabled="busy"
-        >已核实原账号没有可继续发布的稿件</t-checkbox
-      >
-      <t-checkbox v-if="hasReceipt" v-model="workMatched" :disabled="busy"
-        >已核实指定稿件与原账号、视频及发布内容一致</t-checkbox
-      >
-      <t-checkbox
-        v-if="conclusion === PublicationStatus.Published"
-        v-model="publiclyAccessible"
-        :disabled="busy"
-        >已核实公开作品无需登录即可访问</t-checkbox
-      >
-    </div>
-    <template #footer
-      ><t-button
-        theme="default"
-        variant="outline"
-        :disabled="busy"
-        @click="emit('update:visible', false)"
-        >取消</t-button
-      ><t-button :loading="busy" @click="submit">{{
-        supplement ? "保存补录" : "保存核实结果"
-      }}</t-button></template
-    >
+      <t-form-item v-if="conclusion === PublicationStatus.Reviewing" label="稿件链接或回执 ID" required-mark>
+        <t-input v-model="receipt" aria-label="稿件链接或回执 ID" :maxlength="2048" :disabled="busy"
+          :readonly="!!task?.platform_submission_id" :aria-describedby="fieldError.receipt ? 'recovery-receipt-error' : undefined"
+          @change="delete fieldError.receipt" />
+        <FormError id="recovery-receipt-error" :message="fieldError.receipt" />
+      </t-form-item>
+      <t-form-item label="备注">
+        <t-textarea v-model="note" aria-label="备注" :maxlength="2000" :autosize="{ minRows: 2, maxRows: 4 }"
+          :disabled="busy" :placeholder="conclusion === PublicationStatus.Failed ? '简述未发布原因' : ''" />
+      </t-form-item>
+    </ResourceForm>
+    <template #footer>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="emit('update:visible', false)">取消</t-button>
+      <t-button :loading="busy" @click="submit">保存</t-button>
+    </template>
   </ResourceOverlay>
 </template>
-<style scoped>
-.publication-verification {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.publication-verification label:not(.t-checkbox) {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-}
-.publication-verification p {
-  margin: 0;
-  line-height: 1.6;
-  color: var(--wt-text-secondary);
-}
-</style>

@@ -20,8 +20,8 @@ type batchOccupancyFixture struct {
 	err error
 }
 
-func (f batchOccupancyFixture) OccupiedOutputIDs(_ string, _ []int64) ([]int64, error) {
-	return []int64{3}, f.err
+func (f batchOccupancyFixture) OutputOccupancies(_ string, _ []int64) ([]model.OutputOccupancy, error) {
+	return []model.OutputOccupancy{{OutputID: 3, Hard: true}}, f.err
 }
 
 func TestBatchAllocationHonorsSharedLimitBeforeAutomaticPairing(t *testing.T) {
@@ -153,9 +153,9 @@ func TestValidateBatchUsesOnlyAuthorizedRevisionBoundRetainedCovers(t *testing.T
 	savedCalls := 0
 	svc.SavedFile = func(_ context.Context, id int64) (filemodel.File, error) {
 		savedCalls++
-		dimensions := []byte(`{"width":160,"height":90}`)
+		dimensions := []byte(`{"width":720,"height":405}`)
 		if id == 22 {
-			dimensions = []byte(`{"width":90,"height":120}`)
+			dimensions = []byte(`{"width":414,"height":552}`)
 		}
 		return filemodel.File{ID: id, Type: "image", SizeBytes: 1, SHA256: strings.Repeat("a", 64), MetadataJSON: dimensions}, nil
 	}

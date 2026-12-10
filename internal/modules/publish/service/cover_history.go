@@ -11,7 +11,10 @@ import (
 // decorateCoverHistory runs after the publication scope check. It adds current
 // storage availability without changing the frozen resource snapshot.
 func (s *Service) decorateCoverHistory(task *model.Task) error {
-	secondaryID, _, _, _, name := secondaryCover(task.Platform, task.Content)
+	secondaryID, _, _, _, name, ok := secondaryCover(task.Platform, task.Content)
+	if !ok {
+		return nil
+	}
 	var snapshot map[string]any
 	if err := json.Unmarshal(task.ResourceSnapshot, &snapshot); err != nil {
 		return err

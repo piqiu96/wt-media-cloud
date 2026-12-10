@@ -1,12 +1,12 @@
 <script setup>
 // Structure adapted from PlanBasicForm, PlanGoalScope and plan/app.js; all data use the formal clients.
 import { computed, nextTick, ref, watch } from "vue";
-import "../batchNumberStepper.css";
 import { platformLabel } from '../../../shared/utils/platforms.js';
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDateRange from "../../../shared/ui/resource/ResourceDateRange.vue";
+import ResourceDateTime from "../../../shared/ui/resource/ResourceDateTime.vue";
 import ResourceNotice from "../../../shared/ui/resource/ResourceNotice.vue";
 import ResourceRowActions from "../../../shared/ui/resource/ResourceRowActions.vue";
 import PlanResourceInventory from "./PlanResourceInventory.vue";
@@ -16,6 +16,10 @@ const props = defineProps({
   form: Object,
   categories: Array,
   disabled: Boolean,
+  progressive: Boolean,
+  members: { type: Array, default: () => [] },
+  canAssign: Boolean,
+  ownerId: [String, Number],
   batchFacts: { type: Object, default: () => ({}) },
   suggestion: { type: Array, default: null },
   recommending: Boolean,
@@ -23,9 +27,14 @@ const props = defineProps({
 });
 const emit = defineEmits(["recommend", "discard", "adopt"]);
 const platforms = usePublicationPlatforms();
-const publicationPlatformName = code => platforms.ruleFor(code)?.name || platformLabel(code);
+const publicationPlatformName = code => platformLabel(code, platforms.ruleFor(code)?.name || '未知平台');
 const selectedPlatforms = ref([...new Set(props.form.goals.map(g => g.platform))]);
 if (!selectedPlatforms.value.length) selectedPlatforms.value = ['baidu'];
+const platformOptions = computed(() => {
+  const enabled = platforms.options.value.map(option => ({ ...option, label: publicationPlatformName(option.value) }));
+  const selectedUnavailable = selectedPlatforms.value.filter(code => !enabled.some(option => option.value === code));
+  return [...enabled, ...selectedUnavailable.map(value => ({ value, label: publicationPlatformName(value), disabled: true }))];
+});
 watch(() => props.form, value => {
   const names = [...new Set(value.goals.map(g => g.platform))];
   selectedPlatforms.value = names.length ? names : ['baidu'];
@@ -42,17 +51,10 @@ const goal = (platform, category) => props.form.goals.find(g => g.platform === p
 const platformTotal = platform => platformGoals(platform).reduce((n,g) => n + g.target_count,0);
 const categoryTotal = category => props.form.goals.filter(g => g.category_id === category).reduce((n,g) => n + g.target_count,0);
 async function platformScope(values) {
+  if (props.progressive) return;
   if (!values.length) { error.value = '请至少保留一个发布平台'; return; }
   const removed = props.form.batches.filter(b => !values.includes(b.platform));
   if (removed.some(immutable)) { error.value = '已固定批次的平台范围不可移除'; return; }
-  const remaining = props.form.batches.filter(b => values.includes(b.platform));
-  const proposed = clone({ batches: remaining });
-  reorder(proposed);
-  if (remaining.some((b,index) => immutable(b) &&
-      (b.group_order !== proposed.batches[index].group_order || b.batch_order !== proposed.batches[index].batch_order))) {
-    error.value = '已固定批次的分组与顺序不可改变，请保留原平台范围';
-    return;
-  }
   await mutate(() => {
     const categories = [...selected.value];
     props.form.goals = props.form.goals.filter(g => values.includes(g.platform));
@@ -61,11 +63,23 @@ async function platformScope(values) {
     props.form.batches = props.form.batches.filter(b => values.includes(b.platform));
     reorder(props.form);
     selectedPlatforms.value = values;
-  }, removed, removed.length ? { title:'调整发布平台？', message:'移除平台对应的目标与批次安排会被清除，请保存后重新核对。', confirmText:'确认调整' } : null);
+  }, removed, removed.length ? { title:'调整发布平台？', message:'移除平台会清除对应的目标和批次。', confirmText:'确认调整' } : null);
 }
 const total = computed(() =>
   props.form.goals.reduce((n, g) => n + g.target_count, 0),
 );
+const inventoryGoals = computed(() => {
+  if (props.form.goals.length) return props.form.goals;
+  const platforms = selectedPlatforms.value.length
+    ? selectedPlatforms.value
+    : publicationPlatforms.options.value.map((opt) => opt.value);
+  const cats = (props.categories || []).map((c) => String(c.value ?? c.id)).filter(Boolean);
+  const auto = [];
+  for (const platform of platforms) {
+    for (const category_id of cats) auto.push({ platform, category_id, target_count: 0 });
+  }
+  return auto;
+});
 const allocated = (g) =>
   props.form.batches
     .filter((b) => b.platform === g.platform)
@@ -79,7 +93,7 @@ const allocated = (g) =>
 const balanced = computed(
   () =>
     props.form.goals.length &&
-    props.form.goals.every((g) => allocated(g) === g.target_count) &&
+    (props.progressive || props.form.goals.every((g) => allocated(g) === g.target_count)) &&
     props.form.batches.every((b) => b.targets.length),
 );
 const sum = (b) => b.targets.reduce((n, t) => n + t.target_count, 0);
@@ -97,7 +111,7 @@ async function mutate(fn, rows = [], confirmation = null) {
         confirmation || {
           title: "调整已配置批次？",
           message:
-            "目标或批次安排改变后，原候选配置需要重新检查和确认。系统不会自动覆盖账号、成片与文案，请保存后逐批复核。",
+            "保存后请重新核对受影响的批次。",
           confirmText: "确认调整",
         },
       );
@@ -113,6 +127,7 @@ async function mutate(fn, rows = [], confirmation = null) {
   }
 }
 async function scope(values) {
+  if (props.progressive) return;
   const removed = props.form.goals.filter(
     (g) => !values.includes(g.category_id),
   );
@@ -143,7 +158,7 @@ async function scope(values) {
       ? {
           title: "移除目标范围？",
           message:
-            "移除范围内的目标与批次分配将被清除，其他配置保留。已有资源配置须在保存后重新检查，空批次需删除或重新分配。",
+            "移除类目会清除对应的目标和批次分配。",
           confirmText: "确认移除",
         }
       : null,
@@ -193,39 +208,39 @@ function setCell(b, id, value) {
 }
 async function batchPlatform(b, value) {
   if (fixed.value || immutable(b) || b.platform === value || !selectedPlatforms.value.includes(value)) return;
-  const index = props.form.batches.indexOf(b);
-  if (index < 0) return;
-  const proposed = clone({ batches: props.form.batches });
-  proposed.batches[index].platform = value;
-  reorder(proposed);
-  const groups = new Set();
-  let previous;
-  for (const row of proposed.batches) {
-    if (row.platform === previous) continue;
-    if (groups.has(row.platform)) { error.value = '同一平台的批次需连续排列，请先调整批次位置'; return; }
-    groups.add(row.platform);
-    previous = row.platform;
-  }
-  if (props.form.batches.some((row,i) => immutable(row) &&
-      (row.group_order !== proposed.batches[i].group_order || row.batch_order !== proposed.batches[i].batch_order))) {
-    error.value = '已固定批次的分组与顺序不可改变';
-    return;
-  }
   await mutate(() => {
     b.platform = value;
     b.targets = [];
     reorder(props.form);
   }, [b], fact(b).configured ? {
     title: '切换已配置批次的平台？',
-    message: '保存计划后将清空该批次原平台的账号、成片、文案和封面配置。请按新平台重新配置；其他批次不受影响。',
+    message: '切换平台后，本批次的资源和内容需重新配置。',
     confirmText: '确认切换',
+  } : null);
+}
+function memberOptions(batch) {
+  const targetIds = batch.targets.map(target => String(target.category_id));
+  return props.members.filter(member => targetIds.every(id => (member.category_ids || []).map(String).includes(id)))
+    .map(member => ({ value: String(member.id), label: member.nickname || member.username }));
+}
+function assigneeName(batch) {
+  const id = String(batch.operator_id || props.ownerId);
+  const member = props.members.find(item => String(item.id) === id);
+  return member?.nickname || member?.username || id;
+}
+function assign(batch, operator) {
+  if (operator === String(batch.operator_id || props.ownerId)) return;
+  return mutate(() => { batch.operator_id = operator; }, [batch], fact(batch).configured ? {
+    title: "更换批次负责人？",
+    message: "更换负责人后，本批次的资源和内容需重新配置。",
+    confirmText: "更换负责人",
   } : null);
 }
 const batchDragType = "application/x-wt-plan-batch";
 function moveBatch(from, to) {
   const rows = props.form.batches;
   if (fixed.value || from === to || from < 0 || to < 0 || to >= rows.length) return;
-  if (rows.slice(Math.min(from, to), Math.max(from, to) + 1).some(immutable)) return;
+  if (immutable(rows[from])) return;
   return mutate(() => {
     const [batch] = rows.splice(from, 1);
     rows.splice(to, 0, batch);
@@ -247,15 +262,15 @@ function drop(event, index) {
   if (rowKey) moveBatch(props.form.batches.findIndex(batch => batch.row_key === rowKey), index);
 }
 function split(i) {
-  if (hasFixedFrom(i)) return;
+  if (immutable(props.form.batches[i])) return;
   mutate(() => splitBatch(props.form, i), [props.form.batches[i]]);
 }
 function merge(i) {
-  if (hasFixedFrom(i)) return;
+  if (props.form.batches.slice(i, i + 2).some(immutable)) return;
   mutate(() => mergeBatch(props.form, i), props.form.batches.slice(i, i + 2));
 }
 function remove(i) {
-  if (hasFixedFrom(i) || fixed.value) return;
+  if (immutable(props.form.batches[i]) || fixed.value) return;
   return mutate(
     () => {
       props.form.batches.splice(i, 1);
@@ -265,7 +280,8 @@ function remove(i) {
     {
       title: "删除批次规划",
       message:
-        "删除后，该批次目标回到待分配区。已有配置不会自动转移，保存前需重新分配对应目标数量。",
+        props.progressive ? "保存后将删除该批次。" :
+          "删除后请重新分配该批次的目标。",
       confirmText: "确认删除",
     },
   );
@@ -275,7 +291,7 @@ function remove(i) {
   <div class="plan-stack plan-workbench-stack">
   <ResourceCard class="plan-editor-section"
     ><ResourceSection title="基础信息" variant="form"
-      ><template #title-extra><span class="plan-section-number" aria-hidden="true">01</span></template><div class="plan-basic-grid">
+      ><div class="plan-basic-grid">
         <label
           ><span><i>*</i>计划名称</span
           ><t-input
@@ -310,7 +326,7 @@ function remove(i) {
         /></label></div></ResourceSection
   ></ResourceCard>
   <PlanResourceInventory
-    :goals="form.goals"
+    :goals="inventoryGoals"
     :category-name="categoryName"
     :disabled="fixed"
   />
@@ -318,17 +334,15 @@ function remove(i) {
     ><ResourceSection
       title="目标设定"
       variant="form"
-      description="按平台与类目设定目标；资源盘点仅供准备参考，当前库存不会限制或降低计划目标。"
     >
-      <template #title-extra><span class="plan-section-number" aria-hidden="true">03</span></template>
       <div class="plan-goal-scope">
         <label
           ><span><i>*</i>发布平台</span
           ><t-select
             :value="selectedPlatforms"
             multiple
-            :disabled="fixed || platforms.loading.value"
-            :options="platforms.options.value" @change="platformScope"
+            :disabled="fixed || progressive || platforms.loading.value"
+            :options="platformOptions" @change="platformScope"
             aria-label="发布平台" /></label
         ><label
           ><span><i>*</i>发布类目</span
@@ -340,14 +354,13 @@ function remove(i) {
             :options="
               categories.map((c) => ({ value: String(c.id), label: c.name }))
             "
-            :disabled="fixed"
+            :disabled="fixed || progressive"
             aria-label="发布类目"
             @change="scope"
         /></label>
       </div>
       <div class="plan-section-split">
-        <strong>平台 × 类目目标分配矩阵</strong
-        ><span class="plan-muted">单元格仅展示对应组合目标数量</span>
+        <strong>平台 × 类目目标分配矩阵</strong>
       </div>
       <div
         v-if="form.goals.length"
@@ -368,7 +381,6 @@ function remove(i) {
                 {{ categoryName(g.category_id) }}
               </th>
               <th class="resource-table-number">平台合计</th>
-              <th>可安排量</th>
             </tr>
           </thead>
           <tbody>
@@ -379,16 +391,15 @@ function remove(i) {
                 :key="g.category_id"
                 class="resource-table-number"
               >
-                <t-input-number
+                <t-input-number theme="normal"
                   :value="goal(platform,g.category_id)?.target_count || 0" @change="value => { const target=goal(platform,g.category_id); if(target) target.target_count=value; }"
-                  :disabled="fixed"
+                  :disabled="fixed || progressive"
                   :min="1"
                   :decimal-places="0"
                   :aria-label="categoryName(g.category_id) + '目标数'"
                 />
               </td>
               <td class="resource-table-number">{{ platformTotal(platform) }}</td>
-              <td>待逐批配置核实</td>
             </tr>
             <tr class="plan-detail-total">
               <td>类目合计</td>
@@ -400,7 +411,6 @@ function remove(i) {
                 {{ categoryTotal(g.category_id) }}
               </td>
               <td class="resource-table-number">{{ total }}</td>
-              <td>计划目标 {{ total }} 条</td>
             </tr>
           </tbody>
         </table>
@@ -412,14 +422,12 @@ function remove(i) {
     ><ResourceSection
       title="批次拆解"
       variant="form"
-      description="每批只发布一个平台，批次严格顺序执行。创建计划只生成待配置骨架，不创建发布任务。"
     >
-      <template #title-extra><span class="plan-section-number" aria-hidden="true">04</span></template>
       <template #actions>
         <div class="plan-split-actions">
-          <t-button variant="outline" :disabled="fixed || !form.goals.length || hasFixedFrom(0)" @click="distribute">按目标生成一批</t-button>
+          <t-button variant="outline" :disabled="fixed || progressive || !form.goals.length || hasFixedFrom(0)" @click="distribute">按目标生成一批</t-button>
           <t-button variant="outline" :disabled="fixed || !form.goals.length" @click="add">新增批次</t-button>
-          <t-button theme="primary" variant="outline" :loading="recommending" :disabled="fixed || !form.goals.length || hasFixedFrom(0)" @click="emit('recommend')">AI 推荐拆批</t-button>
+          <t-button theme="primary" variant="outline" :loading="recommending" :disabled="fixed || progressive || !form.goals.length || hasFixedFrom(0)" @click="emit('recommend')">AI 推荐拆批</t-button>
         </div>
       </template>
       <ResourceNotice v-if="hasFixedFrom(0)">已有固定批次，无法整体替换安排。仍可调整未固定的批次。</ResourceNotice>
@@ -441,10 +449,9 @@ function remove(i) {
             </tr></tbody>
           </table>
         </div>
-        <p class="plan-muted">采用后替换下方当前安排，仍可调整批次和数量。</p>
       </section>
       <div class="plan-section-split">
-        <strong>当前批次安排</strong><span class="plan-muted">{{ form.batches.length }} 批 · 共 {{ form.batches.reduce((n,b)=>n+sum(b),0) }} 条 · 按顺序执行</span>
+        <strong>当前批次安排</strong><span class="plan-muted">{{ form.batches.length }} 批 · 共 {{ form.batches.reduce((n,b)=>n+sum(b),0) }} 条</span>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <div
@@ -459,6 +466,9 @@ function remove(i) {
               <th>顺序</th>
               <th class="plan-batch-name">批次名称</th>
               <th>平台</th>
+              <th>计划日期</th>
+              <th>负责人</th>
+              <th>备注</th>
               <th
                 v-for="g in goalColumns"
                 :key="g.category_id"
@@ -499,15 +509,22 @@ function remove(i) {
                   :aria-label="'批次' + (i + 1) + '名称'"
                 />
               </td>
-              <td><t-select :value="b.platform" :options="platforms.options.value.filter(item=>selectedPlatforms.includes(item.value))" :disabled="fixed || immutable(b)" :aria-label="b.name+'平台'" @change="value=>batchPlatform(b,value)" /></td>
+              <td><t-select :value="b.platform" :options="platformOptions.filter(item=>selectedPlatforms.includes(item.value))" :disabled="fixed || immutable(b)" :aria-label="b.name+'平台'" @change="value=>batchPlatform(b,value)" /></td>
+              <td><ResourceDateTime v-model:value="b.planned_date" date-only
+                :disable-date="{ before: form.date_start || undefined, after: form.date_end || undefined }"
+                :aria-label="b.name + '计划日期'" :disabled="fixed || immutable(b)" /></td>
+              <td><t-select v-if="canAssign && !immutable(b)" filterable :value="String(b.operator_id || ownerId)"
+                :options="memberOptions(b)" :disabled="fixed" :aria-label="b.name + '负责人'" @change="value => assign(b, value)" />
+                <span v-else>{{ assigneeName(b) }}</span></td>
+              <td><t-input v-model="b.note" :maxlength="2000" :aria-label="b.name + '备注'" :disabled="fixed || immutable(b)" /></td>
               <td
                 v-for="g in goalColumns"
                 :key="g.category_id"
                 class="resource-table-number"
               >
-                <t-input-number
+                <t-input-number theme="normal"
                   :value="cell(b, g.category_id)"
-                  :disabled="fixed || immutable(b)"
+                  :disabled="fixed || immutable(b) || !goal(b.platform, g.category_id)"
                   :min="0"
                   :decimal-places="0"
                   :aria-label="b.name + categoryName(g.category_id) + '数量'"
@@ -528,20 +545,20 @@ function remove(i) {
                 <ResourceRowActions
                   ><t-button
                     variant="text"
-                    :disabled="fixed || hasFixedFrom(i)"
+                    :disabled="fixed || immutable(b)"
                     @click="split(i)"
                     >拆分</t-button
                   ><t-button
                     variant="text"
                     :disabled="
-                      fixed || hasFixedFrom(i) || i === form.batches.length - 1
+                      fixed || immutable(b) || i === form.batches.length - 1 || immutable(form.batches[i + 1]) || b.platform !== form.batches[i + 1]?.platform || b.operator_id !== form.batches[i + 1]?.operator_id
                     "
                     @click="merge(i)"
                     >合并下一批</t-button
                   ><t-button
                     theme="danger"
                     variant="text"
-                    :disabled="fixed || hasFixedFrom(i)"
+                    :disabled="fixed || immutable(b)"
                     @click="remove(i)"
                     >删除</t-button
                   ></ResourceRowActions
@@ -552,8 +569,9 @@ function remove(i) {
         </table>
         <div class="plan-batch-summary">
           <span :class="balanced ? 'plan-valid' : 'plan-invalid'">{{
-            balanced
-              ? "目标与批次分配已匹配"
+            progressive
+              ? "计划目标按原定数量核算"
+              : balanced ? "目标与批次分配已匹配"
               : "请调整批次分目标，与每个目标单元格一致"
           }}</span><span class="plan-muted"
             >原始批次合计 {{ form.batches.reduce((n, b) => n + sum(b), 0) }} /
@@ -562,7 +580,7 @@ function remove(i) {
         </div>
       </div>
       <ResourceNotice
-        v-if="form.goals.some((g) => allocated(g) !== g.target_count)"
+        v-if="!progressive && form.goals.some((g) => allocated(g) !== g.target_count)"
         tone="warning"
         >{{
           form.goals
@@ -576,7 +594,7 @@ function remove(i) {
                 g.target_count,
             )
             .join("；")
-        }}。调整任意单元格不会自动修改其他格数量。</ResourceNotice
+        }}。</ResourceNotice
       >
     </ResourceSection></ResourceCard
   >
@@ -625,7 +643,8 @@ function remove(i) {
 .plan-goal-scope label > span {
   display: flex;
   gap: 4px;
-  font-size: 14px;
+  font-size: var(--wt-font-size-body);
+  font-weight: 400;
 }
 .plan-basic-grid i,
 .plan-goal-scope i {
@@ -656,7 +675,7 @@ function remove(i) {
 .plan-split-actions,.plan-split-suggestion-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .plan-split-suggestion{overflow:hidden;border:1px solid var(--td-brand-color-light);border-radius:6px}
 .plan-split-suggestion-header{justify-content:space-between;padding:8px 14px;background:var(--td-brand-color-light)}
-.plan-split-suggestion-header strong{font-size:14px;font-weight:600;margin-right:10px}
+.plan-split-suggestion-header strong{font-size:var(--wt-font-size-body);line-height:var(--wt-line-height-table);font-weight:500;margin-right:10px}
 .plan-split-suggestion .plan-detail-table{margin:0;border:0;border-radius:0}
 .plan-split-suggestion .plan-detail-table :is(th,td){height:36px;padding:6px 12px}
 .plan-split-suggestion p{margin:0;padding:10px 14px;font-size:12px}

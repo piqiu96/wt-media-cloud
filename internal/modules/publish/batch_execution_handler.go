@@ -72,6 +72,19 @@ func batchReasonCommand(c *app.RequestContext, action string) {
 }
 func PauseBatch(_ context.Context, c *app.RequestContext) { batchReasonCommand(c, "pause") }
 func StopBatch(_ context.Context, c *app.RequestContext)  { batchReasonCommand(c, "stop") }
+func DeleteBatch(_ context.Context, c *app.RequestContext) {
+	a, id, ok := authorizeBatchID(c)
+	if !ok {
+		return
+	}
+	revision, err := batchQueryUint(c, "expected_revision", true)
+	if err != nil {
+		failBatch(c, err)
+		return
+	}
+	result, err := service.Wired().BatchReasonCommand(a, id, "delete", service.BatchReasonInput{ExpectedRevision: revision, Reason: "删除未发布批次"})
+	respondBatch(c, result, err)
+}
 func ResumeBatch(_ context.Context, c *app.RequestContext) {
 	a, id, ok := authorizeBatchID(c)
 	if !ok {

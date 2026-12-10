@@ -282,17 +282,16 @@ const field = name => page.locator(`[aria-label="${name}"] input, input[aria-lab
 const detailURL = new URL("/publish-batches?search=受控&view=detail&id=" + id, base).href;
 async function createAndStart(name) {
   await page.goto(new URL("/publish-batches", base).href);
-  await button("新建批次").click();
+  await button("新增批次").click();
   await field("批次名称").fill(name);
   await page.locator(".batch-category-chip").filter({hasText:category.name}).click();
   assert.equal(await page.getByRole("checkbox", {name:category.name,exact:true}).isChecked(),true);
-  await button("重新自动匹配").click();
+  await button("自动配对").click();
   await text("已配对 1 条候选").waitFor();
-  await button("确认资源").click();
-  await button("进入内容配置").click();
+  await button("下一步").click();
   await button("下一步").click();
   await field("异常任务上限").fill("3");
-  await button("创建并发布").click();
+  await button("保存并发布").click();
   await heading(name).waitFor();
 }
 function startPosts() {
@@ -304,10 +303,10 @@ async function requestSettled() {
 const regressions = {
   async "list-actions"() {
     for (const [state, phase, actions, label, expected] of [
-      ['not_started','not_started',['start','edit','stop'],'未开始',['开始发布','继续配置','详情','终止']],
-      ['running','running',['pause','stop'],'执行中',['详情','暂停发布','终止发布']],
-      ['running','awaiting_processing',['pause','stop'],'待处理',['去处理','详情','暂停发布','终止发布']],
-      ['paused','paused',['resume','stop'],'已暂停',['详情','继续发布','终止发布']],
+      ['not_started','not_started',['start','edit','stop'],'未开始',['发布','编辑','详情','删除']],
+      ['running','running',['pause','stop'],'执行中',['详情','暂停发布','终止']],
+      ['running','awaiting_processing',['pause','stop'],'待处理',['去处理','详情','暂停发布','终止']],
+      ['paused','paused',['resume','stop'],'已暂停',['详情','继续发布','终止']],
       ['stopping','stopping',[],'停止中',['详情']],
       ['ended','ended',['copy'],'已结束',['详情','复制']],
       ['cancelled','ended',['copy'],'已取消',['详情','复制']],
@@ -349,7 +348,7 @@ const regressions = {
     hydrateGate = new Promise(resolve => { release = resolve; });
     await page.goto(new URL("/publish-batches", base).href);
     const hydrated = page.waitForRequest(request => new URL(request.url()).searchParams.has("output_ids"));
-    await button("开始发布").click();
+    await button("发布").click();
     await hydrated;
     await heading("受控批次").waitFor();
     await page.getByRole("button", { name: "返回", description: "返回列表" }).click();
@@ -364,15 +363,15 @@ const regressions = {
   },
   async "rejected-replay"() {
     await page.goto(detailURL);
-    await button("开始发布").click();
+    await button("发布").click();
     await dialog().getByText("确认按所选范围发布并保留目标缺口", { exact: true }).click();
-    await button("确认开始发布", dialog()).click();
+    await button("发布", dialog()).click();
     await dialog().getByText("操作结果待确认，请核对原请求后继续", { exact: true }).waitFor();
     await button("核对原启动请求", dialog()).click();
     await dialog().getByText(/检查后原成片已占用/).waitFor({ timeout: 3000 });
     assert.equal(startPosts(), 2);
     await button("刷新批次", dialog()).click();
-    await button("开始发布").click();
+    await button("发布").click();
     await dialog().getByText(/视频甲.*原成片已占用/).waitFor();
     assert.equal(startPosts(), 2);
   },
@@ -381,9 +380,9 @@ const regressions = {
   },
   async "different-start"() {
     await page.goto(detailURL);
-    await button("开始发布").click();
+    await button("发布").click();
     await dialog().getByText("确认按所选范围发布并保留目标缺口", { exact: true }).click();
-    await button("确认开始发布", dialog()).click();
+    await button("发布", dialog()).click();
     await dialog().getByText("操作结果待确认，请核对原请求后继续", { exact: true }).waitFor();
     const stored = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("wt-media:publication-command")));
     const pending = await stored();
@@ -520,10 +519,10 @@ const regressions = {
     const link = detailURL + "&tab=tasks&task_status=uncertain&task_search=发布文案&task_page_size=20";
     await page.goto(link);
     await button("继续发布").waitFor();
-    await button("终止发布").waitFor();
-    await page.getByRole("link", { name: "核实结果", exact: true }).click();
+    await button("终止").waitFor();
+    await page.getByRole("link", { name: "补录结果", exact: true }).click();
     await heading("发布任务详情").waitFor();
-    await button("核实结果").waitFor();
+    await button("补录结果").waitFor();
     await page.getByRole("button", { name: "返回", description: "返回发布批次" }).click();
     await button("继续发布").waitFor();
     const returned = new URL(page.url()).searchParams;
@@ -537,7 +536,7 @@ const regressions = {
     await heading("受控批次").waitFor();
     await page.getByText("批次配置由所属运营处理", { exact: true }).waitFor();
     assert.equal(await button("继续发布").count(), 0);
-    assert.equal(await button("终止发布").count(), 0);
+    assert.equal(await button("终止").count(), 0);
     assert.equal(calls.filter(call => call.method === "POST" && call.endpoint.startsWith("/publication-batch/")).length, 0);
   },
   "manual-publication"() {
@@ -649,12 +648,12 @@ const regressions = {
 async function runBaseline() {
   await page.goto(detailURL);
   await heading("受控批次").waitFor();
-  await button("开始发布").click();
+  await button("发布").click();
   await dialog().getByText(/原成片已占用/).waitFor();
   await dialog().getByText("目标 4 · 本次发布 2 · 缺口 2", { exact: true }).waitFor();
-  assert.equal(await button("确认开始发布", dialog()).isEnabled(), false);
+  assert.equal(await button("发布", dialog()).isEnabled(), false);
   await dialog().getByText("确认按所选范围发布并保留目标缺口", { exact: true }).click();
-  await button("确认开始发布", dialog()).click();
+  await button("发布", dialog()).click();
   await dialog().getByText("操作结果待确认，请核对原请求后继续", { exact: true }).waitFor();
   const outstanding = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("wt-media:publication-command")));
   assert.equal(outstanding.length, 1);
@@ -673,11 +672,11 @@ async function runBaseline() {
 
   await button("暂停发布").click();
   await dialog().locator('[aria-label="暂停发布原因"] textarea, textarea[aria-label="暂停发布原因"]').fill("复核原场景");
-  await button("确认暂停发布", dialog()).click();
+  await button("暂停发布", dialog()).click();
   await button("继续发布").waitFor();
   await button("继续发布").click();
   await dialog().getByRole("link", { name: /任务 151.*结果待确认/ }).waitFor();
-  await button("确认继续发布", dialog()).click();
+  await button("继续发布", dialog()).click();
   await dialog().getByText("操作结果待确认，请核对原请求后继续", { exact: true }).waitFor();
   const rateLimited = page.waitForResponse(response => response.url().endsWith("/resume") && response.status() === 429);
   await button("核对原继续请求", dialog()).click();
@@ -691,18 +690,18 @@ async function runBaseline() {
   assert.equal(expectedResume.expected_pause_id, "77");
 
   await button("结果待确认 1").click();
-  await page.getByRole("link", { name: "核实结果", exact: true }).click();
+  await page.getByRole("link", { name: "补录结果", exact: true }).click();
   await heading("发布任务详情").waitFor();
-  await button("核实结果").waitFor();
+  await button("补录结果").waitFor();
   await page.getByRole("button", { name: "返回", description: "返回发布批次" }).click();
   await heading("受控批次").waitFor();
   assert.equal(new URL(page.url()).searchParams.get("search"), "受控");
   assert.equal(new URL(page.url()).searchParams.get("task_status"), "uncertain");
 
-  await button("终止发布").click();
-  await dialog().getByText(/未领取任务将取消并保留成片占用/).waitFor();
-  await dialog().locator('[aria-label="终止发布原因"] textarea, textarea[aria-label="终止发布原因"]').fill("结束后续派发");
-  await button("确认终止发布", dialog()).click();
+  await button("终止").click();
+  await dialog().getByText(/取消尚未开始的任务/).waitFor();
+  await dialog().locator('[aria-label="终止原因"] textarea, textarea[aria-label="终止原因"]').fill("结束后续派发");
+  await button("终止", dialog()).click();
   await text("终止收尾").first().waitFor();
   assert.equal(await button("继续发布").count(), 0);
   assert.equal(await button("结束批次").count(), 0);
@@ -713,9 +712,9 @@ async function runBaseline() {
   tasks = [{ ...tasks[0], status: "failed", revision: "25", allowed_actions: ["retry"] }];
   await page.reload();
   await button("结束批次").click();
-  await dialog().getByText(/保留 1 条明确失败及成片占用/).waitFor();
+  await dialog().getByText(/1 条失败任务无法重试/).waitFor();
   await dialog().locator('[aria-label="结束批次原因"] textarea, textarea[aria-label="结束批次原因"]').fill("保留明确失败记录");
-  await button("确认结束批次", dialog()).click();
+  await button("结束批次", dialog()).click();
   await text("结束时间").waitFor();
   assert.deepEqual(expectedFinish.expected_failed_tasks, [{ task_id: "150", revision: "25" }]);
   assert.ok(linkedFailedPage > 0);
@@ -729,7 +728,7 @@ async function runBaseline() {
   actor = { ...owner, id: "99", role: "admin" };
   await page.goto(detailURL);
   await heading("受控批次").waitFor();
-  assert.equal(await button("开始发布").count(), 0);
+  assert.equal(await button("发布").count(), 0);
   assert.equal(await button("暂停发布").count(), 0);
 }
 try {

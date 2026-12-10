@@ -6,7 +6,7 @@ import { publicationStatuses } from '../../modules/publication/status.js';
 
 const tones = {
   pending: 'neutral', queued: 'neutral', running: 'info',
-  awaiting_human: 'warning', uncertain: 'warning', reviewing: 'warning',
+  awaiting_human: 'warning', uncertain: 'warning', reviewing: 'warning', scheduled: 'info',
   failed: 'danger', published: 'success', cancelled: 'neutral', abandoned: 'neutral',
 };
 for (const [status, label] of Object.entries(publicationStatuses)) {

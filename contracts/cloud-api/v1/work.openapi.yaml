@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: WT Media Work
-  version: 2026.11.29.1
-  description: 已核实公开作品只读查询与 B 站指标刷新接口（ID 为十进制字符串，时间采用 RFC3339，今日统计以平台实际发布时间 Asia/Shanghai 为准）。
+  version: 2026.12.08.2
+  description: 已核实公开作品查询、标签维护与多平台指标刷新接口（ID 为十进制字符串，时间采用 RFC3339，今日统计以平台实际发布时间 Asia/Shanghai 为准）。
 paths:
   /api/v1/work:
     get:
@@ -17,8 +17,27 @@ paths:
         - {in: query, name: media_account_id, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
         - {in: query, name: published_from, schema: {type: string, format: date-time}}
         - {in: query, name: published_before, schema: {type: string, format: date-time}}
+        - {in: query, name: work_status, schema: {$ref: '#/components/schemas/WorkStatus'}}
+        - {in: query, name: tag, schema: {$ref: '#/components/schemas/TagName'}}
+        - {in: query, name: has_pinned_comment, schema: {type: boolean}}
+        - {in: query, name: sort_by, schema: {type: string, enum: [published_at, view, like, delta_view_24h], default: published_at}}
       responses:
-        '200': {description: '返回 `{items:[Work],total,page,page_size}`。`Work` 字段：`id, platform, platform_work_id, work_url, platform_account_uid, media_account_id, operator_id, team_id, category_id, publication_id, attempt_id, composite_output_id, title, account_name, platform_cover_url?, cover_resource_path, cover_file_id, published_at, first_observed_at`；`metrics` 未采集或非支持平台时为 `null`，否则为 `{view,like,favorite,coin,reply,danmaku,collected_at,last_attempt_at,status,last_error,source}`（`status: queued|refreshing|ready|failed`）。'}
+        '200':
+          description: 返回符合查询条件的作品分页。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [items, total, page, page_size]
+                        properties:
+                          items: {type: array, items: {$ref: '#/components/schemas/Work'}}
+                          total: {type: integer, minimum: 0}
+                          page: {type: integer, minimum: 1}
+                          page_size: {type: integer, minimum: 1, maximum: 100}
         '400': {description: 筛选参数非法。}
   /api/v1/work/summary:
     get:
@@ -34,7 +53,7 @@ paths:
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
       responses:
-        '200': {description: 返回单条 `Work` 详情。}
+        '200': {$ref: '#/components/responses/WorkResponse'}
         '404': {description: 作品不存在或不在当前权限范围内。}
   /api/v1/work/{id}/thumbnail:
     get:
@@ -51,11 +70,166 @@ paths:
       security: [{sessionCookie: []}]
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, pattern: '^[1-9][0-9]*$'}}
-      description: 为归属人 Agent 入队一次 B 站作品公开指标异步刷新（在途重复请求自动合并，不影响发布状态）。
+      description: 为归属人 Agent 入队一次 B 站或百度作品公开指标异步刷新（在途重复请求自动合并，不影响发布状态）。
       responses:
         '200': {description: 返回当前作品 `Metrics` 状态。}
         '404': {description: 作品不存在或不可读。}
         '400': {description: 当前平台不支持指标采集。}
+  /api/v1/work/metrics/refresh:
+    post:
+      operationId: refreshWorkMetrics
+      security: [{sessionCookie: []}]
+      description: 同一事务内按作品读取范围校验并入队，合并重复 ID，跳过有效租约。任一作品不可见或平台不支持则整批回滚。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                work_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: {$ref: '#/components/schemas/WorkID'}
+                work_id: {$ref: '#/components/schemas/WorkID'}
+              oneOf:
+                - required: [work_ids]
+                - required: [work_id]
+      responses:
+        '200': {description: '标准响应 data 为 `{queued_work_ids: string[], skipped_work_ids: string[]}`。'}
+        '400': {description: 请求参数非法或当前平台不支持指标采集。}
+        '404': {description: 至少一条作品不存在或不在当前权限范围内。}
+  /api/v1/work/{id}/metric-snapshots:
+    get:
+      operationId: listWorkMetricSnapshots
+      security: [{sessionCookie: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/WorkID'}}
+      responses:
+        '200':
+          description: 最近 500 个快照点，按采集时间升序；无快照时 items 为空数组。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items: {type: array, items: {$ref: '#/components/schemas/TrendPoint'}}
+        '404': {description: 作品不存在或不在当前权限范围内。}
+  /api/v1/work/{id}/tags:
+    put:
+      operationId: setWorkTags
+      security: [{sessionCookie: []}]
+      description: 在作品读取权限内替换人工标签集合；空数组清空当前标签，后续指标上报仍可自动打标。
+      parameters:
+        - {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/WorkID'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tags]
+              properties:
+                tags: {type: array, uniqueItems: true, maxItems: 3, items: {$ref: '#/components/schemas/TagName'}}
+      responses:
+        '200': {$ref: '#/components/responses/WorkResponse'}
+        '400': {description: 标签非法或重复。}
+        '404': {description: 作品不存在或不在当前权限范围内。}
 components:
   securitySchemes:
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
+  responses:
+    WorkResponse:
+      description: 返回作品详情。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data: {$ref: '#/components/schemas/Work'}
+  schemas:
+    Envelope:
+      type: object
+      required: [errcode, message, data, logid]
+      properties:
+        errcode: {type: integer}
+        message: {type: string}
+        logid: {type: string}
+    Work:
+      type: object
+      required: [id, platform, work_status, tags, comment_count, unread_comment_count, has_pinned_comment, pinned_comment_summary, metrics]
+      properties:
+        id: {$ref: '#/components/schemas/WorkID'}
+        platform: {type: string}
+        platform_work_id: {type: string}
+        work_url: {type: string}
+        platform_account_uid: {type: string}
+        media_account_id: {$ref: '#/components/schemas/WorkID'}
+        operator_id: {$ref: '#/components/schemas/WorkID'}
+        team_id: {$ref: '#/components/schemas/WorkID'}
+        category_id: {$ref: '#/components/schemas/WorkID'}
+        publication_id: {$ref: '#/components/schemas/WorkID'}
+        attempt_id: {$ref: '#/components/schemas/WorkID'}
+        composite_output_id: {$ref: '#/components/schemas/WorkID'}
+        title: {type: string}
+        account_name: {type: string}
+        platform_cover_url: {type: string}
+        cover_resource_path: {type: string}
+        cover_file_id: {$ref: '#/components/schemas/WorkID'}
+        published_at: {type: string, format: date-time}
+        first_observed_at: {type: string, format: date-time}
+        work_status: {$ref: '#/components/schemas/WorkStatus'}
+        tags: {type: array, items: {$ref: '#/components/schemas/Tag'}}
+        comment_count: {type: integer, minimum: 0}
+        unread_comment_count: {type: integer, minimum: 0}
+        has_pinned_comment: {type: boolean}
+        pinned_comment_summary: {type: string}
+        metrics:
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/Metrics'}
+    Metrics:
+      type: object
+      properties:
+        view: {$ref: '#/components/schemas/NullableCount'}
+        like: {$ref: '#/components/schemas/NullableCount'}
+        favorite: {$ref: '#/components/schemas/NullableCount'}
+        coin: {$ref: '#/components/schemas/NullableCount'}
+        reply: {$ref: '#/components/schemas/NullableCount'}
+        danmaku: {$ref: '#/components/schemas/NullableCount'}
+        collected_at: {type: [string, 'null'], format: date-time}
+        last_attempt_at: {type: [string, 'null'], format: date-time}
+        status: {type: string, enum: [queued, refreshing, ready, failed]}
+        last_error: {type: string}
+        source: {type: string}
+        delta_view_1h: {$ref: '#/components/schemas/NullableCount'}
+        delta_view_6h: {$ref: '#/components/schemas/NullableCount'}
+        delta_view_24h: {$ref: '#/components/schemas/NullableCount'}
+        auto_collect_stopped: {type: boolean}
+    WorkID: {type: string, pattern: '^[1-9][0-9]*$'}
+    WorkStatus: {type: string, enum: [normal, suspected_abnormal, unavailable]}
+    TagName: {type: string, enum: [viral, high_potential, watch]}
+    Tag:
+      type: object
+      required: [tag, source]
+      properties:
+        tag: {$ref: '#/components/schemas/TagName'}
+        source: {type: string, enum: [auto, manual]}
+    NullableCount: {type: [integer, 'null'], minimum: 0, maximum: 9007199254740991}
+    TrendPoint:
+      type: object
+      required: [collected_at, delta_view_1h, delta_view_6h, delta_view_24h]
+      properties:
+        collected_at: {type: string, format: date-time}
+        delta_view_1h: {$ref: '#/components/schemas/NullableCount'}
+        delta_view_6h: {$ref: '#/components/schemas/NullableCount'}
+        delta_view_24h: {$ref: '#/components/schemas/NullableCount'}

@@ -153,7 +153,7 @@ const history = computed(() =>
         </div>
       </ResourceSection></ResourceCard>
       <ResourceCard v-if="!candidateOnly" class="detail-card"><ResourceSection ref="taskSection" id="batch-tasks" title="批次任务">
-        <template #title-extra><span class="batch-section-count">{{ rows.length }} 条</span></template>
+        <p class="batch-section-count">共 {{ rows.length }} 条</p>
         <ResourceFilterBar
           ><label class="wt-filter-field wt-filter-field--wide"
             ><span class="wt-filter-field__label">搜索任务</span
@@ -345,7 +345,7 @@ small {
   font-size: 13px;
   line-height: 1.7;
 }
-.batch-section-count { color: var(--wt-text-tertiary); font-size: 12px; font-weight: 400; margin-left: 6px; }
+.batch-section-count { margin: 0 0 8px; color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); line-height: var(--wt-line-height-assist); }
 .batch-task-identity {
   display: flex;
   align-items: center;

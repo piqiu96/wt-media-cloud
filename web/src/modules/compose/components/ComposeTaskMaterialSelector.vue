@@ -111,7 +111,7 @@ async function confirm() {
 .material-selector__selection { margin-bottom:0; }
 .material-selector__material { display:flex; gap:10px; align-items:center; }
 .material-selector__text,.material-selector__metrics { display:grid;gap:4px;min-width:0; }
-.material-selector__text strong { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500; }
+.material-selector__text strong { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400; }
 .material-selector__text span,.material-selector__metrics span+span { color:var(--wt-text-tertiary);font-size:12px; }
 .material-selector .filter-bar > .material-selector__date { flex:0 0 320px; min-width:280px; max-width:100%; }
 .material-selector__failures { max-height:130px; overflow:auto; font-size:12px; color:var(--wt-text-secondary); }

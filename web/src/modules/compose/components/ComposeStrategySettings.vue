@@ -70,7 +70,7 @@ function remove(index) { if (props.modelValue.length > 1) update(props.modelValu
 .strategy-settings__add { justify-self: start; }
 .strategy-setting { padding: 20px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); overflow-anchor: none; }
 .strategy-setting.is-drop-target { border-color: var(--wt-primary); }
-.strategy-setting__subtitle { grid-column: 1 / -1; padding-top: 20px; border-top: 1px solid var(--wt-border); color: var(--wt-text-primary); font-weight: 600; }
+.strategy-setting__subtitle { grid-column: 1 / -1; padding-top: 20px; border-top: 1px solid var(--wt-border); color: var(--wt-text-primary); font-weight: 500; }
 .strategy-setting__field { display: grid; gap: 4px; width: 100%; }
 .strategy-setting__error { margin: 0; color: var(--td-error-color); font-size: 12px; }
 .strategy-setting__help { color: var(--wt-text-tertiary); cursor: help; }

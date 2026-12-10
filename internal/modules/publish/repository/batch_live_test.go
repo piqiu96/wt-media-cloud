@@ -55,6 +55,9 @@ func TestBatchConfigurationPreservesOnlyCurrentFileReferences(t *testing.T) {
 	}
 	rows := make([]model.BatchCandidate, 60)
 	for i := range rows {
+		if err := db.Exec("INSERT INTO composite_outputs(id) VALUES(?)", 100+i).Error; err != nil {
+			t.Fatal(err)
+		}
 		rows[i] = model.BatchCandidate{RowKey: fmt.Sprintf("row-%d", i), InputRevision: "1", FieldRevisions: map[string]string{}, BatchPair: model.BatchPair{CategoryID: 1, MediaAccountID: 12, CompositeOutputID: int64(100 + i)}, Order: i, Content: model.Content{CoverFileID: 2}}
 	}
 	in := service.CreateBatchInput{
@@ -200,7 +203,7 @@ func TestBatchSaveAndDeleteSerializeOnFile(t *testing.T) {
 		TeamID: 7, OperatorID: 9, CreatedBy: 9, Name: "race", Platform: "baidu", RequestKey: "race", RequestHash: "a", Revision: 1,
 		ConfigurationStatus: model.BatchIncomplete, ExecutionStatus: model.BatchNotStarted,
 		Targets:         []model.BatchTarget{{CategoryID: 1, TargetCount: 1}},
-		Config:          model.BatchConfig{Candidates: []model.BatchCandidate{{Content: model.Content{CoverFileID: 2}}}},
+		Config:          model.BatchConfig{Candidates: []model.BatchCandidate{{RowKey: "fixture-42", BatchPair: model.BatchPair{CompositeOutputID: 42}, Content: model.Content{CoverFileID: 2}}}},
 		CandidatesCount: 1, ExecutionSetting: model.BatchExecutionSetting{ConcurrencyLimit: 1, ExceptionTaskLimit: 1, BetweenGroupPolicy: "auto_continue"},
 	}
 	saved, deleted := make(chan error, 1), make(chan error, 1)
@@ -272,7 +275,7 @@ func TestBatchFileReferenceBlocksConcurrentImageUnregisterAfterSnapshot(t *testi
 	}
 	v := model.Batch{TeamID: 7, OperatorID: 9, CreatedBy: 9, Name: "race", Platform: "baidu", RequestKey: "unregister-race", RequestHash: "a", Revision: 1,
 		ConfigurationStatus: model.BatchIncomplete, ExecutionStatus: model.BatchNotStarted, Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: 1}},
-		Config:          model.BatchConfig{Candidates: []model.BatchCandidate{{Content: model.Content{CoverFileID: 2}}}},
+		Config:          model.BatchConfig{Candidates: []model.BatchCandidate{{RowKey: "fixture-42", BatchPair: model.BatchPair{CompositeOutputID: 42}, Content: model.Content{CoverFileID: 2}}}},
 		CandidatesCount: 1, ExecutionSetting: model.BatchExecutionSetting{ConcurrencyLimit: 1, ExceptionTaskLimit: 1, BetweenGroupPolicy: "auto_continue"}}
 	saved, deleted := make(chan error, 1), make(chan error, 1)
 	go func() { _, err := batchStore.CreateBatch(v); saved <- err }()

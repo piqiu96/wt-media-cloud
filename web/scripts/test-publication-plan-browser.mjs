@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { isolatePublicationPage } from "./lib/publicationBrowser.mjs";
 const browser = await chromium.launch({
   channel: process.env.WT_MEDIA_BROWSER_CHANNEL || "chrome",
   headless: true,
 });
 const base = process.env.WT_MEDIA_BROWSER_BASE_URL || "http://127.0.0.1:5173";
-const out = "/private/tmp/chg109-production-frontend";
+const out = process.env.WT_MEDIA_BROWSER_EVIDENCE || "/private/tmp/chg109-production-frontend";
 await mkdir(out, { recursive: true });
 const actor = {
   id: "9",
@@ -34,7 +36,7 @@ function fixture() {
       goal_results: [{ ...goal, published_count: 0, shortfall: 2 }],
       batch_count: 2,
       processed_batch_count: 0,
-      allowed_actions: ["edit", "cancel", "start"],
+      allowed_actions: ["edit", "cancel", "execute"],
     },
     batches: [1, 2].map((i) => ({
       batch_id: String(i),
@@ -76,7 +78,8 @@ function fixture() {
     issues: [],
   };
 }
-let started = 0;
+let startRequests = 0;
+try {
 for (const role of process.env.WT_PLAN_CREATE_ONLY
   ? []
   : ["operator", "senior_operator", "admin"]) {
@@ -85,8 +88,8 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let d = fixture(),
-    originalStart;
+  const d = fixture();
+  await isolatePublicationPage(page, base);
   await page.route("**/api/v1/**", async (route) => {
     const req = route.request(),
       url = new URL(req.url()),
@@ -96,6 +99,7 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
         json: { errcode: 0, message: "success", data, logid: "fixture" },
       });
     if (p === "/api/v1/auth/me") return send({ ...actor, role });
+    if (p === "/api/v1/users") return send([{ ...actor, role }]);
     if (p === "/api/v1/categories")
       return send([{ id: "1", name: "三角洲行动", enabled: true }]);
     if (p === "/api/v1/publication-plan")
@@ -149,81 +153,48 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
       });
     if (/^\/api\/v1\/publication-batch\/[12]$/.test(p))
       return send(d.batches[Number(p.at(-1)) - 1].batch);
-    if (p.endsWith("/execution-preview")) {
-      const id = p.split("/")[4],
-        b = d.batches[Number(id) - 1].batch;
-      return send({
-        batch_id: b.id,
-        revision: b.revision,
-        can_start: true,
-        rows: [{ row_key: "r" + id, ready: true }],
-        shortfalls: [{ category_id: "1", shortfall: 0 }],
-      });
-    }
-    if (p === "/api/v1/publication-plan/3/start") {
-      started++;
-      const input = req.postDataJSON();
-      assert.equal(input.batch_confirmations.length, 2);
-      assert.deepEqual(
-        input.batch_confirmations.map((c) => c.included_row_keys),
-        [["r1"], ["r2"]],
-      );
-      d.plan = {
-        ...d.plan,
-        revision: "2",
-        status: "running",
-        progress: "running",
-        started_at: "2026-11-25T04:00:00Z",
-        current_batch_id: "1",
-        allowed_actions: ["pause", "cancel"],
-      };
-      d.batches.forEach((r) => {
-        r.allowed_actions = [];
-        r.batch.allowed_actions = [];
-      });
-      if (role === "operator" && !originalStart) {
-        originalStart = input;
-        return route.abort("failed");
-      }
-      if (originalStart) assert.deepEqual(input, originalStart);
-      return send({
-        plan_id: "3",
-        revision: "2",
-        first_started_at: d.plan.started_at,
-        current_batch_id: "1",
-        batch_confirmations: input.batch_confirmations,
-        first_batch_receipt: {
-          batch_id: "1",
-          revision: "2",
-          execution_status: "running",
-          first_started_at: d.plan.started_at,
-          task_ids: ["11"],
-          created_count: 1,
-          target_count: 1,
-          creation_shortfall: 0,
-        },
-      });
-    }
+    if (p.endsWith("/start") && req.method() === "POST") startRequests++;
     return send({ items: [], total: 0 });
   });
   await page.goto(base + "/publish-plans");
   await page.getByRole("heading", { name: "发布计划", exact: true }).waitFor();
-  await page.getByRole("button", { name: "周期目标计划", exact: true }).click();
+  const planLink = page.getByRole("button", { name: "周期目标计划", exact: true });
+  await planLink.waitFor();
+  const execute = page.getByRole("button", { name: "去执行", exact: true });
+  if (role === "admin") {
+    assert.equal(await execute.count(), 0);
+    assert.equal(await page.getByRole("button", { name: "新增发布计划", exact: true }).count(), 0);
+    await planLink.click();
+  } else {
+    const table = page.locator(".plan-list-panel .t-table__content");
+    const action = table.getByRole("button", { name: "终止", exact: true });
+    const geometry = () => action.evaluate(node => {
+      const cell = node.closest("td").getBoundingClientRect();
+      const content = node.closest(".t-table__content");
+      const bounds = content.getBoundingClientRect();
+      const button = node.getBoundingClientRect();
+      return { rightGap: bounds.right - cell.right, buttonFits: button.right <= cell.right,
+        scrollRange: content.scrollWidth - content.clientWidth, scroll: content.scrollLeft };
+    });
+    const before = await geometry();
+    assert.ok(before.scrollRange > 0);
+    assert.ok(before.buttonFits && Math.abs(before.rightGap) <= 3);
+    await table.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+    const after = await geometry();
+    assert.ok(after.scroll > 0 && after.buttonFits && Math.abs(after.rightGap) <= 3);
+    await execute.click();
+    await page.waitForFunction(() => document.activeElement?.id === "plan-batch-1");
+  }
   await page.getByRole("heading", { name: "发布计划详情" }).waitFor();
   await page.getByText("批次01", { exact: false }).first().waitFor();
   await page.screenshot({
-    path: out + "/" + role + "-detail.png",
+    path: join(out, role + "-detail.png"),
     fullPage: true,
   });
   if (role === "admin") {
-    assert.equal(
-      await page.getByRole("button", { name: "执行", exact: true }).count(),
-      0,
-    );
-    assert.equal(
-      await page.getByRole("button", { name: "继续配置", exact: true }).count(),
-      0,
-    );
+    for (const name of ["去执行", "配置", "发布"]) {
+      assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0);
+    }
     await page
       .getByRole("button", { name: "详情", exact: true })
       .nth(1)
@@ -270,7 +241,7 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
     const bounds = await page.getByRole("dialog").boundingBox();
     assert.ok(bounds.y >= 45 && bounds.y < 100);
     assert.ok(bounds.height <= 1000);
-    await page.screenshot({ path: out + "/" + role + "-drawer.png" });
+    await page.screenshot({ path: join(out, role + "-drawer.png") });
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(page.url(), oldURL);
@@ -286,19 +257,7 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
       oldScroll,
       { timeout: 2000 },
     );
-    await page.getByRole("button", { name: "执行", exact: true }).click();
-    await page.getByText("确认全部批次范围及目标缺口").click();
-    await page.getByRole("button", { name: "确认执行", exact: true }).click();
-    if (role === "operator")
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "核对原计划请求", exact: true })
-        .click();
-    await page.getByRole("button", { name: "暂停计划", exact: true }).waitFor();
-    assert.equal(
-      await page.getByRole("button", { name: "继续配置", exact: true }).count(),
-      0,
-    );
+    assert.equal(await page.getByRole("button", { name: "配置", exact: true }).count(), 2);
   }
   assert.deepEqual(errors, []);
   assert.equal(
@@ -318,6 +277,7 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
   let created,
     posts = 0,
     recommendCalls = 0;
+  await isolatePublicationPage(page, base);
   await page.route("**/api/v1/**", async (route) => {
     const q = route.request(),
       u = new URL(q.url()),
@@ -388,8 +348,14 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
             published_count: 0,
             shortfall: g.target_count,
           })),
-          allowed_actions: ["edit", "cancel"],
+          allowed_actions: ["edit", "cancel", "execute"],
         },
+      };
+      created.batches[0] = {
+        ...created.batches[0],
+        configured: false,
+        allowed_actions: ["edit"],
+        batch: { ...created.batches[0].batch, name: input.batches[0].name },
       };
       return route.abort("failed");
     }
@@ -410,6 +376,7 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
         total: 2,
       });
     if (p.endsWith("/record")) return send({ items: [], total: 0 });
+    if (p.endsWith("/start") && q.method() === "POST") startRequests++;
     return send({ items: [], total: 0 });
   });
   await page.goto(base + "/publish-plans?view=create");
@@ -419,20 +386,20 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
     .fill("关闭仍保留的计划");
   await page.getByRole("button", { name: "返回", exact: true }).click();
   await page.getByRole("button", { name: "确认离开", exact: true }).click();
-  await page.getByRole("button", { name: "新建发布计划", exact: true }).click();
+  await page.getByRole("button", { name: "新增发布计划", exact: true }).click();
   let recovery = page
     .locator(".t-dialog")
     .filter({ hasText: "发现未完成的发布计划配置" });
   await recovery.locator(".t-dialog__close").click();
   assert.equal(new URL(page.url()).searchParams.has("view"), false);
-  await page.getByRole("button", { name: "新建发布计划", exact: true }).click();
+  await page.getByRole("button", { name: "新增发布计划", exact: true }).click();
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   assert.equal(
     await page.getByLabel("计划名称", { exact: true }).last().inputValue(),
     "关闭仍保留的计划",
   );
   await page.getByRole("button", { name: "返回", exact: true }).click();
-  await page.getByRole("button", { name: "新建发布计划", exact: true }).click();
+  await page.getByRole("button", { name: "新增发布计划", exact: true }).click();
   await page.getByRole("button", { name: "重新开始", exact: true }).click();
   assert.equal(
     await page.getByLabel("计划名称", { exact: true }).last().inputValue(),
@@ -456,8 +423,7 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
     .blur();
   await page.getByRole("button", { name: "AI 推荐拆批", exact: true }).click();
   await page.getByRole("button", { name: "采用建议", exact: true }).click();
-  await page.getByRole("button", { name: "创建计划", exact: true }).click();
-  await page.getByRole("dialog", {name:"确认创建发布计划",exact:true}).getByRole("button",{name:"确认创建",exact:true}).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByText("首次配置明确无效", { exact: false }).waitFor();
   assert.equal(
     await page.getByLabel("计划名称", { exact: true }).last().isEnabled(),
@@ -467,22 +433,25 @@ for (const role of process.env.WT_PLAN_CREATE_ONLY
     .getByLabel("计划名称", { exact: true })
     .last()
     .fill("修正后周期计划");
-  await page.getByRole("button", { name: "创建计划", exact: true }).click();
-  await page.getByRole("dialog", {name:"确认创建发布计划",exact:true}).getByRole("button",{name:"确认创建",exact:true}).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   await page
     .getByRole("button", { name: "核对原创建请求", exact: true })
     .waitFor();
   await page
     .getByRole("button", { name: "核对原创建请求", exact: true })
     .click();
+  const saved = page.getByRole("dialog", { name: "发布计划已保存" });
+  await saved.getByRole("button", { name: "去执行", exact: true }).click();
   await page.getByRole("heading", { name: "发布计划详情" }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "plan-batch-1");
+  assert.equal(new URL(page.url()).searchParams.get("id"), "13");
   assert.equal(posts, 2);
   assert.equal(recommendCalls, 1);
-  await page.screenshot({ path: out + "/create-recovered.png" });
+  await page.screenshot({ path: join(out, "create-recovered.png") });
   await page.close();
 }
-assert.equal(started, process.env.WT_PLAN_CREATE_ONLY ? 0 : 3);
-await browser.close();
-console.log(
-  "CHG109 production plans: three roles, startup frozen scope and read-only drawer PASS",
-);
+assert.equal(startRequests, 0);
+console.log("Production plans: save recovery, permission-aware batch focus, and zero start requests PASS");
+} finally {
+  await browser.close();
+}

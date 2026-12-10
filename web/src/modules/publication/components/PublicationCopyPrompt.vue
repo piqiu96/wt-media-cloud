@@ -64,7 +64,7 @@ function changeStyle(value) {
 .publication-copy-prompt { gap:18px; color:var(--wt-text-primary); font-size:13px; }
 .copy-source { background:var(--wt-color-bg-subtle); border:1px solid var(--wt-border); border-radius:4px; padding:10px 13px; line-height:22px; overflow-wrap:anywhere; }
 .copy-source div { color:var(--wt-text-secondary); }
-.copy-source b,.copy-source strong { color:var(--wt-text-primary); font-weight:600; }
+.copy-source b,.copy-source strong { color:var(--wt-text-primary); font-weight:400; }
 .copy-source b { margin-left:4px; }.copy-source span { margin:0 9px; }
 .copy-guide { display:grid; gap:8px; }
 .copy-guide > div:first-child { display:flex; align-items:center; justify-content:space-between; gap:8px; }

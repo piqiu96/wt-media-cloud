@@ -57,6 +57,9 @@ type Task struct {
 	ExecutionStage       *AttemptStage       `json:"execution_stage" gorm:"->;-:migration"`
 	ExecutionBlock       *TaskExecutionBlock `json:"execution_block,omitempty" gorm:"-"`
 	AllowedActions       *[]string           `json:"allowed_actions,omitempty" gorm:"-"`
+	ManualPublishReady   bool                `json:"-" gorm:"-"`
+	ManualAttempt        bool                `json:"-" gorm:"-"`
+	ManualResolveReady   bool                `json:"-" gorm:"-"`
 	CheckBrowserUsedAt   *time.Time          `json:"-"`
 	CheckNotFoundCount   uint32              `json:"-"`
 	CheckStoppedAt       *time.Time          `json:"-"`
@@ -80,6 +83,9 @@ type Task struct {
 	CheckRetryAvailable    bool       `json:"check_retry_available"`
 	ManualCheckRequestedAt *time.Time `json:"manual_check_requested_at"`
 
+	ScheduledResolveReady bool `json:"-" gorm:"-"`
+	FailedAttemptUnsafe   bool `json:"-" gorm:"-"`
+
 	AuditActor         int64           `json:"-" gorm:"-"`
 	ID                 uint64          `json:"id,string"`
 	TeamID             int64           `json:"team_id,string"`
@@ -95,6 +101,7 @@ type Task struct {
 	Status             Status          `json:"status"`
 	CurrentAttemptID   *uint64         `json:"current_attempt_id,string"`
 	AttemptCount       uint32          `json:"attempt_count"`
+	ScheduledPublishAt *time.Time      `json:"scheduled_publish_at" gorm:"default:null"`
 	NotBefore          *time.Time      `json:"not_before"`
 	AuthorizedAt       *time.Time      `json:"authorized_at"`
 	Revision           uint64          `json:"revision,string"`

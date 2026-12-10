@@ -43,9 +43,9 @@ function conditionText(condition) {
 .execution-preview { display:grid;gap:20px;min-width:0; }
 .execution-preview__summary { display:flex;gap:40px;flex-wrap:wrap;padding:20px;background:var(--wt-bg-page);border-radius:var(--wt-radius-sm); }
 .execution-preview__summary > span { display:flex;align-items:center;gap:12px;font-size:14px; }
-.execution-preview__summary strong { color:var(--wt-text-primary);font-size:22px;font-weight:600; }
+.execution-preview__summary strong { color:var(--wt-text-primary);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums; }
 .execution-preview__material,.execution-preview__basis { display:grid;gap:4px;min-width:0; }
-.execution-preview__material strong { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500; }
+.execution-preview__material strong { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400; }
 .execution-preview__material span,.execution-preview__basis span:not(:first-child) { color:var(--wt-text-tertiary);font-size:12px; }
 .execution-preview :deep(.resource-section) { margin-top:0; }
 </style>

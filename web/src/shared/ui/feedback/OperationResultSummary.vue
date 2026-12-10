@@ -29,7 +29,7 @@ defineProps({
 
 <style scoped>
 .operation-result-summary { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; margin-bottom: 24px; min-width: 0; overflow-wrap: anywhere; }
-.operation-result-summary h3 { margin: 0; color: var(--wt-text-primary); font-size: 18px; font-weight: 600; line-height: 1.6; }
+.operation-result-summary h3 { margin: 0; color: var(--wt-text-primary); font-size: var(--wt-font-size-section); font-weight: 500; line-height: var(--wt-line-height-section); }
 .operation-result-summary p, .operation-result-summary__note { margin: 0; color: var(--wt-text-tertiary); font-size: 13px; line-height: 1.6; }
 .operation-result-summary__symbol { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; font-size: 26px; }
 .is-success { --result-color: var(--wt-success); --result-bg: var(--wt-success-bg); }

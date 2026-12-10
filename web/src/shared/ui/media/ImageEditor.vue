@@ -789,8 +789,9 @@ onMounted(async () => {
 }
 .editor-grid h3 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--wt-font-size-body);
+  line-height: var(--wt-line-height-table);
+  font-weight: 500;
 }
 .editor-layer {
   border: 1px solid var(--wt-border);
@@ -817,7 +818,7 @@ onMounted(async () => {
 }
 .layer-kind {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--wt-text-tertiary);
 }
 .layer-actions {
@@ -1053,12 +1054,12 @@ onMounted(async () => {
 .template-editor-engine fieldset{gap:12px;}
 .template-editor-engine .editor-property-pair{gap:12px;}
 .template-editor-engine .editor-property-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
-.template-editor-engine .editor-property-heading{margin:4px 0 0;padding-top:12px;border-top:1px solid var(--wt-border);font-size:13px;font-weight:500;color:var(--wt-text-primary);}
+.template-editor-engine .editor-property-heading{margin:4px 0 0;padding-top:12px;border-top:1px solid var(--wt-border);font-size:var(--wt-font-size-body);line-height:var(--wt-line-height-table);font-weight:500;color:var(--wt-text-primary);}
 .template-editor-engine .editor-property-heading:first-child{padding-top:0;border:0;}
 .template-editor-engine .editor-binding{display:flex;justify-content:space-between;color:var(--wt-text-tertiary);font-size:12px;}
 .template-editor-engine .editor-binding span{color:var(--wt-text-secondary);}
 .template-editor-engine .editor-property-hint{font-size:12px;line-height:18px;color:var(--wt-text-tertiary);}
-.editor-property-section summary{cursor:pointer;font-size:13px;font-weight:500;color:var(--wt-text-primary);padding:8px 0;}
+.editor-property-section summary{cursor:pointer;font-size:var(--wt-font-size-body);line-height:var(--wt-line-height-table);font-weight:500;color:var(--wt-text-primary);padding:8px 0;}
 .editor-property-section>.editor-field,.editor-property-section>.editor-property-pair{margin:8px 0 12px;}
 .editor-property-section>.t-checkbox{margin:4px 12px 4px 0;}
 .template-editor-engine.layers-collapsed .editor-grid{grid-template-columns:minmax(300px,1fr) 280px;}

@@ -26,70 +26,59 @@ async function mount(
   );
   return { state, emit };
 }
-it("requires actual scene and no-work confirmation instead of asserting them automatically", async () => {
-  const { state: s, emit } = await mount();
-  s.conclusion.value = "failed";
-  s.reason.value = "已核对";
-  s.basis.value = "已经检查原账号稿件和原执行现场";
-  s.submit();
-  expect(emit).not.toHaveBeenCalled();
-  s.sceneClosed.value = true;
-  s.noPublishableWork.value = true;
-  s.submit();
-  expect(emit).toHaveBeenCalledWith(
-    "submit",
-    expect.objectContaining({
-      evidence: expect.objectContaining({
-        scene_closed: true,
-        no_publishable_work: true,
-      }),
-    }),
-  );
-});
-it("supplements reviewing with the original receipt, distinct work ID and explicit public evidence", async () => {
-  const { state: s, emit } = await mount({
-    id: "1",
-    current_attempt_id: "7",
-    revision: "3",
-    status: "reviewing",
-    platform_account_uid: "6572476037",
-    platform_submission_id: "1882371730190912814",
-  });
-  s.conclusion.value = "published";
-  s.reason.value = "已核实公开";
-  s.basis.value = "已核对原账号和视频，匿名可访问指定作品";
-  s.submissionId.value = "1882371730190912814";
-  s.workId.value = "7000395122085014122";
-  s.workUrl.value =
-    "https://mbd.baidu.com/newspage/data/videolanding?nid=sv_7000395122085014122";
-  s.publishedTime.value = "2026-11-20T18:12:53";
-  s.sceneClosed.value = true;
-  s.workMatched.value = true;
-  s.submit();
-  expect(emit).not.toHaveBeenCalled();
-  s.publiclyAccessible.value = true;
-  s.submit();
-  expect(emit).toHaveBeenCalledWith(
-    "submit",
-    expect.objectContaining({
-      platform_submission_id: "1882371730190912814",
-      platform_work_id: "7000395122085014122",
-      published_at: "2026-11-20T10:12:53.000Z",
-    }),
-  );
+it("saves a public work with just its link and time", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-20T10:12:53Z"));
+  try {
+    const { state, emit } = await mount();
+    expect(state.conclusion.value).toBe("published");
+    expect(state.publishedTime.value).toBe("2026-11-20T18:12:53");
+    state.submit();
+    expect(emit).not.toHaveBeenCalled();
+    state.workUrl.value = "https://www.bilibili.com/video/BV135WM6uE4A?share=1";
+    state.submit();
+    expect(emit).toHaveBeenCalledWith("submit", {
+      attempt_id: "7", expected_revision: "2", conclusion: "published",
+      work_url: state.workUrl.value, published_at: "2026-11-20T10:12:53.000Z",
+      evidence: { platform_uid: "6572476037" },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
-it('management supplementation needs recorded closure and cannot verify an uncertain member scene',async()=>{
- const task={id:'1',current_attempt_id:'7',revision:'3',status:'reviewing',platform_account_uid:'6572476037'};
- const {state:s,emit}=await mount(task,{management:true,savedEvidence:null});
- s.conclusion.value='published';s.reason.value='补录公开结果';s.basis.value='根据原回执核实作品已公开并核对视频一致';
- s.submissionId.value='18';s.workId.value='70';s.workUrl.value='https://example.com/work/70';s.publishedTime.value='2026-11-20T18:12:53';s.workMatched.value=true;s.publiclyAccessible.value=true;s.sceneClosed.value=true;
- s.submit();expect(emit).not.toHaveBeenCalled();
- const good=await mount(task,{management:true,savedEvidence:{scene_closed:true}});
- for(const key of ['conclusion','reason','basis','submissionId','workId','workUrl','publishedTime','workMatched','publiclyAccessible'])good.state[key].value=s[key].value;
- good.state.submit();expect(good.emit).toHaveBeenCalledWith('submit',expect.objectContaining({evidence:expect.objectContaining({scene_closed:true})}));
- const uncertain=await mount({...task,status:'uncertain'},{management:true,savedEvidence:{scene_closed:true}});
- uncertain.state.submit();expect(uncertain.emit).not.toHaveBeenCalled();
+it.each([
+  ["1234567890123456789", { platform_submission_id: "1234567890123456789" }],
+  ["https://baijiahao.baidu.com/builder/preview/s?id=123", { target_url: "https://baijiahao.baidu.com/builder/preview/s?id=123" }],
+])("saves either kind of review input: %s", async (value, expected) => {
+  const { state, emit } = await mount();
+  state.conclusion.value = "reviewing";
+  state.receipt.value = value;
+  state.submit();
+  expect(emit).toHaveBeenCalledWith("submit", expect.objectContaining(expected));
 });
 
-it('lets the owner verify a stopped reviewing original with all four conclusions but restricts management to public supplement',async()=>{const task={id:'1',current_attempt_id:'7',revision:'3',status:'reviewing',platform_account_uid:'6572476037'};const owner=await mount(task,{management:false});expect(owner.state.conclusions.value.map(v=>v.value)).toEqual(['published','reviewing','failed','uncertain']);owner.state.conclusion.value='failed';owner.state.reason.value='平台明确拒绝公开';owner.state.basis.value='已在原账号指定回执确认拒发并关闭原场景';owner.state.sceneClosed.value=true;owner.state.noPublishableWork.value=true;owner.state.submit();expect(owner.emit).toHaveBeenCalledWith('submit',expect.objectContaining({conclusion:'failed',evidence:expect.objectContaining({no_publishable_work:true})}));const manager=await mount(task,{management:true,savedEvidence:{scene_closed:true}});expect(manager.state.conclusions.value.map(v=>v.value)).toEqual(['published']);});
+it("allows failure without notes or confirmation and omits uncertain from the choices", async () => {
+  const { state, emit } = await mount();
+  expect(state.conclusions.value.map(item => item.value)).toEqual(["published", "reviewing", "failed"]);
+  state.conclusion.value = "failed";
+  state.submit();
+  expect(emit).toHaveBeenCalledWith("submit", expect.objectContaining({
+    conclusion: "failed", evidence: { platform_uid: "6572476037" },
+  }));
+});
+
+it("uses an existing receipt and restricts management to supplementing a public result", async () => {
+  const task = { id: "1", current_attempt_id: "7", revision: "3", status: "reviewing", platform_account_uid: "9", platform_submission_id: "123" };
+  const owner = await mount(task);
+  expect(owner.state.receipt.value).toBe("123");
+  owner.state.conclusion.value = "reviewing";
+  owner.state.receipt.value = "999";
+  owner.state.submit();
+  expect(owner.emit).toHaveBeenCalledWith("submit", expect.objectContaining({ platform_submission_id: "123" }));
+  const manager = await mount(task, { management: true });
+  expect(manager.state.conclusions.value.map(item => item.value)).toEqual(["published"]);
+  manager.state.conclusion.value = "failed";
+  manager.state.submit();
+  expect(manager.emit).not.toHaveBeenCalled();
+});

@@ -16,6 +16,7 @@ import SystemAvatar from '../../../shared/ui/SystemAvatar.vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
+import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
 import ResourcePageHeader from '../../../shared/ui/resource/ResourcePageHeader.vue'
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue'
 
@@ -208,10 +209,15 @@ async function bindAccount({ rebind = false } = {}) {
         </ResourceCard>
         <ResourceCard v-if="localAgentAllowed">
           <ResourceSection title="比特浏览器">
-            <template #title-extra><t-tag class="binding-tag" :theme="binding?.bound ? 'success' : 'default'" variant="light">{{ bindingError ? '读取失败' : binding?.bound ? '已绑定' : '未绑定' }}</t-tag></template>
             <FeedbackAlert v-if="bindingError" theme="error" :message="bindingError"><template #operation><t-button variant="text" @click="load">重试</t-button></template></FeedbackAlert>
             <template v-else>
-              <div class="device-hero"><span class="device-icon"><t-icon name="user-circle" /></span><div><strong>{{ bindingTitle }}</strong><span>{{ bindingSummary }}</span></div></div>
+              <div class="device-hero">
+                <span class="device-icon"><t-icon name="user-circle" /></span>
+                <div>
+                  <ResourceStatusBadge :tone="binding?.bound ? 'success' : 'neutral'" :label="bindingTitle" />
+                  <span class="device-summary">{{ bindingSummary }}</span>
+                </div>
+              </div>
               <dl class="device-details">
                 <div><dt>绑定比特账号</dt><dd>{{ binding?.main_user_id_masked || '—' }}</dd></div>
                 <div><dt>绑定时间</dt><dd>{{ binding?.bound_at ? new Date(binding.bound_at).toLocaleString() : '—' }}</dd></div>
@@ -258,12 +264,13 @@ async function bindAccount({ rebind = false } = {}) {
 .account-sections { display: grid; gap: 16px; }
 .identity-summary { display:flex; align-items:center; gap:16px; margin-bottom:24px; }
 .identity-name { display:grid; gap:4px; }.identity-name strong { font-size:16px; font-weight:500; color:var(--wt-text-primary); }.identity-name span,.section-note { color:var(--wt-text-tertiary); font-size:13px; line-height:22px; }
-.edit-action,.binding-tag { margin-left:auto; flex-shrink:0; white-space:nowrap; }
+.edit-action { margin-left:auto; flex-shrink:0; white-space:nowrap; }
 .profile-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:24px; row-gap:16px; margin:0; }
 .profile-details > div,.device-details > div { display:grid; grid-template-columns:112px minmax(0,1fr); gap:16px; align-items:start; }
 dt { color:var(--wt-text-tertiary); }dd { margin:0; color:var(--wt-text-secondary); overflow-wrap:anywhere; line-height:24px; }
 .profile-editor { display:grid; gap:16px; max-width:480px; margin-bottom:24px; }.profile-editor > .t-button { justify-self:start; }.profile-actions,.device-actions { display:flex; gap:8px; flex-wrap:wrap; }.device-actions:empty { display:none; }
-.section-note { margin:0 0 16px; }.device-hero { display:flex; align-items:center; gap:16px; padding:20px 24px; background:var(--wt-primary-light,#eaf2ff); border-radius:6px; margin-bottom:16px; }.device-icon { display:grid; place-items:center; flex:none; width:48px; height:48px; border-radius:6px; background:#dceaff; color:var(--wt-primary); font-size:24px; }.device-hero > div { display:grid; gap:6px; }.device-hero strong { font-weight:500; color:var(--wt-text-primary); }.device-hero span { color:var(--wt-text-tertiary); }
+.section-note { margin:0 0 16px; }.device-hero { display:flex; align-items:center; gap:16px; padding:20px 24px; background:var(--wt-primary-light,#eaf2ff); border-radius:6px; margin-bottom:16px; }.device-icon { display:grid; place-items:center; flex:none; width:48px; height:48px; border-radius:6px; background:#dceaff; color:var(--wt-primary); font-size:24px; }.device-hero > div { display:grid; justify-items:start; gap:6px; }
+.device-summary { color: var(--wt-text-tertiary); font-size: var(--wt-font-size-body); line-height: var(--wt-line-height-body); }
 .device-details { margin:0; }.device-details > div { padding:8px 0; }.device-actions { margin-top:16px; }.machine-section { margin-top:24px !important; padding-top:24px; border-top:1px solid var(--wt-border); }
 .avatar-options { display:flex; flex-wrap:wrap; gap:12px; }.avatar-choice { display:grid; justify-items:center; gap:8px; padding:12px; background:var(--wt-bg-page); border:1px solid transparent; border-radius:6px; color:var(--wt-text-secondary); cursor:pointer; }.avatar-choice.selected { border-color:var(--wt-primary); background:var(--wt-primary-light,#eaf2ff); color:var(--wt-primary); }.avatar-choice:focus-visible { outline:2px solid var(--wt-primary); }.dialog-list { padding-left:20px; }
 @media (max-width:900px) { .profile-details { grid-template-columns:1fr; } }

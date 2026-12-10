@@ -24,6 +24,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 	workmodel "github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"gorm.io/gorm"
 )
 
@@ -70,7 +71,7 @@ func NewExecutionStore(db *gorm.DB) repository.ExecutionStore {
 		if err := json.Unmarshal(v.ResourceSnapshot, &snapshot); err != nil {
 			return 0, err
 		}
-		w, err := work.RecordPublication(tx, workmodel.Work{AccountName: snapshot.AccountName, Platform: v.Platform, PlatformWorkID: in.PlatformWorkID, WorkURL: in.WorkURL, PlatformAccountUID: a.Input.PlatformUID, MediaAccountID: v.MediaAccountID, OperatorID: v.OperatorID, TeamID: v.TeamID, CategoryID: v.CategoryID, PublicationID: v.ID, AttemptID: a.ID, CompositeOutputID: v.CompositeOutputID, Title: a.Input.Content.PublicationTitle(v.Platform), CoverFileID: a.Input.Content.CoverFileID, PlatformCoverURL: in.PlatformCoverURL, VideoSHA256: a.Input.VideoSHA256, PublishedAt: in.PublishedAt.UTC(), FirstObservedAt: now.UTC()})
+		w, err := work.RecordPublication(tx, workmodel.Work{AccountName: snapshot.AccountName, Platform: v.Platform, PlatformWorkID: in.PlatformWorkID, PlatformSubmissionID: in.PlatformSubmissionID, WorkURL: in.WorkURL, PlatformAccountUID: a.Input.PlatformUID, MediaAccountID: v.MediaAccountID, OperatorID: v.OperatorID, TeamID: v.TeamID, CategoryID: v.CategoryID, PublicationID: v.ID, AttemptID: a.ID, CompositeOutputID: v.CompositeOutputID, Title: a.Input.Content.PublicationTitle(v.Platform), CoverFileID: a.Input.Content.CoverFileID, PlatformCoverURL: in.PlatformCoverURL, VideoSHA256: a.Input.VideoSHA256, PublishedAt: in.PublishedAt.UTC(), FirstObservedAt: now.UTC()})
 		if errors.Is(err, work.ErrConflict) || errors.Is(err, work.ErrInvalid) {
 			err = repository.ErrConflict
 		}
@@ -148,7 +149,11 @@ func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error)
 	if !found || !supported || o.TeamID != v.TeamID || int64(o.CategoryID) != v.CategoryID || o.PublishStatus == productionmodel.OutputPublishArchived || o.SHA256 != snap.VideoSHA || o.FileSizeBytes != snap.VideoSize || f.Type != "image" || f.SHA256 != snap.CoverSHA || f.SizeBytes <= 0 || len(o.SHA256) != 64 || len(f.SHA256) != 64 || o.FileSizeBytes <= 0 {
 		return out, repository.ErrInputChanged
 	}
-	secondaryID, _, width, height, _ := secondaryCover(v.Platform, v.Content)
+	primarySpec, primaryOK := primaryCoverSpec(v.Platform)
+	secondaryID, _, width, height, _, secondaryOK := secondaryCover(v.Platform, v.Content)
+	if !primaryOK || !secondaryOK {
+		return out, repository.ErrInputChanged
+	}
 	portrait, e := files.ReadSavedReference(tx, secondaryID)
 	if errors.Is(e, files.ErrNotFound) {
 		return out, repository.ErrInputChanged
@@ -156,19 +161,30 @@ func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error)
 	if e != nil {
 		return out, e
 	}
-	secondarySHA := snap.PortraitCoverSHA
-	if v.Platform == "bilibili" {
+	var secondarySHA string
+	switch v.Platform {
+	case platform.Baidu:
+		secondarySHA = snap.PortraitCoverSHA
+	case platform.Bilibili:
 		secondarySHA = snap.SpaceCoverSHA
+	default:
+		return out, repository.ErrInputChanged
 	}
-	if portrait.SHA256 != secondarySHA || len(portrait.SHA256) != 64 || verifyPlatformCoverSpec(v.Platform, portrait, width, height) != nil || verifyPrimaryCover(v.Platform, f) != nil {
+	// 继续按原规格校验已经冻结的发布任务，避免升级影响在途任务的提交许可。
+	if portrait.SHA256 != secondarySHA || len(portrait.SHA256) != 64 ||
+		verifyCoverSpecForExecution(v.Platform, portrait, width, height, false) != nil ||
+		verifyCoverSpecForExecution(v.Platform, f, primarySpec.Width, primarySpec.Height, false) != nil {
 		return out, repository.ErrInputChanged
 	}
 	out = model.ExecutionInput{ProfileID: id, BitProfileID: p.BitProfileID, BitMainUserID: p.BitMainUserID, PlatformUID: v.PlatformAccountUID, Content: v.Content, VideoSHA256: o.SHA256, VideoSize: o.FileSizeBytes, CoverSHA256: f.SHA256, CoverSize: f.SizeBytes}
-	if v.Platform == "bilibili" {
-		out.Platform = "bilibili"
+	switch v.Platform {
+	case platform.Bilibili:
+		out.Platform = platform.Bilibili
 		out.SpaceCoverSHA256, out.SpaceCoverSize = portrait.SHA256, portrait.SizeBytes
-	} else {
+	case platform.Baidu:
 		out.PortraitCoverSHA256, out.PortraitCoverSize = portrait.SHA256, portrait.SizeBytes
+	default:
+		return out, repository.ErrInputChanged
 	}
 	return out, nil
 }
@@ -194,10 +210,19 @@ func grantExecutionFiles(ctx context.Context, c model.Claim) (FileGrants, error)
 	if e != nil {
 		return out, e
 	}
-	secondaryID, _, _, _, _ := secondaryCover(c.Task.Platform, i.Content)
-	secondarySHA, secondarySize := i.PortraitCoverSHA256, i.PortraitCoverSize
-	if c.Task.Platform == "bilibili" {
+	secondaryID, _, _, _, _, ok := secondaryCover(c.Task.Platform, i.Content)
+	if !ok {
+		return out, ErrInvalid
+	}
+	var secondarySHA string
+	var secondarySize int64
+	switch c.Task.Platform {
+	case platform.Baidu:
+		secondarySHA, secondarySize = i.PortraitCoverSHA256, i.PortraitCoverSize
+	case platform.Bilibili:
 		secondarySHA, secondarySize = i.SpaceCoverSHA256, i.SpaceCoverSize
+	default:
+		return out, ErrInvalid
 	}
 	portrait, e := fsvc.ReadSavedReference(ctx, secondaryID)
 	if e != nil {
@@ -212,10 +237,13 @@ func grantExecutionFiles(ctx context.Context, c model.Claim) (FileGrants, error)
 	}
 	out = FileGrants{Video: FileGrant{URL: video, SHA256: i.VideoSHA256, Size: i.VideoSize}, Cover: FileGrant{URL: cover.URL, SHA256: i.CoverSHA256, Size: i.CoverSize}}
 	secondaryGrant := FileGrant{URL: portraitResource.URL, SHA256: secondarySHA, Size: secondarySize}
-	if c.Task.Platform == "bilibili" {
+	switch c.Task.Platform {
+	case platform.Bilibili:
 		out.SpaceCover = &secondaryGrant
-	} else {
+	case platform.Baidu:
 		out.PortraitCover = &secondaryGrant
+	default:
+		return out, ErrInvalid
 	}
 	return out, nil
 }
@@ -287,7 +315,39 @@ func (s *ExecutionService) ClaimWithCapacity(ctx context.Context, user int64, ke
 	return s.ClaimWithPlatforms(ctx, user, key, capacity, nil)
 }
 
+func (s *ExecutionService) ManualClaim(ctx context.Context, user int64, id uint64, in model.ManualClaimRequest) (*GrantedClaim, error) {
+	if user <= 0 || id == 0 || in.ExpectedRevision == 0 || !validKey(in.RequestKey) {
+		return nil, ErrInvalid
+	}
+	repo, ok := s.Repo.(interface {
+		ManualClaim(uint64, int64, model.ManualClaimRequest, time.Time) (*model.Claim, error)
+	})
+	if !ok {
+		return nil, errors.New("manual publication admission provider unavailable")
+	}
+	claim, err := repo.ManualClaim(id, user, in, time.Now().UTC())
+	if err != nil || claim == nil {
+		return nil, err
+	}
+	out := &GrantedClaim{Claim: *claim}
+	if in.RecoveryOnly || claim.Task.Status != model.StatusRunning || claim.Task.CancelRequestedAt != nil ||
+		claim.Task.CurrentAttemptID == nil || *claim.Task.CurrentAttemptID != claim.Attempt.ID ||
+		claim.Attempt.Status != model.AttemptStatusRunning || claim.Attempt.Stage != model.AttemptStageClaimed {
+		return out, nil
+	}
+	grants, err := s.Grant(ctx, *claim)
+	if err != nil {
+		return nil, err
+	}
+	out.Files = &grants
+	return out, nil
+}
+
 func (s *ExecutionService) ClaimWithPlatforms(ctx context.Context, user int64, key string, capacity model.ExecutionCapacity, platforms []string) (*GrantedClaim, error) {
+	return s.ClaimWithCapabilities(ctx, user, key, capacity, platforms, false, nil)
+}
+
+func (s *ExecutionService) ClaimWithCapabilities(ctx context.Context, user int64, key string, capacity model.ExecutionCapacity, platforms []string, supportsScheduled bool, requestedSchedules []string) (*GrantedClaim, error) {
 	supported, valid := model.SupportedPublicationPlatforms(platforms)
 	if !valid {
 		return nil, ErrInvalid
@@ -295,15 +355,36 @@ func (s *ExecutionService) ClaimWithPlatforms(ctx context.Context, user int64, k
 	if user <= 0 || !validKey(key) {
 		return nil, ErrInvalid
 	}
+	var scheduledPlatforms []string
+	if supportsScheduled {
+		scheduledPlatforms = supported
+		if requestedSchedules != nil {
+			scheduledPlatforms, valid = model.SupportedPublicationPlatforms(requestedSchedules)
+			if !valid {
+				return nil, ErrInvalid
+			}
+			for _, platform := range scheduledPlatforms {
+				if !slices.Contains(supported, platform) {
+					return nil, ErrInvalid
+				}
+			}
+		}
+	} else if requestedSchedules != nil {
+		return nil, ErrInvalid
+	}
 	var c *model.Claim
 	var err error
 	if repo, ok := s.Repo.(interface {
-		ClaimWithPlatforms(int64, string, model.ExecutionCapacity, []string, time.Time) (*model.Claim, error)
+		ClaimWithCapabilities(int64, string, model.ExecutionCapacity, []string, []string, time.Time) (*model.Claim, error)
 	}); ok {
+		c, err = repo.ClaimWithCapabilities(user, key, capacity, supported, scheduledPlatforms, time.Now().UTC())
+	} else if repo, ok := s.Repo.(interface {
+		ClaimWithPlatforms(int64, string, model.ExecutionCapacity, []string, time.Time) (*model.Claim, error)
+	}); ok && !supportsScheduled {
 		c, err = repo.ClaimWithPlatforms(user, key, capacity, supported, time.Now().UTC())
 	} else if repo, ok := s.Repo.(interface {
 		ClaimWithCapacity(int64, string, model.ExecutionCapacity, time.Time) (*model.Claim, error)
-	}); ok && len(supported) == 1 && supported[0] == "baidu" {
+	}); ok && !supportsScheduled && len(supported) == 1 && supported[0] == "baidu" {
 		c, err = repo.ClaimWithCapacity(user, key, capacity, time.Now().UTC())
 	} else {
 		return nil, errors.New("publication platform admission provider unavailable")
@@ -374,7 +455,7 @@ func (s *ExecutionService) Complete(user int64, id uint64, in model.Completion) 
 		return model.ExecutionFeedback{}, e
 	}
 	if v.Platform == "bilibili" {
-		if result.WorkURL != "" && !model.ExactBilibiliWorkURL(result.PlatformWorkID, result.WorkURL) || result.Status == model.StatusReviewing && !model.ExactBilibiliWorkURL(result.PlatformWorkID, "https://www.bilibili.com/video/av"+result.PlatformWorkID) {
+		if result.WorkURL != "" && !model.ExactBilibiliWorkURL(result.PlatformWorkID, result.WorkURL) || result.Status.AwaitingPublicVerification() && !model.ExactBilibiliWorkURL(result.PlatformWorkID, "https://www.bilibili.com/video/av"+result.PlatformWorkID) {
 			return model.ExecutionFeedback{}, ErrInvalid
 		}
 	} else if v.Platform != "baidu" || !safePublicURL(result.WorkURL) {

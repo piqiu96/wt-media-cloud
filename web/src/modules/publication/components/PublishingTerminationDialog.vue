@@ -30,14 +30,14 @@ function submit() {
 </script>
 <template>
   <ResourceOverlay form-actions :visible="visible" :title="action === 'abandon' ? '放弃发布任务' : '终止发布任务'" :width="640" :busy="busy" @update:visible="emit('update:visible', $event)">
-    <FeedbackAlert v-if="error || validation" theme="error" :message="error || validation" />
+    <template #alert><FeedbackAlert v-if="error || validation" theme="error" :message="error || validation" /></template>
     <div class="publication-termination">
       <p>任务 {{ task?.id }} · {{ task?.resources?.account_name || '原发布账号' }}</p>
       <template v-if="action === 'abandon'">
         <p>请先核实原尝试 {{ task?.current_attempt_id }}。放弃后旧任务永久结束并释放成片占用，不能恢复执行；已有投稿或仍不确定时不能放弃。</p>
         <label><ResourceRequiredLabel>放弃原因</ResourceRequiredLabel><t-input v-model="reason" aria-label="放弃原因" :maxlength="200" :disabled="busy || submitted" /></label>
         <label><ResourceRequiredLabel>核实依据</ResourceRequiredLabel><t-textarea v-model="basis" aria-label="放弃核实依据" :maxlength="2000" :autosize="{ minRows: 4, maxRows: 8 }" :disabled="busy || submitted" /></label>
-        <FeedbackAlert v-if="management" theme="info" :message="savedEvidence?.basis || '原尝试缺少安全结束且未投稿的记录'" />
+        <p v-if="management">{{ savedEvidence?.basis || '原尝试缺少安全结束且未投稿的记录' }}</p>
         <t-checkbox v-if="!management" v-model="sceneClosed" :disabled="busy || submitted">已核实原执行进程与浏览器现场安全结束</t-checkbox>
         <t-checkbox v-if="!management" v-model="noPublishableWork" :disabled="busy || submitted">已核实原账号没有可继续发布的稿件或公开作品</t-checkbox>
       </template>
@@ -51,6 +51,6 @@ function submit() {
 </template>
 <style scoped>
 .publication-termination { display: flex; flex-direction: column; gap: 16px; }
-.publication-termination label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 500; line-height: 20px; }
+.publication-termination label { display: flex; flex-direction: column; gap: 8px; color: var(--wt-text-primary); font-size: var(--wt-font-size-body); font-weight: 400; line-height: var(--wt-line-height-table); }
 .publication-termination p { margin: 0; line-height: 1.6; color: var(--wt-text-secondary); }
 </style>

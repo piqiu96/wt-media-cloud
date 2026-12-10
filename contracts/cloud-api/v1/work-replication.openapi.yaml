@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: WT Media Work Replication
+  version: 2026.12.09.1
+security: [{sessionCookie: []}, {session: []}]
+paths:
+  /api/v1/work-replication:
+    get:
+      parameters:
+        - {in: query, name: page, schema: {type: integer, minimum: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {in: query, name: status, schema: {$ref: '#/components/schemas/Status'}}
+        - {in: query, name: platform, schema: {$ref: '#/components/schemas/Platform'}}
+        - {in: query, name: mode, schema: {type: string, enum: [internal, external]}}
+        - {in: query, name: keyword, schema: {type: string, maxLength: 100}}
+      responses:
+        '200': {$ref: '#/components/responses/TaskPage'}
+    post:
+      requestBody: {$ref: '#/components/requestBodies/TaskInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/work-replication/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+    put:
+      requestBody: {$ref: '#/components/requestBodies/TaskInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+  /api/v1/work-replication/{id}/start:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+  /api/v1/work-replication/{id}/retry-material:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+  /api/v1/work-replication/{id}/upload-material:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+  /api/v1/work-replication/{id}/retry-compose:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+  /api/v1/work-replication/{id}/degrade-to-publish:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+  /api/v1/work-replication/{id}/publish:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+  /api/v1/work-replication/{id}/cancel:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      requestBody: {$ref: '#/components/requestBodies/Action'}
+      responses:
+        '200': {$ref: '#/components/responses/Task'}
+        '409': {description: Revision or stage conflict.}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: header, name: X-Session-Token}
+    sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
+  parameters:
+    ID: {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}
+  requestBodies:
+    TaskInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name, mode, platform, compose_strategy_id, target_count, account_ids, content_preset, request_key]
+            properties:
+              name: {type: string, minLength: 1, maxLength: 60}
+              mode: {type: string, enum: [internal, external]}
+              source_work_id: {$ref: '#/components/schemas/ID'}
+              source_url: {type: string, format: uri, maxLength: 2048}
+              reference_title: {type: string, maxLength: 2000}
+              category_id: {$ref: '#/components/schemas/ID'}
+              platform: {$ref: '#/components/schemas/Platform'}
+              compose_strategy_id: {$ref: '#/components/schemas/ID'}
+              target_count: {type: integer, minimum: 1, maximum: 50}
+              account_ids: {type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
+              content_preset:
+                type: object
+                required: [copywriting_style_id]
+                additionalProperties: false
+                properties:
+                  copywriting_style_id: {type: string, maxLength: 64}
+                  cover_mode: {type: string, enum: [direct, template]}
+                  cover_template_id: {$ref: '#/components/schemas/ID'}
+                  background_image_asset_id: {$ref: '#/components/schemas/ID'}
+              start_immediately: {type: boolean, default: false}
+              request_key: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$'}
+              expected_revision: {$ref: '#/components/schemas/ID'}
+    Action:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [request_key, expected_revision]
+            additionalProperties: false
+            properties:
+              expected_revision: {$ref: '#/components/schemas/ID'}
+              request_key: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$'}
+              item_id: {$ref: '#/components/schemas/ID'}
+              file_id: {$ref: '#/components/schemas/ID'}
+  responses:
+    Task:
+      description: Saved replication detail and item progress.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data: {$ref: '#/components/schemas/Task'}
+    TaskPage:
+      description: Replication summaries in the current operator's read scope.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data:
+                    type: object
+                    required: [items, total, page, page_size]
+                    properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/Task'}}
+                      total: {type: integer, minimum: 0}
+                      page: {type: integer, minimum: 1}
+                      page_size: {type: integer, minimum: 1, maximum: 100}
+  schemas:
+    ID: {type: string, pattern: '^[1-9][0-9]*$'}
+    Platform: {type: string, enum: [bilibili, baidu]}
+    Status: {type: string, enum: [pending, material_preparing, material_failed, composing, compose_partial, publish_ready, publishing, completed, partial_completed, failed, cancelled]}
+
+    Envelope:
+      type: object
+      required: [errcode, message, data, logid]
+      properties:
+        errcode: {type: integer, const: 0}
+        message: {type: string}
+        logid: {type: string}
+    Task:
+      type: object
+      required: [id, team_id, operator_id, category_id, name, mode, source_url, reference_title, platform, compose_strategy_id, target_count, content_preset, status, has_exception, composed_count, published_count, revision, error_message, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        team_id: {$ref: '#/components/schemas/ID'}
+        operator_id: {$ref: '#/components/schemas/ID'}
+        category_id: {$ref: '#/components/schemas/ID'}
+        name: {type: string}
+        mode: {type: string, enum: [internal, external]}
+        source_work_id: {$ref: '#/components/schemas/ID'}
+        source_url: {type: string}
+        reference_title: {type: string}
+        platform: {$ref: '#/components/schemas/Platform'}
+        compose_strategy_id: {$ref: '#/components/schemas/ID'}
+        target_count: {type: integer, minimum: 1, maximum: 50}
+        content_preset:
+          type: object
+          required: [copywriting_style_id]
+          properties:
+            copywriting_style_id: {type: string}
+            cover_mode: {type: string, enum: [direct, template]}
+            cover_template_id: {$ref: '#/components/schemas/ID'}
+            background_image_asset_id: {$ref: '#/components/schemas/ID'}
+        material_id: {$ref: '#/components/schemas/ID'}
+        compose_batch_id: {$ref: '#/components/schemas/ID'}
+        publication_batch_id: {$ref: '#/components/schemas/ID'}
+        uploaded_file_id: {$ref: '#/components/schemas/ID'}
+        status: {$ref: '#/components/schemas/Status'}
+        has_exception: {type: boolean}
+        composed_count: {type: integer, minimum: 0}
+        published_count: {type: integer, minimum: 0}
+        revision: {$ref: '#/components/schemas/ID'}
+        error_message: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        items: {type: array, items: {$ref: '#/components/schemas/Item'}}
+    Item:
+      type: object
+      required: [id, item_order, media_account_id, status, title, cover_url, video_url, error_message]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        item_order: {type: integer, minimum: 1}
+        media_account_id: {$ref: '#/components/schemas/ID'}
+        compose_task_id: {$ref: '#/components/schemas/ID'}
+        composite_output_id: {$ref: '#/components/schemas/ID'}
+        publication_task_id: {$ref: '#/components/schemas/ID'}
+        work_id: {$ref: '#/components/schemas/ID'}
+        status: {type: string, enum: [pending, composing, composed, compose_failed, prepare_failed, publish_ready, queued, running, awaiting_human, uncertain, reviewing, scheduled, published, failed, cancelled, dropped, abandoned]}
+        title: {type: string}
+        cover_url: {type: string}
+        cover_version: {type: string, description: Checksum of the current cover bytes.}
+        video_url: {type: string}
+        error_message: {type: string}

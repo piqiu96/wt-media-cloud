@@ -218,6 +218,7 @@ defineExpose({ open });
   >
     <ResourceWizardSteps
       :current="step"
+      :allow-step-jump="false"
       :steps="
         ['资源盘点', '平台 × 类目目标', '按平台拆分批次', '确认轻量骨架'].map(
           (title, value) => ({ title, value }),

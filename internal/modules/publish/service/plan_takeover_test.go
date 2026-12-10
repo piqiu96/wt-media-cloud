@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestTakeoverProjectionSharesCurrentFrozenExecutionPolicy(t *testing.T) {
+func TestTakeoverIsHiddenForLegacyFrozenExecution(t *testing.T) {
 	now := time.Now().UTC()
 	id, current := uint64(1), uint64(2)
 	team := identity.TeamID(7)
@@ -19,8 +19,8 @@ func TestTakeoverProjectionSharesCurrentFrozenExecutionPolicy(t *testing.T) {
 		t.Fatal("legal current execution denied")
 	}
 	projected := projectBatch(a, model.ProjectPlanBatch(p, b))
-	if !slices.Contains(projected.AllowedActions, "takeover") {
-		t.Fatal("no current batch takeover projection")
+	if slices.Contains(projected.AllowedActions, "takeover") {
+		t.Fatal("legacy takeover exposed in the progressive workbench")
 	}
 	for _, role := range []identity.Role{identity.RoleAdmin, identity.RoleSeniorOperator} {
 		other := a

@@ -761,8 +761,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
               </template>
             </ResourceForm>
           </ResourceSection>
-          <ResourceSection title="选材条件" variant="form">
-            <template #title-extra><ResourceFieldHelp content="先排除，再按优先级选入。缺少必要指标或已在本策略创建过任务的素材将跳过。" /></template>
+          <ResourceSection title="选材条件" variant="form" description="先排除，再按优先级选入。缺少必要指标或已在本策略创建过任务的素材将跳过。">
             <template #default>
               <div v-for="(rule, index) in form.priority_rules" :key="rule._key" class="strategy-rule" :class="{ 'is-drop-target': ruleDropTarget === rule._key }" @dragover.prevent="ruleDropTarget = rule._key" @dragleave.self="ruleDropTarget = null" @drop.prevent="dropRule($event, rule)">
                 <ResourceReorderActions :item-key="rule._key" scope="rules" :index="index" :count="form.priority_rules.length" @move="moveRule(index, $event)" @remove="removeRule(index)" @dragend="ruleDropTarget = null">{{ rule.action === 'filter' ? '排除规则' : '选入优先级' }} {{ rule.priority }}</ResourceReorderActions>
@@ -852,7 +851,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
 
 <style scoped>
 .strategy-name-cell, .strategy-schedule-cell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.strategy-name-cell__main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.strategy-name-cell__main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .strategy-name-cell__sub, .strategy-schedule-cell { color: var(--wt-text-tertiary); font-size: 12px; }
 .strategy-schedule-cell__mode { color: var(--wt-text-primary); font-size: 13px; }
 .strategy-editor { min-width: 0; }

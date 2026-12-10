@@ -1028,8 +1028,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   margin-top: 16px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--wt-font-size-table);
+  font-weight: 400;
 }
 @media (max-width: 680px) {
   .cover-publish-grid {

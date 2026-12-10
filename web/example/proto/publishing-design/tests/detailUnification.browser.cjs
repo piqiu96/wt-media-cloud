@@ -46,8 +46,14 @@ test('three detail pages share readable regions and keep business operations in 
   assert.match(await info.innerText(), /所属批次[\s\S]*小红书 · 首轮内容/);
   assert.deepEqual(await detail.locator('footer').getByRole('button').allTextContents(), ['返回'], 'task remains readonly');
   assert.equal(await detail.locator('nav').count(), 0, 'no second breadcrumb inside task');
-  const widths = await info.locator('.t-descriptions__label').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().width));
-  assert.ok(widths.every(width => width <= 130), 'a full first row must not stretch subsequent labels');
+  const tracks = await info.locator('.t-descriptions__label').evaluateAll(nodes => nodes.map(el => ({
+    actual: el.getBoundingClientRect().width,
+    expected: parseFloat(getComputedStyle(el).getPropertyValue('--resource-description-label-width')),
+  })));
+  assert.ok(tracks.length > 1);
+  for (const { actual, expected } of tracks) {
+    assert.equal(actual, expected, 'a full first row must not stretch subsequent labels');
+  }
   await shot(page, '01-task.png');
   await page.goto(base + '/example/operations/publishing/batches/201');
   await detail.getByRole('heading', { name: '发布批次详情', exact: true }).waitFor();

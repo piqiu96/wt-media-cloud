@@ -1,4 +1,5 @@
 import { isOperationRoute, legacyOperationURL, operationsBase } from './proto/publishing-design/routes.js'
+import { commonGalleryPath } from './common/routes.js'
 
 export function createOperationsMiddleware() {
   return (req, res, next) => {
@@ -13,7 +14,7 @@ export function createOperationsMiddleware() {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')
       return res.end(req.method === 'HEAD' ? undefined : '原型页面不存在')
     }
-    if (isWorkbench) req.url = '/example/index.html'
+    if (isWorkbench || path === commonGalleryPath) req.url = '/example/index.html'
     next()
   }
 }

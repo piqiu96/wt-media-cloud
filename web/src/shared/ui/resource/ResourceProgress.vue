@@ -23,7 +23,7 @@ defineProps({
 .resource-progress__heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; font-size: 13px; }
 .resource-progress__label { display: inline-flex; align-items: center; gap: 4px; }
 .resource-progress__value { display: inline-flex; align-items: baseline; gap: 12px; color: var(--wt-text-tertiary); font-variant-numeric: tabular-nums; }
-.resource-progress__value b { color: var(--wt-text-primary); font-size: 14px; font-weight: 500; }
+.resource-progress__value b { color: var(--wt-text-primary); font-size: 14px; font-weight: 400; }
 .resource-progress p { margin: 8px 0 0; color: var(--wt-text-tertiary); font-size: 12px; line-height: 1.6; }
 .resource-progress :deep(.t-progress__bar), .resource-progress :deep(.t-progress__inner) { border-radius: 3px; }
 </style>

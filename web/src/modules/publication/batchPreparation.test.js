@@ -166,3 +166,11 @@ it('can explicitly clear a Bilibili description in overwrite mode without cleari
  expect(batch.publicContentPatch(row,{description:''},true,'baidu')).toEqual({});
  expect(batch.publicContentPatch(row,{title:''},true,'bilibili')).toEqual({});
 });
+
+it('uses Baidu platform defaults for new candidates and preserves prior manual content', () => {
+  const rule = { defaults:{ declaration:'无需声明' } };
+  expect(batch.newCandidate(pair('3','6'), 'baidu', rule).content.declaration).toBe('无需声明');
+  const rows = batch.reconcileAllocation([candidate], [pair('3','4'), {...pair('3','6'),content:{declaration:''}}], 'baidu', rule);
+  expect(rows[0]).toBe(candidate);
+  expect(rows[1].content.declaration).toBe('无需声明');
+});

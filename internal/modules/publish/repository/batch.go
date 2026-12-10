@@ -113,11 +113,14 @@ func (s Store) CreateBatch(v model.Batch) (model.Batch, error) {
 	if v.PlanID != nil {
 		return model.Batch{}, ErrConflict
 	}
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
 		if err := tx.Create(&v).Error; err != nil {
 			return err
 		}
 		if err := s.replaceBatchFiles(tx, v); err != nil {
+			return err
+		}
+		if err := replaceBatchReservations(tx, v, v.Config.Candidates); err != nil {
 			return err
 		}
 		return auditBatch(tx, v, "publication_batch.create")
@@ -147,7 +150,7 @@ func (s Store) EditBatch(v model.Batch, revision uint64) (model.Batch, error) {
 		if err != nil {
 			return err
 		}
-		if parent != nil && (parent.StartedAt != nil || parent.StoppedAt != nil || parent.Status != "not_started") {
+		if parent != nil && !model.PlanAcceptsScheduling(*parent) {
 			return ErrParentBlocked
 		}
 		var prior model.Batch
@@ -163,6 +166,9 @@ func (s Store) EditBatch(v model.Batch, revision uint64) (model.Batch, error) {
 		if prior.PlanID != nil && (prior.Platform != v.Platform || !reflect.DeepEqual(prior.Targets, v.Targets)) {
 			return ErrConflict
 		}
+		if !prior.AllowsReplicationEdit(v.Targets, v.Config) {
+			return ErrConflict
+		}
 		if s.ReplaceCover != nil {
 			if err := s.keepBatchCoverIDs(tx, prior, &v); err != nil {
 				return err
@@ -171,6 +177,10 @@ func (s Store) EditBatch(v model.Batch, revision uint64) (model.Batch, error) {
 		if err := s.replaceBatchFiles(tx, v); err != nil {
 			return err
 		}
+		if err := replaceBatchReservations(tx, v, v.Config.Candidates); err != nil {
+			return err
+		}
+		v.Config.PlanSchedule = prior.Config.PlanSchedule
 		v.Revision = revision + 1
 		v.UpdatedAt = time.Now().UTC()
 		changes := map[string]any{

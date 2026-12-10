@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const aiStreamTimeout = 180 * time.Second
+
 func GeneratePublicationContent(_ context.Context, c *app.RequestContext) {
 	actor, ok := middleware.AuthenticateRequest(c)
 	if !ok {
@@ -39,7 +41,7 @@ func GeneratePublicationContent(_ context.Context, c *app.RequestContext) {
 		api.FailureNamed(c, 503, errcode.PublishUnavailable, "AI 文案服务未配置，请联系管理员", "publication_unavailable")
 		return
 	}
-	api.StreamOneWithTimeout(c, api.StreamItem{UserID: int64(actor.ID), RowKey: in.RowKey, InputRevision: in.InputRevision}, 180*time.Second, func(ctx context.Context, progress func(string) error) (any, error) {
+	api.StreamOneWithTimeout(c, api.StreamItem{UserID: int64(actor.ID), RowKey: in.RowKey, InputRevision: in.InputRevision}, aiStreamTimeout, func(ctx context.Context, progress func(string) error) (any, error) {
 		if err := progress("generating"); err != nil {
 			return nil, err
 		}

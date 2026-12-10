@@ -80,7 +80,7 @@ func (s Store) Get(id uint64) (model.Task, error) {
 	return tasks[0], err
 }
 func (s Store) Create(v model.Task) (model.Task, error) {
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
 		if s.LockFiles == nil {
 			return errors.New("file reference locking unavailable")
 		}
@@ -91,7 +91,13 @@ func (s Store) Create(v model.Task) (model.Task, error) {
 		if err := checkCoverSnapshot(tx, v, ids); err != nil {
 			return err
 		}
+		if err := acquireReservation(tx, batchReservation{Platform: v.Platform, CompositeOutputID: v.CompositeOutputID, CreatedAt: v.CreatedAt}); err != nil {
+			return err
+		}
 		if err := tx.Create(&v).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("batch_id IS NULL AND platform=? AND composite_output_id=?", v.Platform, v.CompositeOutputID).Delete(&batchReservation{}).Error; err != nil {
 			return err
 		}
 		return audit(tx, v.CreatedBy, v.ID, "publication.create", v.Revision)
@@ -122,7 +128,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		if err != nil {
 			return err
 		}
-		if stoppedParent(parent) || parent != nil && parent.PlanFrozenAt != nil {
+		if stoppedParent(parent) {
 			return ErrParentBlocked
 		}
 		var old model.Task
@@ -143,7 +149,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 				}
 				return err
 			}
-			if !safeFailedEditAttempt(old, attempt) {
+			if !safeFailedAttempt(old, attempt) {
 				return conflict
 			}
 		default:
@@ -180,6 +186,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		updates := map[string]any{"content_json": mustJSON(v.Content), "resource_snapshot_json": string(v.ResourceSnapshot), "cover_file_id": v.CoverFileID, "updated_at": time.Now().UTC()}
 		if old.Status == model.StatusPending {
 			updates["not_before"] = v.NotBefore
+			updates["scheduled_publish_at"] = v.ScheduledPublishAt
 		}
 		if err := updateTask(tx, old, updates); err != nil {
 			return err
@@ -294,8 +301,9 @@ func failedEditCandidate(v model.Task) bool {
 		v.PlatformWorkID == nil && v.WorkID == nil && v.PublishedAt == nil
 }
 
-func safeFailedEditAttempt(v model.Task, a model.Attempt) bool {
-	return a.PublicationID == v.ID && a.ExecutorUserID == v.OperatorID && safeDisposition(a) == model.StatusFailed
+func safeFailedAttempt(v model.Task, a model.Attempt) bool {
+	return a.PublicationID == v.ID && a.ExecutorUserID == v.OperatorID && a.Input.PlatformUID == v.PlatformAccountUID &&
+		!taskHasSubmission(v) && !attemptMayHaveSubmitted(a) && safeDisposition(a) == model.StatusFailed
 }
 
 func (s Store) populateTaskReadState(tasks []model.Task) error {
@@ -305,7 +313,11 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 	for i := range tasks {
 		v := &tasks[i]
 		v.VerificationRequired = v.VerificationRequiredAt(now)
-		if failedEditCandidate(*v) {
+		if manualClaimStatus(*v) && v.CurrentAttemptID == nil {
+			v.ManualPublishReady = manualClaimTaskReady(*v, now)
+		}
+		v.FailedAttemptUnsafe = v.Status == model.StatusFailed && v.CurrentAttemptID != nil
+		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman || v.Status == model.StatusScheduled) {
 			id := *v.CurrentAttemptID
 			ids = append(ids, id)
 			byAttempt[id] = v
@@ -315,14 +327,32 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 		return nil
 	}
 	var attempts []model.Attempt
-	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
+	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note", "scene_closed_at", "manual_receipt_json").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
 		return err
 	}
 	for _, attempt := range attempts {
 		v := byAttempt[attempt.ID]
-		v.CanEditFailed = safeFailedEditAttempt(*v, attempt)
+		if v.Status == model.StatusFailed {
+			safelyFailed := safeFailedAttempt(*v, attempt)
+			v.FailedAttemptUnsafe = !safelyFailed
+			v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
+			v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
+		}
+		if v.Status == model.StatusScheduled && attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID &&
+			attempt.Input.PlatformUID == v.PlatformAccountUID && safeDisposition(attempt) == model.StatusScheduled {
+			v.ScheduledResolveReady = scheduledReceiptMatches(*v, attempt)
+		}
+		if (v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman) &&
+			attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
+			v.ManualAttempt = !attempt.Input.AutomaticallySubmits()
+			v.ManualResolveReady = v.ManualAttempt && attempt.SceneClosedAt != nil && attempt.Status == model.AttemptStatusInterrupted
+		}
 	}
 	return nil
+}
+
+func manualClaimTaskReady(task model.Task, now time.Time) bool {
+	return manualClaimStatus(task) && task.CancelRequestedAt == nil && (task.NotBefore == nil || !task.NotBefore.After(now))
 }
 
 func audit(tx *gorm.DB, actor int64, task uint64, action string, revision uint64) error {

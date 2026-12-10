@@ -3,7 +3,7 @@
 .resource-data-table { min-width: 0; max-width: 100%; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); overflow: hidden; background: var(--wt-bg-card); }
 .resource-data-table.table-wrap { overflow-x: auto; }
 :is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--wt-text-primary); font-size: 13px; line-height: 22px; }
-:is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) th { height: 44px; padding: 10px 16px; border-bottom: 1px solid var(--wt-border); background: var(--wt-color-bg-table-header); color: var(--wt-text-secondary); font-size: 13px; font-weight: 500; line-height: 22px; text-align: left; vertical-align: middle; white-space: nowrap; }
+:is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) th { height: 44px; padding: 10px 16px; border-bottom: 1px solid var(--wt-border); background: var(--wt-color-bg-table-header); color: var(--wt-text-tertiary); font-size: var(--wt-font-size-table); font-weight: 400; line-height: var(--wt-line-height-table); text-align: left; vertical-align: middle; white-space: nowrap; }
 :is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) td { height: 64px; padding: 10px 16px; border-bottom: 1px solid var(--wt-border); color: var(--wt-text-primary); font-size: 13px; font-weight: 400; line-height: 22px; vertical-align: middle; }
 :is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) tbody tr:last-child > td { border-bottom: 0; }
 :is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) tbody tr:hover > td { background: var(--wt-color-bg-hover); }
@@ -12,6 +12,8 @@
 .resource-table-scope table.matrix :is(td, th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .resource-table-scope table.matrix input, .resource-table-scope .batch-count { text-align: right; font-variant-numeric: tabular-nums; }
 :is(.resource-data-table, .resource-table-scope) table:not(.t-descriptions__body) :is(td, th).resource-table-operation { white-space: nowrap; }
+.resource-data-table .resource-id { min-width: 0; max-width: 100%; }
+.resource-data-table .resource-id-value { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .resource-data-table .t-table__pagination { border-top: 1px solid var(--wt-border); }
 .resource-data-table .t-pagination { padding: 12px 16px; }
 .resource-data-table :focus-visible { outline-color: var(--wt-primary); }
@@ -19,9 +21,9 @@
 .resource-table-scope .inline-actions { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .resource-table-scope .inline-actions button, .resource-table-scope .btn-link { min-width: 0; min-height: 32px; height: 32px; padding: 0 4px; border: 0; border-radius: 4px; color: var(--wt-primary); background: transparent; font-size: 13px; font-weight: 400; text-decoration: none; }
 .resource-table-scope .inline-actions button:hover:not(:disabled), .resource-table-scope .btn-link:hover:not(:disabled) { color: var(--wt-primary-hover); background: var(--wt-info-bg); text-decoration: none; }
-.resource-table-scope .inline-actions button.red { color: var(--wt-text-primary); }
-.resource-table-scope .inline-actions button.red:hover:not(:disabled) { color: var(--wt-danger); background: var(--wt-danger-bg); }
-.resource-table-scope table b { font-weight: 500; }
+.resource-table-scope :is(.inline-actions button, .btn-link).red { color: var(--wt-danger); }
+.resource-table-scope :is(.inline-actions button, .btn-link).red:hover:not(:disabled) { color: var(--wt-danger); background: var(--wt-danger-bg); }
+.resource-table-scope table b { font-weight: 400; }
 
 /* Embedded tables explicitly opt in. The list adapter excludes this variant. */
 .resource-data-table.resource-embedded-table {
@@ -43,9 +45,9 @@
 }
 .resource-data-table.resource-embedded-table table:not(.t-descriptions__body) thead th {
   box-sizing: border-box; height: 44px; padding: 10px 16px;
-  background: var(--wt-color-bg-table-header); color: var(--wt-text-primary);
+  background: var(--wt-color-bg-table-header);
   border-top: 0; border-bottom: 1px solid var(--wt-border);
-  border-radius: 0; font-size: 13px; font-weight: 500; line-height: 22px;
+  border-radius: 0;
 }
 .resource-data-table.resource-embedded-table table:not(.t-descriptions__body) tbody :is(td, th) {
   box-sizing: border-box; height: 48px; padding: 10px 16px;
@@ -66,9 +68,10 @@
 /* Data links stay lightweight inside both forms and dialogs. Row actions keep their own hierarchy. */
 .resource-data-table.resource-embedded-table .t-button--variant-text:not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *)) {
   height: 32px; min-height: 32px; padding: 0 4px; border: 0; border-radius: 4px;
-  background: transparent; color: var(--wt-primary); font-size: 13px; font-weight: 400;
+  font-size: 13px; font-weight: 400;
 }
-.resource-data-table.resource-embedded-table .t-button--variant-text:hover:not(:disabled):not(.t-is-disabled):not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *)) { background: var(--wt-info-bg); color: var(--wt-primary-hover); }
+.resource-data-table.resource-embedded-table .t-button--variant-text:not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *, .is-danger, .wt-danger-button, .t-button--theme-danger)) { background: transparent; color: var(--wt-primary); }
+.resource-data-table.resource-embedded-table .t-button--variant-text:hover:not(:disabled):not(.t-is-disabled):not(:where(.resource-row-actions *, .resource-field-help, .resource-field-help *, .is-danger, .wt-danger-button, .t-button--theme-danger)) { background: var(--wt-info-bg); color: var(--wt-primary-hover); }
 .resource-data-table.resource-embedded-table .t-button--variant-text.t-is-disabled { color: var(--td-text-color-disabled); background: transparent; }
 .resource-data-table.resource-embedded-table:focus-visible { outline: 2px solid var(--wt-primary); outline-offset: 2px; }
 @media (max-width: 680px) {
@@ -87,7 +90,6 @@
 /* Keep legacy wt-resource-table defaults from overriding explicit embedded geometry. */
 .resource-data-table.resource-embedded-table .t-table__header th {
   height: 44px; padding: 10px 16px; background: var(--wt-color-bg-table-header);
-  color: var(--wt-text-primary); font-size: 13px; font-weight: 500;
 }
 .resource-data-table.resource-embedded-table .t-table__body tr { height: auto; }
 .resource-data-table.resource-embedded-table .t-table__body td {

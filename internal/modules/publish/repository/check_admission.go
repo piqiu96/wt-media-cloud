@@ -126,9 +126,12 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 			if e != nil {
 				return e
 			}
-			if v.Status != model.StatusReviewing || v.Revision != *use.CheckRevision ||
+			if !v.Status.AwaitingPublicVerification() || v.Revision != *use.CheckRevision ||
 				v.CurrentAttemptID == nil || *v.CurrentAttemptID != *use.AttemptID || v.CheckGeneration != *use.CheckGeneration || (v.CheckStoppedAt != nil && v.ManualCheckRequestedAt == nil) {
 				return ErrProfileUse
+			}
+			if v.Status == model.StatusScheduled && !in.SupportsScheduledPublish {
+				return ErrAgentUpgrade
 			}
 			var a model.Attempt
 			if e = tx.First(&a, *use.AttemptID).Error; e != nil {
@@ -138,7 +141,7 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 			if e != nil {
 				return e
 			}
-			if !reflect.DeepEqual(input, a.Input) {
+			if !sameCheckInput(input, a) {
 				return ErrInputChanged
 			}
 			result = checkClaim(v, a, use, true)
@@ -175,8 +178,8 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				}
 			}
 			rows := []model.Task{}
-			query := tx.Where("operator_id=? AND status=? AND platform IN ? AND next_check_at<=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL) AND accepted_at>?",
-				actor.UserID, model.StatusReviewing, supported, now, now.Add(-publicCheckLifetime))
+			query := withinPublicCheckWindow(tx.Where("operator_id=? AND platform IN ? AND next_check_at<=? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL)",
+				actor.UserID, supported, now), now, in.SupportsScheduledPublish)
 			if !in.WindowFreeCheck {
 				query = query.Where(`
 				NOT EXISTS (
@@ -196,14 +199,14 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 			// The actual Profile unique key resolves contention with claims made
 			// after this read. Hold at most one batch lock per transaction.
 			for _, row := range rows {
-				v, a, e := s.checkCandidate(tx, row, actor.UserID, now, in.WindowFreeCheck)
+				v, a, e := s.checkCandidate(tx, row, actor.UserID, now, in)
 				if errors.Is(e, ErrInputChanged) || errors.Is(e, ErrNotFound) || errors.Is(e, ErrConflict) {
 					continue
 				}
 				if e != nil {
 					return e
 				}
-				// Reviewing work remains eligible after its parent stops or finishes.
+				// 平台受理的稿件在上级停止或结束后仍需核验。
 				if _, e = lockTaskBatch(tx, v); e != nil {
 					return e
 				}
@@ -221,13 +224,13 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 				if e != nil {
 					return e
 				}
-				if !sameCandidate(v, current) || !eligibleCheck(current, actor.UserID, now) ||
+				if !sameCandidate(v, current) || !eligibleCheck(current, actor.UserID, now, in.SupportsScheduledPublish) ||
 					current.CheckGeneration != v.CheckGeneration || *current.CurrentAttemptID != a.ID {
 					return errNoCheck
 				}
 				generation := v.CheckGeneration + 1
-				next := now.Add(publicCheckDelay(now.Sub(*v.AcceptedAt)))
-				if deadline := v.AcceptedAt.Add(publicCheckLifetime); next.After(deadline) {
+				next := now.Add(publicCheckDelay(now.Sub(*v.PublicCheckStart())))
+				if deadline := v.PublicCheckStart().Add(model.PublicCheckLifetime); next.After(deadline) {
 					next = deadline
 				}
 				if e = tx.Model(&model.Task{}).Where("id=?", v.ID).UpdateColumns(map[string]any{
@@ -275,30 +278,36 @@ func (s ExecutionStore) ClaimPublicCheckV2(actor model.CheckActor, in model.Chec
 	return result, nil
 }
 
-func eligibleCheck(v model.Task, user int64, now time.Time) bool {
-	return v.OperatorID == user && v.Status == model.StatusReviewing && (v.Platform == "baidu" || v.Platform == "bilibili") && v.CurrentAttemptID != nil &&
-		v.PlatformSubmissionID != nil && v.NextCheckAt != nil && !v.NextCheckAt.After(now) && (v.CheckStoppedAt == nil || v.ManualCheckRequestedAt != nil) &&
-		v.AcceptedAt != nil && now.Before(v.AcceptedAt.Add(publicCheckLifetime))
+func eligibleCheck(v model.Task, user int64, now time.Time, supportsScheduled bool) bool {
+	return v.OperatorID == user && (supportsScheduled || v.Status != model.StatusScheduled) && checkWindowOpen(v, now) && (v.Platform == "baidu" || v.Platform == "bilibili") && v.CurrentAttemptID != nil &&
+		v.PlatformSubmissionID != nil && *v.PlatformSubmissionID != "" && v.NextCheckAt != nil && !v.NextCheckAt.After(now) && (v.CheckStoppedAt == nil || v.ManualCheckRequestedAt != nil)
 }
-func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, now time.Time, windowFree bool) (model.Task, model.Attempt, error) {
-	if !eligibleCheck(v, user, now) {
+func (s ExecutionStore) checkCandidate(tx *gorm.DB, v model.Task, user int64, now time.Time, claim model.CheckClaimInput) (model.Task, model.Attempt, error) {
+	if !eligibleCheck(v, user, now, claim.SupportsScheduledPublish) {
 		return v, model.Attempt{}, ErrConflict
 	}
 	var a model.Attempt
 	if err := tx.Where("id=? AND publication_id=? AND executor_user_id=?", v.CurrentAttemptID, v.ID, user).First(&a).Error; err != nil {
 		return v, a, missing(err)
 	}
-	if attemptDisposition(a, !windowFree) != model.StatusReviewing {
+	if !attemptDisposition(a, !claim.WindowFreeCheck).AwaitingPublicVerification() {
 		return v, a, ErrConflict
 	}
 	in, err := s.readInput(tx, v)
 	if err != nil {
 		return v, a, err
 	}
-	if !reflect.DeepEqual(in, a.Input) {
+	if !sameCheckInput(in, a) {
 		return v, a, ErrInputChanged
 	}
 	return v, a, nil
+}
+func sameCheckInput(current model.ExecutionInput, a model.Attempt) bool {
+	expected := a.Input
+	if a.ManualReceipt != nil {
+		expected.ScheduledPublishAt = a.ManualReceipt.ScheduledAt()
+	}
+	return sameExecutionInput(current, expected)
 }
 func checkClaim(v model.Task, a model.Attempt, use model.ProfileUse, replay bool) model.PublicCheckClaim {
 	return model.PublicCheckClaim{WindowFreeCheck: use.CheckWindowLimit > 0, PlatformCoverSupported: v.Platform == "bilibili", IndependentProfileRead: true, BaiduUntouchedPublication: v.Platform == "baidu", Task: v, Attempt: a, Generation: *use.CheckGeneration, ExpectedRevision: *use.CheckRevision,

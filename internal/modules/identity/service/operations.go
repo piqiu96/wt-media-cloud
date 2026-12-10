@@ -153,3 +153,5 @@ func ResolveUserIn(db *gorm.DB, id UserID) (PublicUser, bool, error) {
 func ResolveCategoryIn(db *gorm.DB, id CategoryID) (Category, bool, error) {
 	return repository.FindCategoryIn(db, id)
 }
+
+func AppendAuditIn(tx *gorm.DB, event AuditEvent) error { return repository.AppendAuditIn(tx, event) }

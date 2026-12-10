@@ -4,7 +4,7 @@ const messages = {
   'cover_missing:cover_file_id': '请选择横版发布封面（16:9）',
   'cover_missing:portrait_cover_file_id': '请选择竖版发布封面（3:4）',
   'confirmation_required:confirmed': '请核对并确认当前文案、封面和声明',
-  'output_occupied:composite_output_id': '成片已被当前平台任务占用',
+  'output_occupied:composite_output_id': '成片已被当前平台的批次预占或任务占用',
 };
 export function presentBatchIssues(issues, platform = 'baidu') {
   const descriptions = platform === 'bilibili' ? { ...messages,

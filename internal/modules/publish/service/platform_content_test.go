@@ -145,3 +145,53 @@ func TestBilibiliCopyUsesOrdinaryStatementWithoutChangingHistoricalContent(t *te
 		t.Fatal("copy mutated historical content")
 	}
 }
+
+func TestUnknownPlatformFailsFastAcrossHelpers(t *testing.T) {
+	file := filemodel.File{
+		Type:         "image",
+		SizeBytes:    1024,
+		MetadataJSON: []byte(`{"width":1600,"height":900,"format":"png"}`),
+	}
+	if err := verifyPrimaryCover("xiaohongshu", file); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid for unknown primary cover platform, got %v", err)
+	}
+	if err := verifyCoverSpecForExecution("xiaohongshu", file, 16, 9, false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid for unknown execution cover platform, got %v", err)
+	}
+	if _, _, _, _, _, ok := secondaryCover("xiaohongshu", model.Content{}); ok {
+		t.Fatal("expected unknown platform secondaryCover to return ok=false")
+	}
+	if _, _, ok := replicationGenerationFields("xiaohongshu", "template", replicationSourceDefaults{}); ok {
+		t.Fatal("expected unknown platform replicationGenerationFields to return ok=false")
+	}
+	var content model.Content
+	if err := assignReplicationCover("xiaohongshu", 1, 99, nil, &content); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid for unknown assignReplicationCover platform, got %v", err)
+	}
+	if got := secondaryCoverDigestIndex("xiaohongshu"); got != -1 {
+		t.Fatalf("expected -1 digest index for unknown platform, got %d", got)
+	}
+
+	var capturedSystem string
+	s := &Service{
+		GenerateJSON: func(_ context.Context, system, _ string) (string, error) {
+			capturedSystem = system
+			return `{"items":[{"row_key":"r1","description":"标题一","topics":""},{"row_key":"r2","description":"标题二","topics":""}]}`, nil
+		},
+	}
+	s.Prompts.Copywriting.ReplicationBatchPrompt = "自定义复刻批量提示词。"
+	rows := []model.BatchCandidate{{RowKey: "r1"}, {RowKey: "r2"}}
+	done := s.generateReplicationContentsBatch(context.Background(), identity.PublicUser{}, ReplicationBatchInput{
+		Platform:      "baidu",
+		OriginalTitle: "原始标题",
+	}, "简洁表达", "direct", replicationSourceDefaults{}, rows, []int{0, 1})
+	if len(done) != 2 || !strings.Contains(capturedSystem, "自定义复刻批量提示词。") {
+		t.Fatalf("expected configured ReplicationBatchPrompt to be used, done=%d system=%q", len(done), capturedSystem)
+	}
+	if got := s.generateReplicationContentsBatch(context.Background(), identity.PublicUser{}, ReplicationBatchInput{
+		Platform:      "xiaohongshu",
+		OriginalTitle: "原始标题",
+	}, "简洁表达", "direct", replicationSourceDefaults{}, rows, []int{0, 1}); len(got) != 0 {
+		t.Fatalf("expected empty batch generation for unknown platform, got %v", got)
+	}
+}

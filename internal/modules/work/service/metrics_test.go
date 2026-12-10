@@ -2,11 +2,12 @@ package service
 
 import (
 	"errors"
-	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
-	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 )
 
 type fakeMetrics struct{ calls int }
@@ -15,7 +16,11 @@ func (f *fakeMetrics) RequestMetrics(uint64, time.Time) (model.Metrics, error) {
 	f.calls++
 	return model.Metrics{}, nil
 }
-func (f *fakeMetrics) ClaimMetrics(identity.PublicUser, time.Time) (*model.MetricsClaim, error) {
+func (f *fakeMetrics) RequestBulk(identity.PublicUser, []uint64, time.Time) (model.RefreshResult, error) {
+	f.calls++
+	return model.RefreshResult{}, nil
+}
+func (f *fakeMetrics) ClaimMetrics(identity.PublicUser, time.Time, ...string) (*model.MetricsClaim, error) {
 	f.calls++
 	return nil, nil
 }
@@ -39,7 +44,11 @@ func TestMetricsValidationAndScope(t *testing.T) {
 	}
 	a.ID = 9
 	works.v.Platform = "baidu"
-	if _, e := s.Request(a, 1, now); !errors.Is(e, ErrInvalid) || f.calls != 1 {
+	if _, e := s.Request(a, 1, now); e != nil || f.calls != 2 {
+		t.Fatal("baidu refresh rejected", e)
+	}
+	works.v.Platform = "xiaohongshu"
+	if _, e := s.Request(a, 1, now); !errors.Is(e, ErrInvalid) || f.calls != 2 {
 		t.Fatal("unsupported refresh", e)
 	}
 	zero := uint64(0)
@@ -49,7 +58,7 @@ func TestMetricsValidationAndScope(t *testing.T) {
 	}
 	for _, change := range []func(*model.MetricsReport){
 		func(v *model.MetricsReport) { v.Counts = nil },
-		func(v *model.MetricsReport) { v.Counts = &model.Counts{View: &zero} },
+		func(v *model.MetricsReport) { v.Counts = &model.Counts{Like: &zero} },
 		func(v *model.MetricsReport) { v.Error = "unavailable" },
 		func(v *model.MetricsReport) { v.Error = "raw platform secret"; v.Counts = nil },
 		func(v *model.MetricsReport) { v.LeaseToken = "bad" },
