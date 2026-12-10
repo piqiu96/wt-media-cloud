@@ -24,7 +24,7 @@ const CARDS = new Set(['resourcecard', 'resourcerepeatercard', 'tcard', 'card'])
 const NON_CELL_SLOTS = new Set(['empty', 'footer', 'header', 'topcontent', 'bottomcontent', 'pagination', 'loading', 'loadingprops'])
 const ENTITY_HANDLER = /\b(?:(?:open|view|show|preview|goTo|navigateTo)(?:[A-Z]\w*)?(?:Account|Detail|Entity|Work|Source|Output|Video|Preview|Record|Task|Plan|Batch|Material|Profile|File)(?:Dialog)?|view|preview|navigate|navigateTo)\s*(?:\(|$)/
 const ENTITY_PROPERTY = /^(?:(?:[\w$]+_)?(?:id|name|title)|[\w$]+(?:Id|Name|Title))$/
-const COMMAND_LABEL = /^(?:新增|编辑|配置|保存|重试|执行|终止|去处理|复制|删除|启用|停用|取消|选择|下载|导出|发起复刻)$/
+const COMMAND_LABEL = /^(?:新增|编辑|配置|保存|重试|执行|终止|去处理|复制|删除|启用|停用|取消|选择|下载|导出|一键复刻)$/
 const HEADING_DATA = new Set(['businessstatus', 'resourcestatusbadge', 'resourcestatus', 'statusbadge', 'tag', 'ttag', 'badge', 'tbadge',
   'resourceid', 'resourcedescriptions', 'tdescriptions', 'tdescriptionsitem', 'resourcestatgrid', 'resourceprogress', 'metriclist'])
 const HEADING_ACTIONS = new Set(['a', 'button', 'tbutton', 'routerlink', 'resourcenamelink', 'tdropdown', 'tpopconfirm', 'tlink'])

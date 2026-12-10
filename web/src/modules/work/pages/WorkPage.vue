@@ -373,7 +373,7 @@ const columns = computed(() => [
   {
     colKey: "op",
     title: "操作",
-    width: opColumnWidth(["详情", "发起复刻", "发起互动"], { variant: "text", primary: true }) + 24,
+    width: opColumnWidth(["详情", "一键复刻", "发起互动"], { variant: "text", primary: true }) + 24,
     fixed: "right",
   },
 ]);
@@ -716,7 +716,7 @@ onMounted(() => {
           <template #op="{ row }">
             <ResourceRowActions class="work-row-actions">
               <t-button variant="text" size="small" class="is-primary" @click="openDetail(row)">详情</t-button>
-              <t-button v-if="canReplicateWork(row)" variant="text" size="small" @click="replicateWork(row)">发起复刻</t-button>
+              <t-button v-if="canReplicateWork(row)" variant="text" size="small" @click="replicateWork(row)">一键复刻</t-button>
               <span v-if="canOfferInteraction(row)" :title="interactionReason(row) || undefined">
                 <t-button variant="text" size="small" :disabled="Boolean(interactionReason(row))"
                   :aria-description="interactionReason(row) || undefined" @click="openInteraction(row)">发起互动</t-button>
@@ -741,7 +741,7 @@ onMounted(() => {
     >
       <template #footer>
         <t-button theme="default" variant="outline" @click="editTags">编辑标签</t-button>
-        <t-button v-if="canReplicateWork(detail)" theme="primary" @click="replicateWork(detail)">发起复刻</t-button>
+        <t-button v-if="canReplicateWork(detail)" theme="primary" @click="replicateWork(detail)">一键复刻</t-button>
         <span v-if="canOfferInteraction(detail)" :title="interactionReason(detail) || undefined">
           <t-button theme="default" variant="outline" :disabled="Boolean(interactionReason(detail))"
             :aria-description="interactionReason(detail) || undefined" @click="openInteraction(detail)">发起互动</t-button>
