@@ -13,6 +13,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -44,6 +45,7 @@ func interactionFailure(c *app.RequestContext, err error) {
 	case errors.Is(err, ErrInteractionConflict):
 		api.FailureNamed(c, 409, errcode.InteractionConflict, "互动任务状态已更新，请重新加载", "interaction_conflict")
 	default:
+		hlog.CtxErrorf(context.Background(), "module=interaction action=task_http method=%s path=%s error=%v", string(c.Method()), string(c.Path()), err)
 		api.FailureCode(c, 503, errcode.InteractionUnavailable, "互动服务暂时无法完成操作", "interaction_unavailable", nil, true, "retry")
 	}
 }

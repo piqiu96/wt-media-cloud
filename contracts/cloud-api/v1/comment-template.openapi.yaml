@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Comment Templates
-  version: 2026.12.08.3
+  version: 2026.12.09.1
   description: 团队公共评论模板与运营个人私有模板。ID 与乐观锁版本均为十进制字符串。
 security: [{sessionCookie: []}]
 paths:
@@ -13,6 +13,7 @@ paths:
         - {in: query, name: scope, schema: {type: string, enum: [all, team, personal], default: all}}
         - {in: query, name: team_id, schema: {$ref: '#/components/schemas/PositiveID'}}
         - {in: query, name: category_id, schema: {$ref: '#/components/schemas/DecimalID'}, description: 精确筛选。0 仅匹配通用模板。}
+        - {in: query, name: platform, schema: {type: string, enum: [baidu, bilibili]}, description: 按适用平台筛选（返回通用平台及匹配平台）。}
         - {in: query, name: template_type, schema: {$ref: '#/components/schemas/TemplateType'}}
         - {in: query, name: enabled, schema: {type: boolean}}
       responses:
@@ -137,18 +138,20 @@ components:
     PositiveID: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
     DecimalID: {type: string, pattern: '^(0|[1-9][0-9]{0,19})$'}
     TemplateScope: {type: string, enum: [team, personal]}
+    TemplatePlatform: {type: string, enum: ['', baidu, bilibili], description: 空字符串表示通用平台。}
     TemplateType: {type: string, enum: [reply, first_comment]}
     Title: {type: string, minLength: 1, maxLength: 128}
     Content: {type: string, minLength: 1, maxLength: 4096}
     Template:
       type: object
-      required: [id, team_id, scope, owner_id, category_id, template_type, title, content, enabled, revision, created_at, updated_at]
+      required: [id, team_id, scope, owner_id, category_id, platform, template_type, title, content, enabled, revision, created_at, updated_at]
       properties:
         id: {$ref: '#/components/schemas/PositiveID'}
         team_id: {$ref: '#/components/schemas/PositiveID'}
         scope: {$ref: '#/components/schemas/TemplateScope'}
         owner_id: {$ref: '#/components/schemas/DecimalID', description: 公共模板的所有者字段为 0。}
         category_id: {$ref: '#/components/schemas/DecimalID', description: 0 表示通用。}
+        platform: {$ref: '#/components/schemas/TemplatePlatform'}
         template_type: {$ref: '#/components/schemas/TemplateType'}
         title: {$ref: '#/components/schemas/Title'}
         content: {$ref: '#/components/schemas/Content'}
@@ -164,6 +167,7 @@ components:
         team_id: {$ref: '#/components/schemas/PositiveID'}
         scope: {$ref: '#/components/schemas/TemplateScope'}
         category_id: {$ref: '#/components/schemas/DecimalID', default: '0', description: 非通用类目必须是已启用的游戏类目。}
+        platform: {$ref: '#/components/schemas/TemplatePlatform', default: ''}
         template_type: {$ref: '#/components/schemas/TemplateType'}
         title: {$ref: '#/components/schemas/Title'}
         content: {$ref: '#/components/schemas/Content'}
@@ -174,6 +178,7 @@ components:
       required: [revision]
       anyOf:
         - required: [category_id]
+        - required: [platform]
         - required: [template_type]
         - required: [title]
         - required: [content]
@@ -182,6 +187,7 @@ components:
         scope: {$ref: '#/components/schemas/TemplateScope', description: 若提供，必须等于原归属。}
         revision: {$ref: '#/components/schemas/PositiveID'}
         category_id: {$ref: '#/components/schemas/DecimalID'}
+        platform: {$ref: '#/components/schemas/TemplatePlatform'}
         template_type: {$ref: '#/components/schemas/TemplateType'}
         title: {$ref: '#/components/schemas/Title'}
         content: {$ref: '#/components/schemas/Content'}

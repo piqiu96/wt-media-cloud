@@ -285,11 +285,11 @@ func reportTask(db *gorm.DB, owner int64, id, itemID uint64, in taskReport, acto
 				}
 				allowed = err == nil && item.ProfileUseID != nil && target.MediaAccountID == item.MediaAccountID && target.PlatformAccountUID == item.PlatformAccountUID
 				if allowed {
-					var holds int64
-					if err := tx.Table("publication_profile_use").Where("id=? AND released_at IS NULL AND interaction_opened_at IS NOT NULL AND bit_main_user_id=? AND bit_profile_id=?", *item.ProfileUseID, target.BitMainUserID, target.BitProfileID).Count(&holds).Error; err != nil {
+					holds, err := publish.HoldsInteractionProfile(tx, *item.ProfileUseID, target.BitMainUserID, target.BitProfileID, true)
+					if err != nil {
 						return err
 					}
-					allowed = holds == 1
+					allowed = holds
 				}
 			}
 			ack.CanExecute = &allowed
@@ -455,11 +455,11 @@ func recoverHandoff(tx *gorm.DB, actor identity.PublicUser, task Task, prior Tas
 	if err != nil {
 		return nil, err
 	}
-	var matches int64
-	if err := tx.Table("publication_profile_use").Where("id=? AND released_at IS NULL AND bit_main_user_id=? AND bit_profile_id=?", *next.ProfileUseID, target.BitMainUserID, target.BitProfileID).Count(&matches).Error; err != nil {
+	matches, err := publish.HoldsInteractionProfile(tx, *next.ProfileUseID, target.BitMainUserID, target.BitProfileID, false)
+	if err != nil {
 		return nil, err
 	}
-	if matches != 1 || target.MediaAccountID != next.MediaAccountID || target.PlatformAccountUID != next.PlatformAccountUID {
+	if !matches || target.MediaAccountID != next.MediaAccountID || target.PlatformAccountUID != next.PlatformAccountUID {
 		return nil, nil
 	}
 	return &taskClaim{target, task.ID, next.ID, *next.LeaseToken, task.IntervalSeconds, effectiveStepInterval(task, next), next.Actions, next.StepResults}, nil

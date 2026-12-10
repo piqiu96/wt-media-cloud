@@ -1,17 +1,23 @@
 package interaction
 
 import (
+	"context"
 	"database/sql"
 	"time"
 
+	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	publish "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-const claimTaskKind = "interaction"
-const claimSyncKind = "comment_sync"
+const (
+	claimTaskKind          = "interaction"
+	claimSyncKind          = "comment_sync"
+	claimReceiptRetention  = 7 * 24 * time.Hour
+	claimCleanupBatchLimit = 500
+)
 
 type claimReceipt struct {
 	OwnerID    int64  `gorm:"primaryKey;autoIncrement:false"`
@@ -121,4 +127,10 @@ func settleUnreceived(tx *gorm.DB, receipt claimReceipt, now time.Time) error {
 		return err
 	}
 	return summarizeTask(tx, task, now)
+}
+
+func CleanupClaimRequests(ctx context.Context, now time.Time) error {
+	cutoff := now.Add(-claimReceiptRetention)
+	return database.DB().WithContext(ctx).
+		Exec("DELETE FROM interaction_claim_request WHERE created_at < ? LIMIT ?", cutoff, claimCleanupBatchLimit).Error
 }

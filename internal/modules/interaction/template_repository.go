@@ -53,8 +53,9 @@ func (r templateRepository) list(ctx context.Context, a identity.PublicUser, f t
 	if f.enabled != nil {
 		q = q.Where("enabled = ?", *f.enabled)
 	}
+	const maxTemplateListLimit = 500
 	items := make([]commentTemplate, 0)
-	err := q.Order("id DESC").Find(&items).Error
+	err := q.Order("id DESC").Limit(maxTemplateListLimit).Find(&items).Error
 	return items, err
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	hertzapp "github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -71,6 +72,7 @@ func registerModuleRoutes(engine *server.Hertz) {
 	files.RegisterRoutes(engine)
 	image.RegisterRoutes(engine)
 	publish.RegisterRoutes(engine)
+	workservice.SetReplicationPublisher(replicationPublisher{})
 	work.RegisterRoutes(engine)
 	interaction.RegisterTaskRoutes(engine)
 	interaction.RegisterAgentRoutes(engine)
@@ -170,6 +172,20 @@ func ConfigureFileReferences() {
 		}
 		for _, outputID := range outputIDs {
 			out = append(out, imagemodel.Reference{Kind: "composite_output", ID: outputID})
+		}
+		workIDs, e := workservice.ListWorkFileReferences(a, id)
+		if e != nil {
+			return nil, e
+		}
+		for _, workID := range workIDs {
+			out = append(out, imagemodel.Reference{Kind: "work", ID: strconv.FormatUint(workID, 10)})
+		}
+		replicationIDs, e := workservice.ListReplicationFileReferences(a, id)
+		if e != nil {
+			return nil, e
+		}
+		for _, replicationID := range replicationIDs {
+			out = append(out, imagemodel.Reference{Kind: "work_replication", ID: strconv.FormatUint(replicationID, 10)})
 		}
 		return out, nil
 	})

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -193,6 +194,13 @@ func EditReplicationDraft(tx *gorm.DB, current, next model.ReplicationTask, now 
 		"category_id": next.CategoryID, "name": next.Name, "mode": next.Mode, "source_work_id": next.SourceWorkID, "source_url": next.SourceURL, "reference_title": next.ReferenceTitle,
 		"target_platform": next.Platform, "compose_strategy_id": next.ComposeStrategyID, "target_count": next.TargetCount, "content_preset_json": replicationJSON(next.ContentPreset), "revision": current.Revision + 1, "updated_at": now,
 	}).Error
+}
+
+func (s ReplicationStore) CleanupRequests(ctx context.Context, now time.Time) error {
+	cutoff := now.Add(-30 * 24 * time.Hour)
+	return s.DB.WithContext(ctx).Exec(`DELETE r FROM work_replication_request r
+		JOIN work_replication_task t ON t.id=r.replication_task_id
+		WHERE t.status IN ('completed','partial_completed','failed','cancelled') AND r.created_at < ?`, cutoff).Error
 }
 
 func replicationJSON(preset model.ReplicationPreset) string {

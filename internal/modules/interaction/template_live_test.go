@@ -80,14 +80,14 @@ func templateLiveDB(t *testing.T) *gorm.DB {
 	var baseline, templateMigration []migration.Migration
 	for _, m := range migrations {
 		switch {
-		case m.Version < "20261208_134_":
+		case m.Version < "20261208_135_":
 			baseline = append(baseline, m)
-		case m.Version == "20261208_135_comment_template":
+		case m.Version == "20261208_135_comment_template" || m.Version == "20261210_139_interaction_template_platform_and_step_interval":
 			templateMigration = append(templateMigration, m)
 		}
 	}
-	if len(templateMigration) != 1 {
-		t.Fatal("comment template migration missing")
+	if len(templateMigration) != 2 {
+		t.Fatal("comment template migrations missing")
 	}
 	ctx := context.Background()
 	if _, err := migration.Apply(ctx, db, baseline); err != nil {

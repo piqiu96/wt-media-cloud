@@ -10,12 +10,17 @@ import (
 	"time"
 
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
+	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-const replicationLeaseDuration = 5 * time.Minute
+const (
+	replicationLeaseDuration = 5 * time.Minute
+	replicationPollCooldown  = 10 * time.Second
+	replicationReadyCooldown = 60 * time.Second
+)
 
 type ReplicationUpdate struct {
 	TaskFields map[string]any
@@ -61,10 +66,17 @@ func (s ReplicationStore) Complete(ctx context.Context, claimed model.Replicatio
 		if updates == nil {
 			updates = make(map[string]any)
 		}
-		if len(updates) != 0 || len(out.Items) != 0 {
+		changed := len(updates) != 0 || len(out.Items) != 0
+		updates["operation_token"] = nil
+		if changed {
 			updates["revision"] = task.Revision + 1
+			updates["operation_until"] = nil
+			updates["updated_at"] = now
+		} else if task.Status == model.ReplicationPublishReady && task.Operation == "" {
+			updates["operation_until"] = now.Add(replicationReadyCooldown)
+		} else {
+			updates["operation_until"] = now.Add(replicationPollCooldown)
 		}
-		updates["operation_token"], updates["operation_until"], updates["updated_at"] = nil, nil, now
 
 		var required []int64
 		for _, item := range out.Items {
@@ -95,6 +107,59 @@ func (s ReplicationStore) Complete(ctx context.Context, claimed model.Replicatio
 		}
 		return tx.Model(&task).Updates(updates).Error
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+func (s ReplicationStore) SyncUnleased(ctx context.Context, current model.ReplicationTask, out ReplicationUpdate, now time.Time) error {
+	if len(out.TaskFields) == 0 && len(out.Items) == 0 {
+		return nil
+	}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task model.ReplicationTask
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&task, "id=? AND revision=? AND operation='' AND operation_token IS NULL", current.ID, current.Revision).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrReplicationConflict
+			}
+			return err
+		}
+		updates := make(map[string]any, len(out.TaskFields)+3)
+		for k, v := range out.TaskFields {
+			updates[k] = v
+		}
+		updates["revision"] = task.Revision + 1
+		updates["operation_until"] = nil
+		updates["updated_at"] = now
+		for _, item := range out.Items {
+			if !slices.ContainsFunc(current.Items, func(original model.ReplicationItem) bool { return original.ID == item.ID }) {
+				return ErrReplicationConflict
+			}
+			q := tx.Model(&model.ReplicationItem{}).Where("id=? AND replication_task_id=?", item.ID, task.ID).Updates(map[string]any{
+				"compose_task_id": item.ComposeTaskID, "composite_output_id": item.CompositeOutputID, "publication_task_id": item.PublicationTaskID, "work_id": item.WorkID,
+				"status": item.Status, "title": item.Title, "cover_file_id": item.CoverFileID, "video_url": item.VideoURL, "error_message": item.ErrorMessage,
+			})
+			if q.Error != nil {
+				return q.Error
+			}
+		}
+		return tx.Model(&task).Updates(updates).Error
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+func ListWorkFileReferences(db *gorm.DB, a identity.PublicUser, fileID int64) ([]uint64, error) {
+	var ids []uint64
+	err := (Store{DB: db}).query(Filter{Actor: a}).Where("work.cover_file_id=?", fileID).Order("work.id").Limit(100).Pluck("work.id", &ids).Error
+	return ids, err
+}
+
+func ListReplicationFileReferences(db *gorm.DB, a identity.PublicUser, fileID int64) ([]uint64, error) {
+	var ids []uint64
+	err := replicationScope(db, a).
+		Where(`(uploaded_file_id=? AND status=?) OR EXISTS (
+			SELECT 1 FROM work_replication_item i
+			JOIN work_replication_candidate_file f ON f.replication_item_id=i.id
+			WHERE i.replication_task_id=work_replication_task.id AND f.file_id=?
+		)`, fileID, model.ReplicationMaterialPreparing, fileID).
+		Order("id").Limit(100).Pluck("id", &ids).Error
+	return ids, err
 }
 
 func ReplicationFileReferenced(tx *gorm.DB, id int64) (bool, error) {

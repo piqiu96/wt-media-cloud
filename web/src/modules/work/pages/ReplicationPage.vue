@@ -31,7 +31,7 @@ import ReplicationProgress from '../components/ReplicationProgress.vue';
 import ReplicationReferenceLink from '../components/ReplicationReferenceLink.vue';
 import {
   canWriteReplication, createReplicationClient, isReplicationID, replicationActions, replicationDegradeCount,
-  replicationLinks, replicationListPrimary, replicationModes, replicationPath, replicationRequest, replicationStatuses, replicationWriteUncertain,
+  replicationLinks, replicationListPrimary, replicationModes, replicationPath, replicationRequest, replicationStartedToast, replicationStatuses, replicationWriteUncertain,
 } from '../replication.js';
 
 const route = useRoute(), router = useRouter();
@@ -221,14 +221,7 @@ async function onSaved(saved) {
   if (saved.status !== 'pending') {
     await read({ quiet: true });
     feedback.toast.success({
-      content: () => h('span', { class: 'replication-toast-inline' }, [
-        '已开始复刻，后台正在准备素材与合成 ',
-        h('a', {
-          class: 'replication-toast-link',
-          href: 'javascript:void(0)',
-          onClick: (event) => { event.preventDefault(); openDetail(saved.id); },
-        }, '查看进度'),
-      ]),
+      content: replicationStartedToast(h, () => openDetail(saved.id)),
     });
     return;
   }
@@ -239,7 +232,13 @@ function openItemEditor(row) {
   editingItem.value = row;
 }
 async function onItemSaved() {
-  await read({ quiet: true });
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await read({ quiet: true, allowDuringWrite: true });
+  } finally {
+    busy.value = false;
+  }
 }
 async function closeSavedGuide(open = false) {
   const saved = savedGuide.value;
@@ -475,6 +474,6 @@ useAutoRefresh(() => read({ quiet: true }), {
 </style>
 <style>
 .replication-toast-inline { display: inline-flex; align-items: center; gap: 8px; }
-.replication-toast-link { color: var(--wt-color-brand, #0052d9); text-decoration: none; font-weight: 500; }
+.replication-toast-link { border: 0; padding: 0; background: transparent; cursor: pointer; color: var(--wt-color-brand, #0052d9); font: inherit; font-weight: 500; }
 .replication-toast-link:hover { text-decoration: underline; }
 </style>

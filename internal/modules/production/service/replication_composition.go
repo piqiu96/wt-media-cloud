@@ -90,13 +90,24 @@ func replicationSettings(groups []model.ComposeOutputSetting, platform string, c
 	// 按策略既定顺序和份数分配，目标超过一轮时使用同一组比例继续分配。
 	copies := make([]int, len(eligible))
 	for count > 0 {
+		progressed := false
 		for i, group := range eligible {
+			if group.Copies <= 0 {
+				continue
+			}
 			n := min(count, group.Copies)
 			if len(eligible) >= 3 {
 				n = min(n, 20-copies[i])
 			}
+			if n <= 0 {
+				continue
+			}
 			copies[i] += n
 			count -= n
+			progressed = true
+		}
+		if !progressed {
+			return nil, fmt.Errorf("%w: strategy output copies cannot satisfy target count", ErrComposeTaskInvalid)
 		}
 	}
 	out := make([]model.ComposeOutputSetting, 0, len(eligible))

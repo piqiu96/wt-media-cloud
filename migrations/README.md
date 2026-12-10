@@ -37,6 +37,12 @@ scripts/migrate.sh
 3. **回退前提**：若新版本已产生 v2 Profile 占用记录而需回退旧代码，须先关闭准入、排空或结算全部活跃占用，并备份批次与尝试表后再执行回退。
 
 
+## 线上割接核验：`work_metric_snapshot` 可空列迁移（`20261208_133`）
+
+`20261208_133_work_metrics_decay.sql` 对时序快照表 `work_metric_snapshot` 修改了 5 列的可空属性（`NOT NULL -> NULL`）。在 MySQL 8.0 InnoDB 下修改列可空性会触发 `ALGORITHM=COPY` 重建表并阻塞写入：
+
+- 上线前先评估 `work_metric_snapshot` 当前行数与磁盘余量；表体量较大时应在低峰维护窗口执行，或使用 `gh-ost` / `pt-online-schema-change` 在线变更后再标记对应迁移版本。
+
 ## 回退 137（复刻发布批次来源）
 
 优先部署保留复刻发布保护的回退版本。回退版本须保留 `source_type` 和 `replication_accounts_json` 的读取、复刻批次账号与成片配对锁定、通过复刻任务按已审阅版本启动、软预占与正式占用交接，以及在途发布结果回写。上线前在隔离库用复刻批次验证通用编辑无法换配对、通用启动被拒绝、合法的复刻启动可完成占用交接。137 的两列、约束和迁移记录随回退保留。

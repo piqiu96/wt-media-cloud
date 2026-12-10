@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Agent Interaction
-  version: 2026.12.08.3
+  version: 2026.12.09.1
 security: [{agentToken: []}]
 paths:
   /api/v1/cloud-agent/interaction-task/claim:
@@ -129,11 +129,12 @@ components:
       allOf:
         - {$ref: '#/components/schemas/Target'}
         - type: object
-          required: [task_id, item_id, interval_seconds, actions, step_results]
+          required: [task_id, item_id, interval_seconds, step_interval_seconds, actions, step_results]
           properties:
             task_id: {$ref: '#/components/schemas/ID'}
             item_id: {$ref: '#/components/schemas/ID'}
             interval_seconds: {type: integer, minimum: 0, maximum: 600}
+            step_interval_seconds: {type: integer, minimum: 0, maximum: 600}
             actions: {type: array, minItems: 1, maxItems: 8, items: {$ref: '../../cloud-api/v1/interaction-task.openapi.yaml#/components/schemas/Action'}}
             step_results: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/StepResult'}}
     StepResult:

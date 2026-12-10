@@ -4,6 +4,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -11,8 +12,10 @@ import (
 type JobFunc func(context.Context) error
 
 type Scheduler struct {
-	mu   sync.RWMutex
-	jobs []job
+	mu      sync.RWMutex
+	jobs    []job
+	OnError func(name string, err error)
+	OnPanic func(name string, recovered any, stack []byte)
 }
 
 type job struct {
@@ -55,12 +58,23 @@ func (s *Scheduler) Start(ctx context.Context) {
 	jobs := append([]job(nil), s.jobs...)
 	s.mu.RUnlock()
 	for _, item := range jobs {
-		go runPeriodically(ctx, item)
+		go s.runPeriodically(ctx, item)
 	}
 }
 
-func runPeriodically(ctx context.Context, item job) {
-	_ = item.run(ctx)
+func (s *Scheduler) executeJob(ctx context.Context, item job) {
+	defer func() {
+		if recovered := recover(); recovered != nil && s.OnPanic != nil {
+			s.OnPanic(item.name, recovered, debug.Stack())
+		}
+	}()
+	if err := item.run(ctx); err != nil && ctx.Err() == nil && s.OnError != nil {
+		s.OnError(item.name, err)
+	}
+}
+
+func (s *Scheduler) runPeriodically(ctx context.Context, item job) {
+	s.executeJob(ctx, item)
 	ticker := time.NewTicker(item.interval)
 	defer ticker.Stop()
 	for {
@@ -68,7 +82,7 @@ func runPeriodically(ctx context.Context, item job) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = item.run(ctx)
+			s.executeJob(ctx, item)
 		}
 	}
 }

@@ -38,13 +38,22 @@ func publicationWaitingForProfile(tx *gorm.DB, mainID, profileID string, now tim
 }
 
 func CanRetainInteractionProfile(tx *gorm.DB, useID uint64, mainID, profileID string, now time.Time) (bool, error) {
-	var active int64
-	err := tx.Model(&model.ProfileUse{}).Where("id=? AND released_at IS NULL AND bit_main_user_id=? AND bit_profile_id=?", useID, mainID, profileID).Count(&active).Error
-	if err != nil || active != 1 {
+	active, err := HoldsInteractionProfile(tx, useID, mainID, profileID, false)
+	if err != nil || !active {
 		return false, err
 	}
 	queued, err := publicationWaitingForProfile(tx, mainID, profileID, now)
 	return !queued, err
+}
+
+func HoldsInteractionProfile(tx *gorm.DB, useID uint64, mainID, profileID string, requireOpened bool) (bool, error) {
+	q := tx.Model(&model.ProfileUse{}).Where("id=? AND released_at IS NULL AND bit_main_user_id=? AND bit_profile_id=?", useID, mainID, profileID)
+	if requireOpened {
+		q = q.Where("interaction_opened_at IS NOT NULL")
+	}
+	var active int64
+	err := q.Count(&active).Error
+	return active == 1, err
 }
 
 func CloseInteractionProfile(tx *gorm.DB, useID uint64, now time.Time) error {

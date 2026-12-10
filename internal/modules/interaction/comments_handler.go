@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/infra/client/deepseek"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
@@ -48,7 +49,7 @@ func (s commentService) route(handle func(commentService, context.Context, *app.
 		}
 		data, err := handle(requestService, ctx, c, a)
 		if err != nil {
-			writeCommentError(c, err)
+			writeCommentError(ctx, c, err)
 			return
 		}
 		api.Success(c, data)
@@ -194,7 +195,7 @@ func decodeCommentBody(body []byte, out any) error {
 
 func commentNow() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
-func writeCommentError(c *app.RequestContext, err error) {
+func writeCommentError(ctx context.Context, c *app.RequestContext, err error) {
 	switch {
 	case errors.Is(err, ErrInteractionInvalid):
 		api.FailureNamed(c, 400, errcode.InteractionInvalid, "请检查评论管理请求参数", "comment_invalid")
@@ -205,6 +206,7 @@ func writeCommentError(c *app.RequestContext, err error) {
 	case errors.Is(err, ErrInteractionConflict):
 		api.ConflictNamed(c, errcode.InteractionConflict, "评论操作请求冲突，请刷新后重试", "comment_conflict")
 	default:
+		hlog.CtxErrorf(ctx, "module=interaction action=comment_http method=%s path=%s error=%v", string(c.Method()), string(c.Path()), err)
 		api.FailureCode(c, 503, errcode.InteractionUnavailable, "评论服务暂不可用，请重试", "comment_unavailable", nil, true, "retry")
 	}
 }

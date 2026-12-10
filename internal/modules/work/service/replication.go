@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"slices"
@@ -68,6 +69,9 @@ func (s ReplicationService) List(a identity.PublicUser, f ReplicationFilter) ([]
 
 func (s ReplicationService) Get(a identity.PublicUser, id uint64) (model.ReplicationTask, error) {
 	task, err := s.Repo.Get(a, id)
+	if err == nil {
+		task = s.syncReadyPublication(context.Background(), a, task)
+	}
 	return s.replicationCoverURLs(task, err)
 }
 

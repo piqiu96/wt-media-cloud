@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Work Replication
-  version: 2026.12.08.4
+  version: 2026.12.09.1
 security: [{sessionCookie: []}, {session: []}]
 paths:
   /api/v1/work-replication:
@@ -105,11 +105,14 @@ components:
               account_ids: {type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
               content_preset:
                 type: object
-                required: [copywriting_style_id, cover_template_id]
+                required: [copywriting_style_id]
                 additionalProperties: false
                 properties:
                   copywriting_style_id: {type: string, maxLength: 64}
+                  cover_mode: {type: string, enum: [direct, template]}
                   cover_template_id: {$ref: '#/components/schemas/ID'}
+                  background_image_asset_id: {$ref: '#/components/schemas/ID'}
+              start_immediately: {type: boolean, default: false}
               request_key: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$'}
               expected_revision: {$ref: '#/components/schemas/ID'}
     Action:
@@ -181,10 +184,12 @@ components:
         target_count: {type: integer, minimum: 1, maximum: 50}
         content_preset:
           type: object
-          required: [copywriting_style_id, cover_template_id]
+          required: [copywriting_style_id]
           properties:
             copywriting_style_id: {type: string}
+            cover_mode: {type: string, enum: [direct, template]}
             cover_template_id: {$ref: '#/components/schemas/ID'}
+            background_image_asset_id: {$ref: '#/components/schemas/ID'}
         material_id: {$ref: '#/components/schemas/ID'}
         compose_batch_id: {$ref: '#/components/schemas/ID'}
         publication_batch_id: {$ref: '#/components/schemas/ID'}

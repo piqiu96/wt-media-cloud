@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -81,11 +82,11 @@ func authorizeScene(db *gorm.DB, actor identity.PublicUser, session string, id, 
 		if !slices.Contains(platforms, target.Platform) {
 			return nil
 		}
-		var active int64
-		if err := tx.Table("publication_profile_use").Where("id=? AND released_at IS NULL AND bit_main_user_id=? AND bit_profile_id=?", *use, target.BitMainUserID, target.BitProfileID).Count(&active).Error; err != nil {
+		active, err := publish.HoldsInteractionProfile(tx, *use, target.BitMainUserID, target.BitProfileID, false)
+		if err != nil {
 			return err
 		}
-		if active != 1 {
+		if !active {
 			return nil
 		}
 		allowed, err = publish.AuthorizeInteractionOpen(tx, *use, now)
@@ -103,6 +104,7 @@ func reconcileUnopened(db *gorm.DB, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	var errs error
 	for _, id := range ids {
 		err = db.Transaction(func(tx *gorm.DB) error {
 			var item TaskItem
@@ -128,8 +130,9 @@ func reconcileUnopened(db *gorm.DB, now time.Time) error {
 			return settleUnreceived(tx, claimReceipt{Kind: claimSyncKind, SubjectID: &record.WorkID, LeaseToken: record.LeaseToken}, now)
 		}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil && !errors.Is(err, ErrInteractionConflict) {
-			return err
+			hlog.Warnf("module=interaction action=reconcile_unopened profile_use_id=%d error=%v", id, err)
+			errs = errors.Join(errs, err)
 		}
 	}
-	return nil
+	return errs
 }

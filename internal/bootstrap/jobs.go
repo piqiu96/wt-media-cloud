@@ -21,12 +21,23 @@ import (
 	"gorm.io/gorm"
 )
 
+func newObservedScheduler() *scheduler.Scheduler {
+	runner := scheduler.New()
+	runner.OnError = func(name string, err error) {
+		logger.Job().Warnf("job=%s error=%v", name, err)
+	}
+	runner.OnPanic = func(name string, recovered any, stack []byte) {
+		logger.Panic().Errorf("job=%s panic=%v\n%s", name, recovered, string(stack))
+	}
+	return runner
+}
+
 func runSchedulerProcess() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	cfg := config.Get()
-	runner := scheduler.New()
+	runner := newObservedScheduler()
 	runner.Register("discovery-schedule", cfg.Scheduler.DiscoveryInterval.Duration, func(ctx context.Context) error {
 		return jobs.RunDiscoverySchedule(ctx)
 	})
@@ -44,7 +55,7 @@ func runSchedulerProcess() error {
 func runComposeSchedulerProcess() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	runner := scheduler.New()
+	runner := newObservedScheduler()
 	runner.Register("compose-schedule", config.Get().Scheduler.ComposeInterval.Duration, jobs.RunComposeSchedule)
 	runner.Start(ctx)
 	<-ctx.Done()
@@ -55,8 +66,9 @@ func runWorkerProcess() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	ConfigureFileReferences()
 	cfg := config.Get()
-	runner := scheduler.New()
+	runner := newObservedScheduler()
 	runner.Register("work-replication", cfg.Scheduler.WorkerInterval.Duration, func(ctx context.Context) error { return work.RunReplication(ctx, replicationPublisher{}) })
 	runner.Register("discovery-worker", cfg.Scheduler.WorkerInterval.Duration, func(ctx context.Context) error {
 		return jobs.RunDiscoveryWorker(ctx, cfg.Scheduler.WorkerBatchSize)
@@ -94,9 +106,15 @@ func runWorkerProcess() error {
 	runner.Register("interaction-unopened-scene-reconcile", 30*time.Second, func(ctx context.Context) error {
 		return interaction.ReconcileUnopenedScenes(ctx, time.Now().UTC())
 	})
-	registerFileJob(runner, "file-thumbnail", cfg.Scheduler.WorkerInterval.Duration, files.ThumbnailSweep())
-	registerFileJob(runner, "file-replaced-cover-cleanup", cfg.Scheduler.WorkerInterval.Duration, files.ReplacedCoverSweep())
-	registerFileJob(runner, "file-original-retention", cfg.Scheduler.WorkerInterval.Duration, files.CoverReclaimSweep(func(tx *gorm.DB, id int64) (bool, error) {
+	runner.Register("interaction-claim-cleanup", time.Hour, func(ctx context.Context) error {
+		return interaction.CleanupClaimRequests(ctx, time.Now().UTC())
+	})
+	runner.Register("work-replication-request-cleanup", time.Hour, func(ctx context.Context) error {
+		return work.CleanupReplicationRequests(ctx, time.Now().UTC())
+	})
+	runner.Register("file-thumbnail", cfg.Scheduler.WorkerInterval.Duration, files.ThumbnailSweep())
+	runner.Register("file-replaced-cover-cleanup", cfg.Scheduler.WorkerInterval.Duration, files.ReplacedCoverSweep())
+	runner.Register("file-original-retention", cfg.Scheduler.WorkerInterval.Duration, files.CoverReclaimSweep(func(tx *gorm.DB, id int64) (bool, error) {
 		for _, check := range []func(*gorm.DB, int64) error{images.CheckFileReferences, production.CheckOutputFileReferences, work.CheckReplicationFileReferences} {
 			if err := check(tx, id); err != nil {
 				if errors.Is(err, files.ErrInUse) {
@@ -113,14 +131,4 @@ func runWorkerProcess() error {
 	runner.Start(ctx)
 	<-ctx.Done()
 	return nil
-}
-
-func registerFileJob(runner *scheduler.Scheduler, name string, interval time.Duration, run scheduler.JobFunc) {
-	runner.Register(name, interval, func(ctx context.Context) error {
-		err := run(ctx)
-		if err != nil && ctx.Err() == nil {
-			logger.Job().Warnf("module=files job=%s error=%v", name, err)
-		}
-		return err
-	})
 }

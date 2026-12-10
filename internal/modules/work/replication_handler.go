@@ -11,6 +11,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/service"
@@ -30,7 +31,7 @@ func registerReplicationRoutes(h *server.Hertz) {
 }
 
 func replicationHandler(handle func(*app.RequestContext, identity.PublicUser) (any, error)) app.HandlerFunc {
-	return func(_ context.Context, c *app.RequestContext) {
+	return func(ctx context.Context, c *app.RequestContext) {
 		a, ok := middleware.AuthenticateRequest(c)
 		if !ok {
 			return
@@ -51,6 +52,7 @@ func replicationHandler(handle func(*app.RequestContext, identity.PublicUser) (a
 		case errors.Is(err, service.ErrReplicationConflict):
 			api.FailureNamed(c, 409, errcode.WorkInvalid, "复刻任务阶段已变化，请刷新后重试", "work_replication_conflict")
 		default:
+			hlog.CtxErrorf(ctx, "module=work action=replication_http method=%s path=%s error=%v", string(c.Method()), string(c.Path()), err)
 			api.FailureCode(c, 503, errcode.WorkUnavailable, "复刻任务服务暂不可用", "work_replication_unavailable", nil, true, "retry")
 		}
 	}

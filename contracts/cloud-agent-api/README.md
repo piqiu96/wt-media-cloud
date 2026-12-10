@@ -18,7 +18,7 @@
 | `v1/file-transfer.openapi.yaml` | `user_download` 文件下载任务的租约领取、心跳、进度、完成与取消确认 |
 | `v1/publications.openapi.yaml` | 本人发布任务与到期原稿核验的准入领取、有序进度/活动/预提交上报及 `ReportSafe` 结算（百度最低消费修订 `2026.11.25.2`，B 站能力提供方修订 `2026.11.26.2`，无预留逻辑核验与关窗前回执修订 `2026.11.30.2`） |
 | `v1/work-metrics.openapi.yaml` | 本人百度及 B 站作品指标采集（90 秒租约、Strict 领取、ReportSafe 回报；百度沿用授权账号的 Profile） |
-| `v1/interaction.openapi.yaml` | 本人互动步骤、评论同步、同 Profile 交接与关窗结算（`2026.12.08.3`） |
+| `v1/interaction.openapi.yaml` | 本人互动步骤、评论同步、同 Profile 交接与关窗结算（`2026.12.09.1`） |
 
 ## 3. 发布准入与幂等结算要点
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -390,6 +391,11 @@ func replicationGenerationFields(platform, coverMode string, inherited replicati
 	return "description", fields
 }
 
+const (
+	baiduTitleTopicLimit         = 50
+	defaultBilibiliPartitionName = "游戏"
+)
+
 func applyReplicationGeneratedContent(platform, coverMode string, inherited replicationSourceDefaults, generated map[string]string, revisions map[string]string, row *model.BatchCandidate) error {
 	row.FieldRevisions = revisions
 	if coverMode == "template" {
@@ -408,7 +414,7 @@ func applyReplicationGeneratedContent(platform, coverMode string, inherited repl
 			} else {
 				row.Content.Topics = generated["topics"]
 			}
-			if publicationTextLength(row.Content.Description, row.Content.Topics) > 50 {
+			if publicationTextLength(row.Content.Description, row.Content.Topics) > baiduTitleTopicLimit {
 				return errors.New("百度标题与话题合计超过50字")
 			}
 			if inherited.Declaration != "" && slices.Contains(rules.StatementOptions, inherited.Declaration) {
@@ -425,7 +431,7 @@ func applyReplicationGeneratedContent(platform, coverMode string, inherited repl
 		partitionID, partitionName := inherited.PartitionID, inherited.Partition
 		if partitionID <= 0 || partitionName == "" {
 			for _, partition := range rules.PartitionOptions {
-				if partition.Name == "游戏" {
+				if partition.Name == defaultBilibiliPartitionName {
 					partitionID, partitionName = partition.ID, partition.Name
 					break
 				}
@@ -497,12 +503,14 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 	}
 	raw, err := s.GenerateJSON(ctx, system, string(basis))
 	if err != nil {
+		hlog.CtxWarnf(ctx, "module=publish action=replication_batch_copywriting_fallback platform=%s count=%d reason=generate_error error=%v", in.Platform, len(indices), err)
 		return done
 	}
 	var payload struct {
 		Items []map[string]string `json:"items"`
 	}
 	if json.Unmarshal([]byte(raw), &payload) != nil || len(payload.Items) == 0 {
+		hlog.CtxWarnf(ctx, "module=publish action=replication_batch_copywriting_fallback platform=%s count=%d reason=invalid_json", in.Platform, len(indices))
 		return done
 	}
 	byKey := make(map[string]map[string]string, len(payload.Items))
@@ -560,6 +568,9 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 		}
 		seenTitles[normTitle] = true
 		done[idx] = true
+	}
+	if len(done) < len(indices) {
+		hlog.CtxWarnf(ctx, "module=publish action=replication_batch_copywriting_partial platform=%s requested=%d accepted=%d", in.Platform, len(indices), len(done))
 	}
 	return done
 }

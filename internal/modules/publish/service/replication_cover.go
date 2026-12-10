@@ -100,6 +100,9 @@ func renderReplicationDirectCovers(ctx context.Context, a identity.PublicUser, i
 	if readErr != nil {
 		return readErr
 	}
+	if int64(len(raw)) > fileService.MaxBytes {
+		return files.ErrTooLarge
+	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return fmt.Errorf("%w: 成片封面无法解码", ErrInvalid)

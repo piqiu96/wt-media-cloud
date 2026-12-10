@@ -40,6 +40,7 @@ import ResourceStatusBadge from "../../../shared/ui/resource/ResourceStatusBadge
 import WorkCommentPreviewDialog from "../components/WorkCommentPreviewDialog.vue";
 import WorkInteractionDialog from "../components/WorkInteractionDialog.vue";
 import ReplicationEditor from "../components/ReplicationEditor.vue";
+import { replicationStartedToast } from "../replication.js";
 import {
   interactionCommentsPath, interactionPlatforms, workInteractionReason,
 } from "../../interaction/InteractionTask.js";
@@ -219,17 +220,9 @@ function onReplicationSaved(saved) {
   replicatingWork.value = null;
   if (saved?.status && saved.status !== 'pending') {
     feedback.toast.success({
-      content: () => h('span', { class: 'work-replication-toast' }, [
-        '已开始复刻，后台正在准备素材与合成 ',
-        h('a', {
-          class: 'work-replication-toast-link',
-          href: 'javascript:void(0)',
-          onClick: (event) => {
-            event.preventDefault();
-            router.push({ path: '/work-replication', query: { replication_id: String(saved.id) } });
-          },
-        }, '查看进度'),
-      ]),
+      content: replicationStartedToast(h, () => {
+        router.push({ path: '/work-replication', query: { replication_id: String(saved.id) } });
+      }),
     });
     return;
   }
@@ -349,8 +342,15 @@ async function pollMetrics() {
     disposed ||
     loading.value ||
     detailLoading.value ||
+    refreshingSelection.value ||
+    selectedRows.value.length > 0 ||
     commentPreviewWork.value ||
     interactionWork.value ||
+    replicatingWork.value ||
+    replicationSavedGuide.value ||
+    tagsVisible.value ||
+    accountSummaryVisible.value ||
+    preview.value ||
     (typeof document !== "undefined" && document.hidden)
   )
     return;
@@ -1032,7 +1032,7 @@ onMounted(() => {
 .work-replication-saved-msg { margin: 0; overflow-wrap: anywhere; }
 </style>
 <style>
-.work-replication-toast { display: inline-flex; align-items: center; gap: 8px; }
-.work-replication-toast-link { color: var(--wt-color-brand, #0052d9); text-decoration: none; font-weight: 500; }
-.work-replication-toast-link:hover { text-decoration: underline; }
+.replication-toast-inline { display: inline-flex; align-items: center; gap: 8px; }
+.replication-toast-link { border: 0; padding: 0; background: transparent; cursor: pointer; color: var(--wt-color-brand, #0052d9); font: inherit; font-weight: 500; }
+.replication-toast-link:hover { text-decoration: underline; }
 </style>

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -35,7 +36,7 @@ func templateRoute(handle func(templateService, context.Context, *app.RequestCon
 		s := templateService{repo: newTemplateRepository(database.DB())}
 		data, err := handle(s, ctx, c, a)
 		if err != nil {
-			writeTemplateError(c, err)
+			writeTemplateError(ctx, c, err)
 			return
 		}
 		api.Success(c, data)
@@ -136,7 +137,7 @@ func parseTemplateDecimal(raw string, allowZero bool) (uint64, error) {
 	return n, nil
 }
 
-func writeTemplateError(c *app.RequestContext, err error) {
+func writeTemplateError(ctx context.Context, c *app.RequestContext, err error) {
 	switch {
 	case errors.Is(err, errTemplateInvalid):
 		api.FailureNamed(c, 400, 10001, "请检查评论模板参数", "comment_template_invalid")
@@ -147,6 +148,7 @@ func writeTemplateError(c *app.RequestContext, err error) {
 	case errors.Is(err, errTemplateConflict):
 		api.ConflictNamed(c, 20102, "评论模板已变更，请刷新后重试", "comment_template_revision_conflict")
 	default:
+		hlog.CtxErrorf(ctx, "module=interaction action=comment_template_http method=%s path=%s error=%v", string(c.Method()), string(c.Path()), err)
 		api.InternalError(c, "评论模板服务内部错误")
 	}
 }

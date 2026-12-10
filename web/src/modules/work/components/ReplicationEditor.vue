@@ -32,7 +32,7 @@ const internal = computed(() => form.value.mode === 'internal');
 const currentTask = ref(props.task), source = ref(null), sourceContext = ref({});
 const sourceLoading = ref(false), sourceError = ref(''), sourceReload = ref(0);
 const strategies = ref([]), eligible = ref([]), styles = ref([]), covers = ref([]), backgroundAssets = ref([]);
-const defaultStyle = ref(''), catalogsLoading = ref(false), catalogError = ref(''), reload = ref(0);
+const defaultStyle = ref(''), catalogsLoading = ref(false), catalogError = ref(''), bgAssetError = ref(''), reload = ref(0);
 const errors = ref({}), saveError = ref(''), busy = ref(false), pending = ref(null), conflict = ref(false);
 const workPreviewOpen = ref(false);
 const presetExpanded = ref(false);
@@ -87,11 +87,13 @@ function rememberLastStrategy(categoryId, strategyId) {
 async function catalogPage(load) {
   const rows = [];
   const pageSize = 100;
-  for (let page = 1; ; page++) {
+  const maxPages = 50;
+  for (let page = 1; page <= maxPages; page++) {
     const result = await load({ page, page_size: pageSize });
     rows.push(...(result.items || []));
     if (!result.items?.length || rows.length >= (result.total || 0)) return rows;
   }
+  return rows;
 }
 
 watch([internal, () => form.value.source_work_id, sourceReload], async ([fromWork, sourceId], _, onCleanup) => {
@@ -179,6 +181,7 @@ watch([() => form.value.category_id, () => form.value.platform, source, reload],
   onCleanup(() => { active = false; });
   strategies.value = []; eligible.value = []; styles.value = []; covers.value = []; backgroundAssets.value = [];
   catalogError.value = '';
+  bgAssetError.value = '';
   catalogsLoading.value = false;
   if (!category || !platform || (internal.value && !original)) return;
   catalogsLoading.value = true;
@@ -188,7 +191,11 @@ watch([() => form.value.category_id, () => form.value.platform, source, reload],
       accounts.list({ user_id: props.actor.id, category_ids: category, platform, enabled: true }),
       publications.copyStyles(platform),
       catalogPage(page => images.listCoverTemplate({ ...page, category_id: category, platform, content_status: 'published', enabled: true })),
-      catalogPage(page => images.listImageAsset({ ...page, category_id: category, usage: 'background', enabled: true })).catch(() => []),
+      catalogPage(page => images.listImageAsset({ ...page, category_id: category, usage: 'background', enabled: true }))
+        .catch(err => {
+          if (active) bgAssetError.value = err?.message || '图片库底图加载失败';
+          return [];
+        }),
     ]);
     if (!active) return;
     strategies.value = strategyRows.filter(row => row.status === 'enabled' && String(row.category_id) === category &&
@@ -359,7 +366,7 @@ async function close() {
               <t-form-item label="来源作品" class="resource-form-full">
                 <div class="replication-source-row">
                   <t-input :value="source.title || `作品 ${source.id}`" disabled :input-props="{ 'aria-label': '来源作品' }" />
-                  <t-button theme="primary" variant="text" size="small" @click="workPreviewOpen = true">查看作品</t-button>
+                  <t-button theme="primary" variant="text" size="small" @click="workPreviewOpen = true">详情</t-button>
                 </div>
                 <span v-if="sourceContext.needsRecovery" class="replication-source-hint">原素材视频需重新抓取，抓取失败后可补传。</span>
                 <span v-else-if="sourceContext.partial" class="replication-source-hint">原素材或封面记录暂不可用</span>
@@ -426,7 +433,7 @@ async function close() {
                       <t-radio value="asset">图片库选底图</t-radio>
                     </t-radio-group>
                   </t-form-item>
-                  <ReplicationField v-if="bgSourceMode === 'asset'" field="background_image_asset_id" label="图片库底图" required class="resource-form-full" :error="errors.background_image_asset_id">
+                  <ReplicationField v-if="bgSourceMode === 'asset'" field="background_image_asset_id" label="图片库底图" required class="resource-form-full" :error="errors.background_image_asset_id || bgAssetError">
                     <t-select v-model="form.content_preset.background_image_asset_id" :options="backgroundAssetOptions" filterable clearable :loading="catalogsLoading" :disabled="locked" placeholder="请选择图片库底图" @change="presetTouched = true; clearError('background_image_asset_id')" />
                   </ReplicationField>
                 </template>

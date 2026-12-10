@@ -204,7 +204,7 @@ try {
   await workPicker.waitFor()
   await workPicker.locator('tbody label.t-checkbox').first().click()
   await workPicker.locator('tbody label.t-checkbox').nth(1).click()
-  await workPicker.getByRole('button', { name: '确定', exact: true }).click()
+  await workPicker.getByRole('button', { name: '应用', exact: true }).click()
   await workPicker.waitFor({ state: 'hidden' })
 
   // Batch add 1 more row -> 2 rows on work 1

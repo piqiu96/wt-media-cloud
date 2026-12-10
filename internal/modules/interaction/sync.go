@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -182,19 +183,29 @@ func reportSync(db *gorm.DB, owner int64, id uint64, in syncReport, now time.Tim
 					return err
 				}
 			}
-			for _, v := range in.Comments {
-				if v.IsPinned {
-					if err := tx.Table("work_comment").Where("work_id=? AND is_pinned=1", id).Update("is_pinned", false).Error; err != nil {
-						return err
+			if slices.ContainsFunc(in.Comments, func(c syncComment) bool { return c.IsPinned }) {
+				if err := tx.Table("work_comment").Where("work_id=? AND is_pinned=1", id).Update("is_pinned", false).Error; err != nil {
+					return err
+				}
+			}
+			const upsertChunkSize = 100
+			for start := 0; start < len(in.Comments); start += upsertChunkSize {
+				chunk := in.Comments[start:min(start+upsertChunkSize, len(in.Comments))]
+				placeholders := make([]string, 0, len(chunk))
+				args := make([]any, 0, len(chunk)*15+2)
+				for _, v := range chunk {
+					var extra any
+					if len(v.ExtraJSON) > 0 {
+						extra = string(v.ExtraJSON)
 					}
+					placeholders = append(placeholders, "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+					args = append(args, target.TeamID, target.OperatorID, id, target.MediaAccountID, target.Platform, v.PlatformCommentID,
+						v.AuthorName, v.Content, v.CommentedAt.UTC(), v.ReplyStatus, v.IsPinned, extra, now, now, now)
 				}
-				var extra any
-				if len(v.ExtraJSON) > 0 {
-					extra = string(v.ExtraJSON)
-				}
-				if err := tx.Exec(`INSERT INTO work_comment (team_id,operator_id,work_id,media_account_id,platform,platform_comment_id,
+				args = append(args, in.Complete, in.Complete)
+				sqlStmt := `INSERT INTO work_comment (team_id,operator_id,work_id,media_account_id,platform,platform_comment_id,
       author_name,content,commented_at,reply_status,is_pinned,extra_json,synced_at,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) AS incoming
+      VALUES ` + strings.Join(placeholders, ",") + ` AS incoming
       ON DUPLICATE KEY UPDATE author_name=IF(work_comment.work_id=incoming.work_id,incoming.author_name,work_comment.author_name),
       content=IF(work_comment.work_id=incoming.work_id,incoming.content,work_comment.content),
       commented_at=IF(work_comment.work_id=incoming.work_id,incoming.commented_at,work_comment.commented_at),
@@ -204,8 +215,8 @@ func reportSync(db *gorm.DB, owner int64, id uint64, in syncReport, now time.Tim
       is_deleted=IF(work_comment.work_id=incoming.work_id,0,work_comment.is_deleted),
       extra_json=IF(work_comment.work_id=incoming.work_id,incoming.extra_json,work_comment.extra_json),
       synced_at=IF(work_comment.work_id=incoming.work_id,incoming.synced_at,work_comment.synced_at),
-      updated_at=IF(work_comment.work_id=incoming.work_id,incoming.updated_at,work_comment.updated_at)`, target.TeamID, target.OperatorID, id, target.MediaAccountID, target.Platform, v.PlatformCommentID,
-					v.AuthorName, v.Content, v.CommentedAt.UTC(), v.ReplyStatus, v.IsPinned, extra, now, now, now, in.Complete, in.Complete).Error; err != nil {
+      updated_at=IF(work_comment.work_id=incoming.work_id,incoming.updated_at,work_comment.updated_at)`
+				if err := tx.Exec(sqlStmt, args...).Error; err != nil {
 					return err
 				}
 			}

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/wt-media/wt-media-cloud/internal/infra/logger"
 	discovery "github.com/wt-media/wt-media-cloud/internal/modules/contentpool/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -65,22 +67,85 @@ type ReplicationPublisher interface {
 var ErrReplicationContent = errors.New("replication publication content not prepared")
 var errReplicationObservationRetry = errors.New("retry replication observation")
 
+var replicationPublisherState struct {
+	mu sync.RWMutex
+	p  ReplicationPublisher
+}
+
+func SetReplicationPublisher(p ReplicationPublisher) {
+	replicationPublisherState.mu.Lock()
+	replicationPublisherState.p = p
+	replicationPublisherState.mu.Unlock()
+}
+
+func currentReplicationPublisher() ReplicationPublisher {
+	replicationPublisherState.mu.RLock()
+	p := replicationPublisherState.p
+	replicationPublisherState.mu.RUnlock()
+	return p
+}
+
+func (s ReplicationService) syncReadyPublication(ctx context.Context, a identity.PublicUser, task model.ReplicationTask) model.ReplicationTask {
+	publisher := currentReplicationPublisher()
+	if publisher == nil || task.Status != model.ReplicationPublishReady || task.Operation != "" || task.PublicationBatchID == nil {
+		return task
+	}
+	batch, err := publisher.Read(ctx, a, *task.PublicationBatchID)
+	if err != nil {
+		hlog.CtxWarnf(ctx, "module=work action=sync_replication_publication id=%d batch_id=%d error=%v", task.ID, *task.PublicationBatchID, err)
+		return task
+	}
+	if !batch.Started && !batch.Cancelled && task.PublicationBatchRevision != nil && *task.PublicationBatchRevision == batch.Revision {
+		return task
+	}
+	out := projectReplicationPublication(task, batch)
+	if _, terminal := out.TaskFields["status"]; !terminal && batch.Started {
+		out.TaskFields["status"] = model.ReplicationPublishing
+	}
+	if err := s.Repo.SyncUnleased(ctx, task, out, time.Now().UTC()); err != nil && !errors.Is(err, repository.ErrReplicationConflict) {
+		hlog.CtxWarnf(ctx, "module=work action=persist_replication_publication id=%d batch_id=%d error=%v", task.ID, *task.PublicationBatchID, err)
+		return task
+	}
+	refreshed, err := s.Repo.Get(a, task.ID)
+	if err != nil {
+		return task
+	}
+	return refreshed
+}
+
+func CleanupReplicationRequests(ctx context.Context, now time.Time) error {
+	return WiredReplication().Repo.CleanupRequests(ctx, now)
+}
+
 func RunReplication(ctx context.Context, publisher ReplicationPublisher) error {
-	return WiredReplication().run(ctx, publisher)
+	svc := WiredReplication()
+	deadline := time.Now().Add(5 * time.Second)
+	for range 5 {
+		processed, err := svc.runOne(ctx, publisher)
+		if err != nil || !processed || ctx.Err() != nil || time.Now().After(deadline) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s ReplicationService) run(ctx context.Context, publisher ReplicationPublisher) error {
+	_, err := s.runOne(ctx, publisher)
+	return err
+}
+
+func (s ReplicationService) runOne(ctx context.Context, publisher ReplicationPublisher) (bool, error) {
 	task, found, err := s.Repo.Claim(ctx, time.Now().UTC())
 	if err != nil || !found {
-		return err
+		return false, err
 	}
 	stepCtx, cancel := context.WithTimeout(ctx, replicationStepTimeout)
 	defer cancel()
 	out, err := s.advanceReplication(stepCtx, task, publisher)
 	if err != nil {
-		logger.Job().Warnf("work_replication id=%d phase=%s failure_type=%T", task.ID, task.Status, err)
+		logger.Job().Warnf("work_replication id=%d phase=%s operation=%s failure_type=%T error=%q", task.ID, task.Status, task.Operation, err, replicationText(err.Error(), 300))
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return true, ctx.Err()
 		}
 		if errors.Is(err, errReplicationObservationRetry) {
 			out = repository.ReplicationUpdate{}
@@ -90,9 +155,9 @@ func (s ReplicationService) run(ctx context.Context, publisher ReplicationPublis
 	}
 	err = s.Repo.Complete(ctx, task, out, time.Now().UTC())
 	if errors.Is(err, repository.ErrReplicationConflict) {
-		return nil
+		return true, nil
 	}
-	return err
+	return true, err
 }
 
 func replicationFailure(task model.ReplicationTask) repository.ReplicationUpdate {

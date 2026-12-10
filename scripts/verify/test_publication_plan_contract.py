@@ -40,10 +40,12 @@ class PublicationPlanContractTest(unittest.TestCase):
         versions = {
             "publication-plan.openapi.yaml": "2026.12.09.1",
             "publication-batch.openapi.yaml": "2026.12.08.4",
-            "work-replication.openapi.yaml": "2026.12.08.4",
+            "work-replication.openapi.yaml": "2026.12.09.1",
             "publication.openapi.yaml": "2026.12.09.1",
             "work.openapi.yaml": "2026.12.08.2",
             "cover-template.openapi.yaml": "2026.11.26.2",
+            "comment-template.openapi.yaml": "2026.12.09.1",
+            "interaction-task.openapi.yaml": "2026.12.09.1",
         }
         for name, version in versions.items():
             with self.subTest(name=name):
@@ -89,11 +91,15 @@ class PublicationPlanContractTest(unittest.TestCase):
         self.assertFalse(schema.is_valid({**bili, "bilibili": {**bili["bilibili"], "statement": "内容为转载"}}))
 
     def test_agent_publication_contracts_validate_and_legacy_defaults_remain_baidu(self):
-        for filename in ["publications.openapi.yaml", "compatibility.openapi.yaml"]:
+        for filename in ["publications.openapi.yaml", "compatibility.openapi.yaml", "interaction.openapi.yaml"]:
             path = ROOT / "contracts/cloud-agent-api/v1" / filename
             doc = yaml.safe_load(path.read_text())
             with self.subTest(filename=filename):
                 OpenAPIV31SpecValidator(SchemaPath.from_dict(doc, base_uri=path.as_uri())).validate()
+            if filename == "interaction.openapi.yaml":
+                self.assertEqual(doc["info"]["version"], "2026.12.09.1")
+                claim_props = doc["components"]["schemas"]["InteractionClaim"]["allOf"][1]["properties"]
+                self.assertIn("step_interval_seconds", claim_props)
             if filename == "publications.openapi.yaml":
                 capabilities = doc["components"]["schemas"]["SupportedPlatforms"]
                 self.assertEqual(capabilities["default"], ["baidu"])
@@ -371,6 +377,34 @@ class PublicationPlanContractTest(unittest.TestCase):
         self.assertIn("logid", events["start"]["schema"]["required"])
         self.assertEqual(set(events["done"]["schema"]["required"]), {"total", "success", "failed"})
         self.schema("RecommendationResult").validate({"batches": [self.skeleton()], "resource_as_of": "2026-11-25T00:00:00Z", "issues": []})
+
+
+    def test_replication_and_interaction_additive_fields_validate(self):
+        tpl = self.schema("CreateTemplate", "comment-template.openapi.yaml")
+        tpl.validate({"scope": "personal", "platform": "baidu", "template_type": "first_comment", "title": "首评", "content": "欢迎讨论"})
+        tpl.validate({"scope": "personal", "platform": "", "template_type": "reply", "title": "通用", "content": "感谢支持"})
+        self.assertFalse(tpl.is_valid({"scope": "personal", "platform": "douyin", "template_type": "reply", "title": "非法", "content": "x"}))
+
+        rep_ref = f"{(API / 'work-replication.openapi.yaml').as_uri()}#/components/requestBodies/TaskInput/content/application~1json/schema"
+        rep = Draft202012Validator({"$ref": rep_ref}, registry=self.registry, format_checker=FormatChecker())
+        direct_body = {
+            "name": "一键复刻", "mode": "internal", "source_work_id": "10", "category_id": "2",
+            "platform": "bilibili", "compose_strategy_id": "3", "target_count": 1, "account_ids": ["9"],
+            "content_preset": {"copywriting_style_id": "concise", "cover_mode": "direct"},
+            "start_immediately": True, "request_key": "rep_key_1234",
+        }
+        rep.validate(direct_body)
+        rep.validate({**direct_body, "content_preset": {
+            "copywriting_style_id": "concise", "cover_mode": "template",
+            "cover_template_id": "5", "background_image_asset_id": "7",
+        }})
+
+        it_ref = f"{(API / 'interaction-task.openapi.yaml').as_uri()}#/components/requestBodies/TaskInput/content/application~1json/schema"
+        it = Draft202012Validator({"$ref": it_ref}, registry=self.registry, format_checker=FormatChecker())
+        it.validate({
+            "name": "互动任务", "interval_seconds": 10, "step_interval_seconds": 5, "request_key": "req-1",
+            "items": [{"work_id": "10", "step_interval_seconds": 4, "actions": [{"step": 1, "action": "like"}]}],
+        })
 
 
 if __name__ == "__main__":

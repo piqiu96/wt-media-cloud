@@ -146,7 +146,8 @@ func (r commentRepository) enqueueSync(ctx context.Context, a identity.PublicUse
 		if f.MediaAccountID != 0 {
 			q = q.Where("w.media_account_id = ?", f.MediaAccountID)
 		}
-		if err := q.Order("w.id").Pluck("w.id", &ids).Error; err != nil || len(ids) == 0 {
+		const maxManualSyncWorks = 200
+		if err := q.Order("w.id DESC").Limit(maxManualSyncWorks).Pluck("w.id", &ids).Error; err != nil || len(ids) == 0 {
 			return err
 		}
 		rows := make([]commentSyncRequest, 0, len(ids))

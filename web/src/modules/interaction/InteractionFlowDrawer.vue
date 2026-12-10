@@ -29,6 +29,20 @@ const accountValue = computed(() => String(props.work?.media_account_id || 'defa
 const accountOptions = computed(() => [{ value: accountValue.value, label: accountLabel.value }])
 const drawerTitle = computed(() => `编辑互动流（第 ${props.rowIndex + 1} / ${Math.max(1, props.totalRows)} 项）`)
 
+const preservedActionLabels = {
+  pin: '置顶评论',
+  unpin: '取消置顶',
+  reply: '回复评论',
+  delete: '删除评论',
+  favorite: '收藏',
+}
+
+function stepLabel(step) {
+  if (step.kind === 'comment') return '发评论'
+  if (step.kind === 'like') return '点赞'
+  return preservedActionLabels[step.action] || step.action || '保留动作'
+}
+
 const availableActions = computed(() => {
   const list = [{ value: 'comment', label: '发评论' }]
   if (props.platform === 'bilibili') list.push({ value: 'like', label: '点赞' })
@@ -36,9 +50,9 @@ const availableActions = computed(() => {
 })
 
 const selectedActionTypes = computed({
-  get: () => local.value.steps.map((step) => step.kind),
+  get: () => local.value.steps.filter((step) => step.kind !== 'preserved').map((step) => step.kind),
   set: (nextTypes) => {
-    const kept = local.value.steps.filter((step) => nextTypes.includes(step.kind))
+    const kept = local.value.steps.filter((step) => step.kind === 'preserved' || nextTypes.includes(step.kind))
     for (const kind of nextTypes) {
       if (!kept.some((step) => step.kind === kind)) {
         kept.push(kind === 'comment' ? { kind: 'comment', content: '' } : { kind: 'like' })
@@ -107,9 +121,11 @@ function validateAndPayload() {
   error.value = ''
   return {
     step_interval_seconds: interval,
-    steps: local.value.steps.map((step) => (step.kind === 'comment'
-      ? { kind: 'comment', content: step.content.trim() }
-      : { kind: step.kind })),
+    steps: local.value.steps.map((step) => {
+      if (step.kind === 'comment') return { kind: 'comment', content: step.content.trim() }
+      if (step.kind === 'preserved') return { kind: 'preserved', action: step.action, ...(step.params ? { params: { ...step.params } } : {}) }
+      return { kind: step.kind }
+    }),
   }
 }
 
@@ -143,12 +159,12 @@ function submit(next = false) {
             <div class="flow-step-head">
               <span class="flow-step-title">
                 <span class="flow-step-index">{{ index + 1 }}</span>
-                <span>{{ step.kind === 'comment' ? '发评论' : '点赞' }}</span>
+                <span>{{ stepLabel(step) }}</span>
               </span>
               <span class="flow-step-ops">
-                <t-button v-if="index > 0" variant="text" size="small" @click="moveStep(index, -1)">上移</t-button>
-                <t-button v-if="index < local.steps.length - 1" variant="text" size="small" @click="moveStep(index, 1)">下移</t-button>
-                <t-button theme="danger" variant="text" size="small" @click="removeStep(index)">移除</t-button>
+                <t-button v-if="index > 0 && step.kind !== 'preserved'" variant="text" size="small" @click="moveStep(index, -1)">上移</t-button>
+                <t-button v-if="index < local.steps.length - 1 && step.kind !== 'preserved'" variant="text" size="small" @click="moveStep(index, 1)">下移</t-button>
+                <t-button v-if="step.kind !== 'preserved'" theme="danger" variant="text" size="small" @click="removeStep(index)">移除</t-button>
               </span>
             </div>
             <div v-if="step.kind === 'comment'" class="flow-step-body">

@@ -178,3 +178,11 @@ func CheckReplicationFileReferences(tx *gorm.DB, id int64) error {
 	}
 	return err
 }
+
+func ListWorkFileReferences(a identity.PublicUser, id int64) ([]uint64, error) {
+	return repository.ListWorkFileReferences(database.DB(), a, id)
+}
+
+func ListReplicationFileReferences(a identity.PublicUser, id int64) ([]uint64, error) {
+	return repository.ListReplicationFileReferences(database.DB(), a, id)
+}

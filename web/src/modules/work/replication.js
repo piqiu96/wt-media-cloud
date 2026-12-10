@@ -262,6 +262,17 @@ export function replicationFormErrors(form, accountIDs) {
   return errors;
 }
 
+export function replicationStartedToast(h, onOpen) {
+  return () => h('span', { class: 'replication-toast-inline' }, [
+    '已开始复刻，后台正在准备素材与合成 ',
+    h('button', {
+      type: 'button',
+      class: 'replication-toast-link',
+      onClick: onOpen,
+    }, '查看进度'),
+  ]);
+}
+
 export function replicationInput(form, { startImmediately = false } = {}) {
   const { name, mode, category_id, platform, compose_strategy_id, target_count, account_ids, content_preset } = form;
   const reference = form.reference_title.trim();

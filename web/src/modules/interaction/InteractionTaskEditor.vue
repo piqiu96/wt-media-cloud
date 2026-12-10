@@ -82,6 +82,7 @@ const batchActionInterval = ref(3)
 // Batch template distribution modal
 const templateDistVisible = ref(false)
 const templateDistLoading = ref(false)
+const templateDistError = ref('')
 const templateDistRows = ref([])
 const templateDistChecked = ref([])
 const templateDistFilters = ref({ keyword: '', platform: '', category_id: '', scope: '' })
@@ -178,11 +179,13 @@ function hydrateFromTask(task) {
       })
       map[wid] = []
     }
-    const steps = (item.actions || [])
-      .filter((s) => ['first_comment', 'supplement_comment', 'like'].includes(s.action))
-      .map((s) => (s.action === 'like'
-        ? { kind: 'like' }
-        : { kind: 'comment', content: s.params?.content || '' }))
+    const steps = (item.actions || []).map((s) => {
+      if (s.action === 'first_comment' || s.action === 'supplement_comment') {
+        return { kind: 'comment', content: s.params?.content || '' }
+      }
+      if (s.action === 'like') return { kind: 'like' }
+      return { kind: 'preserved', action: s.action, ...(s.params ? { params: { ...s.params } } : {}) }
+    })
     map[wid].push(makeRow(item.step_interval_seconds ?? stepIntervalSeconds.value, steps.length ? steps : [{ kind: 'comment', content: '' }]))
   }
   selectedWorks.value = [...seen.values()]
@@ -192,16 +195,12 @@ function hydrateFromTask(task) {
 }
 
 async function enrichTaskWorks(ids) {
-  for (const id of ids) {
-    try {
-      const work = await workClient.get(id)
-      if (disposed || !work) continue
-      selectedWorks.value = selectedWorks.value.map((w) => (String(w.id) === String(id) ? { ...w, ...work, id: String(work.id) } : w))
-      if (!categoryId.value && work.category_id) categoryId.value = String(work.category_id)
-    } catch {
-      // Keep fallback work summary if single work fetch fails.
-    }
-  }
+  await Promise.allSettled(ids.map(async (id) => {
+    const work = await workClient.get(id)
+    if (disposed || !work) return
+    selectedWorks.value = selectedWorks.value.map((w) => (String(w.id) === String(id) ? { ...w, ...work, id: String(work.id) } : w))
+    if (!categoryId.value && work.category_id) categoryId.value = String(work.category_id)
+  }))
 }
 
 watch(() => props.task, (task) => hydrateFromTask(task), { immediate: true })
@@ -222,7 +221,7 @@ async function onPlatformChange(nextPlatform) {
     const ok = await feedback.confirmWarning({
       title: '切换平台',
       message: '切换平台将清空已选互动作品及动作配置，是否继续？',
-      confirmText: '确认切换',
+      confirmText: '切换',
       cancelText: '取消',
       danger: true,
     })
@@ -359,13 +358,33 @@ function confirmBatchAction() {
   const next = (workRows.value[activeWorkId.value] || []).map((row) => {
     if (!targets.has(row.uid)) return row
     const existingComment = row.steps.find((s) => s.kind === 'comment')?.content || ''
-    const steps = batchActionTypes.value.map((kind) => (kind === 'comment'
-      ? { kind: 'comment', content: existingComment }
-      : { kind }))
+    const preserved = row.steps.filter((s) => s.kind === 'preserved')
+    const steps = [
+      ...batchActionTypes.value.map((kind) => (kind === 'comment'
+        ? { kind: 'comment', content: existingComment }
+        : { kind })),
+      ...preserved,
+    ]
     return { ...row, step_interval_seconds: Number(batchActionInterval.value) || 0, steps }
   })
   workRows.value = { ...workRows.value, [activeWorkId.value]: next }
   batchActionVisible.value = false
+}
+
+async function loadDistTemplates() {
+  templateDistLoading.value = true
+  templateDistError.value = ''
+  try {
+    const data = await templateClient.list({ template_type: 'first_comment', enabled: true })
+    if (!disposed) templateDistRows.value = data?.items || []
+  } catch (cause) {
+    if (!disposed) {
+      templateDistRows.value = []
+      templateDistError.value = cause.message || '评论模板加载失败'
+    }
+  } finally {
+    if (!disposed) templateDistLoading.value = false
+  }
 }
 
 async function openTemplateDistModal() {
@@ -379,15 +398,7 @@ async function openTemplateDistModal() {
   }
   templateDistMode.value = 'random'
   templateDistOverwrite.value = 'empty'
-  templateDistLoading.value = true
-  try {
-    const data = await templateClient.list({ template_type: 'first_comment', enabled: true })
-    if (!disposed) templateDistRows.value = data?.items || []
-  } catch {
-    if (!disposed) templateDistRows.value = []
-  } finally {
-    if (!disposed) templateDistLoading.value = false
-  }
+  await loadDistTemplates()
 }
 
 function confirmTemplateDist() {
@@ -456,6 +467,20 @@ function workConfiguredCount(wid) {
   return (workRows.value[String(wid)] || []).length
 }
 
+const preservedActionLabels = {
+  pin: '置顶',
+  unpin: '取消置顶',
+  reply: '回复',
+  delete: '删除',
+  favorite: '收藏',
+}
+
+function flowStepLabel(step) {
+  if (step.kind === 'comment') return '发评论'
+  if (step.kind === 'like') return '点赞'
+  return preservedActionLabels[step.action] || step.action || '动作'
+}
+
 function buildPayload() {
   if (!selectedWorks.value.length) throw new Error('请至少选择一个互动作品')
   const flatItems = []
@@ -470,6 +495,9 @@ function buildPayload() {
           const action = usedFirstComment ? 'supplement_comment' : 'first_comment'
           usedFirstComment = true
           return { action, params: { content: step.content || '' } }
+        }
+        if (step.kind === 'preserved') {
+          return { action: step.action, ...(step.params ? { params: { ...step.params } } : {}) }
         }
         return { action: step.kind }
       })
@@ -633,7 +661,7 @@ onBeforeUnmount(() => { disposed = true })
               <template #flow="{ row }">
                 <div class="composer-flow-cell">
                   <span v-for="(step, idx) in row.steps" :key="idx" class="composer-action-chip">
-                    {{ step.kind === 'comment' ? '发评论' : '点赞' }}
+                    {{ flowStepLabel(step) }}
                   </span>
                   <span v-if="row.steps.length > 1" class="composer-interval-chip">{{ row.step_interval_seconds ?? stepIntervalSeconds }}s</span>
                   <ResourceStatusBadge v-if="rowMissingComment(row)" tone="warning" label="待填评论" />
@@ -678,7 +706,7 @@ onBeforeUnmount(() => { disposed = true })
       @save-next="applyDrawerSave($event, true)"
     />
 
-    <ResourceOverlay :visible="workPickerVisible" title="选择互动作品" :width="840" form-actions @close="workPickerVisible = false">
+    <ResourceOverlay :visible="workPickerVisible" title="选择互动作品" :width="960" form-actions @close="workPickerVisible = false">
       <template #alert>
         <FeedbackAlert v-if="workPickerError" theme="error" :message="workPickerError" />
       </template>
@@ -709,11 +737,11 @@ onBeforeUnmount(() => { disposed = true })
       </t-table>
       <template #footer>
         <t-button theme="default" variant="base" @click="workPickerVisible = false">取消</t-button>
-        <t-button theme="primary" @click="confirmWorkPicker">确定</t-button>
+        <t-button theme="primary" @click="confirmWorkPicker">应用</t-button>
       </template>
     </ResourceOverlay>
 
-    <ResourceOverlay :visible="batchActionVisible" title="批量设置动作" :width="480" form-actions @close="batchActionVisible = false">
+    <ResourceOverlay :visible="batchActionVisible" title="批量设置动作" :width="560" form-actions @close="batchActionVisible = false">
       <ResourceForm>
         <t-form-item label="互动动作" required-mark>
           <t-checkbox-group v-model="batchActionTypes" :options="actionOptions" />
@@ -724,11 +752,18 @@ onBeforeUnmount(() => { disposed = true })
       </ResourceForm>
       <template #footer>
         <t-button theme="default" variant="base" @click="batchActionVisible = false">取消</t-button>
-        <t-button theme="primary" :disabled="!batchActionTypes.length" @click="confirmBatchAction">确定</t-button>
+        <t-button theme="primary" :disabled="!batchActionTypes.length" @click="confirmBatchAction">应用</t-button>
       </template>
     </ResourceOverlay>
 
-    <ResourceOverlay :visible="templateDistVisible" title="分配评论模板" :width="880" form-actions @close="templateDistVisible = false">
+    <ResourceOverlay :visible="templateDistVisible" title="分配评论模板" :width="960" form-actions @close="templateDistVisible = false">
+      <template #alert>
+        <FeedbackAlert v-if="templateDistError" theme="error" :message="templateDistError">
+          <template #operation>
+            <t-button size="small" variant="text" @click="loadDistTemplates">重试</t-button>
+          </template>
+        </FeedbackAlert>
+      </template>
       <ResourceFilterBar class="dist-template-filters">
         <label class="wt-filter-field wt-filter-field--wide">
           <span class="wt-filter-field__label">关键词</span>
@@ -748,6 +783,8 @@ onBeforeUnmount(() => { disposed = true })
         </label>
       </ResourceFilterBar>
       <div v-if="templateDistLoading" class="dist-loading">正在加载模板</div>
+      <ResourceEmptyState v-else-if="templateDistError" variant="error" title="评论模板加载失败" :description="templateDistError"
+        @action="loadDistTemplates" />
       <ResourceEmptyState v-else-if="!filteredDistTemplates.length" variant="filtered-empty" title="没有符合条件的模板"
         @action="templateDistFilters = { keyword: '', platform: '', category_id: '', scope: '' }" />
       <t-checkbox-group v-else v-model="templateDistChecked" class="dist-template-list">
@@ -783,7 +820,7 @@ onBeforeUnmount(() => { disposed = true })
       </div>
       <template #footer>
         <t-button theme="default" variant="base" @click="templateDistVisible = false">取消</t-button>
-        <t-button theme="primary" :disabled="!templateDistChecked.length" @click="confirmTemplateDist">确定分配</t-button>
+        <t-button theme="primary" :disabled="!templateDistChecked.length" @click="confirmTemplateDist">分配</t-button>
       </template>
     </ResourceOverlay>
 
@@ -805,7 +842,7 @@ onBeforeUnmount(() => { disposed = true })
       </ResourceForm>
       <template #footer>
         <t-button theme="default" variant="base" @click="copyModalVisible = false">取消</t-button>
-        <t-button theme="primary" :disabled="!copyTargets.length" @click="confirmCopyToWorks">确定复用</t-button>
+        <t-button theme="primary" :disabled="!copyTargets.length" @click="confirmCopyToWorks">复用</t-button>
       </template>
     </ResourceOverlay>
   </ResourceEditorPage>

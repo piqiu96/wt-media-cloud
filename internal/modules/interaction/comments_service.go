@@ -84,7 +84,8 @@ func commentPlatformSupported(platform string) bool {
 
 func validCommentReader(a identity.PublicUser) bool {
 	return a.ID > 0 && a.Status == identity.UserStatusEnabled &&
-		(a.Role == identity.RoleAdmin || a.Role == identity.RoleOperator || a.Role == identity.RoleSeniorOperator && a.TeamID != nil)
+		(a.Role == identity.RoleAdmin ||
+			((a.Role == identity.RoleOperator || a.Role == identity.RoleSeniorOperator) && a.TeamID != nil))
 }
 
 func (s commentService) list(ctx context.Context, a identity.PublicUser, f commentFilter) (commentPage, error) {

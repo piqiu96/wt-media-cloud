@@ -31,6 +31,10 @@ func CanRetainInteractionProfile(tx *gorm.DB, useID uint64, mainID, profileID st
 	return repository.CanRetainInteractionProfile(tx, useID, mainID, profileID, now)
 }
 
+func HoldsInteractionProfile(tx *gorm.DB, useID uint64, mainID, profileID string, requireOpened bool) (bool, error) {
+	return repository.HoldsInteractionProfile(tx, useID, mainID, profileID, requireOpened)
+}
+
 func AuthorizeInteractionOpen(tx *gorm.DB, useID uint64, now time.Time) (bool, error) {
 	return repository.AuthorizeInteractionOpen(tx, useID, now)
 }

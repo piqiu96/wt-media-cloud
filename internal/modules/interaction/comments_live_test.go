@@ -65,6 +65,7 @@ func commentsLiveDB(t *testing.T) *gorm.DB {
 	}
 	t.Cleanup(func() { _ = dbSQL.Close() })
 	for _, ddl := range []string{
+		`CREATE TABLE operation_teams (id BIGINT UNSIGNED PRIMARY KEY) ENGINE=InnoDB`,
 		`CREATE TABLE work (id BIGINT UNSIGNED PRIMARY KEY, team_id BIGINT UNSIGNED NOT NULL, operator_id BIGINT UNSIGNED NOT NULL,
 			category_id BIGINT UNSIGNED NOT NULL, media_account_id BIGINT UNSIGNED NOT NULL, platform VARCHAR(32) NOT NULL,
 			platform_account_uid VARBINARY(255) NOT NULL, title VARCHAR(4000) NOT NULL, account_name VARCHAR(255) NOT NULL, tags_json JSON) ENGINE=InnoDB`,
@@ -80,16 +81,19 @@ func commentsLiveDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var selected []migration.Migration
 	for _, m := range migrations {
-		if m.Version == "20261208_134_interaction" {
-			if _, err := migration.Apply(context.Background(), db, []migration.Migration{m}); err != nil {
-				t.Fatal(err)
-			}
-			return db
+		if m.Version == "20261208_134_interaction" || m.Version == "20261208_135_comment_template" || m.Version == "20261210_139_interaction_template_platform_and_step_interval" {
+			selected = append(selected, m)
 		}
 	}
-	t.Fatal("missing interaction migration")
-	return nil
+	if len(selected) != 3 {
+		t.Fatalf("missing interaction migrations: got %d", len(selected))
+	}
+	if _, err := migration.Apply(context.Background(), db, selected); err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 func TestLiveCommentListSyncPreviewAndBatch(t *testing.T) {

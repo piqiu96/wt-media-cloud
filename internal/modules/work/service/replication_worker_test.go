@@ -119,6 +119,29 @@ func TestReplicationKeepsComposeRequestKeyOnAmbiguousProviderError(t *testing.T)
 	}
 }
 
+func TestReplicationSyncReadyPublicationProjectsUpdatedBatchRevision(t *testing.T) {
+	batchID, oldRev, outputID := uint64(55), uint64(1), int64(99)
+	task := model.ReplicationTask{
+		ID: 7, Status: model.ReplicationPublishReady, PublicationBatchID: &batchID, PublicationBatchRevision: &oldRev,
+		TargetCount: 1, Revision: 3,
+		Items: []model.ReplicationItem{{ID: 1, MediaAccountID: 8, CompositeOutputID: &outputID, Status: "publish_ready", Title: "旧标题"}},
+	}
+	updated := projectReplicationPublication(task, ReplicationPublication{
+		BatchID: batchID, Revision: 2,
+		Items: []ReplicationPublishItem{{
+			ReplicationPublishPair: ReplicationPublishPair{MediaAccountID: 8, OutputID: outputID},
+			Title:                  "就地编辑后的新标题",
+			CoverFileID:            77,
+		}},
+	})
+	if updated.TaskFields["publication_batch_revision"] != uint64(2) {
+		t.Fatalf("expected updated batch revision 2, got %+v", updated.TaskFields)
+	}
+	if len(updated.Items) != 1 || updated.Items[0].Title != "就地编辑后的新标题" || updated.Items[0].CoverFileID == nil || *updated.Items[0].CoverFileID != 77 {
+		t.Fatalf("expected updated item title and cover, got %+v", updated.Items)
+	}
+}
+
 type replicationPrepareFixture struct {
 	input  ReplicationPublishInput
 	result ReplicationPublication
