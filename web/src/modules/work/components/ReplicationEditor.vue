@@ -66,7 +66,6 @@ watch([internal, () => form.value.source_work_id, sourceReload], async ([fromWor
     const original = await work.get(sourceId);
     if (!active) return;
     if (original.id !== sourceId || !isReplicationID(original.category_id)) throw new Error('来源作品缺少有效类目');
-    if (!props.task && !original.tags?.some(tag => tag.tag === 'viral')) throw new Error('请选择已标记为爆款的来源作品');
     const [publication, output] = await Promise.allSettled([
       isReplicationID(original.publication_id) ? publications.get(original.publication_id) : null,
       isReplicationID(original.composite_output_id) ? compose.getComposeOutput(original.composite_output_id) : null,

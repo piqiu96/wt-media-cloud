@@ -206,7 +206,7 @@ async function loadInteractionActor() {
     // 会话不可用时不展示写入口，作品仍沿用原有读取与错误反馈。
   }
 }
-const canReplicateWork = row => Boolean(row?.id && row.tags?.some(tag => tag.tag === 'viral') &&
+const canReplicateWork = row => Boolean(row?.id && row.work_status !== 'unavailable' &&
   canRunLocalAgent(interactionActor.value) && interactionPlatforms.includes(row.platform));
 function replicateWork(row) {
   if (!canReplicateWork(row)) return;

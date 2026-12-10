@@ -147,9 +147,6 @@ func (s ReplicationService) validateDraft(tx *gorm.DB, a identity.PublicUser, in
 		if in.CategoryID != 0 && in.CategoryID != target.CategoryID {
 			return task, ErrInvalid
 		}
-		if !slices.ContainsFunc(target.Tags, func(tag model.Tag) bool { return tag.Tag == model.TagViral }) {
-			return task, ErrInvalid
-		}
 		original, source, category = target, &target.ID, target.CategoryID
 		if title == "" {
 			title = target.Title
