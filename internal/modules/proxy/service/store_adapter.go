@@ -18,15 +18,18 @@ func (mysqlStore) FindByID(id string) (model.Proxy, bool, error) {
 }
 func (mysqlStore) List(filter dto.ProxyFilter) ([]model.Proxy, error) {
 	return repository.List(repository.ProxyFilter{
-		TeamID:     filter.TeamID,
-		TeamSearch: filter.TeamSearch,
-		Platform:   filter.Platform,
-		Supplier:   filter.Supplier,
-		Enabled:    filter.Enabled,
-		Region:     filter.Region,
-		Search:     filter.Search,
-		Limit:      filter.Limit,
-		Offset:     filter.Offset,
+		TeamID:      filter.TeamID,
+		TeamSearch:  filter.TeamSearch,
+		Platform:    filter.Platform,
+		Supplier:    filter.Supplier,
+		UsageType:   string(filter.UsageType),
+		Enabled:     filter.Enabled,
+		Region:      filter.Region,
+		Search:      filter.Search,
+		HealthyOnly: filter.HealthyOnly,
+		UnexpiredAt: filter.UnexpiredAt,
+		Limit:       filter.Limit,
+		Offset:      filter.Offset,
 	})
 }
 func (mysqlStore) Update(proxy model.Proxy) error { return repository.Update(proxy) }

@@ -47,6 +47,11 @@ func List(filter dto.ProxyFilter) ([]model.Proxy, error) {
 	return newProxyService(mysqlStore{}).List(filter)
 }
 
+// ListAnonymousPool returns enabled, unexpired, healthy anonymous_pool proxies for a team.
+func ListAnonymousPool(teamID *sharedidentity.TeamID, now time.Time) ([]model.Proxy, error) {
+	return newProxyService(mysqlStore{}).ListAnonymousPool(teamID, now)
+}
+
 func ParseAddress(raw string) (dto.CreateProxyInput, error) {
 	return newProxyService(mysqlStore{}).ParseAddress(raw)
 }

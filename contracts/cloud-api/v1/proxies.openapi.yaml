@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: WT Media Cloud Proxy API
-  version: 2026.10.30.1
+  version: 2026.12.11.1
   description: >
     Proxy resources belong to a team. Operators and senior operators read and write
     their own team only; admins may read every team and must name the target team
@@ -21,6 +21,7 @@ paths:
         - {in: query, name: team_search, schema: {type: string}, description: Admin-only partial match against team name or numeric id.}
         - {in: query, name: enabled, schema: {type: boolean}}
         - {in: query, name: supplier, schema: {type: string}}
+        - {in: query, name: usage_type, schema: {type: string, enum: [profile_bound, anonymous_pool]}}
         - {in: query, name: region, schema: {type: string}}
         - {in: query, name: search, schema: {type: string}, description: Substring over name, numeric id, host, remark and supplier.}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 200}, description: Page size; defaults to 200.}
@@ -143,6 +144,7 @@ paths:
         '400': {description: Invalid fields or a quota below current usage.}
         '403': {description: The proxy belongs to another team or the field needs a governor.}
         '404': {description: Proxy does not exist.}
+        '409': {description: A proxy with active or reserved browser-window bindings cannot switch to anonymous_pool.}
   /api/v1/proxies/{proxy_id}/check:
     post:
       operationId: checkProxy
@@ -332,6 +334,7 @@ components:
         team_id: {type: integer, format: int64, description: Create only. Required for admins; other roles are forced onto their own team. Ignored on update.}
         name: {type: string, maxLength: 64}
         source: {type: string, enum: [static, api], default: static}
+        usage_type: {type: string, enum: [profile_bound, anonymous_pool], default: profile_bound, description: Profile-bound proxies serve operational account windows; anonymous_pool proxies serve anonymous public reads and cannot bind profiles.}
         protocol: {type: string, enum: [http, https, socks5]}
         host: {type: string}
         port: {type: integer, minimum: 1, maximum: 65535}
@@ -354,6 +357,7 @@ components:
         team_name: {type: string}
         name: {type: string}
         source: {type: string, enum: [static, api]}
+        usage_type: {type: string, enum: [profile_bound, anonymous_pool]}
         protocol: {type: string, enum: [http, https, socks5]}
         host: {type: string}
         port: {type: integer}

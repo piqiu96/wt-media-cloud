@@ -1,4 +1,10 @@
+html:has(.publish-shell),
+body:has(.publish-shell),
+#app:has(.publish-shell) {
+  height: auto;
+}
 body:has(.publish-shell) {
+  overflow: visible;
   --operations-sidebar-width: 248px;
 }
 .publish-shell {

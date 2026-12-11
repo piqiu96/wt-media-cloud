@@ -10,6 +10,7 @@ import (
 	hertzapp "github.com/cloudwego/hertz/pkg/app"
 	"github.com/wt-media/wt-media-cloud/internal/middleware"
 	identityservice "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 	profilebindingservice "github.com/wt-media/wt-media-cloud/internal/modules/profilebinding/service"
 	repository "github.com/wt-media/wt-media-cloud/internal/modules/proxy/repository"
 	proxyservice "github.com/wt-media/wt-media-cloud/internal/modules/proxy/service"
@@ -202,6 +203,7 @@ func ListProxies(ctx context.Context, c *hertzapp.RequestContext) {
 	proxies, err := proxyservice.List(proxyservice.ProxyFilter{
 		TeamID:     scope,
 		TeamSearch: teamSearch,
+		UsageType:  proxyservice.ProxyUsageType(strings.TrimSpace(c.Query("usage_type"))),
 		Enabled:    enabled,
 		Supplier:   c.Query("supplier"),
 		Region:     c.Query("region"),
@@ -459,7 +461,7 @@ func UpdateProxy(ctx context.Context, c *hertzapp.RequestContext) {
 		return
 	}
 	var err error
-	governanceOnly := req.Name == "" && req.Source == "" && req.Protocol == "" && req.Host == "" && req.Port == 0 && req.Username == "" && req.Password == "" && req.Region == "" && req.Supplier == "" && len(req.Tags) == 0 && req.ExtractURL == "" && req.ExpiresAt == nil && req.Remark == "" && req.MaxProfiles >= 0 && (req.Enabled != nil || req.MaxProfiles > 0)
+	governanceOnly := isGovernanceOnlyUpdate(req)
 	if governanceOnly {
 		proxy, getErr := proxyFromPath(c)
 		if getErr != nil {
@@ -527,8 +529,10 @@ func UpdateProxy(ctx context.Context, c *hertzapp.RequestContext) {
 		updated, updateErr = proxyservice.Update(proxy.ID, req, govern)
 		return updateErr
 	}
-	if govern && req.MaxProfiles > 0 {
-		// 统一编辑里改配额仍然是配额变更：不能低于当前正式占用，并发绑定下也一样。
+	switchingToAnonymous := req.UsageType == proxyservice.ProxyUsageAnonymousPool && proxy.UsageType != proxyservice.ProxyUsageAnonymousPool
+	if govern && (req.MaxProfiles > 0 || switchingToAnonymous) {
+		// 改配额或切换为匿名采集池必须在分配锁内检查当前正式绑定与待确认占用，
+		// 防止运营号代理在仍被窗口占用时流入匿名采集池。
 		err = proxyservice.WithAssignmentLock(proxy.ID, func() error {
 			assigned, countErr := profilebindingservice.CountProfilesByProxyID(proxy.ID)
 			if countErr != nil {
@@ -538,8 +542,8 @@ func UpdateProxy(ctx context.Context, c *hertzapp.RequestContext) {
 			if reservedErr != nil {
 				return reservedErr
 			}
-			if req.MaxProfiles < assigned+reserved {
-				return proxyservice.ErrQuotaBelowUsage
+			if checkErr := validateGovernedProxyMutation(proxy.UsageType, req, assigned, reserved); checkErr != nil {
+				return checkErr
 			}
 			return update()
 		})
@@ -915,6 +919,46 @@ func ownedActiveProfile(actor identityservice.PublicUser, profileID string) (pro
 	return profile, nil
 }
 
+type agentAnonymousProxy struct {
+	ID       string `json:"id"`
+	Protocol string `json:"protocol"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	Region   string `json:"region,omitempty"`
+}
+
+// ListAgentAnonymousProxies returns enabled, healthy anonymous_pool proxies scoped to the Agent's team.
+func ListAgentAnonymousProxies(ctx context.Context, c *hertzapp.RequestContext) {
+	auth, ok := localagent.AgentAuthFrom(c)
+	if !ok {
+		return
+	}
+	if auth.User.TeamID == nil {
+		api.Success(c, []agentAnonymousProxy{})
+		return
+	}
+	proxies, err := proxyservice.ListAnonymousPool(auth.User.TeamID, time.Now().UTC())
+	if err != nil {
+		writeProxyError(c, err)
+		return
+	}
+	items := make([]agentAnonymousProxy, 0, len(proxies))
+	for _, p := range proxies {
+		items = append(items, agentAnonymousProxy{
+			ID:       p.ID,
+			Protocol: string(p.Protocol),
+			Host:     p.Host,
+			Port:     p.Port,
+			Username: p.Username,
+			Password: p.Password,
+			Region:   p.Region,
+		})
+	}
+	api.Success(c, items)
+}
+
 func writeProxyError(c *hertzapp.RequestContext, err error) {
 	switch {
 	case errors.Is(err, errProxyForbidden), errors.Is(err, errProfileProxyUnauthorized):
@@ -931,6 +975,8 @@ func writeProxyError(c *hertzapp.RequestContext, err error) {
 		api.BadRequest(c, 10001, "代理信息格式错误")
 	case errors.Is(err, proxyservice.ErrQuotaBelowUsage):
 		api.BadRequest(c, 10001, "最大窗口数不能低于当前已占用数")
+	case errors.Is(err, proxyservice.ErrBoundProxyCannotBeAnonymous):
+		api.Conflict(c, 23010, "代理已关联运营窗口，请先解绑后再切换为匿名采集池")
 	case errors.Is(err, proxyservice.ErrNotAssignable):
 		api.Conflict(c, 23007, "代理未通过检测、已停用或已过期，不能绑定窗口")
 	case errors.Is(err, repository.ErrProxyOperationBusy):
@@ -944,4 +990,21 @@ func writeProxyError(c *hertzapp.RequestContext, err error) {
 	default:
 		api.InternalError(c, "代理服务内部错误")
 	}
+}
+
+func isGovernanceOnlyUpdate(req proxyservice.CreateProxyInput) bool {
+	return req.Name == "" && req.Source == "" && req.UsageType == "" && req.Protocol == "" && req.Host == "" && req.Port == 0 &&
+		req.Username == "" && req.Password == "" && req.Region == "" && req.Supplier == "" && len(req.Tags) == 0 &&
+		req.ExtractURL == "" && req.ExpiresAt == nil && req.Remark == "" && req.MaxProfiles >= 0 &&
+		(req.Enabled != nil || req.MaxProfiles > 0)
+}
+
+func validateGovernedProxyMutation(currentUsage proxyservice.ProxyUsageType, req proxyservice.CreateProxyInput, assigned, reserved int) error {
+	if req.UsageType == proxyservice.ProxyUsageAnonymousPool && currentUsage != proxyservice.ProxyUsageAnonymousPool && assigned+reserved > 0 {
+		return proxyservice.ErrBoundProxyCannotBeAnonymous
+	}
+	if req.MaxProfiles > 0 && req.MaxProfiles < assigned+reserved {
+		return proxyservice.ErrQuotaBelowUsage
+	}
+	return nil
 }

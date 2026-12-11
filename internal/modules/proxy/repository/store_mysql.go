@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const proxyColumns = `id, team_id, name, source, protocol, host, port, username, password, region, supplier, tags, extract_url, expires_at, enabled, max_profiles, last_check_at, last_check_result, last_check_message, remark, created_at, updated_at`
+const proxyColumns = `id, team_id, name, source, usage_type, protocol, host, port, username, password, region, supplier, tags, extract_url, expires_at, enabled, max_profiles, last_check_at, last_check_result, last_check_message, remark, created_at, updated_at`
 
 // ConnectionKey 是团队内查重用的规范化连接标识；带上所属记录，预览才能指出
 // 与哪一条冲突。
@@ -28,10 +28,14 @@ func Create(p *model.Proxy) error {
 }
 
 func create(db *gorm.DB, p *model.Proxy) error {
+	usageType := p.UsageType
+	if usageType == "" {
+		usageType = model.ProxyUsageProfileBound
+	}
 	return db.Connection(func(conn *gorm.DB) error {
 		if err := execSQL(conn,
-			`INSERT INTO proxies (team_id, name, source, protocol, host, port, username, password, region, supplier, tags, extract_url, expires_at, enabled, max_profiles, last_check_at, last_check_result, last_check_message, remark, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.TeamID, p.Name, p.Source, p.Protocol, p.Host, p.Port,
+			`INSERT INTO proxies (team_id, name, source, usage_type, protocol, host, port, username, password, region, supplier, tags, extract_url, expires_at, enabled, max_profiles, last_check_at, last_check_result, last_check_message, remark, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.TeamID, p.Name, p.Source, usageType, p.Protocol, p.Host, p.Port,
 			nullIfEmpty(p.Username), nullIfEmpty(p.Password),
 			nullIfEmpty(p.Region), nullIfEmpty(p.Supplier), nullIfEmpty(joinTags(p.Tags)), nullIfEmpty(p.ExtractURL),
 			p.ExpiresAt, p.Enabled, p.MaxProfiles,
@@ -85,6 +89,10 @@ func list(db *gorm.DB, filter ProxyFilter) ([]model.Proxy, error) {
 		conditions = append(conditions, "supplier = ?")
 		args = append(args, filter.Supplier)
 	}
+	if filter.UsageType != "" {
+		conditions = append(conditions, "usage_type = ?")
+		args = append(args, filter.UsageType)
+	}
 	if filter.Region != "" {
 		conditions = append(conditions, "region = ?")
 		args = append(args, filter.Region)
@@ -93,6 +101,14 @@ func list(db *gorm.DB, filter ProxyFilter) ([]model.Proxy, error) {
 		conditions = append(conditions, "(name LIKE ? OR host LIKE ? OR remark LIKE ? OR supplier LIKE ? OR CAST(id AS CHAR) LIKE ?)")
 		s := "%" + filter.Search + "%"
 		args = append(args, s, s, s, s, s)
+	}
+	if filter.HealthyOnly {
+		conditions = append(conditions, "last_check_result = ?", "host <> ''", "port > 0")
+		args = append(args, string(model.CheckOK))
+	}
+	if filter.UnexpiredAt != nil {
+		conditions = append(conditions, "(expires_at IS NULL OR expires_at > ?)")
+		args = append(args, *filter.UnexpiredAt)
 	}
 
 	where := ""
@@ -150,9 +166,13 @@ func Update(p model.Proxy) error {
 }
 
 func update(db *gorm.DB, p model.Proxy) error {
+	usageType := p.UsageType
+	if usageType == "" {
+		usageType = model.ProxyUsageProfileBound
+	}
 	err := execSQL(db,
-		`UPDATE proxies SET name=?, source=?, protocol=?, host=?, port=?, username=?, password=?, region=?, supplier=?, tags=?, extract_url=?, expires_at=?, enabled=?, max_profiles=?, last_check_at=?, last_check_result=?, last_check_message=?, remark=?, updated_at=? WHERE id=?`,
-		p.Name, p.Source, p.Protocol, p.Host, p.Port,
+		`UPDATE proxies SET name=?, source=?, usage_type=?, protocol=?, host=?, port=?, username=?, password=?, region=?, supplier=?, tags=?, extract_url=?, expires_at=?, enabled=?, max_profiles=?, last_check_at=?, last_check_result=?, last_check_message=?, remark=?, updated_at=? WHERE id=?`,
+		p.Name, p.Source, usageType, p.Protocol, p.Host, p.Port,
 		nullIfEmpty(p.Username), nullIfEmpty(p.Password),
 		nullIfEmpty(p.Region), nullIfEmpty(p.Supplier), nullIfEmpty(joinTags(p.Tags)), nullIfEmpty(p.ExtractURL),
 		p.ExpiresAt, p.Enabled, p.MaxProfiles,
@@ -248,11 +268,11 @@ type scannable interface {
 func scanProxy(row scannable) (model.Proxy, error) {
 	var p model.Proxy
 	var teamID int64
-	var name, username, password, region, supplier, tagsJSON, extractURL, lastCheckResult, lastCheckMessage, remark sql.NullString
+	var name, usageType, username, password, region, supplier, tagsJSON, extractURL, lastCheckResult, lastCheckMessage, remark sql.NullString
 	var expiresAt, lastCheckAt sql.NullTime
 
 	err := row.Scan(
-		&p.ID, &teamID, &name, &p.Source, &p.Protocol, &p.Host, &p.Port,
+		&p.ID, &teamID, &name, &p.Source, &usageType, &p.Protocol, &p.Host, &p.Port,
 		&username, &password, &region, &supplier, &tagsJSON,
 		&extractURL, &expiresAt, &p.Enabled, &p.MaxProfiles,
 		&lastCheckAt, &lastCheckResult, &lastCheckMessage, &remark,
@@ -264,6 +284,11 @@ func scanProxy(row scannable) (model.Proxy, error) {
 
 	p.TeamID = sharedidentity.TeamID(teamID)
 	p.Name = name.String
+	if usageType.String == "" {
+		p.UsageType = model.ProxyUsageProfileBound
+	} else {
+		p.UsageType = model.ProxyUsageType(usageType.String)
+	}
 	p.Username = username.String
 	p.Password = password.String
 	p.Region = region.String

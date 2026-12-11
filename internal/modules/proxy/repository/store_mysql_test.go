@@ -19,7 +19,7 @@ func TestFindByIDUsesGORM(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT " + proxyColumns)).
 		WithArgs("proxy-1").
 		WillReturnRows(sqlmock.NewRows(proxyColumnNames()).
-			AddRow("proxy-1", 7, "香港-01", "static", "socks5", "127.0.0.1", 1080, nil, nil, nil, nil, `["备用","直播"]`, nil, now, true, 3, now, "ok", "ok", "", now, now))
+			AddRow("proxy-1", 7, "香港-01", "static", "profile_bound", "socks5", "127.0.0.1", 1080, nil, nil, nil, nil, `["备用","直播"]`, nil, now, true, 3, now, "ok", "ok", "", now, now))
 
 	proxy, found, err := findByID(db, "proxy-1")
 	if err != nil || !found {
@@ -113,9 +113,39 @@ func TestListConnectionKeysIsTeamScoped(t *testing.T) {
 	}
 }
 
+func TestListPushesHealthyAndUnexpiredFiltersBeforeLimit(t *testing.T) {
+	db, mock, closeDB := newProxyMockGORM(t)
+	defer closeDB()
+	now := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	team := int64(7)
+	enabled := true
+	mock.ExpectQuery(regexp.QuoteMeta(
+		"SELECT " + proxyColumns + " FROM proxies WHERE team_id = ? AND enabled = ? AND usage_type = ? AND last_check_result = ? AND host <> '' AND port > 0 AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+	)).
+		WithArgs(team, true, "anonymous_pool", "ok", now, 100, 0).
+		WillReturnRows(sqlmock.NewRows(proxyColumnNames()).
+			AddRow("proxy-9", 7, "匿名-01", "static", "anonymous_pool", "socks5", "10.0.0.9", 1080, nil, nil, nil, nil, nil, nil, nil, true, 3, now, "ok", "ok", "", now, now))
+
+	teamID := model.Proxy{TeamID: 7}.TeamID
+	items, err := list(db, ProxyFilter{
+		TeamID:      &teamID,
+		Enabled:     &enabled,
+		UsageType:   string(model.ProxyUsageAnonymousPool),
+		HealthyOnly: true,
+		UnexpiredAt: &now,
+		Limit:       100,
+	})
+	if err != nil || len(items) != 1 || items[0].ID != "proxy-9" || items[0].UsageType != model.ProxyUsageAnonymousPool {
+		t.Fatalf("items=%#v err=%v", items, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("SQL expectations: %v", err)
+	}
+}
+
 func proxyColumnNames() []string {
 	return []string{
-		"id", "team_id", "name", "source", "protocol", "host", "port",
+		"id", "team_id", "name", "source", "usage_type", "protocol", "host", "port",
 		"username", "password", "region", "supplier", "tags", "extract_url",
 		"expires_at", "enabled", "max_profiles", "last_check_at",
 		"last_check_result", "last_check_message", "remark", "created_at", "updated_at",

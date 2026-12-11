@@ -3,10 +3,12 @@ package proxy
 
 import (
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
 )
 
 // RegisterRoutes installs the module's root handlers.
 func RegisterRoutes(h *server.Hertz) {
+	h.GET("/api/v1/cloud-agent/anonymous-proxies", localagent.RequireAgent(localagent.StrictMode), ListAgentAnonymousProxies)
 	h.GET("/api/v1/browser-profiles/:id/proxy-operation", GetProfileProxyOperation)
 	h.POST("/api/v1/browser-profiles/:id/proxy-operation", StartProfileProxyOperation)
 	h.POST("/api/v1/browser-profiles/:id/proxy-operation/result", FinishProfileProxyOperation)

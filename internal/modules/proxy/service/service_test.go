@@ -421,6 +421,7 @@ func TestAssignmentBlockerForExistingBindingOnlyWaivesQuota(t *testing.T) {
 		{"existing expired", Proxy{Enabled: true, ExpiresAt: &expired, LastCheckResult: CheckOK}, true, "代理已到期"},
 		{"existing unchecked", Proxy{Enabled: true}, true, "代理尚未检测"},
 		{"existing failed", Proxy{Enabled: true, LastCheckResult: CheckAuthFailed}, true, "代理认证失败"},
+		{"anonymous pool cannot bind profile", Proxy{Enabled: true, UsageType: ProxyUsageAnonymousPool, LastCheckResult: CheckOK}, false, "匿名采集池代理不可绑定账号窗口"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -428,5 +429,51 @@ func TestAssignmentBlockerForExistingBindingOnlyWaivesQuota(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestUsageTypeValidationAndDefault(t *testing.T) {
+	store := newFakeStore()
+	svc := newTestProxyService(store)
+	created, err := svc.Create(CreateProxyInput{
+		Name: "匿名池-01", Source: ProxySourceStatic, UsageType: ProxyUsageAnonymousPool,
+		Protocol: ProtocolSOCKS5, Host: "10.0.0.8", Port: 1080,
+	}, 7)
+	if err != nil {
+		t.Fatalf("Create(anonymous_pool) error = %v", err)
+	}
+	if created.UsageType != ProxyUsageAnonymousPool {
+		t.Fatalf("UsageType = %q, want %q", created.UsageType, ProxyUsageAnonymousPool)
+	}
+	if _, err := svc.Create(CreateProxyInput{
+		Name: "非法用途", Source: ProxySourceStatic, UsageType: "invalid_mode",
+		Protocol: ProtocolHTTP, Host: "10.0.0.9", Port: 8080,
+	}, 7); err == nil {
+		t.Fatal("expected error for invalid usage_type")
+	}
+}
+
+func TestListAnonymousPoolFiltersHealthyUnexpiredTeamProxies(t *testing.T) {
+	store := newFakeStore()
+	svc := newTestProxyService(store)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	expired := now.Add(-time.Hour)
+	future := now.Add(time.Hour)
+	team := sharedidentity.TeamID(7)
+	otherTeam := sharedidentity.TeamID(8)
+
+	store.proxies["1"] = Proxy{ID: "1", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.1", Port: 1080, ExpiresAt: &future}
+	store.proxies["2"] = Proxy{ID: "2", TeamID: team, UsageType: ProxyUsageProfileBound, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.2", Port: 1080}
+	store.proxies["3"] = Proxy{ID: "3", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckConnFailed, Protocol: ProtocolSOCKS5, Host: "10.0.0.3", Port: 1080}
+	store.proxies["4"] = Proxy{ID: "4", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.4", Port: 1080, ExpiresAt: &expired}
+	store.proxies["5"] = Proxy{ID: "5", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: false, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.5", Port: 1080}
+	store.proxies["6"] = Proxy{ID: "6", TeamID: otherTeam, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.6", Port: 1080}
+
+	got, err := svc.ListAnonymousPool(&team, now)
+	if err != nil {
+		t.Fatalf("ListAnonymousPool() error = %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "1" {
+		t.Fatalf("ListAnonymousPool() = %#v, want only proxy 1", got)
 	}
 }

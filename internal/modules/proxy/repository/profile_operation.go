@@ -81,7 +81,7 @@ func ReserveProfileProxy(profileID, proxyID string, teamID sharedidentity.TeamID
 		if scanErr != nil {
 			return scanErr
 		}
-		if !proxy.Enabled || proxy.Expired(now) || proxy.LastCheckResult != model.CheckOK {
+		if !proxy.Enabled || proxy.Expired(now) || proxy.LastCheckResult != model.CheckOK || proxy.UsageType == model.ProxyUsageAnonymousPool {
 			return ErrProxyNotAssignable
 		}
 		var occupied int

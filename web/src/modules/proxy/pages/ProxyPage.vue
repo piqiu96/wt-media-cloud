@@ -86,6 +86,7 @@ const columns = computed(() => [
   { colKey: "name", title: "名称 / 地址", width: 200 },
   { colKey: "region", title: "地区", width: 90 },
   { colKey: "source", title: "来源", width: 80 },
+  { colKey: "usage_type", title: "用途", width: 100 },
   { colKey: "usage", title: "已用 / 额度", width: 110 },
   { colKey: "enabled", title: "资源启停", width: 100 },
   { colKey: "last_check_result", title: "检测结果", width: 110 },
@@ -241,10 +242,14 @@ function resetFilters() {
 
 function emptyForm() {
   return {
-    name: "", team_id: "", region: "", supplier: "", source: "static",
+    name: "", team_id: "", region: "", supplier: "", source: "static", usage_type: "profile_bound",
     protocol: "http", proxy_address: "", extract_url: "", host: "", port: undefined,
     username: "", password: "", tags: [], expires_at: null, max_profiles: 3, remark: "",
   }
+}
+
+function usageTypeLabel(value) {
+  return value === "anonymous_pool" ? "匿名采集池" : "账号专用"
 }
 
 function openCreate() {
@@ -267,6 +272,7 @@ function openEdit(proxy) {
     region: proxy.region || "",
     supplier: proxy.supplier || "",
     source: proxy.source || "static",
+    usage_type: proxy.usage_type || "profile_bound",
     protocol: proxy.protocol || "http",
     proxy_address: "",
     extract_url: "",
@@ -430,6 +436,7 @@ async function saveForm() {
     const payload = {
       name: target.name.trim(),
       source: target.source,
+      usage_type: target.usage_type || "profile_bound",
       protocol: target.protocol,
       host: target.host.trim(),
       port: Number(target.port) || 0,
@@ -1058,6 +1065,9 @@ function closeImport() {
               />
               <ResourceStatusBadge v-else :tone="row.enabled === true ? 'success' : 'neutral'" :label="row.enabled === true ? '启用' : '停用'" />
             </template>
+            <template #usage_type="{ row }">
+              <span>{{ usageTypeLabel(row.usage_type) }}</span>
+            </template>
             <template #last_check_result="{ row }">
               <ResourceStatusBadge :tone="checkTone(row.last_check_result)" :label="checkResultLabel(row.last_check_result)" />
             </template>
@@ -1108,6 +1118,12 @@ function closeImport() {
               <ResourceChoiceCards v-model="form.source" :options="[
                 { value: 'static', label: '静态地址', description: '使用固定的连接地址' },
                 { value: 'api', label: '动态代理', description: '从供应商链接提取地址' },
+              ]" />
+            </t-form-item>
+            <t-form-item v-if="formMode === 'create' || isGovernor" label="代理用途" class="resource-form-full">
+              <ResourceChoiceCards v-model="form.usage_type" :options="[
+                { value: 'profile_bound', label: '账号专用', description: '绑定至固定运营账号浏览器窗口，保障同源 IP' },
+                { value: 'anonymous_pool', label: '匿名采集池', description: '仅供无登录态公开指标/数据读取兜底轮询，不可绑号' },
               ]" />
             </t-form-item>
           </ResourceForm>
@@ -1174,6 +1190,7 @@ function closeImport() {
               <t-descriptions-item label="名称">{{ detailProxy.name || "-" }}</t-descriptions-item>
               <t-descriptions-item label="运营团队">{{ detailProxy.team_name || "-" }}</t-descriptions-item>
               <t-descriptions-item label="来源">{{ sourceLabel(detailProxy.source) }}<span v-if="detailProxy.extract_url_configured" class="proxy-sub">（已配置提取地址）</span></t-descriptions-item>
+              <t-descriptions-item label="用途">{{ usageTypeLabel(detailProxy.usage_type) }}</t-descriptions-item>
               <t-descriptions-item label="协议 / 地址">{{ detailProxy.protocol }}://{{ detailProxy.host || "-" }}:{{ detailProxy.port || "-" }}</t-descriptions-item>
               </ResourceDescriptions></ResourceSection>
             <ResourceSection title="连接信息"><ResourceDescriptions size="small">

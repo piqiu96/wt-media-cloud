@@ -77,3 +77,48 @@ func TestRegisterRoutesBindsProfileProxyOperation(t *testing.T) {
 		t.Fatalf("unauthenticated profile proxy operation status = %d, body = %s", response.Result().StatusCode(), response.Result().Body())
 	}
 }
+
+func TestRegisterRoutesBindsAgentAnonymousProxiesWithStrictAuth(t *testing.T) {
+	engine := server.New()
+	RegisterRoutes(engine)
+	response := ut.PerformRequest(engine.Engine, consts.MethodGet, "/api/v1/cloud-agent/anonymous-proxies", nil)
+	if response.Result().StatusCode() != consts.StatusUnauthorized {
+		t.Fatalf("unauthenticated anonymous-proxies status = %d, body = %s", response.Result().StatusCode(), response.Result().Body())
+	}
+}
+
+func TestGovernedProxyMutationBlocksBoundProxySwitchingToAnonymousPool(t *testing.T) {
+	enabled := true
+	if isGovernanceOnlyUpdate(proxyservice.CreateProxyInput{Enabled: &enabled, UsageType: proxyservice.ProxyUsageAnonymousPool}) {
+		t.Fatal("usage_type change must not be routed through governanceOnly path")
+	}
+	if !isGovernanceOnlyUpdate(proxyservice.CreateProxyInput{Enabled: &enabled}) {
+		t.Fatal("enabled-only update should remain governanceOnly")
+	}
+	err := validateGovernedProxyMutation(
+		proxyservice.ProxyUsageProfileBound,
+		proxyservice.CreateProxyInput{UsageType: proxyservice.ProxyUsageAnonymousPool},
+		1,
+		0,
+	)
+	if err != proxyservice.ErrBoundProxyCannotBeAnonymous {
+		t.Fatalf("bound proxy switch error = %v, want ErrBoundProxyCannotBeAnonymous", err)
+	}
+	err = validateGovernedProxyMutation(
+		proxyservice.ProxyUsageProfileBound,
+		proxyservice.CreateProxyInput{UsageType: proxyservice.ProxyUsageAnonymousPool},
+		0,
+		1,
+	)
+	if err != proxyservice.ErrBoundProxyCannotBeAnonymous {
+		t.Fatalf("reserved proxy switch error = %v, want ErrBoundProxyCannotBeAnonymous", err)
+	}
+	if err := validateGovernedProxyMutation(
+		proxyservice.ProxyUsageProfileBound,
+		proxyservice.CreateProxyInput{UsageType: proxyservice.ProxyUsageAnonymousPool},
+		0,
+		0,
+	); err != nil {
+		t.Fatalf("unbound proxy switch error = %v, want nil", err)
+	}
+}
