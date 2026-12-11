@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
@@ -31,8 +32,12 @@ func OutputThumbnailWriter(binary string) func(context.Context, model.ComposeTas
 		}
 		origin := filemodel.FileOrigin{OriginType: "output_first_frame"}
 		var data []byte
-		if source.CoverURL != "" {
-			data, err = compose.DownloadMaterialCover(ctx, source.CoverURL)
+		rawCover := source.OriginalCoverURL
+		if rawCover == "" {
+			rawCover = source.CoverURL
+		}
+		if rawCover != "" && !strings.Contains(rawCover, "/media-ku/material-cover/") {
+			data, err = compose.DownloadMaterialCover(ctx, rawCover)
 			if err == nil {
 				origin = filemodel.FileOrigin{OriginType: "output_material_cover", OriginNote: fmt.Sprintf("素材 #%d", source.ID)}
 			}

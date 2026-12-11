@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
+	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
 	"github.com/wt-media/wt-media-cloud/internal/shared/identity"
 	"gorm.io/gorm"
@@ -70,7 +72,7 @@ type MaterialUsageRelation struct {
 	CreatedAt  time.Time
 }
 
-const materialProjectionColumns = `m.id, m.team_id, s.category_id, m.source_content_id, s.platform_content_id, m.title, s.source_url, s.platform, s.author_name, s.cover_url, s.author_home_url, s.view_count, s.like_count, s.favorite_count, s.comment_count, s.share_count, s.published_at, m.video_status, m.status, m.source_object_key, m.video_size_bytes, m.video_sha256, m.video_media_json, m.video_error, m.video_prepared_at, m.created_at, m.updated_at, m.created_by, s.metrics_updated_at`
+const materialProjectionColumns = `m.id, m.team_id, s.category_id, m.source_content_id, s.platform_content_id, m.title, s.source_url, s.platform, s.author_name, s.cover_url, s.author_home_url, s.view_count, s.like_count, s.favorite_count, s.comment_count, s.share_count, s.published_at, m.video_status, m.status, m.source_object_key, m.video_size_bytes, m.video_sha256, m.video_media_json, m.video_error, m.video_prepared_at, m.created_at, m.updated_at, m.created_by, s.metrics_updated_at, s.cover_thumbnail_key`
 
 // FindMaterial returns the material readiness projection only within the
 // caller's team boundary. Category-range filtering is applied by the Service.
@@ -790,7 +792,7 @@ func scanUsage(row rowScanner, usage *model.MaterialUsage) error {
 func scanMaterial(row rowScanner, material *model.Material) error {
 	var teamID int64
 	var categoryID sql.NullInt64
-	var sourceURL, authorName, coverURL, authorHomeURL, objectKey, sha256, videoError sql.NullString
+	var sourceURL, authorName, coverURL, coverThumbKey, authorHomeURL, objectKey, sha256, videoError sql.NullString
 	var platformContentID sql.NullString
 	var publishedAt, preparedAt, metricsUpdatedAt sql.NullTime
 	var size sql.NullInt64
@@ -799,7 +801,7 @@ func scanMaterial(row rowScanner, material *model.Material) error {
 	var materialStatus string
 	var mediaJSON []byte
 	var createdBy int64
-	if err := row.Scan(&material.ID, &teamID, &categoryID, &material.SourceContentID, &platformContentID, &material.Title, &sourceURL, &material.Platform, &authorName, &coverURL, &authorHomeURL, &material.ViewCount, &material.LikeCount, &material.FavoriteCount, &material.CommentCount, &material.ShareCount, &publishedAt, &status, &materialStatus, &objectKey, &size, &sha256, &mediaJSON, &videoError, &preparedAt, &material.CreatedAt, &material.UpdatedAt, &createdBy, &metricsUpdatedAt); err != nil {
+	if err := row.Scan(&material.ID, &teamID, &categoryID, &material.SourceContentID, &platformContentID, &material.Title, &sourceURL, &material.Platform, &authorName, &coverURL, &authorHomeURL, &material.ViewCount, &material.LikeCount, &material.FavoriteCount, &material.CommentCount, &material.ShareCount, &publishedAt, &status, &materialStatus, &objectKey, &size, &sha256, &mediaJSON, &videoError, &preparedAt, &material.CreatedAt, &material.UpdatedAt, &createdBy, &metricsUpdatedAt, &coverThumbKey); err != nil {
 		return err
 	}
 	if metricsUpdatedAt.Valid {
@@ -810,7 +812,9 @@ func scanMaterial(row rowScanner, material *model.Material) error {
 	material.TeamID = identity.TeamID(teamID)
 	material.SourceURL = sourceURL.String
 	material.AuthorName = authorName.String
-	material.CoverURL = coverURL.String
+	material.OriginalCoverURL = coverURL.String
+	material.CoverThumbnailKey = coverThumbKey.String
+	material.CoverURL = resolveMaterialCoverURL(material.OriginalCoverURL, material.CoverThumbnailKey)
 	material.AuthorHomeURL = authorHomeURL.String
 	material.VideoStatus = model.VideoStatus(status)
 	material.Status = model.MaterialStatus(materialStatus)
@@ -837,4 +841,18 @@ func scanMaterial(row rowScanner, material *model.Material) error {
 		}
 	}
 	return nil
+}
+
+func resolveMaterialCoverURL(rawURL, thumbKey string) string {
+	if thumbKey != "" {
+		if cfg, ok := config.TryGet(); ok {
+			sc := cfg.Storage.ObjectStorage
+			if sc.FilesPublicBaseURL != "" && sc.Bucket != "" {
+				if u, err := storage.PublicObjectURL(sc.FilesPublicBaseURL, sc.Bucket, "s3://"+sc.Bucket+"/"+strings.TrimPrefix(thumbKey, "/")); err == nil && u != "" {
+					return u
+				}
+			}
+		}
+	}
+	return rawURL
 }

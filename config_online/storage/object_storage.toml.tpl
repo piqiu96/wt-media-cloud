@@ -8,3 +8,6 @@ region = 'garage'
 use_ssl = true
 files_public_base_url = 'https://wt-media.bucket.oss.longyanyue.cn'
 image_cache_max_age_seconds = 259200
+unused_material_retention_days = 30
+published_video_retention_days = 90
+generated_cover_original_retention_days = 90

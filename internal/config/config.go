@@ -171,8 +171,11 @@ type ObjectStorageConfig struct {
 	UploadMaxBytes          int64             `toml:"upload_max_bytes"`
 	UploadTimeout           Duration          `toml:"upload_timeout"`
 	UseSSL                  bool              `toml:"use_ssl"`
-	PresignTTL              Duration          `toml:"presign_ttl"`
-	ImageCacheMaxAgeSeconds int               `toml:"image_cache_max_age_seconds"`
+	PresignTTL                          Duration `toml:"presign_ttl"`
+	ImageCacheMaxAgeSeconds             int      `toml:"image_cache_max_age_seconds"`
+	UnusedMaterialRetentionDays         int      `toml:"unused_material_retention_days"`
+	PublishedVideoRetentionDays         int      `toml:"published_video_retention_days"`
+	GeneratedCoverOriginalRetentionDays int      `toml:"generated_cover_original_retention_days"`
 }
 
 // EffectiveImageCacheMaxAge returns the configured public image Cache-Control max-age
@@ -182,6 +185,34 @@ func (c ObjectStorageConfig) EffectiveImageCacheMaxAge() int {
 		return c.ImageCacheMaxAgeSeconds
 	}
 	return 259200
+}
+
+// EffectiveUnusedMaterialRetentionDays returns how many days unused discovered
+// materials are retained before reclaiming their OSS objects (default 30d).
+func (c ObjectStorageConfig) EffectiveUnusedMaterialRetentionDays() int {
+	if c.UnusedMaterialRetentionDays > 0 {
+		return c.UnusedMaterialRetentionDays
+	}
+	return 30
+}
+
+// EffectivePublishedVideoRetentionDays returns how many days published/archived
+// composed videos (and unreferenced source videos) are retained before
+// reclaiming OSS video blobs (default 90d).
+func (c ObjectStorageConfig) EffectivePublishedVideoRetentionDays() int {
+	if c.PublishedVideoRetentionDays > 0 {
+		return c.PublishedVideoRetentionDays
+	}
+	return 90
+}
+
+// EffectiveGeneratedCoverOriginalRetentionDays returns how many days system-generated
+// cover originals are retained after their WebP thumbnail is verified (default 90d).
+func (c ObjectStorageConfig) EffectiveGeneratedCoverOriginalRetentionDays() int {
+	if c.GeneratedCoverOriginalRetentionDays > 0 {
+		return c.GeneratedCoverOriginalRetentionDays
+	}
+	return 90
 }
 
 // ObjectStorageCredentialConfig is deliberately optional in both directions.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
@@ -25,7 +26,9 @@ func CoverReclaimSweep(eligible repository.CoverReclaimCheck) func(context.Conte
 			return err
 		}
 		repo := repository.Store{DB: database.DB()}
-		items, err := repo.CoverReclaimCandidates(ctx, cursor, 8)
+		retentionDays := config.Get().Storage.ObjectStorage.EffectiveGeneratedCoverOriginalRetentionDays()
+		cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays)
+		items, err := repo.CoverReclaimCandidates(ctx, cursor, 8, cutoff)
 		if err != nil {
 			return err
 		}

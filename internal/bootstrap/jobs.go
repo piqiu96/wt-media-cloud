@@ -114,6 +114,8 @@ func runWorkerProcess() error {
 	})
 	runner.Register("file-thumbnail", cfg.Scheduler.WorkerInterval.Duration, files.ThumbnailSweep())
 	runner.Register("file-replaced-cover-cleanup", cfg.Scheduler.WorkerInterval.Duration, files.ReplacedCoverSweep())
+	runner.Register("material-cover-thumbnail", cfg.Scheduler.WorkerInterval.Duration, production.MaterialCoverSweep())
+	runner.Register("storage-retention-gc", time.Hour, production.StorageRetentionSweep())
 	runner.Register("file-original-retention", cfg.Scheduler.WorkerInterval.Duration, files.CoverReclaimSweep(func(tx *gorm.DB, id int64) (bool, error) {
 		for _, check := range []func(*gorm.DB, int64) error{images.CheckFileReferences, production.CheckOutputFileReferences, work.CheckReplicationFileReferences} {
 			if err := check(tx, id); err != nil {

@@ -11,9 +11,16 @@ import (
 
 type CoverReclaimCheck func(*gorm.DB, int64) (bool, error)
 
-func (s Store) CoverReclaimCandidates(ctx context.Context, cursor int64, maxItems int) ([]model.File, error) {
+// CoverReclaimCandidates returns system-generated cover originals (under
+// file-ku/files/generated/) older than cutoff that already have a verified
+// WebP thumbnail. User uploads, image library assets, and templates are never
+// selected here.
+func (s Store) CoverReclaimCandidates(ctx context.Context, cursor int64, maxItems int, cutoff time.Time) ([]model.File, error) {
 	var items []model.File
-	err := s.DB.WithContext(ctx).Where("id>? AND publication_cover_slot IS NOT NULL AND object_key LIKE ? AND thumbnail_key IS NOT NULL AND uploaded_at IS NOT NULL AND deleted_at IS NULL", cursor, model.PublicationPrefix+"%").Order("id ASC").Limit(maxItems).Find(&items).Error
+	err := s.DB.WithContext(ctx).Where(
+		"id>? AND object_key LIKE ? AND thumbnail_key IS NOT NULL AND uploaded_at IS NOT NULL AND deleted_at IS NULL AND updated_at < ?",
+		cursor, model.GeneratedPrefix+"%", cutoff,
+	).Order("id ASC").Limit(maxItems).Find(&items).Error
 	return items, err
 }
 
@@ -23,7 +30,7 @@ func (s Store) MarkCoverReclaim(ctx context.Context, expected model.File, eligib
 	ready := false
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var file model.File
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND publication_cover_slot IS NOT NULL AND object_key LIKE ? AND uploaded_at IS NOT NULL AND deleted_at IS NULL", expected.ID, model.PublicationPrefix+"%").Take(&file).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND object_key LIKE ? AND uploaded_at IS NOT NULL AND deleted_at IS NULL", expected.ID, model.GeneratedPrefix+"%").Take(&file).Error
 		if err == gorm.ErrRecordNotFound {
 			return nil
 		}

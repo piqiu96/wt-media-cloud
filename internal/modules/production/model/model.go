@@ -87,8 +87,10 @@ type Material struct {
 	// materialized: the source row is the one fact, and a copy would be a second
 	// one free to drift. The two lists identify a material by its cover, and the
 	// detail drawer links to the author's home page (CHG-20260930-069).
-	CoverURL      string `json:"cover_url,omitempty"`
-	AuthorHomeURL string `json:"author_home_url,omitempty"`
+	CoverURL          string `json:"cover_url,omitempty"`
+	OriginalCoverURL  string `json:"-"`
+	CoverThumbnailKey string `json:"-"`
+	AuthorHomeURL     string `json:"author_home_url,omitempty"`
 	// The source row's content-pool statistics, joined in at read time like the
 	// links above: crawl-time decision data for the detail drawer (CHG-20260930-069).
 	ViewCount     int64          `json:"view_count"`
