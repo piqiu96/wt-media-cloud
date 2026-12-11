@@ -87,7 +87,7 @@ func (s *ComposeOutputService) decorateThumbnail(ctx context.Context, o *model.C
 	if f.ID != id || f.Type != "image" || f.DeletedAt != nil || json.Unmarshal(f.MetadataJSON, &meta) != nil || meta.RenderVersion != "output-thumbnail.v1" || meta.Preview || meta.Width <= 0 || meta.Height <= 0 || meta.Format != "png" || json.Unmarshal(meta.RenderInput, &origin) != nil || origin.OutputID != strconv.FormatInt(o.ID, 10) || origin.VideoSHA256 != o.SHA256 || origin.FrameMS != 0 {
 		return ErrComposeOutputVerificationFailed
 	}
-	o.Thumbnail = &model.ComposeOutputThumbnail{FileID: id, ResourcePath: files.AccessPath(f), Width: meta.Width, Height: meta.Height}
+	o.Thumbnail = &model.ComposeOutputThumbnail{FileID: id, ResourcePath: files.AccessPath(f), ThumbnailURL: files.ThumbnailURL(f), Width: meta.Width, Height: meta.Height}
 	return nil
 }
 

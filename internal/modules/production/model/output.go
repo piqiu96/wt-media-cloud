@@ -92,6 +92,7 @@ func (o CompositeOutput) ThumbnailFileID() (int64, error) {
 type ComposeOutputThumbnail struct {
 	FileID       int64  `json:"file_id,string"`
 	ResourcePath string `json:"resource_path"`
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
 	Width        int    `json:"width"`
 	Height       int    `json:"height"`
 }

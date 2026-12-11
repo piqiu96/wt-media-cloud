@@ -21,7 +21,7 @@ func CoverReclaimSweep(eligible repository.CoverReclaimCheck) func(context.Conte
 			return nil
 		}
 		s, err := Wired()
-		if err != nil || !s.PrivatePrefixesVerified {
+		if err != nil {
 			return err
 		}
 		repo := repository.Store{DB: database.DB()}

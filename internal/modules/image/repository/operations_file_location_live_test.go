@@ -32,7 +32,7 @@ func TestLiveFileLocationsAndVideoLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := config.ObjectStorageConfig{Bucket: "wt-media", LegacyBucket: "data", LegacyPrefix: "wt_media/dev/"}
+	cfg := config.ObjectStorageConfig{Bucket: "wt-media"}
 	for range 2 {
 		if err := filerepo.BackfillLocations(context.Background(), db, cfg); err != nil {
 			t.Fatal(err)
@@ -49,8 +49,8 @@ func TestLiveFileLocationsAndVideoLibrary(t *testing.T) {
 		t.Fatalf("legacy public link changed: %q %q", before, after)
 	}
 	bare, err := s.Find(102)
-	if err != nil || bare.BucketKey != "data" || bare.ObjectKey != "wt_media/dev/old-bare.png" {
-		t.Fatalf("legacy bare key changed: %+v %v", bare, err)
+	if err != nil || bare.BucketKey != "wt-media" || bare.ObjectKey != "old-bare.png" {
+		t.Fatalf("bare key resolution changed: %+v %v", bare, err)
 	}
 	scope := filemodel.Scope{OwnerID: 1}
 	rows, total, err := s.List(scope, filemodel.Directory{ID: "upload", Prefix: filemodel.UploadPrefix}, "", "clip", 1, 20)

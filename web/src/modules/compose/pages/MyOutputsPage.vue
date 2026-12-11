@@ -16,7 +16,6 @@ import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import ResourcePageHeader from '../../../shared/ui/resource/ResourcePageHeader.vue'
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
-import { publicObjectReadUrl } from '../../../shared/utils/objectReadUrl.js'
 import { useAutoRefresh } from '../../../shared/utils/useAutoRefresh.js'
 import { createComposeClient } from '../../../shared/api/compose.js'
 import { createMaterialsClient } from '../../../shared/api/materials.js'
@@ -134,7 +133,7 @@ async function retryPreview(){
   try{
    const link=await client.getComposeOutputVideoUrl(id)
    if(sequence!==detailSequence)return
-   previewUrl.value=publicObjectReadUrl(link?.url)
+   previewUrl.value=link?.url||''
   }catch{
    if(sequence!==detailSequence)return
    previewUrl.value=''

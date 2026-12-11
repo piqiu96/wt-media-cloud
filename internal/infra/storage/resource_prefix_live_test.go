@@ -101,14 +101,8 @@ func TestLiveResourcePrefixPolicy(t *testing.T) {
 				t.Fatalf("signed object status=%d; bytes differ", signed.StatusCode)
 			}
 			t.Logf("public gateway status=%d; signed storage bytes verified", response.StatusCode)
-			if strings.HasPrefix(prefix, "upload/") {
-				if response.StatusCode != 200 {
-					t.Errorf("upload anonymous response %d", response.StatusCode)
-				}
-				return
-			}
-			if !deniedAnonymous(response.StatusCode) {
-				t.Errorf("expected private prefix, got anonymous response %d", response.StatusCode)
+			if response.StatusCode != http.StatusOK {
+				t.Errorf("expected public read on %s, got response %d", prefix, response.StatusCode)
 			}
 			unsigned, err := url.Parse(grant.URL)
 			if err != nil {

@@ -1,86 +1,105 @@
 package service
 
 import (
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"io"
-	"strconv"
-	"time"
-
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 )
 
-const protectedAccessTTL = 15 * time.Minute
-
-// AccessPath is called only after the file or its saved business reference is
-// authorized. A private cover's permanent resource token never leaves Cloud.
+// AccessPath returns the canonical read URL/path for an authorized file.
+//   - Images are served directly from object storage via files_public_base_url
+//     (falling back to the WebP thumbnail once the original has been reclaimed).
+//   - Videos stay on Cloud's token route (/api/v1/file-resources/<token>), which
+//     redirects to a short-lived S3 presigned URL.
 func AccessPath(f model.File) string {
-	if !f.ProtectedCover() {
-		return ResourcePath(f.ResourceToken)
+	if f.DeletedAt != nil {
+		return ""
 	}
-	expiry := time.Now().Add(protectedAccessTTL).Unix()
-	return fmt.Sprintf("/api/v1/file-access/%d/%d/%s", f.ID, expiry, hex.EncodeToString(coverMAC(f, expiry)))
+	if f.Type == "image" {
+		if url := PublicURL(f); url != "" {
+			return url
+		}
+		if url := ThumbnailURL(f); url != "" {
+			return url
+		}
+	}
+	if f.ResourceToken == "" {
+		return ""
+	}
+	return ResourcePath(f.ResourceToken)
 }
 
-func coverMAC(f model.File, expiry int64) []byte {
-	mac := hmac.New(sha256.New, []byte(f.ResourceToken))
-	fmt.Fprintf(mac, "cover-v1/%d/%d/%s", f.ID, expiry, f.SHA256)
-	return mac.Sum(nil)
+// PublicURL resolves the direct public object-storage URL for a live image.
+// Videos and reclaimed originals intentionally return an empty string.
+func PublicURL(f model.File) string {
+	origin, bucket := configuredPublicOrigin(f.BucketKey)
+	return PublicURLWithOrigin(origin, bucket, f)
 }
 
-func (s *Service) CheckLegacyAccess(token string) error {
-	if len(token) != 64 {
-		return ErrNotFound
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return ErrNotFound
-	}
-	f, err := s.Repo.FindToken(token)
-	if err != nil {
-		return err
-	}
-	if f.ProtectedCover() {
-		return ErrNotFound
-	}
-	return nil
+// ThumbnailURL resolves the direct public object-storage URL for a file's WebP
+// thumbnail when one has been generated.
+func ThumbnailURL(f model.File) string {
+	origin, bucket := configuredPublicOrigin(f.BucketKey)
+	return ThumbnailURLWithOrigin(origin, bucket, f)
 }
 
-func (s *Service) protectedCover(id int64, expires, signature string) (model.File, error) {
-	expiry, err := strconv.ParseInt(expires, 10, 64)
-	now := time.Now()
-	if err != nil || expiry <= now.Unix() || expiry > now.Add(protectedAccessTTL).Unix() || len(signature) != 64 {
-		return model.File{}, ErrNotFound
+// PublicURLWithOrigin builds a direct public URL for a non-reclaimed file using
+// an explicit origin and bucket.
+func PublicURLWithOrigin(origin, bucket string, f model.File) string {
+	if origin == "" || f.DeletedAt != nil || f.OriginalRemovalPending || f.ReclaimedObjectKey != nil || f.ObjectKey == "" {
+		return ""
 	}
-	supplied, err := hex.DecodeString(signature)
+	if f.Type != "" && f.Type != "image" {
+		return ""
+	}
+	targetBucket := f.BucketKey
+	if targetBucket == "" {
+		targetBucket = bucket
+	}
+	if targetBucket == "" {
+		return ""
+	}
+	loc := model.File{BucketKey: targetBucket, ObjectKey: f.ObjectKey}.ObjectLocation()
+	u, err := storage.PublicObjectURL(origin, targetBucket, loc)
 	if err != nil {
-		return model.File{}, ErrNotFound
+		return ""
 	}
-	f, err := s.Repo.Find(id)
-	if err != nil {
-		return f, err
-	}
-	if f.DeletedAt != nil || !f.ProtectedCover() || len(f.ResourceToken) != 64 || !hmac.Equal(coverMAC(f, expiry), supplied) {
-		return model.File{}, ErrNotFound
-	}
-	return f, nil
+	return u
 }
 
-func (s *Service) ProtectedResource(ctx context.Context, id int64, expiry, signature string, download bool) (storage.Grant, error) {
-	f, err := s.protectedCover(id, expiry, signature)
-	if err != nil {
-		return storage.Grant{}, err
+// ThumbnailURLWithOrigin builds a direct public URL for a file's WebP thumbnail
+// using an explicit origin and bucket.
+func ThumbnailURLWithOrigin(origin, bucket string, f model.File) string {
+	if origin == "" || f.DeletedAt != nil || f.ThumbnailKey == nil || *f.ThumbnailKey == "" {
+		return ""
 	}
-	return s.resourceForFile(ctx, f, s.verifyOriginal(ctx, f), download)
+	targetBucket := f.BucketKey
+	if targetBucket == "" {
+		targetBucket = bucket
+	}
+	if targetBucket == "" {
+		return ""
+	}
+	loc := model.File{BucketKey: targetBucket, ObjectKey: *f.ThumbnailKey}.ObjectLocation()
+	u, err := storage.PublicObjectURL(origin, targetBucket, loc)
+	if err != nil {
+		return ""
+	}
+	return u
 }
 
-func (s *Service) OpenProtectedImage(ctx context.Context, id int64, expiry, signature string) (model.File, io.ReadCloser, error) {
-	f, err := s.protectedCover(id, expiry, signature)
-	if err != nil {
-		return f, nil, err
+func configuredPublicOrigin(bucket string) (string, string) {
+	cfg, ok := config.TryGet()
+	if !ok {
+		return "", bucket
 	}
-	return s.openRaster(ctx, f, s.verifyOriginal(ctx, f))
+	sc := cfg.Storage.ObjectStorage
+	if bucket == "" {
+		bucket = sc.Bucket
+	}
+	origin := sc.FilesPublicOrigins[bucket]
+	if origin == "" && bucket == sc.Bucket {
+		origin = sc.FilesPublicBaseURL
+	}
+	return origin, bucket
 }

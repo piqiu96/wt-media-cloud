@@ -4,7 +4,6 @@ import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
 import { createComposeClient } from '../../../shared/api/compose.js'
 import { createMaterialsClient } from '../../../shared/api/materials.js'
-import { publicObjectReadUrl } from '../../../shared/utils/objectReadUrl.js'
 import { relatedTarget } from '../relatedTarget.js'
 import ComposeTaskDetailDrawer from './ComposeTaskDetailDrawer.vue'
 import ComposeTaskBatchDetail from './ComposeTaskBatchDetail.vue'
@@ -42,7 +41,7 @@ async function load(){
    if(request!==sequence)return
    row.value=detail
    const link=await client.getComposeOutputVideoUrl(props.entityId).catch(()=>null)
-   if(request===sequence)videoUrl.value=publicObjectReadUrl(link?.url)
+   if(request===sequence)videoUrl.value=link?.url||''
   }
  }catch(e){if(request===sequence)error.value=e?.message||'读取详情失败'}finally{if(request===sequence)loading.value=false}
 }

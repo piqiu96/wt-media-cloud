@@ -15,7 +15,6 @@ import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
-import { publicObjectReadUrl } from "../../../shared/utils/objectReadUrl.js";
 import MediaPreview from "../../../shared/ui/media/MediaPreview.vue";
 import { platformLabel } from "../../../shared/utils/platforms.js";
 import ResourceEditorPage from "../../../shared/ui/resource/ResourceEditorPage.vue";
@@ -222,7 +221,7 @@ async function previewOutput() {
   videoVisible.value = true;
   try {
     const link = await compose.getComposeOutputVideoUrl(output.value.id);
-    if (sequence === videoSequence && videoVisible.value) videoURL.value = publicObjectReadUrl(link?.url);
+    if (sequence === videoSequence && videoVisible.value) videoURL.value = link?.url || "";
   } catch (error) {
     if (sequence === videoSequence && videoVisible.value) videoError.value = error.message || "暂时无法预览，请重试";
   } finally { if (sequence === videoSequence) videoLoading.value = false; }

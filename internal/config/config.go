@@ -160,22 +160,28 @@ type CredentialsConfig struct {
 	ObjectStorage ObjectStorageCredentialConfig
 }
 
-// ObjectStorageConfig names the bucket every prepared source object lives in.
+// ObjectStorageConfig names the single authoritative bucket every object lives in.
 type ObjectStorageConfig struct {
-	LocalPublicationCrop         bool              `toml:"local_publication_crop"`
-	FilesPublicBaseURL           string            `toml:"files_public_base_url"`
-	FilesPublicOrigins           map[string]string `toml:"files_public_origins"`
-	FilesPrivatePrefixesVerified bool              `toml:"files_private_prefixes_verified"`
-	Endpoint                     string            `toml:"endpoint"`
-	Bucket                       string            `toml:"bucket"`
-	Region                       string            `toml:"region"`
-	Prefix                       string            `toml:"prefix"`
-	LegacyBucket                 string            `toml:"legacy_bucket"`
-	LegacyPrefix                 string            `toml:"legacy_prefix"`
-	UploadMaxBytes               int64             `toml:"upload_max_bytes"`
-	UploadTimeout                Duration          `toml:"upload_timeout"`
-	UseSSL                       bool              `toml:"use_ssl"`
-	PresignTTL                   Duration          `toml:"presign_ttl"`
+	FilesPublicBaseURL      string            `toml:"files_public_base_url"`
+	FilesPublicOrigins      map[string]string `toml:"files_public_origins"`
+	Endpoint                string            `toml:"endpoint"`
+	Bucket                  string            `toml:"bucket"`
+	Region                  string            `toml:"region"`
+	Prefix                  string            `toml:"prefix"`
+	UploadMaxBytes          int64             `toml:"upload_max_bytes"`
+	UploadTimeout           Duration          `toml:"upload_timeout"`
+	UseSSL                  bool              `toml:"use_ssl"`
+	PresignTTL              Duration          `toml:"presign_ttl"`
+	ImageCacheMaxAgeSeconds int               `toml:"image_cache_max_age_seconds"`
+}
+
+// EffectiveImageCacheMaxAge returns the configured public image Cache-Control max-age
+// in seconds, defaulting to 3 days (259200s).
+func (c ObjectStorageConfig) EffectiveImageCacheMaxAge() int {
+	if c.ImageCacheMaxAgeSeconds > 0 {
+		return c.ImageCacheMaxAgeSeconds
+	}
+	return 259200
 }
 
 // ObjectStorageCredentialConfig is deliberately optional in both directions.
@@ -327,6 +333,17 @@ func Get() Config {
 		panic("config: Get called before Initialize")
 	}
 	return clone(current.config)
+}
+
+// TryGet returns a snapshot of the initialized configuration without panicking
+// when called from isolated unit tests that have not called Initialize.
+func TryGet() (Config, bool) {
+	current.RLock()
+	defer current.RUnlock()
+	if !current.initialized {
+		return Config{}, false
+	}
+	return clone(current.config), true
 }
 
 // Load reads the runtime configuration from the initialized release paths and

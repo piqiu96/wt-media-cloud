@@ -61,7 +61,9 @@ func (f File) ObjectLocation() string {
 	return (&url.URL{Scheme: "s3", Host: f.BucketKey, Path: "/" + f.ObjectKey}).String()
 }
 
-func (f File) ProtectedCover() bool {
+// IsGenerated reports whether the file was system-generated (cover crop,
+// rendered artwork, or output thumbnail) rather than directly uploaded by a user.
+func (f File) IsGenerated() bool {
 	if f.ReclaimedObjectKey != nil {
 		return strings.HasPrefix(*f.ReclaimedObjectKey, GeneratedPrefix)
 	}
@@ -90,6 +92,7 @@ type FileView struct {
 	TeamName          string          `json:"team_name"`
 	CreatedAt         time.Time       `json:"created_at"`
 	PublicURL         string          `json:"public_url"`
+	ThumbnailURL      string          `json:"thumbnail_url,omitempty"`
 	ResourcePath      string          `json:"resource_path"`
 	DeletedAt         *time.Time      `json:"deleted_at"`
 	OriginalReclaimed bool            `json:"original_reclaimed,omitempty"`

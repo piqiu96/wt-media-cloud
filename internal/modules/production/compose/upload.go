@@ -21,7 +21,10 @@ func VerifyUpload(ctx context.Context, store storage.Store, path, runID string) 
 	if !runIDPattern.MatchString(runID) {
 		return fmt.Errorf("unsafe run id %q", runID)
 	}
-	key := "compose-verification/" + runID + "/output.mp4"
+	key, err := storage.Reference(store, "compose-verification/"+runID+"/output.mp4")
+	if err != nil {
+		return fmt.Errorf("resolve temporary object location: %w", err)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open compose output: %w", err)

@@ -249,7 +249,7 @@ onMounted(load)
               <t-button variant="outline" @click="hasAppliedFilters ? reset() : openUpload()">{{ hasAppliedFilters ? '重置' : createLabel }}</t-button>
             </template>
           </t-empty></template>
-          <template #filename="{row}"><span class="file-name-cell"><FileThumbnail v-if="row.type === 'image' && !row.deleted_at" :id="row.id" :sha256="row.sha256" /><span class="file-name-cell__text" :title="row.filename">{{ row.filename }}</span><t-button v-if="!row.deleted_at && row.public_url" size="small" variant="text" class="file-copy" title="复制文件链接" :aria-label="`复制文件链接：${row.filename}`" @click="copy(row)"><CopyIcon /></t-button></span></template>
+          <template #filename="{row}"><span class="file-name-cell"><FileThumbnail v-if="row.type === 'image' && !row.deleted_at" :thumbnail-url="row.thumbnail_url" :public-url="row.public_url" :src="row.resource_path" /><span class="file-name-cell__text" :title="row.filename">{{ row.filename }}</span><t-button v-if="!row.deleted_at && row.public_url" size="small" variant="text" class="file-copy" title="复制文件链接" :aria-label="`复制文件链接：${row.filename}`" @click="copy(row)"><CopyIcon /></t-button></span></template>
           <template #type="{row}"><t-tag variant="light">{{ row.type === 'video' ? '视频' : '图片' }}</t-tag></template>
           <template #origin="{row}"><span :title="sourceLabel(row)">{{ sourceLabel(row) }}</span></template>
           <template #size_bytes="{row}">{{ sizeLabel(row.size_bytes) }}</template>
@@ -258,7 +258,7 @@ onMounted(load)
           <template #created_at="{row}">{{ formatDateTime(row.created_at) }}</template>
           <template #op="{row}"><ResourceRowActions>
             <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="client.resourceURL(row)" target="_blank" rel="noopener noreferrer">预览</t-button>
-            <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="`${client.resourceURL(row)}?download=1`" target="_blank" rel="noopener noreferrer">下载</t-button>
+            <t-button v-if="!row.deleted_at" tag="a" size="small" variant="text" :href="row.type === 'video' ? `${client.resourceURL(row)}?download=1` : client.resourceURL(row)" :download="row.type === 'image' ? row.filename : undefined" target="_blank" rel="noopener noreferrer">下载</t-button>
             <t-button v-if="!row.deleted_at" size="small" variant="text" @click="openRename(row)">编辑</t-button>
             <t-button size="small" variant="text" class="is-danger" @click="remove(row)">{{ videoLibrary ? '移出' : row.deleted_at ? '重试删除' : '删除' }}</t-button>
             <span v-if="referenceReasons[row.id]" class="file-help" :title="referenceReasons[row.id]">正在使用</span>

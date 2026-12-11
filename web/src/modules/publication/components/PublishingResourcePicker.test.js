@@ -7,7 +7,10 @@ vi.mock('../../../shared/ui/resource/ResourceOverlay.vue', () => ({
   default: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }),
 }))
 vi.mock('../../../shared/ui/resource/FileThumbnail.vue', () => ({
-  default: defineComponent({ setup: () => () => h('img', { src: '/image-preview' }) }),
+  default: defineComponent({
+    props: ['src', 'thumbnailUrl'],
+    setup: (props) => () => h('img', { src: props.thumbnailUrl || props.src || '/image-preview' }),
+  }),
 }))
 
 function renderPicker(rows) {

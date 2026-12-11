@@ -56,7 +56,7 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 	db := lifecycleDatabase(t)
 	repo := repository.Store{DB: db, CheckReferences: func(*gorm.DB, int64) error { return nil }}
 	objects := &lifecycleObjects{memoryObjects{contents: map[string]string{}}}
-	svc := &Service{Repo: repo, Objects: objects, Bucket: "wt-media", MaxBytes: PublicationCoverMaxBytes, PrivatePrefixesVerified: true}
+	svc := &Service{Repo: repo, Objects: objects, Bucket: "wt-media", MaxBytes: PublicationCoverMaxBytes}
 	actor := identity.PublicUser{ID: 1, Role: identity.RoleOperator, Status: identity.UserStatusEnabled}
 	ctx := context.Background()
 	save := func(fill color.Color) model.File {
@@ -121,8 +121,8 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 		t.Fatalf("superseded original still exists: %v", err)
 	}
 	retained, latest := generate(replacement)
-	if latest.Key != first.Key || latest.ETag == first.ETag {
-		t.Fatalf("thumbnail URL/ETag mismatch: old=%+v new=%+v", first, latest)
+	if latest.Key == first.Key || latest.ETag == first.ETag {
+		t.Fatalf("content-versioned thumbnail key/ETag should change on replacement: old=%+v new=%+v", first, latest)
 	}
 	if err := svc.reclaimOriginal(ctx, repo, retained, func(*gorm.DB, int64) (bool, error) { return false, nil }); err != nil {
 		t.Fatal(err)

@@ -197,7 +197,7 @@ onMounted(() => { if (props.visible) resetPicker(); });
         <div v-if="rows.length" class="publication-image-grid">
           <button v-for="row in rows" :key="row.id" type="button" class="publication-image-option"
             :disabled="busy || !!reason(row)" @click="select(row)">
-            <FileThumbnail v-if="!row.deleted_at" :id="row.id" :preferred-src="imageURL(row)" asset class="publication-image-option__visual" />
+            <FileThumbnail v-if="!row.deleted_at" :thumbnail-url="row.thumbnail_url" :src="imageURL(row)" class="publication-image-option__visual" />
             <span v-else class="publication-image-option__visual" aria-hidden="true" />
             <span class="publication-image-option__name" :title="row.name">{{ row.name }}</span>
             <span class="publication-image-option__meta" :title="imageCategory(row)">

@@ -30,6 +30,7 @@ type Work struct {
 	Metrics              *Metrics  `json:"metrics" gorm:"foreignKey:WorkID;references:ID"`
 	AccountName          string    `json:"account_name"`
 	CoverResourcePath    string    `json:"cover_resource_path"`
+	CoverThumbnailURL    string    `json:"cover_thumbnail_url,omitempty" gorm:"-"`
 	ID                   uint64    `json:"id,string"`
 	Platform             string    `json:"platform"`
 	PlatformWorkID       string    `json:"platform_work_id"`

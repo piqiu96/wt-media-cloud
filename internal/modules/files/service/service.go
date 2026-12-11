@@ -51,16 +51,14 @@ type Repository interface {
 	List(model.Scope, model.Directory, string, string, int, int) ([]model.File, int64, error)
 }
 type Service struct {
-	LocalPublicationCrop    bool
-	PrivatePrefixesVerified bool
-	PublicBaseURL           string
-	PublicOrigins           map[string]string
-	Bucket                  string
-	Repo                    Repository
-	Objects                 storage.ImmutableStore
-	MaxBytes                int64
-	GrantTTL                time.Duration
-	Inspect                 func(context.Context, string, string) (string, string, media.Info, error)
+	PublicBaseURL string
+	PublicOrigins map[string]string
+	Bucket        string
+	Repo          Repository
+	Objects       storage.ImmutableStore
+	MaxBytes      int64
+	GrantTTL      time.Duration
+	Inspect       func(context.Context, string, string) (string, string, media.Info, error)
 }
 
 // LockAvailable serializes saved references with deletion. Lock IDs in a stable order.
@@ -75,7 +73,7 @@ func Wired() (*Service, error) {
 	if !ok {
 		return nil, storage.ErrNotConfigured
 	}
-	return &Service{LocalPublicationCrop: cfg.Storage.ObjectStorage.LocalPublicationCrop, PrivatePrefixesVerified: cfg.Storage.ObjectStorage.FilesPrivatePrefixesVerified, Repo: repository.Store{DB: database.DB(), CheckReferences: referenceCheck}, Objects: objects, PublicBaseURL: cfg.Storage.ObjectStorage.FilesPublicBaseURL, PublicOrigins: cfg.Storage.ObjectStorage.FilesPublicOrigins, Bucket: cfg.Storage.ObjectStorage.Bucket, MaxBytes: cfg.Storage.ObjectStorage.UploadMaxBytes, GrantTTL: cfg.Storage.ObjectStorage.PresignTTL.Duration, Inspect: func(ctx context.Context, p, ext string) (string, string, media.Info, error) {
+	return &Service{Repo: repository.Store{DB: database.DB(), CheckReferences: referenceCheck}, Objects: objects, PublicBaseURL: cfg.Storage.ObjectStorage.FilesPublicBaseURL, PublicOrigins: cfg.Storage.ObjectStorage.FilesPublicOrigins, Bucket: cfg.Storage.ObjectStorage.Bucket, MaxBytes: cfg.Storage.ObjectStorage.UploadMaxBytes, GrantTTL: cfg.Storage.ObjectStorage.PresignTTL.Duration, Inspect: func(ctx context.Context, p, ext string) (string, string, media.Info, error) {
 		info, err := media.ProbeFile(ctx, cfg.Media.FFmpeg.FFprobePath, p)
 		if err != nil {
 			return "", "", media.Info{}, fmt.Errorf("%w: 文件无法读取", ErrInvalid)
@@ -170,26 +168,37 @@ func scope(actor identity.PublicUser) (model.Scope, error) {
 func canRead(sc model.Scope, f model.File) bool {
 	return sc.All || (sc.OwnerID > 0 && sc.OwnerID == f.OwnerID) || (sc.TeamID > 0 && f.TeamID != nil && sc.TeamID == *f.TeamID)
 }
+func (s *Service) publicOriginFor(bucket string) (string, string) {
+	if bucket == "" {
+		bucket = s.Bucket
+	}
+	origin := s.PublicOrigins[bucket]
+	if origin == "" && bucket == s.Bucket {
+		origin = s.PublicBaseURL
+	}
+	return origin, bucket
+}
+
 func (s *Service) view(f model.File) (model.FileView, error) {
 	if f.DeletedAt != nil {
 		return model.FileView{DeletedAt: f.DeletedAt, ID: f.ID, Name: f.Name, Filename: f.Name + "." + f.Extension, Type: f.Type, SizeBytes: f.SizeBytes, OwnerID: f.OwnerID, OwnerName: f.OwnerName, TeamID: f.TeamID, TeamName: f.TeamName, CreatedAt: f.CreatedAt}, nil
 	}
-	publicURL := ""
-	bucket, key, locationErr := storage.ObjectLocationParts(f.ObjectLocation())
-	if locationErr == nil && !strings.HasPrefix(key, model.GeneratedPrefix) {
-		origin := s.PublicOrigins[bucket]
-		if origin == "" && bucket == s.Bucket {
-			origin = s.PublicBaseURL
+	origin, bucket := s.publicOriginFor(f.BucketKey)
+	publicURL := PublicURLWithOrigin(origin, bucket, f)
+	thumbnailURL := ThumbnailURLWithOrigin(origin, bucket, f)
+	resourcePath := ""
+	if f.Type == "image" {
+		if publicURL != "" {
+			resourcePath = publicURL
+		} else if thumbnailURL != "" {
+			resourcePath = thumbnailURL
+		} else if f.ResourceToken != "" {
+			resourcePath = ResourcePath(f.ResourceToken)
 		}
-		if origin != "" {
-			var err error
-			publicURL, err = storage.PublicObjectURL(origin, bucket, f.ObjectLocation())
-			if err != nil {
-				return model.FileView{}, err
-			}
-		}
+	} else if f.ResourceToken != "" {
+		resourcePath = ResourcePath(f.ResourceToken)
 	}
-	return model.FileView{Metadata: f.MetadataJSON, PublicURL: publicURL, ID: f.ID, Name: f.Name, Filename: f.Name + "." + f.Extension, Type: f.Type, ContentType: f.ContentType, SizeBytes: f.SizeBytes, SHA256: f.SHA256, OwnerID: f.OwnerID, OwnerName: f.OwnerName, TeamID: f.TeamID, TeamName: f.TeamName, CreatedAt: f.CreatedAt, ResourcePath: AccessPath(f), OriginalReclaimed: f.OriginalRemovalPending || f.ReclaimedObjectKey != nil}, nil
+	return model.FileView{Metadata: f.MetadataJSON, PublicURL: publicURL, ThumbnailURL: thumbnailURL, ID: f.ID, Name: f.Name, Filename: f.Name + "." + f.Extension, Type: f.Type, ContentType: f.ContentType, SizeBytes: f.SizeBytes, SHA256: f.SHA256, OwnerID: f.OwnerID, OwnerName: f.OwnerName, TeamID: f.TeamID, TeamName: f.TeamName, CreatedAt: f.CreatedAt, ResourcePath: resourcePath, OriginalReclaimed: f.OriginalRemovalPending || f.ReclaimedObjectKey != nil}, nil
 }
 func (s *Service) Read(actor identity.PublicUser, id int64) (model.File, error) {
 	sc, err := scope(actor)
@@ -404,16 +413,16 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 	}
 	prefix := model.UploadPrefix + kind + "/"
 	if provenance != nil {
-		prefix = model.FilesPrefix
-		if s.PrivatePrefixesVerified {
-			if provenance.RenderVersion == "output-thumbnail.v1" {
-				prefix = model.OutputPrefix
-			} else if !provenance.Preview {
-				prefix = model.PublicationPrefix
-			}
+		if provenance.RenderVersion == "output-thumbnail.v1" {
+			prefix = model.OutputPrefix
+		} else if !provenance.Preview {
+			prefix = model.PublicationPrefix
+		} else {
+			prefix = model.FilesPrefix
 		}
 	}
-	key := fmt.Sprintf("%s%d_%s.%s", prefix, f.ID, f.Name, ext)
+	randSuffix := hex.EncodeToString(token[:6])
+	key := fmt.Sprintf("%s%d_%s.%s", prefix, f.ID, randSuffix, ext)
 	location, err := storage.Reference(s.Objects, key)
 	if err != nil {
 		return model.FileView{}, err
@@ -422,8 +431,8 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 	if err != nil {
 		return model.FileView{}, err
 	}
-	if strings.HasPrefix(prefix, model.GeneratedPrefix) && (f.BucketKey != s.Bucket || f.ObjectKey != key) {
-		return model.FileView{}, ErrPrivateStorageUnavailable
+	if f.BucketKey != s.Bucket || f.ObjectKey != key {
+		return model.FileView{}, errors.New("storage bucket mismatch")
 	}
 	if err := s.Repo.SetLocation(f.ID, f.BucketKey, f.ObjectKey); err != nil {
 		return model.FileView{}, err
@@ -587,28 +596,6 @@ func (s *Service) resourceForFile(ctx context.Context, f model.File, err error, 
 		return storage.PresignDownload(ctx, s.Objects, f.ObjectLocation(), f.Name+"."+f.Extension, s.GrantTTL)
 	}
 	return s.Objects.PresignGet(ctx, f.ObjectLocation(), s.GrantTTL)
-}
-
-// OpenImage reads a validated raster resource using its existing access token.
-func (s *Service) OpenImage(ctx context.Context, token string) (model.File, io.ReadCloser, error) {
-	f, err := s.ResolveToken(ctx, token)
-	return s.openRaster(ctx, f, err)
-}
-
-func (s *Service) openRaster(ctx context.Context, f model.File, err error) (model.File, io.ReadCloser, error) {
-	if err != nil {
-		return f, nil, err
-	}
-	switch f.ContentType {
-	case "image/jpeg", "image/png", "image/gif", "image/webp":
-	default:
-		return f, nil, ErrInvalid
-	}
-	if f.Type != "image" || f.SizeBytes <= 0 || f.SizeBytes > s.MaxBytes {
-		return f, nil, ErrInvalid
-	}
-	body, err := s.Objects.Open(ctx, f.ObjectLocation())
-	return f, body, err
 }
 
 // SavedReference reads an authorized saved reference without signing or object I/O.

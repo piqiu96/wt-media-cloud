@@ -26,7 +26,7 @@ func (s Store) query() *gorm.DB {
 	return s.DB.Table("image_asset AS a").Joins("JOIN operations_files AS f ON f.id=a.file_id").Where("f.uploaded_at IS NOT NULL AND f.deleted_at IS NULL")
 }
 
-const projection = "a.*, f.metadata_json, f.resource_token, f.size_bytes"
+const projection = "a.*, f.metadata_json, f.resource_token, f.bucket_key, f.object_key, f.thumbnail_key, f.size_bytes"
 
 func (s Store) Get(id uint64) (model.ImageAsset, error) {
 	var v model.ImageAsset
