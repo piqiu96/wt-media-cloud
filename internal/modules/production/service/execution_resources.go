@@ -185,7 +185,7 @@ func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.
 		}
 		expected.Name = request.Name
 		if request.PoolIndexKey != "" || len(expected.Location) > 5 && expected.Location[:5] == "s3://" {
-			err = downloadStoredResource(ctx, deps.Store, expected, target)
+			err = downloadStoredResource(ctx, deps.Store, deps.BlobCache, expected, target)
 		} else {
 			fetch := deps.FetchGuide
 			if fetch == nil {
@@ -287,7 +287,14 @@ func choosePoolResource(ctx context.Context, store storage.Store, key string, se
 	}
 	return frozenResource{Location: clip.Location, SHA256: clip.SHA256, Size: clip.Size}, nil
 }
-func downloadStoredResource(ctx context.Context, store storage.Store, fact frozenResource, target string) error {
+func downloadStoredResource(ctx context.Context, store storage.Store, cache *compose.BlobCache, fact frozenResource, target string) error {
+	_, err := cache.GetOrFetch(fact.SHA256, fact.Size, target, func(dst string) error {
+		return fetchStoredResource(ctx, store, fact, dst)
+	})
+	return err
+}
+
+func fetchStoredResource(ctx context.Context, store storage.Store, fact frozenResource, target string) error {
 	reader, ok := store.(interface {
 		Open(context.Context, string) (io.ReadCloser, error)
 	})
