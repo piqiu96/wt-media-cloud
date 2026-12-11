@@ -394,7 +394,7 @@ onMounted(() => {
                   :aria-label="`查看图片 ${row.name}`"
                   @click="openDetail(row)"
                 >
-                  <FileThumbnail :id="row.id" asset /></button
+                  <FileThumbnail :thumbnail-url="row.thumbnail_url" :src="row.resource_path" /></button
                 >
                 <ResourceNameLink
                   v-if="row.resource_path"

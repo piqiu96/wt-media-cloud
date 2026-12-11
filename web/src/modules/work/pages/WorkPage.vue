@@ -669,7 +669,7 @@ onMounted(() => {
                 :aria-label="`预览作品封面 ${row.title}`"
                 @click="previewCover(row)"
               >
-                <FileThumbnail :id="row.id" :load-thumbnail="client.readThumbnail" :preferred-src="row.platform_cover_url" /></button
+                <FileThumbnail :preferred-src="row.platform_cover_url" :thumbnail-url="row.cover_thumbnail_url" :src="row.cover_resource_path" /></button
               >
               <ResourceNameLink
                 v-if="publicURL(row)"

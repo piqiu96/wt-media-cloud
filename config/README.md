@@ -11,19 +11,13 @@
 | `endpoint` | 存储服务主机名（不含 `http(s)://` 与 bucket 名），协议由 `use_ssl` 决定 |
 | `bucket` | 当前存储桶名称（未配置真实桶时保留 `REPLACE_WITH_BUCKET` 哨兵值，首次调用快速报错） |
 | `prefix` | 新对象路径前缀；已落库的完整 S3 路径不受后续前缀变更影响 |
-| `legacy_bucket` / `legacy_prefix` | 历史未限定路径在存储迁移期间的回退位置，全部历史引用验证切换前保留 |
-| `presign_ttl` | 预签名下载 URL 有效期 |
+| `presign_ttl` | 预签名下载 URL 有效期（用于私有大视频预览与下载） |
 | `region` | 区域标识（服务商不要求时可留空） |
 | `use_ssl` | 是否启用 HTTPS |
-| `files_public_base_url` | 运营文件公开读取的 HTTPS Origin（不含路径或查询串），仅运营文件接口用于拼接 `public_url`，不改变生产素材/成片私有鉴权 |
-| `files_private_prefixes_verified` | 存储桶公开读策略核验标记（线上由 `WT_FILES_PRIVATE_PREFIXES_VERIFIED` 注入，默认 `false`） |
+| `files_public_base_url` | 公开图片的 HTTPS Origin（不含路径或查询串），所有图片与缩略图直接走公开直链读取，不经 Cloud 转发 |
+| `image_cache_max_age_seconds` | 图片上传至 OSS 时写入的 `Cache-Control: public, max-age=<N>` 秒数（默认 `259200`，即 3 天） |
 
-**存储公开读边界验证**：部署时须确保 `file-ku/files/upload/` 可公开读，同时拒绝匿名访问 `file-ku/files/generated/` 与 `file-ku/files/thumbnail/`。验证命令：
-
-```bash
-WT_MEDIA_CLOUD_HOME="$PWD" WT_MEDIA_TEST_STORAGE_POLICY=1 \
-  go test ./internal/infra/storage -run TestLiveResourcePrefixPolicy -count=1 -v
-```
+**存储公开读与 CORS 约定**：`files_public_base_url`（如 `https://wt-media.bucket.oss.longyanyue.cn`）在简单 `GET` 上返回 `access-control-allow-origin: *`，用于前端 `<img>` 展示与 `<canvas>` 简单 CORS `GET` 裁剪/编辑；大视频通过 S3 预签名接口播放/下载。网关加固 TODO 见 `deploy/DEPLOYMENT.md`。
 
 ## 2. 凭据管理（`credentials/`）
 

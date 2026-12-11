@@ -10,6 +10,7 @@ export async function fitImage(src, width, height) {
     throw new Error("图片或目标尺寸无效");
   const image = await new Promise((resolve, reject) => {
     const im = new Image();
+    if (/^https?:\/\//i.test(src)) im.crossOrigin = "anonymous";
     im.onload = () => resolve(im);
     im.onerror = () => reject(new Error("图片读取失败，请更换图片"));
     im.src = src;

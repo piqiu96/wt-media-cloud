@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/HugoSmits86/nativewebp"
-	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
@@ -28,8 +27,7 @@ import (
 func ThumbnailSweep() func(context.Context) error {
 	var cursor int64
 	return func(ctx context.Context) error {
-		cfg := config.Get()
-		if !cfg.Storage.ObjectStorage.FilesPrivatePrefixesVerified || !storage.Configured() {
+		if !storage.Configured() {
 			return nil
 		}
 		s, err := Wired()
@@ -116,7 +114,11 @@ func (s *Service) generateThumbnail(ctx context.Context, repo repository.Store, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	key := model.ThumbnailPrefix + strconv.FormatInt(f.ID, 10) + ".webp"
+	hashPrefix := f.SHA256
+	if len(hashPrefix) > 12 {
+		hashPrefix = hashPrefix[:12]
+	}
+	key := model.ThumbnailPrefix + strconv.FormatInt(f.ID, 10) + "_" + hashPrefix + ".webp"
 	return repo.PublishThumbnail(ctx, f, key, func() error {
 		thumbnail := model.File{BucketKey: f.BucketKey, ObjectKey: key}
 		return s.Objects.Put(ctx, thumbnail.ObjectLocation(), &data, int64(data.Len()), "image/webp")

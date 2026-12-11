@@ -105,6 +105,7 @@ func runWorker(ctx context.Context) error {
 		Registry:  registry,
 		Store:     storage.Get(),
 		Runner:    &runner,
+		BlobCache: compose.NewBlobCache(filepath.Join(cfg.Compose.Worker.WorkspaceRoot, "cache", "blobs"), compose.DefaultBlobCacheMaxBytes),
 		GrantTTL:  cfg.Storage.ObjectStorage.PresignTTL.Duration,
 		Client:    &http.Client{},
 		// The preparation is requested in the task creator's name so the

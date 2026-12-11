@@ -11,7 +11,7 @@ shadow_opacity = 0.35
 shadow_offset = 8
 tail_seconds = 6.0
 tail_fade = 0.35
-ending_index_key = "file-ku/随机视频切片/index.json"
+ending_index_key = "file-ku/video-slices/index.json"
 filter_threads = 1
 
 [dynamic_pip_ending.params]
@@ -37,7 +37,7 @@ shadow_opacity = 0.35
 shadow_offset = 8
 tail_seconds = 6.0
 tail_fade = 0.35
-ending_index_key = "file-ku/随机视频切片/index.json"
+ending_index_key = "file-ku/video-slices/index.json"
 filter_threads = 1
 
 [ad_pip_ending.params]

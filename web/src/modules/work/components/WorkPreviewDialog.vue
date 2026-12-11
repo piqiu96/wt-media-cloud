@@ -43,7 +43,7 @@ watch([() => props.workId, reload], async ([id], _, onCleanup) => {
     <ResourceDescriptions v-else-if="!error">
       <t-descriptions-item label="标题" full>{{ work.title || '—' }}</t-descriptions-item>
       <t-descriptions-item v-if="work.cover_resource_path || work.platform_cover_url" label="封面" full>
-        <FileThumbnail class="work-preview-cover" :id="work.id" :preferred-src="work.platform_cover_url" :load-thumbnail="client.readThumbnail" />
+        <FileThumbnail class="work-preview-cover" :preferred-src="work.platform_cover_url" :thumbnail-url="work.cover_thumbnail_url" :src="work.cover_resource_path" />
       </t-descriptions-item>
       <t-descriptions-item label="平台">{{ platformLabel(work.platform) }}</t-descriptions-item>
       <t-descriptions-item label="平台作品 ID">{{ work.platform_work_id || '—' }}</t-descriptions-item>

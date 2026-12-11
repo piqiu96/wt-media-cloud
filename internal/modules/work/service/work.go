@@ -55,12 +55,14 @@ func refreshCoverPath(v *model.Work) error {
 	f, err := files.ReadSavedReference(database.DB(), v.CoverFileID)
 	if errors.Is(err, files.ErrNotFound) {
 		v.CoverResourcePath = ""
+		v.CoverThumbnailURL = ""
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	v.CoverResourcePath = files.AccessPath(f)
+	v.CoverThumbnailURL = files.ThumbnailURL(f)
 	return nil
 }
 func validateActor(a identity.PublicUser) error {

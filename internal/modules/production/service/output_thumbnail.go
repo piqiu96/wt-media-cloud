@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
@@ -31,8 +32,12 @@ func OutputThumbnailWriter(binary string) func(context.Context, model.ComposeTas
 		}
 		origin := filemodel.FileOrigin{OriginType: "output_first_frame"}
 		var data []byte
-		if source.CoverURL != "" {
-			data, err = compose.DownloadMaterialCover(ctx, source.CoverURL)
+		rawCover := source.OriginalCoverURL
+		if rawCover == "" {
+			rawCover = source.CoverURL
+		}
+		if rawCover != "" && !strings.Contains(rawCover, "/media-ku/material-cover/") {
+			data, err = compose.DownloadMaterialCover(ctx, rawCover)
 			if err == nil {
 				origin = filemodel.FileOrigin{OriginType: "output_material_cover", OriginNote: fmt.Sprintf("素材 #%d", source.ID)}
 			}
@@ -87,7 +92,7 @@ func (s *ComposeOutputService) decorateThumbnail(ctx context.Context, o *model.C
 	if f.ID != id || f.Type != "image" || f.DeletedAt != nil || json.Unmarshal(f.MetadataJSON, &meta) != nil || meta.RenderVersion != "output-thumbnail.v1" || meta.Preview || meta.Width <= 0 || meta.Height <= 0 || meta.Format != "png" || json.Unmarshal(meta.RenderInput, &origin) != nil || origin.OutputID != strconv.FormatInt(o.ID, 10) || origin.VideoSHA256 != o.SHA256 || origin.FrameMS != 0 {
 		return ErrComposeOutputVerificationFailed
 	}
-	o.Thumbnail = &model.ComposeOutputThumbnail{FileID: id, ResourcePath: files.AccessPath(f), Width: meta.Width, Height: meta.Height}
+	o.Thumbnail = &model.ComposeOutputThumbnail{FileID: id, ResourcePath: files.AccessPath(f), ThumbnailURL: files.ThumbnailURL(f), Width: meta.Width, Height: meta.Height}
 	return nil
 }
 

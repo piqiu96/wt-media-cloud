@@ -24,6 +24,8 @@ type SourceContent struct {
 	Title             string                 `json:"title"`
 	Description       string                 `json:"description,omitempty"`
 	CoverURL          string                 `json:"cover_url,omitempty"`
+	OriginalCoverURL  string                 `json:"-"`
+	CoverThumbnailKey string                 `json:"-"`
 	SourceURL         string                 `json:"source_url,omitempty"`
 	AuthorID          string                 `json:"author_id,omitempty"`
 	AuthorSecUID      string                 `json:"author_sec_uid,omitempty"`

@@ -29,10 +29,7 @@ func ResolveObjectLocation(location string, cfg config.ObjectStorageConfig) (str
 	if err := validateKey(location); err != nil {
 		return "", "", err
 	}
-	bucket, prefix := strings.TrimSpace(cfg.LegacyBucket), cfg.LegacyPrefix
-	if bucket == "" {
-		bucket, prefix = strings.TrimSpace(cfg.Bucket), cfg.Prefix
-	}
+	bucket, prefix := strings.TrimSpace(cfg.Bucket), cfg.Prefix
 	if bucket == "" {
 		return "", "", errors.New("stored object bucket is unavailable")
 	}

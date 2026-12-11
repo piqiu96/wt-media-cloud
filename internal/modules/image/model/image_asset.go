@@ -21,11 +21,15 @@ type ImageAsset struct {
 	UpdatedAt         time.Time       `json:"updated_at"`
 	MetadataJSON      json.RawMessage `json:"-" gorm:"->"`
 	ResourceToken     string          `json:"-" gorm:"->"`
+	BucketKey         string          `json:"-" gorm:"->"`
+	ObjectKey         string          `json:"-" gorm:"->"`
+	ThumbnailKey      *string         `json:"-" gorm:"->"`
 	SizeBytes         int64           `json:"size_bytes" gorm:"->"`
 	Width             int             `json:"width" gorm:"-"`
 	Height            int             `json:"height" gorm:"-"`
 	Format            string          `json:"format" gorm:"-"`
 	ResourcePath      string          `json:"resource_path" gorm:"-"`
+	ThumbnailURL      string          `json:"thumbnail_url,omitempty" gorm:"-"`
 }
 
 func (ImageAsset) TableName() string { return "image_asset" }

@@ -166,7 +166,7 @@ func TestVerifiedFileHasIDNameStableURLAndRenameKeepsObject(t *testing.T) {
 	if stored.DeletedAt != nil {
 		t.Fatalf("uploaded file deleted_at=%v", stored.DeletedAt)
 	}
-	if stored.BucketKey != "wt-media" || stored.ObjectKey != "file-ku/files/upload/image/1_开头图片.png" || f.Filename != "开头图片.png" || !strings.HasPrefix(f.ResourcePath, "/api/v1/file-resources/") {
+	if stored.BucketKey != "wt-media" || !strings.HasPrefix(stored.ObjectKey, "file-ku/files/upload/image/1_") || !strings.HasSuffix(stored.ObjectKey, ".png") || f.Filename != "开头图片.png" || f.PublicURL == "" || f.ResourcePath != f.PublicURL {
 		t.Fatalf("file=%+v stored=%+v", f, stored)
 	}
 	changed, err := s.Rename(a, f.ID, "新名称")
@@ -174,32 +174,9 @@ func TestVerifiedFileHasIDNameStableURLAndRenameKeepsObject(t *testing.T) {
 		t.Fatalf("rename=%+v err=%v", changed, err)
 	}
 }
-func TestOpenImageUsesTheStoredResourceAndRejectsOtherMedia(t *testing.T) {
-	s, repo, _ := testService()
-	ctx := context.Background()
-	f, err := s.Upload(ctx, operator(1, 10, identity.RoleOperator), "封面", "cover.png", strings.NewReader("png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	token := strings.TrimPrefix(f.ResourcePath, "/api/v1/file-resources/")
-	file, body, err := s.OpenImage(ctx, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer body.Close()
-	data, err := io.ReadAll(body)
-	if err != nil || string(data) != "png" || file.ContentType != "image/png" {
-		t.Fatalf("image content type=%q bytes=%q err=%v", file.ContentType, data, err)
-	}
-	file.Type, file.ContentType = "video", "video/mp4"
-	repo.records[file.ID] = file
-	if _, _, err := s.OpenImage(ctx, token); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("video resource error=%v, want invalid", err)
-	}
-}
 
 func TestFileScopeAndDeleteRevokeResource(t *testing.T) {
-	s, _, o := testService()
+	s, r, o := testService()
 	a := operator(1, 10, identity.RoleOperator)
 	f, err := s.Upload(context.Background(), a, "视频", "original.png", strings.NewReader("png"))
 	if err != nil {
@@ -214,7 +191,7 @@ func TestFileScopeAndDeleteRevokeResource(t *testing.T) {
 			t.Fatalf("actor=%+v err=%v", tc.a, err)
 		}
 	}
-	token := strings.TrimPrefix(f.ResourcePath, "/api/v1/file-resources/")
+	token := r.records[f.ID].ResourceToken
 	if _, err := s.Resource(context.Background(), token, false); err != nil {
 		t.Fatal(err)
 	}
@@ -249,16 +226,17 @@ func TestVideoCannotBypassContainerValidationByRenaming(t *testing.T) {
 	}
 }
 
-func TestPublicURLUsesStoredNameAfterDisplayRename(t *testing.T) {
-	s, _, _ := testService()
+func TestPublicURLUsesStoredKeyAfterDisplayRename(t *testing.T) {
+	s, r, _ := testService()
 	actor := operator(1, 10, identity.RoleOperator)
 	f, err := s.Upload(context.Background(), actor, "开头 100%#1", "a.png", strings.NewReader("png"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "https://wt-media.bucket.example/file-ku/files/upload/image/1_%E5%BC%80%E5%A4%B4%20100%25%231.png"
-	if f.PublicURL != want {
-		t.Fatalf("public URL: %q", f.PublicURL)
+	stored := r.records[f.ID]
+	want := "https://wt-media.bucket.example/" + stored.ObjectKey
+	if f.PublicURL != want || !strings.HasPrefix(stored.ObjectKey, "file-ku/files/upload/image/1_") || !strings.HasSuffix(stored.ObjectKey, ".png") {
+		t.Fatalf("public URL=%q objectKey=%q", f.PublicURL, stored.ObjectKey)
 	}
 	renamed, err := s.Rename(actor, f.ID, "新名")
 	if err != nil || renamed.PublicURL != want {
@@ -305,7 +283,7 @@ func TestDeletingFileNeverBecomesReadableAfterStorageFailure(t *testing.T) {
 	if _, err := s.Read(a, f.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleting file selectable: %v", err)
 	}
-	token := strings.TrimPrefix(f.ResourcePath, "/api/v1/file-resources/")
+	token := r.records[f.ID].ResourceToken
 	if _, err := s.Resource(context.Background(), token, false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleting file still grants access: %v", err)
 	}
@@ -419,8 +397,8 @@ func TestPublicationCropSupportsEveryCoverSlot(t *testing.T) {
 	for _, slot := range []string{"baidu-landscape", "baidu-portrait", "bilibili-feed", "bilibili-space"} {
 		t.Run(slot, func(t *testing.T) {
 			_, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", slot, strings.NewReader(""))
-			if !errors.Is(err, ErrPrivateStorageUnavailable) {
-				t.Fatalf("publication crop must use private storage for %s: %v", slot, err)
+			if !errors.Is(err, ErrForbidden) {
+				t.Fatalf("publication crop accepted unauthenticated user for %s: %v", slot, err)
 			}
 		})
 	}

@@ -131,6 +131,7 @@ type ComposeExecutorDeps struct {
 	Registry            *executor.Registry
 	Store               storage.Store
 	Runner              composeRunner
+	BlobCache           *compose.BlobCache
 	GrantTTL            time.Duration
 	Client              *http.Client
 	FetchGuide          func(context.Context, string, string) error
@@ -442,7 +443,13 @@ func prepareInput(ctx context.Context, deps ComposeExecutorDeps, task model.Comp
 			return "", transientFailureInContext(ctx, deps, task, nodeID, step, composeErrStorageError, "presign source: "+err.Error())
 		}
 		inputPath := filepath.Join(runDir.Path(), "source-input")
-		if err := downloadFile(ctx, deps.Client, grant.URL, inputPath); err != nil {
+		var expectedSize int64
+		if material.VideoSizeBytes != nil {
+			expectedSize = *material.VideoSizeBytes
+		}
+		if _, err := deps.BlobCache.GetOrFetch(material.VideoSHA256, expectedSize, inputPath, func(dst string) error {
+			return downloadFile(ctx, deps.Client, grant.URL, dst)
+		}); err != nil {
 			return "", transientFailureInContext(ctx, deps, task, nodeID, step, composeErrStorageError, "download source: "+err.Error())
 		}
 		recordStepSuccess(deps.Tasks, task, nodeID, step, fileMetrics(inputPath))

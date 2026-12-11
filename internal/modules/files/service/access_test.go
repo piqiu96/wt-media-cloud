@@ -1,9 +1,6 @@
 package service
 
 import (
-	"context"
-	"errors"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,39 +8,67 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 )
 
-func TestPrivateCoverAcceptsOnlyUnexpiredAccessForCurrentContent(t *testing.T) {
-	svc, repo, objects := testService()
+func TestPublicAndThumbnailURLResolution(t *testing.T) {
 	now := time.Now().UTC()
-	f := model.File{ID: 3, BucketKey: "wt-media", ObjectKey: model.PublicationPrefix + "3/cover.jpeg", Type: "image", ContentType: "image/jpeg", UploadedAt: &now, ResourceToken: strings.Repeat("a", 64), SizeBytes: 4, SHA256: strings.Repeat("c", 64)}
-	repo.records[f.ID] = f
-	objects.contents[f.ObjectLocation()] = "JPEG"
-	split := strings.Split(AccessPath(f), "/")
-	ctx := context.Background()
-	if _, err := svc.ProtectedResource(ctx, f.ID, split[5], split[6], false); err != nil {
-		t.Fatal(err)
+	const origin = "https://wt-media.bucket.example"
+	const bucket = "wt-media"
+
+	img := model.File{
+		ID:            3,
+		BucketKey:     bucket,
+		ObjectKey:     model.PublicationPrefix + "3/abcdef123456.jpeg",
+		Type:          "image",
+		ContentType:   "image/jpeg",
+		UploadedAt:    &now,
+		ResourceToken: strings.Repeat("a", 64),
+		SizeBytes:     4,
+		SHA256:        strings.Repeat("c", 64),
 	}
-	if err := svc.CheckLegacyAccess(f.ResourceToken); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("private file accepted a legacy link: %v", err)
+	wantImg := origin + "/" + img.ObjectKey
+	if got := PublicURLWithOrigin(origin, bucket, img); got != wantImg {
+		t.Fatalf("live image public URL = %q, want %q", got, wantImg)
 	}
-	if _, err := svc.ProtectedResource(ctx, f.ID, strconv.FormatInt(now.Add(-time.Minute).Unix(), 10), split[6], false); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("accepted expired access: %v", err)
+	if got := ThumbnailURLWithOrigin(origin, bucket, img); got != "" {
+		t.Fatalf("image without thumbnail returned %q", got)
 	}
-	f.SHA256 = strings.Repeat("d", 64)
-	repo.records[f.ID] = f
-	if _, err := svc.ProtectedResource(ctx, f.ID, split[5], split[6], false); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("old grant points to newer content: %v", err)
+
+	// Reclaimed original must clear PublicURL and expose ThumbnailURL.
+	thumbnail := model.ThumbnailPrefix + "3_cccccccccccc.webp"
+	original := img.ObjectKey
+	img.ThumbnailKey, img.ReclaimedObjectKey, img.ObjectKey = &thumbnail, &original, ""
+	if got := PublicURLWithOrigin(origin, bucket, img); got != "" {
+		t.Fatalf("reclaimed image still exposed PublicURL %q", got)
 	}
-	thumbnail := model.ThumbnailPrefix + "3.webp"
-	original := f.ObjectKey
-	f.ThumbnailKey, f.ReclaimedObjectKey, f.ObjectKey = &thumbnail, &original, ""
-	thumb := model.File{BucketKey: f.BucketKey, ObjectKey: thumbnail}
-	objects.contents[thumb.ObjectLocation()] = "thumbnail"
-	repo.records[f.ID] = f
-	split = strings.Split(AccessPath(f), "/")
-	if _, err := svc.ProtectedResource(ctx, f.ID, split[5], split[6], true); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("reclaimed original is still downloadable: %v", err)
+	wantThumb := origin + "/" + thumbnail
+	if got := ThumbnailURLWithOrigin(origin, bucket, img); got != wantThumb {
+		t.Fatalf("reclaimed image thumbnail URL = %q, want %q", got, wantThumb)
 	}
-	if _, err := svc.ProtectedResource(ctx, f.ID, split[5], split[6], false); err != nil {
-		t.Fatalf("reclaimed original lost historical preview: %v", err)
+
+	// Video must never expose a public object URL and always stays on /api/v1/file-resources/<token>.
+	video := model.File{
+		ID:            4,
+		BucketKey:     bucket,
+		ObjectKey:     model.UploadPrefix + "video/4_abcdef123456.mp4",
+		Type:          "video",
+		ContentType:   "video/mp4",
+		UploadedAt:    &now,
+		ResourceToken: strings.Repeat("b", 64),
+		SizeBytes:     100,
+	}
+	if got := PublicURLWithOrigin(origin, bucket, video); got != "" {
+		t.Fatalf("video exposed public URL %q", got)
+	}
+	if got := AccessPath(video); got != "/api/v1/file-resources/"+video.ResourceToken {
+		t.Fatalf("video access path = %q", got)
+	}
+
+	// Deleted file returns empty URLs.
+	deletedAt := now
+	img.DeletedAt = &deletedAt
+	if got := ThumbnailURLWithOrigin(origin, bucket, img); got != "" {
+		t.Fatalf("deleted image returned thumbnail URL %q", got)
+	}
+	if got := AccessPath(img); got != "" {
+		t.Fatalf("deleted image returned access path %q", got)
 	}
 }
