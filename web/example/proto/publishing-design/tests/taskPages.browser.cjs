@@ -36,7 +36,7 @@ async function layout(page, title, labels) {
   await panel.getByRole('heading', { name: title, exact: true }).waitFor({ timeout: 3000 });
   const footer = panel.locator('footer');
   assert.deepEqual(await footer.getByRole('button').allTextContents(), labels);
-  assert.equal(await panel.locator('header button').count(), 0);
+  assert.equal(await panel.locator('.resource-detail-page__heading button').count(), 0);
   assert.deepEqual(await panel.locator('h1').evaluate(el => ({ size: getComputedStyle(el).fontSize, weight: getComputedStyle(el).fontWeight })), { size: '24px', weight: '500' });
   const box = await footer.boundingBox();
   const viewport = page.viewportSize();

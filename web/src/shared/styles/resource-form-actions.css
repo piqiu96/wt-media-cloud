@@ -49,7 +49,7 @@
   .resource-form .resource-form-actions,
   .resource-empty-state__actions,
   :where(.resource-form-actions-scope) :is(.resource-editor-page__footer, .resource-form-actions, .wt-filter-actions, .cover-dialog-actions, .resource-feedback-dialog)
-) .t-button:is(.t-button--theme-default.t-button--variant-base, .t-button--variant-outline:is(.t-button--theme-default, .t-button--theme-primary)):not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle, .is-danger, .wt-danger-button)):focus-visible {
+) .t-button:not(:where(.resource-row-actions *, .resource-embedded-table *, .t-alert__operation *, .resource-notice__actions *, .t-input-number *, .t-pagination *, .t-button--shape-square, .t-button--shape-circle)):focus-visible {
   outline: 2px solid var(--wt-primary);
   outline-offset: 2px;
 }
