@@ -106,16 +106,18 @@ type ImportResult struct {
 }
 
 type ProxyFilter struct {
-	TeamID     *sharedidentity.TeamID `json:"team_id"`
-	TeamSearch string                 `json:"team_search"`
-	Platform   string                 `json:"platform"`
-	Supplier   string                 `json:"supplier"`
-	UsageType  model.ProxyUsageType   `json:"usage_type"`
-	Enabled    *bool                  `json:"enabled"`
-	Region     string                 `json:"region"`
-	Search     string                 `json:"search"`
-	Limit      int                    `json:"limit"`
-	Offset     int                    `json:"offset"`
+	TeamID      *sharedidentity.TeamID `json:"team_id"`
+	TeamSearch  string                 `json:"team_search"`
+	Platform    string                 `json:"platform"`
+	Supplier    string                 `json:"supplier"`
+	UsageType   model.ProxyUsageType   `json:"usage_type"`
+	Enabled     *bool                  `json:"enabled"`
+	Region      string                 `json:"region"`
+	Search      string                 `json:"search"`
+	HealthyOnly bool                   `json:"-"`
+	UnexpiredAt *time.Time             `json:"-"`
+	Limit       int                    `json:"limit"`
+	Offset      int                    `json:"offset"`
 }
 
 type ProxyCheckInput struct {

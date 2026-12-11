@@ -102,6 +102,14 @@ func list(db *gorm.DB, filter ProxyFilter) ([]model.Proxy, error) {
 		s := "%" + filter.Search + "%"
 		args = append(args, s, s, s, s, s)
 	}
+	if filter.HealthyOnly {
+		conditions = append(conditions, "last_check_result = ?", "host <> ''", "port > 0")
+		args = append(args, string(model.CheckOK))
+	}
+	if filter.UnexpiredAt != nil {
+		conditions = append(conditions, "(expires_at IS NULL OR expires_at > ?)")
+		args = append(args, *filter.UnexpiredAt)
+	}
 
 	where := ""
 	if len(conditions) > 0 {

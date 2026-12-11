@@ -50,13 +50,14 @@ const (
 )
 
 var (
-	ErrInvalidInput            = errors.New("proxy input is invalid")
-	ErrNotFound                = errors.New("proxy was not found")
-	ErrNotAssignable           = errors.New("proxy is not assignable")
-	ErrTeamRequired            = errors.New("proxy team is required")
-	ErrQuotaBelowUsage         = errors.New("proxy quota is below current usage")
-	ErrAssignmentLocked        = errors.New("proxy assignment is busy")
-	ErrExtractionSourceChanged = errors.New("proxy extraction source changed")
+	ErrInvalidInput                = errors.New("proxy input is invalid")
+	ErrNotFound                    = errors.New("proxy was not found")
+	ErrNotAssignable               = errors.New("proxy is not assignable")
+	ErrTeamRequired                = errors.New("proxy team is required")
+	ErrQuotaBelowUsage             = errors.New("proxy quota is below current usage")
+	ErrBoundProxyCannotBeAnonymous = errors.New("bound proxy cannot switch to anonymous pool")
+	ErrAssignmentLocked            = errors.New("proxy assignment is busy")
+	ErrExtractionSourceChanged     = errors.New("proxy extraction source changed")
 )
 
 // StoredConnectionKey 映射一条已保存的代理连接，让导入预览与提交对
@@ -203,6 +204,36 @@ func (s *proxyService) List(filter ProxyFilter) ([]Proxy, error) {
 		filter.Limit = 50
 	}
 	return s.store.List(filter)
+}
+
+// ListAnonymousPool returns enabled, unexpired, healthy anonymous_pool proxies for a team.
+func (s *proxyService) ListAnonymousPool(teamID *sharedidentity.TeamID, now time.Time) ([]Proxy, error) {
+	enabled := true
+	candidates, err := s.List(ProxyFilter{
+		TeamID:      teamID,
+		UsageType:   ProxyUsageAnonymousPool,
+		Enabled:     &enabled,
+		HealthyOnly: true,
+		UnexpiredAt: &now,
+		Limit:       100,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ready := make([]Proxy, 0, len(candidates))
+	for _, p := range candidates {
+		if teamID != nil && p.TeamID != *teamID {
+			continue
+		}
+		if !p.Enabled || p.Expired(now) || p.LastCheckResult != CheckOK || p.UsageType != ProxyUsageAnonymousPool {
+			continue
+		}
+		if p.Host == "" || p.Port <= 0 {
+			continue
+		}
+		ready = append(ready, p)
+	}
+	return ready, nil
 }
 
 // ParseAddress converts one operator-provided proxy address into canonical fields

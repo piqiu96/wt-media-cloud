@@ -452,3 +452,28 @@ func TestUsageTypeValidationAndDefault(t *testing.T) {
 		t.Fatal("expected error for invalid usage_type")
 	}
 }
+
+func TestListAnonymousPoolFiltersHealthyUnexpiredTeamProxies(t *testing.T) {
+	store := newFakeStore()
+	svc := newTestProxyService(store)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	expired := now.Add(-time.Hour)
+	future := now.Add(time.Hour)
+	team := sharedidentity.TeamID(7)
+	otherTeam := sharedidentity.TeamID(8)
+
+	store.proxies["1"] = Proxy{ID: "1", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.1", Port: 1080, ExpiresAt: &future}
+	store.proxies["2"] = Proxy{ID: "2", TeamID: team, UsageType: ProxyUsageProfileBound, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.2", Port: 1080}
+	store.proxies["3"] = Proxy{ID: "3", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckConnFailed, Protocol: ProtocolSOCKS5, Host: "10.0.0.3", Port: 1080}
+	store.proxies["4"] = Proxy{ID: "4", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.4", Port: 1080, ExpiresAt: &expired}
+	store.proxies["5"] = Proxy{ID: "5", TeamID: team, UsageType: ProxyUsageAnonymousPool, Enabled: false, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.5", Port: 1080}
+	store.proxies["6"] = Proxy{ID: "6", TeamID: otherTeam, UsageType: ProxyUsageAnonymousPool, Enabled: true, LastCheckResult: CheckOK, Protocol: ProtocolSOCKS5, Host: "10.0.0.6", Port: 1080}
+
+	got, err := svc.ListAnonymousPool(&team, now)
+	if err != nil {
+		t.Fatalf("ListAnonymousPool() error = %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "1" {
+		t.Fatalf("ListAnonymousPool() = %#v, want only proxy 1", got)
+	}
+}

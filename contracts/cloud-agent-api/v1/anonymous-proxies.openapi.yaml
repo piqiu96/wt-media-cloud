@@ -1,0 +1,48 @@
+openapi: 3.1.0
+info:
+  title: WT Media Cloud-Agent Anonymous Proxies API
+  version: 2026.12.11.1
+  description: >
+    Team-scoped healthy anonymous_pool proxies for Local Agent ANONYMOUS reads.
+    Strictly excludes profile_bound proxies so operational account IPs remain isolated.
+paths:
+  /api/v1/cloud-agent/anonymous-proxies:
+    get:
+      operationId: listAgentAnonymousProxies
+      summary: List enabled, unexpired, healthy anonymous_pool proxies for the Agent's team.
+      description: >
+        Requires StrictMode Agent Token authentication. Returns an empty array when
+        the authenticated user has no team or no healthy anonymous_pool proxies exist.
+      security: [{agentToken: []}]
+      responses:
+        '200':
+          description: Standard envelope containing healthy anonymous_pool proxies.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [errcode, message, data, logid]
+                properties:
+                  errcode: {type: integer}
+                  message: {type: string}
+                  logid: {type: string}
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/AgentAnonymousProxy'}
+        '401': {description: Missing, expired, or invalid Agent Token / Desktop session.}
+components:
+  securitySchemes:
+    agentToken: {type: http, scheme: bearer}
+  schemas:
+    AgentAnonymousProxy:
+      type: object
+      additionalProperties: false
+      required: [id, protocol, host, port]
+      properties:
+        id: {type: string, minLength: 1}
+        protocol: {type: string, enum: [http, https, socks5]}
+        host: {type: string, minLength: 1}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        username: {type: string}
+        password: {type: string}
+        region: {type: string}
