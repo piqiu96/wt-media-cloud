@@ -116,6 +116,7 @@ func RegisterAgentRoutes(h *server.Hertz) {
 	h.POST("/api/v1/cloud-agent/interaction-task/:id/items/:item_id/report", localagent.RequireAgent(localagent.ReportSafeMode), reportTaskHandler)
 	h.POST("/api/v1/cloud-agent/comment-sync/claim", localagent.RequireAgent(localagent.ReportSafeMode), claimSyncHandler)
 	h.POST("/api/v1/cloud-agent/comment-sync/:work_id/report", localagent.RequireAgent(localagent.ReportSafeMode), reportSyncHandler)
+	h.POST("/api/v1/cloud-agent/comment-sync/account/:media_account_id/report", localagent.RequireAgent(localagent.ReportSafeMode), reportAccountSyncHandler)
 }
 
 func claimTaskHandler(_ context.Context, c *app.RequestContext) {

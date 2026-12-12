@@ -2,8 +2,12 @@ package repository
 
 import (
 	"encoding/json"
+	"strconv"
+	"time"
+
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/model"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
 )
 
@@ -16,6 +20,12 @@ func startCheck(db *gorm.DB, record model.AccountRecord) error {
 	}
 	if n != 1 {
 		return model.ErrStaleCheck
+	}
+	// 人工恢复登录并核验通过后，自动解除该账号的风控熔断暂停。
+	if record.PlatformLoginStatus == model.PlatformLoginNormal {
+		if accID, parseErr := strconv.ParseUint(record.ID, 10, 64); parseErr == nil && accID > 0 {
+			_ = syncstate.ResumeAccount(db, accID, time.Now().UTC())
+		}
 	}
 	return nil
 }
@@ -49,6 +59,12 @@ func completeCheck(db *gorm.DB, record model.AccountRecord) error {
 	}
 	if n != 1 {
 		return model.ErrStaleCheck
+	}
+	// 人工恢复登录并核验通过后，自动解除该账号的风控熔断暂停。
+	if record.PlatformLoginStatus == model.PlatformLoginNormal {
+		if accID, parseErr := strconv.ParseUint(record.ID, 10, 64); parseErr == nil && accID > 0 {
+			_ = syncstate.ResumeAccount(db, accID, time.Now().UTC())
+		}
 	}
 	return nil
 }

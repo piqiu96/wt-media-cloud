@@ -76,25 +76,7 @@ func settleUnreceived(tx *gorm.DB, receipt claimReceipt, now time.Time) error {
 		return ErrInteractionConflict
 	}
 	if receipt.Kind == claimSyncKind {
-		var sync syncRecord
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sync, "work_id=?", *receipt.SubjectID).Error; err != nil {
-			return wrapState(err)
-		}
-		if sync.ProfileUseID == nil || sync.LeaseToken == nil || *sync.LeaseToken != *receipt.LeaseToken {
-			return nil
-		}
-		if sync.ReportHash != nil {
-			return ErrInteractionConflict
-		}
-		if ok, err := publish.CheckUnopenedInteraction(tx, *sync.ProfileUseID); err != nil {
-			return err
-		} else if !ok {
-			return ErrInteractionConflict
-		}
-		if err := publish.CloseInteractionProfile(tx, *sync.ProfileUseID, now); err != nil {
-			return err
-		}
-		return tx.Model(&sync).Updates(map[string]any{"profile_use_id": nil, "lease_token": nil, "agent_session_id": nil, "requested_at": now, "due_at": now}).Error
+		return nil
 	}
 	var preview TaskItem
 	if err := tx.Select("task_id").Take(&preview, "id=?", *receipt.SubjectID).Error; err != nil {

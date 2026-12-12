@@ -174,7 +174,7 @@ it("queues refresh without discarding counters and reports Cloud failure", async
   await state.refreshMetrics(row);
   expect(state.rows.value[0].metrics.view).toBe(7);
   expect(state.detail.value.metrics.status).toBe("queued");
-  expect(mocks.toast.info).toHaveBeenCalledWith("任务已提交");
+  expect(mocks.toast.info).toHaveBeenCalledWith("作品指标已更新");
   expect(mocks.toast.success).not.toHaveBeenCalled();
   mocks.work.refreshMetrics.mockRejectedValue(new Error("暂时无法更新"));
   await state.refreshMetrics(row);

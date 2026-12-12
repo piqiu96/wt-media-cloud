@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
 	"time"
 )
@@ -240,6 +241,14 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			if e := audit(tx, user, v.ID, "publication.awaiting_human", v.Revision); e != nil {
 				return e
 			}
+			if s.PublishPolicy != nil {
+				_ = syncstate.PauseAccount(tx, syncstate.AccountTarget{
+					MediaAccountID: v.MediaAccountID,
+					OperatorID:     v.OperatorID,
+					TeamID:         v.TeamID,
+					Platform:       v.Platform,
+				}, "awaiting_human", "发布触发安全验证或登录校验，已联动暂停该账号排队发稿与同步", now)
+			}
 		}
 		out = parentFeedback(v, a, parent)
 		out.AllowSubmit = allowed && a.Input.AutomaticallySubmits()
@@ -272,6 +281,7 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		}
 		manual := !a.Input.AutomaticallySubmits()
 		manualClose := manual && result.Status == model.StatusUncertain && r.SceneClosed
+		autoUncertainClosed := !manual && result.Status == model.StatusUncertain && result.Evidence.SceneClosed
 		if manual && !validManualResult(a, result, r.SceneClosed) {
 			return ErrConflict
 		}
@@ -286,9 +296,17 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 				out, e = acceptManualReceipt(tx, parent, v, a, r, now)
 				return e
 			}
-			if manualClose {
+			if manualClose || autoUncertainClosed {
+				patch := map[string]any{}
 				if a.SceneClosedAt == nil {
-					if e = updateAttempt(tx, a, map[string]any{"scene_closed_at": now}); e != nil {
+					patch["scene_closed_at"] = now
+				}
+				if autoUncertainClosed && (a.AutomaticSlot != nil || a.ReliablyParkedAt == nil) {
+					patch["automatic_slot"] = nil
+					patch["reliably_parked_at"] = now
+				}
+				if len(patch) > 0 {
+					if e = updateAttempt(tx, a, patch); e != nil {
 						return e
 					}
 				}
@@ -341,8 +359,12 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		// links may later be corrected by an explicit verification.
 		evidence := r.Result
 		updates := map[string]any{"status": attemptStatus, "stage": model.AttemptStageFinished, "report_seq": r.Seq, "heartbeat_at": now, "finished_at": now, "result_status": status, "result_hash": r.ResultHash, "evidence_json": string(evidence), "error_code": optional(result.ErrorCode), "error_message": optional(result.ErrorMessage)}
-		if manualClose {
+		if manualClose || autoUncertainClosed {
 			updates["scene_closed_at"] = now
+		}
+		if autoUncertainClosed {
+			updates["automatic_slot"] = nil
+			updates["reliably_parked_at"] = now
 		}
 		taskUpdates := map[string]any{"status": status, "updated_at": now, "platform_submission_id": optional(result.PlatformWorkID), "target_url": optional(result.WorkURL), "failure_code": optional(result.ErrorCode), "failure_message": optional(result.ErrorMessage)}
 		if manual && status == model.StatusUncertain && a.SubmitStartedAt != nil {
@@ -378,9 +400,19 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 			if e = closeAcceptedScene(tx, a.ID, now); e != nil {
 				return e
 			}
-		} else if manualClose || attemptStatus == model.AttemptStatusCompleted && result.Evidence.SceneClosed {
+		} else if manualClose || autoUncertainClosed || attemptStatus == model.AttemptStatusCompleted && result.Evidence.SceneClosed {
 			if e = releasePublishUse(tx, a.ID, now); e != nil {
 				return e
+			}
+		}
+		if (status == model.StatusFailed || status == model.StatusUncertain) && syncstate.IsRiskError(result.ErrorCode, result.ErrorMessage) {
+			if s.PublishPolicy != nil {
+				_ = syncstate.PauseAccount(tx, syncstate.AccountTarget{
+					MediaAccountID: v.MediaAccountID,
+					OperatorID:     v.OperatorID,
+					TeamID:         v.TeamID,
+					Platform:       v.Platform,
+				}, result.ErrorCode, result.ErrorMessage, now)
 			}
 		}
 		v.Status = taskStatus

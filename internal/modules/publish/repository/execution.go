@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	driver "github.com/go-sql-driver/mysql"
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -24,6 +25,7 @@ type ExecutionStore struct {
 	Store
 	Capacity         model.ExecutionCapacity
 	RequireAdmission bool
+	PublishPolicy    *config.PublishPolicyConfig
 	ReadInput        func(*gorm.DB, model.Task) (model.ExecutionInput, error)
 	RecordWork       func(*gorm.DB, model.Task, model.Attempt, model.ResultResolution, time.Time) (uint64, error)
 }
@@ -225,6 +227,15 @@ func (s ExecutionStore) ClaimWithCapabilities(user int64, key string, agent mode
 				if !available {
 					return ErrCapacityWait
 				}
+				if s.PublishPolicy != nil {
+					blocked, bErr := accountPublishBlocked(tx, candidate, *s.PublishPolicy, now)
+					if bErr != nil {
+						return bErr
+					}
+					if blocked {
+						return ErrCapacityWait
+					}
+				}
 				input, e := s.readInput(tx, candidate)
 				if e != nil {
 					return e
@@ -267,6 +278,9 @@ func (s ExecutionStore) ClaimWithCapabilities(user int64, key string, agent mode
 				v.Status, v.CurrentAttemptID, v.AttemptCount = model.StatusRunning, &a.ID, a.AttemptNo
 				v.CanCancel = true
 				claimed = model.Claim{Task: v, Attempt: a, ExecutionGroupNo: v.ExecutionGroupNo, EffectiveCapacity: &cap}
+				if s.PublishPolicy != nil {
+					claimed.PublishMethod = s.PublishPolicy.DefaultMethod(v.Platform)
+				}
 				return nil
 			})
 			if e == nil {

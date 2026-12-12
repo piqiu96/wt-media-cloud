@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
 )
 
@@ -120,6 +121,9 @@ func (s ExecutionStore) ResumeWithCapacity(candidate model.Task, user int64, in 
 		}
 		if err = audit(tx, user, v.ID, "publication.resume", v.Revision+1); err != nil {
 			return err
+		}
+		if s.PublishPolicy != nil {
+			_ = syncstate.ResumeAccount(tx, v.MediaAccountID, now)
 		}
 		v.Status = model.StatusRunning
 		a.Status = model.AttemptStatusRunning

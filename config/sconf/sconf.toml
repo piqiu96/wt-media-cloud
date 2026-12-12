@@ -12,4 +12,23 @@ window_slots = 10
 
 [interaction]
 # 平台交互控件和回执通过真机复核后，再显式加入可领取的平台。
-enabled_platforms = []
+enabled_platforms = ["bilibili", "baidu"]
+
+[sync_policy]
+metrics_page_ttl = "1h"
+metrics_manual_cooldown = "5m"
+metrics_single_cooldown = "1m"
+metrics_background_min = "5h"
+metrics_background_max = "7h"
+comments_page_ttl = "15m"
+comments_manual_cooldown = "3m"
+comments_single_cooldown = "1m"
+
+[publish_policy]
+bilibili_default_method = "direct_api"
+baidu_default_method = "browser_ui"
+bilibili_account_interval = "20m"
+bilibili_interval_jitter = "5m"
+baidu_account_interval = "15m"
+baidu_interval_jitter = "5m"
+daily_limit_per_account = 5

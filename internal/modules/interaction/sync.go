@@ -6,38 +6,48 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/localagent"
-	publish "github.com/wt-media/wt-media-cloud/internal/modules/publish/service"
+	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
+	profiles "github.com/wt-media/wt-media-cloud/internal/modules/profilebinding/service"
+	workmodel "github.com/wt-media/wt-media-cloud/internal/modules/work/model"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
+	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
-type syncRecord struct {
-	WorkID         uint64 `gorm:"primaryKey;autoIncrement:false"`
-	DueAt          time.Time
-	RequestedAt    *time.Time
-	LastSyncedAt   *time.Time
-	AgentSessionID *string
-	LeaseToken     *string
-	ProfileUseID   *uint64
-	ReportHash     *string
-	Failures       uint
+type commentWorkRef struct {
+	WorkID               uint64 `json:"work_id,string"`
+	PlatformWorkID       string `json:"platform_work_id"`
+	PlatformSubmissionID string `json:"platform_submission_id,omitempty"`
+	WorkURL              string `json:"work_url,omitempty"`
 }
 
-func (syncRecord) TableName() string { return "comment_sync" }
-
-type syncClaim struct {
-	platformTarget
-	LeaseToken string `json:"lease_token"`
+type accountCommentClaim struct {
+	Mode                 string           `json:"mode"` // "account_page" | "direct_work"
+	MediaAccountID       uint64           `json:"media_account_id,string"`
+	Platform             string           `json:"platform"`
+	PlatformAccountUID   string           `json:"platform_account_uid"`
+	BitMainUserID        string           `json:"bit_main_user_id"`
+	BitProfileID         string           `json:"bit_profile_id"`
+	LeaseToken           string           `json:"lease_token"`
+	WorkID               uint64           `json:"work_id,string,omitempty"`
+	PlatformWorkID       string           `json:"platform_work_id,omitempty"`
+	PlatformSubmissionID string           `json:"platform_submission_id,omitempty"`
+	WorkURL              string           `json:"work_url,omitempty"`
+	Works                []commentWorkRef `json:"works,omitempty"`
+	RequestedWorkIDs     []string         `json:"requested_work_ids,omitempty"`
 }
+
 type syncComment struct {
 	PlatformCommentID string          `json:"platform_comment_id"`
 	AuthorName        string          `json:"author_name"`
@@ -47,6 +57,7 @@ type syncComment struct {
 	IsPinned          bool            `json:"is_pinned"`
 	ExtraJSON         json.RawMessage `json:"extra_json,omitempty"`
 }
+
 type syncReport struct {
 	LeaseToken  string        `json:"lease_token"`
 	Complete    bool          `json:"complete"`
@@ -55,14 +66,46 @@ type syncReport struct {
 	SceneClosed bool          `json:"scene_closed"`
 }
 
+type accountCommentBatch struct {
+	WorkID   uint64        `json:"work_id,string"`
+	Complete bool          `json:"complete"`
+	Comments []syncComment `json:"comments"`
+}
+
+type accountCommentReport struct {
+	LeaseToken     string                `json:"lease_token"`
+	WorkBatches    []accountCommentBatch `json:"work_batches"`
+	FailureCode    string                `json:"failure_code,omitempty"`
+	FailureMessage string                `json:"failure_message,omitempty"`
+}
+
 func claimSyncHandler(_ context.Context, c *app.RequestContext) {
-	handleAgentClaim(c, claimSyncKind, func(tx *gorm.DB, actor identity.PublicUser, session string, platforms []string, now time.Time) (any, uint64, string, error) {
-		value, err := claimSync(tx, actor, session, platforms, now)
-		if err != nil || value == nil {
-			return nil, 0, "", err
-		}
-		return value, value.WorkID, value.LeaseToken, nil
-	})
+	auth, _ := localagent.AgentAuthFrom(c)
+	in, err := parseClaimOptions(c)
+	if err != nil {
+		respondInteraction(c, nil, err)
+		return
+	}
+	if in.SettleUnreceived {
+		respondInteraction(c, map[string]bool{"settled": true}, nil)
+		return
+	}
+	var failure *localagent.SessionFailure
+	auth, failure, err = localagent.CheckDesktopSession(auth.Claims)
+	if err != nil {
+		respondInteraction(c, nil, err)
+		return
+	}
+	if failure != nil {
+		writeInteractionSessionFailure(c, failure)
+		return
+	}
+	if len(in.SupportedPlatforms) == 0 {
+		respondInteraction(c, nil, nil)
+		return
+	}
+	value, err := claimAccountCommentSync(database.DB(), auth.User, in.SupportedPlatforms, time.Now().UTC())
+	respondInteraction(c, value, err)
 }
 
 func reportSyncHandler(_ context.Context, c *app.RequestContext) {
@@ -73,72 +116,135 @@ func reportSyncHandler(_ context.Context, c *app.RequestContext) {
 		respondInteraction(c, nil, ErrInteractionInvalid)
 		return
 	}
-	err = reportSync(database.DB(), auth.Claims.UserID, workID, in, time.Now().UTC())
+	err = reportDirectCommentSync(database.DB(), auth.Claims.UserID, workID, in, time.Now().UTC())
 	respondAgentReport(c, map[string]bool{"accepted": true}, err)
 }
 
-func claimSync(db *gorm.DB, actor identity.PublicUser, session string, platforms []string, now time.Time) (*syncClaim, error) {
-	if !canExecute(actor) || session == "" || len(platforms) == 0 || len(actor.CategoryIDs) == 0 {
+func reportAccountSyncHandler(_ context.Context, c *app.RequestContext) {
+	auth, _ := localagent.AgentAuthFrom(c)
+	accountID, err := parseInteractionID(c.Param("media_account_id"))
+	var in accountCommentReport
+	if err != nil || decodeInteraction(c, &in) != nil {
+		respondInteraction(c, nil, ErrInteractionInvalid)
+		return
+	}
+	err = reportAccountCommentSync(database.DB(), auth.Claims.UserID, accountID, in, time.Now().UTC())
+	respondAgentReport(c, map[string]bool{"accepted": true}, err)
+}
+
+func resolveAccountProfileForSync(db *gorm.DB, actor identity.PublicUser, mediaAccountID uint64, plat string) (bitProfileID, bitMainUserID, platformAccountUID string, ready bool, err error) {
+	account, err := accounts.GetOwnedAccountRecord(actor, strconv.FormatUint(mediaAccountID, 10), db)
+	if errors.Is(err, accounts.ErrForbidden) || errors.Is(err, accounts.ErrNotFound) {
+		return "", "", "", false, nil
+	}
+	if err != nil {
+		return "", "", "", false, err
+	}
+	if !account.Enabled || string(account.Platform) != plat || account.BrowserProfileID == "" || account.PlatformAccountID == "" {
+		return "", "", "", false, nil
+	}
+	profile, found, err := profiles.GetProfileInScope(account.BrowserProfileID, db)
+	if err != nil {
+		return "", "", "", false, err
+	}
+	if !found || profile.UserID != actor.ID || !profile.Enabled || profile.LocalState != profiles.ProfileActive ||
+		profile.ReservedProxyID != "" || profile.CookieOperationID != "" || profile.BitProfileID == "" || profile.BitMainUserID == "" {
+		return "", "", "", false, nil
+	}
+	return profile.BitProfileID, profile.BitMainUserID, account.PlatformAccountID, true, nil
+}
+
+// claimAccountCommentSync 优先领取单作品同步直拉请求，其次按账号领取 queued 评论同步（彻底无后台定时轮询）。
+func claimAccountCommentSync(db *gorm.DB, actor identity.PublicUser, platforms []string, now time.Time) (*accountCommentClaim, error) {
+	if !canExecute(actor) || len(platforms) == 0 || len(actor.CategoryIDs) == 0 {
 		return nil, nil
 	}
-	var candidates []uint64
-	err := db.Table("work w").Joins("LEFT JOIN comment_sync s ON w.id=s.work_id").Where(`w.operator_id=? AND w.team_id=? AND w.category_id IN ? AND w.platform IN ?
- AND s.profile_use_id IS NULL AND
- (s.requested_at IS NOT NULL OR s.failures>0 OR w.published_at>=? OR (w.published_at>=? AND
- ('viral' MEMBER OF (w.tags_json->'$[*].tag') OR 'watch' MEMBER OF (w.tags_json->'$[*].tag'))))
- AND (s.due_at IS NULL OR s.due_at<=?)`, actor.ID, *actor.TeamID, actor.CategoryIDs, platforms, now.AddDate(0, 0, -7), now.AddDate(0, 0, -14), now).
-		Order("s.requested_at IS NOT NULL DESC,COALESCE(s.due_at,w.published_at),w.id").Limit(100).Pluck("w.id", &candidates).Error
-	if err != nil {
-		return nil, err
+	if direct := syncstate.DefaultDirectBroker().Poll(int64(actor.ID), syncstate.KindComments, platforms); direct != nil {
+		return &accountCommentClaim{
+			Mode:                 "direct_work",
+			MediaAccountID:       direct.MediaAccountID,
+			Platform:             direct.Platform,
+			PlatformAccountUID:   direct.PlatformAccountUID,
+			BitMainUserID:        direct.BitMainUserID,
+			BitProfileID:         direct.BitProfileID,
+			LeaseToken:           direct.Token,
+			WorkID:               direct.WorkID,
+			PlatformWorkID:       direct.PlatformWorkID,
+			PlatformSubmissionID: direct.PlatformSubmissionID,
+			WorkURL:              direct.WorkURL,
+		}, nil
 	}
-	for _, id := range candidates {
-		var result *syncClaim
-		err = db.Transaction(func(tx *gorm.DB) error {
-			target, err := resolveTarget(tx, actor, id)
-			if err != nil {
-				return err
-			}
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&syncRecord{WorkID: id, DueAt: now}).Error; err != nil {
-				return err
-			}
-			var record syncRecord
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&record, "work_id=?", id).Error; err != nil {
-				return err
-			}
-			if record.ProfileUseID != nil || record.DueAt.After(now) {
-				return ErrInteractionBusy
-			}
-			use, err := takeProfile(tx, target, "comment_sync", now)
-			if err != nil {
-				return err
-			}
-			lease, err := newLease()
-			if err != nil {
-				return err
-			}
-			if err = tx.Model(&record).Updates(map[string]any{"profile_use_id": use, "lease_token": lease, "agent_session_id": session, "requested_at": nil, "report_hash": nil}).Error; err != nil {
-				return err
-			}
-			result = &syncClaim{target, lease}
-			return nil
-		})
-		if errors.Is(err, ErrInteractionBusy) || errors.Is(err, ErrInteractionNotFound) {
+	for range 10 {
+		// allowDueIdle=false：评论彻底不做后台定时轮询，仅消费进页/手动触发的 queued。
+		state, requestedIDs, err := syncstate.ClaimAccount(db, int64(actor.ID), syncstate.KindComments, platforms, false, 120*time.Second, now)
+		if err != nil || state == nil {
+			return nil, err
+		}
+		bitProfileID, bitMainUserID, platformUID, ready, err := resolveAccountProfileForSync(db, actor, state.MediaAccountID, state.Platform)
+		if err != nil {
+			return nil, err
+		}
+		if !ready {
+			_ = syncstate.FailAccount(db, state.MediaAccountID, syncstate.KindComments, *state.LeaseToken, "profile_unavailable", "账号浏览器窗口或绑定暂不可用", nil, now)
 			continue
 		}
-		if err != nil || result != nil {
-			return result, err
+		var recentWorks []workmodel.Work
+		if err := db.Where("operator_id=? AND team_id=? AND media_account_id=? AND platform=? AND work_status<>?",
+			actor.ID, *actor.TeamID, state.MediaAccountID, state.Platform, workmodel.StatusUnavailable).
+			Order("published_at DESC, id DESC").Limit(100).Find(&recentWorks).Error; err != nil {
+			return nil, err
 		}
+		known := make(map[uint64]bool, len(recentWorks))
+		for _, w := range recentWorks {
+			known[w.ID] = true
+		}
+		var missingReq []uint64
+		for _, reqID := range requestedIDs {
+			if !known[reqID] {
+				missingReq = append(missingReq, reqID)
+			}
+		}
+		if len(missingReq) > 0 {
+			var extra []workmodel.Work
+			if err := db.Where("operator_id=? AND media_account_id=? AND id IN ?", actor.ID, state.MediaAccountID, missingReq).Find(&extra).Error; err == nil {
+				recentWorks = append(recentWorks, extra...)
+			}
+		}
+		refs := make([]commentWorkRef, 0, len(recentWorks))
+		for _, w := range recentWorks {
+			refs = append(refs, commentWorkRef{
+				WorkID:               w.ID,
+				PlatformWorkID:       w.PlatformWorkID,
+				PlatformSubmissionID: w.PlatformSubmissionID,
+				WorkURL:              w.WorkURL,
+			})
+		}
+		reqStrs := make([]string, 0, len(requestedIDs))
+		for _, id := range requestedIDs {
+			reqStrs = append(reqStrs, strconv.FormatUint(id, 10))
+		}
+		return &accountCommentClaim{
+			Mode:               "account_page",
+			MediaAccountID:     state.MediaAccountID,
+			Platform:           state.Platform,
+			PlatformAccountUID: platformUID,
+			BitMainUserID:      bitMainUserID,
+			BitProfileID:       bitProfileID,
+			LeaseToken:         *state.LeaseToken,
+			Works:              refs,
+			RequestedWorkIDs:   reqStrs,
+		}, nil
 	}
 	return nil, nil
 }
 
-func validateSyncReport(in syncReport, now time.Time) error {
-	if !validLease(in.LeaseToken) || in.Comments == nil || len(in.Comments) > 1000 || len(in.FailureCode) > 64 || in.FailureCode != "" && (in.Complete || len(in.Comments) > 0) {
+func validateSyncComments(comments []syncComment, now time.Time) error {
+	if comments == nil || len(comments) > 1000 {
 		return ErrInteractionInvalid
 	}
-	seen := make(map[string]bool, len(in.Comments))
+	seen := make(map[string]bool, len(comments))
 	pinned := false
-	for _, v := range in.Comments {
+	for _, v := range comments {
 		if !validPlatformID(v.PlatformCommentID) || seen[v.PlatformCommentID] || !utf8.ValidString(v.AuthorName) || utf8.RuneCountInString(v.AuthorName) > 255 ||
 			!utf8.ValidString(v.Content) || v.Content == "" || len(v.Content) > 16000 || v.CommentedAt.Year() < 2000 || v.CommentedAt.After(now.Add(time.Hour)) ||
 			!slices.Contains([]string{"unreplied", "replied", "ignored"}, v.ReplyStatus) || pinned && v.IsPinned || len(v.ExtraJSON) > 8192 || len(v.ExtraJSON) > 0 && v.ExtraJSON[0] != '{' {
@@ -150,60 +256,34 @@ func validateSyncReport(in syncReport, now time.Time) error {
 	return nil
 }
 
-func reportSync(db *gorm.DB, owner int64, id uint64, in syncReport, now time.Time) error {
-	if err := validateSyncReport(in, now); err != nil {
-		return err
+func upsertWorkComments(tx *gorm.DB, target workmodel.Work, complete bool, comments []syncComment, now time.Time) error {
+	id := target.ID
+	if complete {
+		if err := tx.Table("work_comment").Where("work_id=? AND is_deleted=0", id).Updates(map[string]any{"is_deleted": true, "is_pinned": false}).Error; err != nil {
+			return err
+		}
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		var record syncRecord
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&record, "work_id=?", id).Error; err != nil {
-			return wrapState(err)
+	if slices.ContainsFunc(comments, func(c syncComment) bool { return c.IsPinned }) {
+		if err := tx.Table("work_comment").Where("work_id=? AND is_pinned=1", id).Update("is_pinned", false).Error; err != nil {
+			return err
 		}
-		if record.LeaseToken == nil || *record.LeaseToken != in.LeaseToken {
-			return ErrInteractionLeaseStale
-		}
-		target, err := work.LockInteractionWorkForOwner(tx, owner, id)
-		if err != nil {
-			return wrapState(err)
-		}
-		closed := in.SceneClosed
-		in.SceneClosed = false
-		hash := hashValue(in)
-		if record.ReportHash != nil && *record.ReportHash != hash {
-			return ErrInteractionConflict
-		}
-		if record.ProfileUseID == nil {
-			return nil
-		}
-		next := now.Add(4 * time.Hour)
-		updates := map[string]any{"report_hash": hash}
-		if record.ReportHash == nil && in.FailureCode == "" {
-			if in.Complete {
-				if err := tx.Table("work_comment").Where("work_id=? AND is_deleted=0", id).Updates(map[string]any{"is_deleted": true, "is_pinned": false}).Error; err != nil {
-					return err
-				}
+	}
+	const upsertChunkSize = 100
+	for start := 0; start < len(comments); start += upsertChunkSize {
+		chunk := comments[start:min(start+upsertChunkSize, len(comments))]
+		placeholders := make([]string, 0, len(chunk))
+		args := make([]any, 0, len(chunk)*15+2)
+		for _, v := range chunk {
+			var extra any
+			if len(v.ExtraJSON) > 0 {
+				extra = string(v.ExtraJSON)
 			}
-			if slices.ContainsFunc(in.Comments, func(c syncComment) bool { return c.IsPinned }) {
-				if err := tx.Table("work_comment").Where("work_id=? AND is_pinned=1", id).Update("is_pinned", false).Error; err != nil {
-					return err
-				}
-			}
-			const upsertChunkSize = 100
-			for start := 0; start < len(in.Comments); start += upsertChunkSize {
-				chunk := in.Comments[start:min(start+upsertChunkSize, len(in.Comments))]
-				placeholders := make([]string, 0, len(chunk))
-				args := make([]any, 0, len(chunk)*15+2)
-				for _, v := range chunk {
-					var extra any
-					if len(v.ExtraJSON) > 0 {
-						extra = string(v.ExtraJSON)
-					}
-					placeholders = append(placeholders, "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-					args = append(args, target.TeamID, target.OperatorID, id, target.MediaAccountID, target.Platform, v.PlatformCommentID,
-						v.AuthorName, v.Content, v.CommentedAt.UTC(), v.ReplyStatus, v.IsPinned, extra, now, now, now)
-				}
-				args = append(args, in.Complete, in.Complete)
-				sqlStmt := `INSERT INTO work_comment (team_id,operator_id,work_id,media_account_id,platform,platform_comment_id,
+			placeholders = append(placeholders, "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+			args = append(args, target.TeamID, target.OperatorID, id, target.MediaAccountID, target.Platform, v.PlatformCommentID,
+				v.AuthorName, v.Content, v.CommentedAt.UTC(), v.ReplyStatus, v.IsPinned, extra, now, now, now)
+		}
+		args = append(args, complete, complete)
+		sqlStmt := `INSERT INTO work_comment (team_id,operator_id,work_id,media_account_id,platform,platform_comment_id,
       author_name,content,commented_at,reply_status,is_pinned,extra_json,synced_at,created_at,updated_at)
       VALUES ` + strings.Join(placeholders, ",") + ` AS incoming
       ON DUPLICATE KEY UPDATE author_name=IF(work_comment.work_id=incoming.work_id,incoming.author_name,work_comment.author_name),
@@ -216,44 +296,161 @@ func reportSync(db *gorm.DB, owner int64, id uint64, in syncReport, now time.Tim
       extra_json=IF(work_comment.work_id=incoming.work_id,incoming.extra_json,work_comment.extra_json),
       synced_at=IF(work_comment.work_id=incoming.work_id,incoming.synced_at,work_comment.synced_at),
       updated_at=IF(work_comment.work_id=incoming.work_id,incoming.updated_at,work_comment.updated_at)`
-				if err := tx.Exec(sqlStmt, args...).Error; err != nil {
-					return err
+		if err := tx.Exec(sqlStmt, args...).Error; err != nil {
+			return err
+		}
+	}
+	return reprojectComments(tx, id, now)
+}
+
+func reportDirectCommentSync(db *gorm.DB, owner int64, workID uint64, in syncReport, now time.Time) error {
+	if !validLease(in.LeaseToken) || len(in.FailureCode) > 64 {
+		return ErrInteractionInvalid
+	}
+	if in.FailureCode == "" {
+		if err := validateSyncComments(in.Comments, now); err != nil {
+			return err
+		}
+	}
+	if !syncstate.DefaultDirectBroker().Has(in.LeaseToken) {
+		return ErrInteractionLeaseStale
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		target, err := work.LockInteractionWorkForOwner(tx, owner, workID)
+		if err != nil {
+			return wrapState(err)
+		}
+		if in.FailureCode != "" {
+			if syncstate.IsRiskError(in.FailureCode, "") {
+				_ = syncstate.PauseAccount(tx, syncstate.AccountTarget{
+					MediaAccountID: target.MediaAccountID,
+					OperatorID:     target.OperatorID,
+					TeamID:         target.TeamID,
+					Platform:       target.Platform,
+				}, in.FailureCode, "抓取评论触发风控或登录失效，已暂停同步与发稿", now)
+			}
+			return nil
+		}
+		return upsertWorkComments(tx, target, in.Complete, in.Comments, now)
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		syncstate.DefaultDirectBroker().Complete(in.LeaseToken, nil, err)
+		return err
+	}
+	if in.FailureCode != "" {
+		syncstate.DefaultDirectBroker().Complete(in.LeaseToken, nil, errors.New(in.FailureCode))
+		return nil
+	}
+	syncstate.DefaultDirectBroker().Complete(in.LeaseToken, map[string]any{"synced": true, "count": len(in.Comments)}, nil)
+	return nil
+}
+
+func reportAccountCommentSync(db *gorm.DB, owner int64, mediaAccountID uint64, in accountCommentReport, now time.Time) error {
+	if !validLease(in.LeaseToken) || len(in.FailureCode) > 64 || len(in.WorkBatches) > 200 {
+		return ErrInteractionInvalid
+	}
+	if in.FailureCode == "" {
+		for _, batch := range in.WorkBatches {
+			if batch.WorkID == 0 {
+				return ErrInteractionInvalid
+			}
+			if err := validateSyncComments(batch.Comments, now); err != nil {
+				return err
+			}
+		}
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		var state syncstate.AccountSyncState
+		if err := tx.Where("media_account_id=? AND sync_kind=? AND operator_id=?", mediaAccountID, syncstate.KindComments, owner).
+			Take(&state).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrInteractionLeaseStale
+			}
+			return err
+		}
+		if state.LeaseToken == nil || *state.LeaseToken != in.LeaseToken {
+			return ErrInteractionLeaseStale
+		}
+		if in.FailureCode != "" {
+			return syncstate.FailAccount(tx, mediaAccountID, syncstate.KindComments, in.LeaseToken, in.FailureCode, in.FailureMessage, nil, now)
+		}
+		for _, batch := range in.WorkBatches {
+			target, err := work.LockInteractionWorkForOwner(tx, owner, batch.WorkID)
+			if err != nil {
+				if errors.Is(err, work.ErrNotFound) {
+					continue
 				}
+				return wrapState(err)
 			}
-			if err := reprojectComments(tx, id, now); err != nil {
+			if target.MediaAccountID != mediaAccountID {
+				continue
+			}
+			if err := upsertWorkComments(tx, target, batch.Complete, batch.Comments, now); err != nil {
 				return err
 			}
 		}
-		if closed {
-			if err := publish.CloseInteractionProfile(tx, *record.ProfileUseID, now); err != nil {
-				return err
-			}
-			updates["profile_use_id"] = nil
-			if in.Complete {
-				updates["last_synced_at"], updates["failures"] = now, 0
-			} else {
-				updates["failures"] = record.Failures + 1
-				next = now.Add(time.Minute * time.Duration(5<<min(record.Failures, 5)))
-			}
-			if record.RequestedAt != nil {
-				next = now
-			}
-			updates["due_at"] = next
-		}
-		return tx.Model(&record).Updates(updates).Error
+		// 评论同步不设 next_due_at（彻底无后台定时轮询）。
+		return syncstate.CompleteAccount(tx, mediaAccountID, syncstate.KindComments, in.LeaseToken, nil, now)
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 func reprojectComments(tx *gorm.DB, id uint64, now time.Time) error {
-	var counts struct{ Total, Unread uint }
-	if err := tx.Table("work_comment").Select("COUNT(*) AS total, COALESCE(SUM(reply_status='unreplied'),0) AS unread").Where("work_id=? AND is_deleted=0", id).Scan(&counts).Error; err != nil {
+	var counts struct {
+		Total           uint
+		Unread          uint
+		LastCommentedAt *time.Time
+	}
+	if err := tx.Table("work_comment").
+		Select("COUNT(*) AS total, COALESCE(SUM(reply_status='unreplied'),0) AS unread, MAX(commented_at) AS last_commented_at").
+		Where("work_id=? AND is_deleted=0", id).Scan(&counts).Error; err != nil {
 		return err
 	}
-	var pin struct{ Content string }
-	err := tx.Table("work_comment").Select("content").Where("work_id=? AND is_deleted=0 AND is_pinned=1", id).Order("commented_at DESC,id DESC").Take(&pin).Error
+	var pinned struct{ Content string }
+	err := tx.Table("work_comment").Select("content").Where("work_id=? AND is_deleted=0 AND is_pinned=1", id).Order("id DESC").Take(&pinned).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	summary := []rune(pin.Content)
-	return work.UpdateCommentProjection(tx, id, counts.Total, counts.Unread, err == nil, string(summary[:min(300, len(summary))]), now)
+	hasPinned := err == nil
+	summary := ""
+	if hasPinned {
+		runes := []rune(strings.TrimSpace(pinned.Content))
+		if len(runes) > 100 {
+			runes = runes[:100]
+		}
+		summary = string(runes)
+	}
+	return work.UpdateCommentProjectionWithLast(tx, id, counts.Total, counts.Unread, hasPinned, summary, counts.LastCommentedAt)
+}
+
+// resolveDirectCommentTarget 用于单作品抽屉手动点击立即同步评论。
+func resolveDirectCommentTarget(db *gorm.DB, actor identity.PublicUser, workID uint64, now time.Time) (syncstate.DirectRequest, error) {
+	if !canExecute(actor) {
+		return syncstate.DirectRequest{}, errCommentForbidden
+	}
+	target, err := resolveTarget(db, actor, workID)
+	if err != nil {
+		return syncstate.DirectRequest{}, err
+	}
+	if !platform.IsPublishable(target.Platform) {
+		return syncstate.DirectRequest{}, ErrInteractionInvalid
+	}
+	if paused, _, err := syncstate.IsAccountPaused(db, target.MediaAccountID); err != nil {
+		return syncstate.DirectRequest{}, err
+	} else if paused {
+		return syncstate.DirectRequest{}, errCommentAccountPaused
+	}
+	_ = config.Get().SConf.SyncPolicy.WithDefaults()
+	return syncstate.DirectRequest{
+		Kind:                 syncstate.KindComments,
+		OperatorID:           int64(actor.ID),
+		WorkID:               target.WorkID,
+		Platform:             target.Platform,
+		PlatformWorkID:       target.PlatformWorkID,
+		PlatformSubmissionID: target.PlatformSubmissionID,
+		PlatformAccountUID:   target.PlatformAccountUID,
+		MediaAccountID:       target.MediaAccountID,
+		BitProfileID:         target.BitProfileID,
+		BitMainUserID:        target.BitMainUserID,
+		WorkURL:              target.WorkURL,
+	}, nil
 }

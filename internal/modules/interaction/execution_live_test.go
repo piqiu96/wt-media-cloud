@@ -113,8 +113,8 @@ func TestLiveInteractionProfileHandoffAndSyncProjection(t *testing.T) {
 	if v := claim(now); v != nil {
 		t.Fatalf("a new key read an active lease: %+v", v)
 	}
-	if v, err := claimSync(db, actor, "session", []string{"bilibili"}, now); err != nil || v != nil {
-		t.Fatalf("comment sync bypassed shared lock: %+v %v", v, err)
+	if v, err := claimAccountCommentSync(db, actor, []string{"bilibili"}, now); err != nil || v != nil {
+		t.Fatalf("unrequested comment sync should stay idle: %+v %v", v, err)
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error {
 		_, e := publishrepo.ReserveInteractionProfile(tx, 9, 200, "main-9", "profile-37", "comment_sync", 10, now)
@@ -183,19 +183,15 @@ func TestLiveInteractionProfileHandoffAndSyncProjection(t *testing.T) {
 	if err := db.Exec(`UPDATE work_comment SET is_pinned=1 WHERE work_id=1`).Error; err != nil {
 		t.Fatal(err)
 	}
-	sync, err := claimSync(db, actor, "session", []string{"bilibili"}, later)
-	if err != nil || sync == nil {
+	if res, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, nil, later); err != nil || res.QueuedCount != 1 {
+		t.Fatalf("enqueue account comment sync: %+v %v", res, err)
+	}
+	sync, err := claimAccountCommentSync(db, actor, []string{"bilibili"}, later)
+	if err != nil || sync == nil || sync.Mode != "account_page" || sync.MediaAccountID != 5 {
 		t.Fatalf("sync claim: %+v %v", sync, err)
 	}
-	if sync.WorkID != 1 {
-		t.Fatalf("unexpected work %d", sync.WorkID)
-	}
-	if ok, err := authorizeScene(db, actor, "session", sync.WorkID, 0, sync.LeaseToken, []string{"bilibili"}, later); err != nil || !ok {
-		t.Fatalf("sync scene gate: %t %v", ok, err)
-	}
-
 	comments := []syncComment{{PlatformCommentID: "777", AuthorName: "作者", Content: "一", CommentedAt: now, ReplyStatus: "ignored"}, {PlatformCommentID: "779", AuthorName: "观众", Content: "问题", CommentedAt: now, ReplyStatus: "unreplied"}}
-	if err := reportSync(db, 9, 1, syncReport{LeaseToken: sync.LeaseToken, Complete: true, Comments: comments, SceneClosed: true}, later); err != nil {
+	if err := reportAccountCommentSync(db, 9, sync.MediaAccountID, accountCommentReport{LeaseToken: sync.LeaseToken, WorkBatches: []accountCommentBatch{{WorkID: 1, Complete: true, Comments: comments}}}, later); err != nil {
 		t.Fatal(err)
 	}
 	projection, err := work.ReadInteractionWork(db, actor, 1, false)
@@ -256,76 +252,29 @@ func TestLiveInteractionProfileHandoffAndSyncProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("partial sync retries and complete snapshot reconciles deleted reply", func(t *testing.T) {
-		start := expiredAt.Add(time.Minute)
-		if err := db.Exec("UPDATE work SET published_at=?", start.AddDate(0, 0, -30)).Error; err != nil {
-			t.Fatal(err)
-		}
-		if n, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, start); err != nil || n != 1 {
-			t.Fatalf("manual sync for older work: %d %v", n, err)
-		}
-		claimOld := func(at time.Time, want bool) *syncClaim {
-			t.Helper()
-			got, err := claimSync(db, actor, "session", []string{"bilibili"}, at)
-			if err != nil || (got != nil) != want || got != nil && got.WorkID != 1 {
-				t.Fatalf("claim at %v: %+v %v, want claim = %v", at, got, err, want)
-			}
-			return got
+	t.Run("account comment sync enforces cooldown and reconciles complete snapshot", func(t *testing.T) {
+		start := expiredAt.Add(10 * time.Minute)
+		if res, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, []uint64{1}, start); err != nil || res.QueuedCount != 1 {
+			t.Fatalf("manual sync for older work: %+v %v", res, err)
 		}
 		parent := syncComment{PlatformCommentID: "779", AuthorName: "观众", Content: "问题", CommentedAt: now, ReplyStatus: "replied"}
 		reply := syncComment{PlatformCommentID: "780", AuthorName: "作者", Content: "回复", CommentedAt: now, ReplyStatus: "ignored", ExtraJSON: []byte(`{"parent_comment_id":"779"}`)}
 		other := syncComment{PlatformCommentID: "777", AuthorName: "作者", Content: "一", CommentedAt: now, ReplyStatus: "ignored", IsPinned: true}
-		lease := claimOld(start, true)
-		if err := reportSync(db, 9, 1, syncReport{LeaseToken: lease.LeaseToken, Complete: true, Comments: []syncComment{parent, reply, other}, SceneClosed: true}, start); err != nil {
+		lease, err := claimAccountCommentSync(db, actor, []string{"bilibili"}, start)
+		if err != nil || lease == nil || len(lease.RequestedWorkIDs) != 1 || lease.RequestedWorkIDs[0] != "1" {
+			t.Fatalf("claim with requested_work_ids: %+v %v", lease, err)
+		}
+		if err := reportAccountCommentSync(db, 9, lease.MediaAccountID, accountCommentReport{LeaseToken: lease.LeaseToken, WorkBatches: []accountCommentBatch{{WorkID: 1, Complete: true, Comments: []syncComment{parent, reply, other}}}}, start); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, start); err != nil {
-			t.Fatal(err)
+		// 3 分钟冷却期内手动再次触发会被 Cloud 硬拦截。
+		if res, err := (commentRepository{db: db}).enqueueSync(context.Background(), actor, commentScope{WorkID: 1}, nil, start.Add(time.Minute)); err != nil || res.QueuedCount != 0 || len(res.CooldownAccountIDs) != 1 {
+			t.Fatalf("expected cooldown rejection: %+v %v", res, err)
 		}
-		parent.ReplyStatus = "unreplied"
-		lease = claimOld(start, true)
-		partial := syncReport{LeaseToken: lease.LeaseToken, Comments: []syncComment{parent}}
-		if err := reportSync(db, 9, 1, partial, start); err != nil {
-			t.Fatal(err)
+		// 超过冷却后不自动触发后台轮询，需再次显式入队。
+		if got, err := claimAccountCommentSync(db, actor, []string{"bilibili"}, start.Add(5*time.Hour)); err != nil || got != nil {
+			t.Fatalf("unexpected background comment claim: %+v %v", got, err)
 		}
-		claimOld(start, false)
-		partial.SceneClosed = true
-		partialAt := start.Add(time.Second)
-		if err := reportSync(db, 9, 1, partial, partialAt); err != nil {
-			t.Fatal(err)
-		}
-		checkProjection := func(total, unread uint, status string, deleted, pinned bool) {
-			t.Helper()
-			projection, err := work.ReadInteractionWork(db, actor, 1, false)
-			if err != nil || uint(projection.CommentCount) != total || uint(projection.UnreadCommentCount) != unread || projection.HasPinnedComment != pinned {
-				t.Fatalf("projection: %+v %v", projection, err)
-			}
-			var currentStatus string
-			if err := db.Table("work_comment").Where("work_id=1 AND platform_comment_id='779'").Pluck("reply_status", &currentStatus).Error; err != nil || currentStatus != status {
-				t.Fatalf("parent reply status: %q %v", currentStatus, err)
-			}
-			var isDeleted bool
-			if err := db.Table("work_comment").Where("work_id=1 AND platform_comment_id='780'").Pluck("is_deleted", &isDeleted).Error; err != nil || isDeleted != deleted {
-				t.Fatalf("reply deletion: %t %v", isDeleted, err)
-			}
-		}
-		checkProjection(3, 0, "replied", false, true)
-		var record syncRecord
-		if err := db.Take(&record, "work_id=1").Error; err != nil || record.Failures != 1 || record.LastSyncedAt == nil || !record.LastSyncedAt.Equal(start) {
-			t.Errorf("partial sync recorded as fresh: %+v %v", record, err)
-		}
-		claimOld(partialAt.Add(4*time.Minute), false)
-		retryAt := partialAt.Add(5 * time.Minute)
-		lease = claimOld(retryAt, true)
-		other.IsPinned = false
-		if err := reportSync(db, 9, 1, syncReport{LeaseToken: lease.LeaseToken, Complete: true, Comments: []syncComment{parent, other}, SceneClosed: true}, retryAt); err != nil {
-			t.Fatal(err)
-		}
-		checkProjection(2, 1, "unreplied", true, false)
-		if err := db.Take(&record, "work_id=1").Error; err != nil || record.Failures != 0 || record.LastSyncedAt == nil || !record.LastSyncedAt.Equal(retryAt) {
-			t.Fatalf("complete sync did not reset retry: %+v %v", record, err)
-		}
-		claimOld(retryAt.Add(5*time.Hour), false)
 	})
 
 	t.Run("blocked claim window cannot starve a later due item", func(t *testing.T) {

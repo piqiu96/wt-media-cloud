@@ -91,6 +91,7 @@ func (Attempt) TableName() string { return "publication_attempt" }
 
 type Claim struct {
 	ReceiptBeforeClose bool               `json:"receipt_before_close,omitempty"`
+	PublishMethod      string             `json:"publish_method,omitempty"`
 	Task               Task               `json:"task"`
 	Attempt            Attempt            `json:"attempt"`
 	Replayed           bool               `json:"replayed"`

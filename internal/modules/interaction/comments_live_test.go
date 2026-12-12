@@ -157,33 +157,19 @@ func TestLiveCommentListSyncPreviewAndBatch(t *testing.T) {
 		}
 	})
 
-	t.Run("sync preserves leases and owner scope", func(t *testing.T) {
-		initial := now.Add(-time.Hour)
-		exec("INSERT INTO publication_profile_use (id,kind) VALUES (123,'comment_sync')")
-		exec("INSERT INTO comment_sync (work_id, due_at, requested_at, lease_token, profile_use_id) VALUES (?, ?, ?, ?, ?)", 1, initial, initial, "lease", 123)
-		count, err := svc.enqueueSync(ctx, senior, commentScope{}, now)
-		if err != nil || count != 2 {
-			t.Fatalf("owner enqueue: %d, %v", count, err)
+	t.Run("sync deduplicates by account and enforces cooldown and owner scope", func(t *testing.T) {
+		res, err := svc.enqueueSync(ctx, senior, commentScope{}, nil, now)
+		if err != nil || res.QueuedCount != 2 || len(res.QueuedAccountIDs) != 2 {
+			t.Fatalf("owner enqueue: %+v, %v", res, err)
 		}
-		var row struct {
-			DueAt, RequestedAt time.Time
-			LeaseToken         string
-			ProfileUseID       uint64
+		res, err = svc.enqueueSync(ctx, actor, commentScope{WorkID: 2, Platform: "bilibili", MediaAccountID: 102}, nil, now)
+		if err != nil || res.QueuedCount != 1 {
+			t.Fatalf("explicit enqueue: %+v, %v", res, err)
 		}
-		if err := db.Table("comment_sync").Where("work_id = 1").Take(&row).Error; err != nil || !row.DueAt.Equal(initial) || !row.RequestedAt.Equal(now) || row.LeaseToken != "lease" || row.ProfileUseID != 123 {
-			t.Fatalf("lease after manual sync: %+v, %v", row, err)
-		}
-		count, err = svc.enqueueSync(ctx, actor, commentScope{WorkID: 2, Platform: "bilibili", MediaAccountID: 102}, initial)
-		if err != nil || count != 1 {
-			t.Fatalf("explicit enqueue: %d, %v", count, err)
-		}
-		if err := db.Table("comment_sync").Where("work_id = 2").Take(&row).Error; err != nil || !row.DueAt.Equal(initial) || !row.RequestedAt.Equal(initial) {
-			t.Fatalf("due_at not pulled forward: %+v, %v", row, err)
-		}
-		if _, err := svc.enqueueSync(ctx, senior, commentScope{WorkID: 3}, now); !errors.Is(err, ErrInteractionNotFound) {
+		if _, err := svc.enqueueSync(ctx, senior, commentScope{WorkID: 3}, nil, now); !errors.Is(err, ErrInteractionNotFound) {
 			t.Fatalf("senior sync of team member's work: %v", err)
 		}
-		if _, err := svc.enqueueSync(ctx, admin, commentScope{}, now); !errors.Is(err, errCommentForbidden) {
+		if _, err := svc.enqueueSync(ctx, admin, commentScope{}, nil, now); !errors.Is(err, errCommentForbidden) {
 			t.Fatalf("admin sync: %v", err)
 		}
 	})

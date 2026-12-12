@@ -24,6 +24,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.PUT("/api/v1/work/:id/tags", SetTags)
 	h.POST("/api/v1/cloud-agent/work-metrics/claim", localagent.RequireAgent(localagent.StrictMode), ClaimMetrics)
 	h.POST("/api/v1/cloud-agent/work-metrics/:id/report", localagent.RequireAgent(localagent.ReportSafeMode), ReportMetrics)
+	h.POST("/api/v1/cloud-agent/work-metrics/account/:media_account_id/report", localagent.RequireAgent(localagent.ReportSafeMode), ReportAccountMetrics)
 	h.GET("/api/v1/work", List)
 	h.GET("/api/v1/work/summary", Summary)
 	h.GET("/api/v1/work/:id", Get)

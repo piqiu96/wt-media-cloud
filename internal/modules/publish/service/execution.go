@@ -58,9 +58,12 @@ type GrantedClaim struct {
 
 func ExecutionStore() repository.ExecutionStore {
 	store := NewExecutionStore(database.DB())
-	settings := config.Get().SConf.PublicationExecution.WithDefaults()
+	cfg := config.Get().SConf
+	settings := cfg.PublicationExecution.WithDefaults()
 	store.Capacity = model.ExecutionCapacity{AutomaticSlots: settings.AutomaticSlots, WindowSlots: settings.WindowSlots}
 	store.RequireAdmission = true
+	policy := cfg.PublishPolicy.WithDefaults()
+	store.PublishPolicy = &policy
 	return store
 }
 func NewExecutionStore(db *gorm.DB) repository.ExecutionStore {

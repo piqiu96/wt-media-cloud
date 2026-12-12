@@ -24,13 +24,23 @@ func ReadInteractionWork(tx *gorm.DB, actor identity.PublicUser, id uint64, lock
 }
 
 func UpdateCommentProjection(tx *gorm.DB, id uint64, total, unread uint, pinned bool, summary string, _ time.Time) error {
+	return UpdateCommentProjectionWithLast(tx, id, total, unread, pinned, summary, nil)
+}
+
+func UpdateCommentProjectionWithLast(tx *gorm.DB, id uint64, total, unread uint, pinned bool, summary string, lastCommentedAt *time.Time) error {
 	if id == 0 || unread > total || !pinned && summary != "" {
 		return ErrInvalid
 	}
-	return tx.Model(&model.Work{}).Where("id=?", id).Updates(map[string]any{
+	updates := map[string]any{
 		"comment_count": total, "unread_comment_count": unread,
 		"has_pinned_comment": pinned, "pinned_comment_summary": summary,
-	}).Error
+	}
+	if lastCommentedAt != nil {
+		updates["last_commented_at"] = lastCommentedAt
+	} else if total == 0 {
+		updates["last_commented_at"] = nil
+	}
+	return tx.Model(&model.Work{}).Where("id=?", id).Updates(updates).Error
 }
 
 func LockInteractionWorkForOwner(tx *gorm.DB, owner int64, id uint64) (model.Work, error) {

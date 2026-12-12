@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
+)
 
 const (
 	StatusNormal            = "normal"
@@ -24,10 +28,12 @@ type Work struct {
 	Tags                 []Tag     `json:"tags" gorm:"column:tags_json;serializer:json;default:(-)"`
 	CommentCount         uint32    `json:"comment_count"`
 	UnreadCommentCount   uint32    `json:"unread_comment_count"`
-	HasPinnedComment     bool      `json:"has_pinned_comment"`
-	PinnedCommentSummary string    `json:"pinned_comment_summary"`
-	PlatformCoverURL     string    `json:"platform_cover_url,omitempty"`
-	Metrics              *Metrics  `json:"metrics" gorm:"foreignKey:WorkID;references:ID"`
+	HasPinnedComment     bool                  `json:"has_pinned_comment"`
+	PinnedCommentSummary string                `json:"pinned_comment_summary"`
+	LastCommentedAt      *time.Time            `json:"last_commented_at,omitempty"`
+	PlatformCoverURL     string                `json:"platform_cover_url,omitempty"`
+	Metrics              *Metrics              `json:"metrics" gorm:"foreignKey:WorkID;references:ID"`
+	MetricsSync          *syncstate.StatusView `json:"metrics_sync,omitempty" gorm:"-"`
 	AccountName          string    `json:"account_name"`
 	CoverResourcePath    string    `json:"cover_resource_path"`
 	CoverThumbnailURL    string    `json:"cover_thumbnail_url,omitempty" gorm:"-"`
