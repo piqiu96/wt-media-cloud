@@ -152,7 +152,8 @@ func FileReferenced(db *gorm.DB, id int64) (bool, error) {
 	return n > 0, e
 }
 
-// Delete removes a library registration; the independently managed source file remains.
+// Delete removes a library registration and marks the underlying file deleted
+// inside the same transaction so the caller can purge OSS outside the DB lock.
 // The file lock serializes this check with every business reference writer.
 func (s Store) Delete(id, revision uint64, check func(*gorm.DB, int64) error) error {
 	return s.DB.Transaction(func(tx *gorm.DB) error {

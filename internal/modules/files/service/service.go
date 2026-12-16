@@ -257,6 +257,7 @@ func VideoUploadActor(actor identity.PublicUser, teamID int64) (identity.PublicU
 		for _, team := range teams {
 			if int64(team.ID) == teamID {
 				actor.TeamID = &team.ID
+				actor.TeamName = team.Name
 				return actor, nil
 			}
 		}

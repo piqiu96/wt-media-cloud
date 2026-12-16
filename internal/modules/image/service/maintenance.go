@@ -26,7 +26,7 @@ func (s *Service) ListImageAssetReference(a identity.PublicUser, id uint64) ([]m
 	}
 	return s.ListReference(a, v.FileID)
 }
-func (s *Service) DeleteImageAsset(a identity.PublicUser, id, revision uint64) error {
+func (s *Service) DeleteImageAsset(ctx context.Context, a identity.PublicUser, id, revision uint64) error {
 	asset, e := s.GetImageAsset(a, id)
 	if e != nil {
 		return e
@@ -41,7 +41,7 @@ func (s *Service) DeleteImageAsset(a identity.PublicUser, id, revision uint64) e
 	if err := s.Repo.Delete(id, revision, s.ReferenceCheck); err != nil {
 		return err
 	}
-	return storage.PurgeDeletedFile(context.Background(), asset.FileID)
+	return storage.PurgeDeletedFile(ctx, asset.FileID)
 }
 
 type BatchItem struct {

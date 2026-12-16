@@ -200,6 +200,7 @@ async function remove(row) {
     await load();
   } catch (e) {
     feedback.toast.error(e.message);
+    await load();
   } finally {
     rowBusy.value = "";
   }

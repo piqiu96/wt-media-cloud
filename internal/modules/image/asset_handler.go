@@ -225,7 +225,7 @@ func ListImageAssetReference(_ context.Context, c *app.RequestContext) {
 	}
 	api.Success(c, map[string]any{"items": v})
 }
-func DeleteImageAsset(_ context.Context, c *app.RequestContext) {
+func DeleteImageAsset(ctx context.Context, c *app.RequestContext) {
 	a, ok := middleware.AuthenticateRequest(c)
 	if !ok {
 		return
@@ -240,7 +240,7 @@ func DeleteImageAsset(_ context.Context, c *app.RequestContext) {
 		fail(c, service.ErrInvalid)
 		return
 	}
-	if e = service.Wired().DeleteImageAsset(a, id, revision); e != nil {
+	if e = service.Wired().DeleteImageAsset(ctx, a, id, revision); e != nil {
 		fail(c, e)
 		return
 	}

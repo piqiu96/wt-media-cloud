@@ -1,9 +1,10 @@
 package repository
 
 import (
-	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
+	"errors"
 	"time"
 
+	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	"gorm.io/gorm"
 )
 
@@ -20,7 +21,7 @@ func (s Store) BeginVideoDelete(id int64) error {
 			return ErrNotFound
 		}
 		if s.CheckReferences == nil {
-			return ErrInUse
+			return errors.New("file reference checker is not configured")
 		}
 		if err := s.CheckReferences(tx, id); err != nil {
 			return err
