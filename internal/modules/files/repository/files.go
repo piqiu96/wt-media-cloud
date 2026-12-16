@@ -29,14 +29,20 @@ func (s Store) SetLocation(id int64, bucket, key string) error {
 	return s.DB.Exec(`UPDATE operations_files SET bucket_key=?,object_key=? WHERE id=? AND uploaded_at IS NULL`, bucket, key, id).Error
 }
 func (s Store) Ready(f model.File) error {
-	if len(f.ReferenceFileIDs) == 0 {
+	if !f.VideoAsset && len(f.ReferenceFileIDs) == 0 {
 		return s.ready(f)
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := LockAvailable(tx, f.ReferenceFileIDs); err != nil {
 			return err
 		}
-		return (Store{DB: tx}).ready(f)
+		if err := (Store{DB: tx}).ready(f); err != nil {
+			return err
+		}
+		if f.VideoAsset {
+			return tx.Exec("INSERT INTO video_asset (file_id, created_at) VALUES (?, ?)", f.ID, f.UploadedAt).Error
+		}
+		return nil
 	})
 }
 func (s Store) ready(f model.File) error {
@@ -114,8 +120,9 @@ func (s Store) List(scope model.Scope, directory model.Directory, kind, search s
 	q := s.DB.Table("operations_files f").Where("f.uploaded_at IS NOT NULL AND f.object_key<>'' AND NOT f.original_removal_pending")
 	if directory.ID == "video-library" {
 		q = q.Joins("JOIN video_asset v ON v.file_id=f.id").Where("f.deleted_at IS NULL")
-	} else if directory.ID == "history" {
-		q = q.Where("(f.bucket_key='' OR (f.object_key NOT LIKE ? AND f.object_key NOT LIKE ?))", model.UploadPrefix+"%", model.GeneratedPrefix+"%")
+		if directory.FilterTeam > 0 {
+			q = q.Where("f.team_id=?", directory.FilterTeam)
+		}
 	} else if directory.Prefix != "" {
 		q = q.Where("f.bucket_key<>'' AND f.object_key LIKE ?", directory.Prefix+"%")
 	}

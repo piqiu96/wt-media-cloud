@@ -23,7 +23,8 @@ func TestLiveComposeStrategyReadAfterScheduleMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	items, err := (StrategyStore{}).List(StrategyFilter{})
+	page, err := pageComposeStrategies(database.DB(), StrategyFilter{}, 1, 100)
+	items := page.Items
 	if err != nil {
 		t.Fatal(err)
 	}

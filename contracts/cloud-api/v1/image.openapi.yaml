@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WT Media Image API
-  version: 2026.11.25.1
+  version: 2026.12.17.1
   description: CHG106 image registration and selection. Owner/team/category scope is enforced server-side. No publication
     state or action changes.
 paths:
@@ -165,7 +165,7 @@ paths:
       parameters:
       - {in: path, name: id, required: true, schema: {type: string}}
       - {in: query, name: expected_revision, required: true, schema: {type: string}}
-      description: Remove library registration only, preserving the separately managed source file. References and revision are checked under the source file lock. Any failure retains registration.
+      description: Check references and revision under file lock, commit deletion fence then purge original, thumbnail and file row.
       responses:
         '200': {description: Removed.}
         '409': {description: Referenced image or stale revision.}

@@ -104,16 +104,17 @@ type ComposeOutputTraceStrategy struct {
 }
 
 type ComposeOutputTraceTask struct {
-	BatchID         *int64                  `json:"batch_id"`
-	SettingKey      string                  `json:"setting_key"`
-	SettingName     string                  `json:"setting_name"`
-	Platforms       []string                `json:"platforms"`
-	TemplateCode    string                  `json:"template_code"`
-	TemplateVersion uint32                  `json:"template_version"`
-	ID              int64                   `json:"id"`
-	Status          model.ComposeTaskStatus `json:"status"`
-	ConfigSnapshot  json.RawMessage         `json:"config_snapshot"`
-	CreatedAt       time.Time               `json:"created_at"`
+	VideoAssets     map[int64]model.VideoAsset `json:"video_assets"`
+	BatchID         *int64                     `json:"batch_id"`
+	SettingKey      string                     `json:"setting_key"`
+	SettingName     string                     `json:"setting_name"`
+	Platforms       []string                   `json:"platforms"`
+	TemplateCode    string                     `json:"template_code"`
+	TemplateVersion uint32                     `json:"template_version"`
+	ID              int64                      `json:"id"`
+	Status          model.ComposeTaskStatus    `json:"status"`
+	ConfigSnapshot  json.RawMessage            `json:"config_snapshot"`
+	CreatedAt       time.Time                  `json:"created_at"`
 }
 
 type ComposeOutputPublishingPlatform struct {
@@ -285,9 +286,13 @@ func (s *ComposeOutputService) Get(actor identity.PublicUser, id int64) (Compose
 	}
 	detail.Trace.Strategy = ComposeOutputTraceStrategy{ID: output.StrategyID, Name: strategy.Name, TemplateCode: output.TemplateCode, TemplateVersion: output.TemplateVersion, ConfigSnapshot: json.RawMessage(`{}`), TemplateSchema: json.RawMessage(`{}`)}
 	if found {
+		projected := []model.ComposeTask{task}
+		if err := loadTaskVideos(projected); err != nil {
+			return detail, err
+		}
 		safe := model.SafeComposeSnapshot(task.ConfigSnapshot)
 		detail.Trace.Strategy.ConfigSnapshot = safe
-		detail.Trace.ComposeTask = ComposeOutputTraceTask{ID: task.ID, Status: task.Status, ConfigSnapshot: safe, CreatedAt: task.CreatedAt, BatchID: task.BatchID, SettingKey: task.SettingKey, SettingName: task.SettingName, Platforms: []string{}, TemplateCode: task.TemplateCode, TemplateVersion: task.TemplateVersion}
+		detail.Trace.ComposeTask = ComposeOutputTraceTask{VideoAssets: projected[0].VideoAssets, ID: task.ID, Status: task.Status, ConfigSnapshot: safe, CreatedAt: task.CreatedAt, BatchID: task.BatchID, SettingKey: task.SettingKey, SettingName: task.SettingName, Platforms: []string{}, TemplateCode: task.TemplateCode, TemplateVersion: task.TemplateVersion}
 		_ = json.Unmarshal(task.PlatformsJSON, &detail.Trace.ComposeTask.Platforms)
 		detail.Output.BatchID = task.BatchID
 		detail.Output.SettingKey = task.SettingKey

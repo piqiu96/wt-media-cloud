@@ -6,6 +6,7 @@ import "encoding/json"
 // and compile their validated rendering and timeline through Plan.
 type DefaultsValidator interface{ ValidateDefaults(json.RawMessage) error }
 type ResourceRequest struct {
+	FileID       int64  `json:"file_id,omitempty"`
 	Name         string `json:"name"`
 	URL          string `json:"url,omitempty"`
 	PoolIndexKey string `json:"pool_index_key,omitempty"`

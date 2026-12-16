@@ -115,7 +115,6 @@ const LEGACY_ALLOWLIST = [
   ['modules/files/pages/FilesPage.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error" theme="error" :message="error"'],
   ['modules/files/pages/FilesPage.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="formError" theme="error" :message="formError"'],
   ['modules/files/pages/FilesPage.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="formError" theme="error" :message="formError"'],
-  ['modules/files/pages/FilesPage.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="formError" theme="error" :message="formError"'],
   ['modules/image/components/ImageAssetForm.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error || catalogError" theme="error" :message="error || catalogError"'],
   ['modules/image/pages/ImageLibraryPage.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error" theme="error" :message="error"'],
   ['modules/materials/MaterialDetailDrawer.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error" theme="error" :message="error"'],

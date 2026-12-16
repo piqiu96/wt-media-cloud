@@ -121,10 +121,13 @@ type ComposeInputGate struct {
 
 // ComposeExecutorDeps carries the collaborators of one attempt. Everything is
 // an interface or a function so the unit tests substitute memory fakes.
+type composeTaskMaterialSource interface {
+	FindMaterial(int64) (model.Material, bool, error)
+}
 type ComposeExecutorDeps struct {
 	RemoveThumbnail     func(context.Context, model.ComposeTask, int64) error
 	CreateThumbnail     func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error)
-	ResolveFileResource func(context.Context, string) (frozenResource, error)
+	ResolveFileResource func(context.Context, int64) (frozenResource, error)
 	InspectResource     func(context.Context, string) (executor.MediaInput, error)
 	Tasks               composeTaskLifecycle
 	Materials           composeTaskMaterialSource

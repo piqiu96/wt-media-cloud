@@ -186,6 +186,6 @@ func (s Store) Delete(id, revision uint64, check func(*gorm.DB, int64) error) er
 		if r.RowsAffected != 1 {
 			return ErrConflict
 		}
-		return nil
+		return files.MarkImageDeleted(tx, v.FileID)
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }

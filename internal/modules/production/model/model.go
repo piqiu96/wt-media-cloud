@@ -63,6 +63,15 @@ type MaterialUsageSummary struct {
 
 // Material is the production projection of an M3 source material. It contains
 // a Cloud-owned readiness projection, never a user-local file location.
+type ComposeMaterialState struct {
+	MaterialID     int64      `json:"material_id"`
+	SuccessCount   int        `json:"success_count"`
+	ActiveCount    int        `json:"active_count"`
+	FailedCount    int        `json:"failed_count"`
+	CancelledCount int        `json:"cancelled_count"`
+	LastTaskAt     *time.Time `json:"last_task_at"`
+}
+
 type Material struct {
 	MetricPresence  map[string]bool       `json:"metric_presence,omitempty"`
 	Selectable      *bool                 `json:"selectable,omitempty"`
@@ -93,15 +102,15 @@ type Material struct {
 	AuthorHomeURL     string `json:"author_home_url,omitempty"`
 	// The source row's content-pool statistics, joined in at read time like the
 	// links above: crawl-time decision data for the detail drawer (CHG-20260930-069).
-	ViewCount     int64          `json:"view_count"`
-	LikeCount     int64          `json:"like_count"`
-	FavoriteCount int64          `json:"favorite_count"`
-	CommentCount  int64          `json:"comment_count"`
-	ShareCount    int64          `json:"share_count"`
+	ViewCount        int64          `json:"view_count"`
+	LikeCount        int64          `json:"like_count"`
+	FavoriteCount    int64          `json:"favorite_count"`
+	CommentCount     int64          `json:"comment_count"`
+	ShareCount       int64          `json:"share_count"`
 	MetricsUpdatedAt *time.Time     `json:"metrics_updated_at,omitempty"`
-	PublishedAt   *time.Time     `json:"published_at,omitempty"`
-	Status        MaterialStatus `json:"status"`
-	VideoStatus   VideoStatus    `json:"video_status"`
+	PublishedAt      *time.Time     `json:"published_at,omitempty"`
+	Status           MaterialStatus `json:"status"`
+	VideoStatus      VideoStatus    `json:"video_status"`
 	// UsageStatus and AddedAt are the viewing user's own relation, not a fact
 	// about the material: two operators read the same row and may see different
 	// values. Absent means no relation at all; `removed` is an existing relation

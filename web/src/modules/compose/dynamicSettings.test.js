@@ -11,10 +11,10 @@ describe('dynamic composition defaults and bounds',()=>{
   expect(validateTaskGroup(group,{...group.params,start_seconds:5},fields)).toEqual({})
   expect(validateTaskGroup(group,{...group.params,max_duration_seconds:200},fields)).toHaveProperty('max_duration_seconds')
  })
- it('accepts platform file URLs for required video parameters',()=>{
-  const fields=[{key:'intro_video_url',format:'uri',type:'string',required:true,label:'开头'}]
-  const group={key:'one',name:'成片',platforms:['baidu'],copies:1,params:{intro_video_url:'http://localhost:8188/api/v1/file-resources/'+ 'a'.repeat(64)}}
+ it('accepts HTTPS links for ordinary URI parameters',()=>{
+  const fields=[{key:'website',format:'uri',type:'string',required:true,label:'开头'}]
+  const group={key:'one',name:'成片',platforms:['baidu'],copies:1,params:{website:'https://example.org/article'}}
   expect(validateSettings([group],fields)).toEqual({})
-  expect(validateSettings([{...group,params:{intro_video_url:'file:///tmp/video.mp4'}}],fields)).toHaveProperty('one')
+  expect(validateSettings([{...group,params:{website:'file:///tmp/video.mp4'}}],fields)).toHaveProperty('one')
  })
 })

@@ -1,0 +1,119 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { createFilesClient } from '../../../shared/api/files.js'
+import { createImageClient } from '../../../shared/api/image.js'
+import { feedback } from '../../../shared/ui/feedback/index.js'
+import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue'
+import { formatDateTime } from '../../../shared/utils/datetime.js'
+import { assetText } from '../strategySettings.js'
+
+const props = defineProps({ modelValue: Number, kind: String, teamId: Number, assets: Object })
+const emit = defineEmits(['update:modelValue', 'asset'])
+const files = createFilesClient()
+const images = createImageClient()
+const video = computed(() => props.kind === 'video')
+const label = computed(() => video.value ? '视频' : '图片')
+const visible = ref(false)
+const loading = ref(false)
+const uploading = ref(false)
+const input = ref()
+const search = ref('')
+const page = ref(1)
+const total = ref(0)
+const rows = ref([])
+const selected = computed(() => video.value && props.assets?.[props.modelValue])
+const columns = computed(() => [
+  { colKey: 'id', title: 'ID', width: 76 },
+  { colKey: 'filename', title: '文件名', ellipsis: true },
+  ...(video.value ? [{ colKey: 'duration', title: '时长', width: 90 }] : []),
+  { colKey: 'resolution', title: '分辨率', width: 126 },
+  { colKey: 'size_bytes', title: '大小', width: 96 },
+  { colKey: 'created_at', title: '上传时间', width: 162 },
+  { colKey: 'op', title: '操作', width: 118 },
+])
+let sequence = 0
+watch(() => props.teamId, () => {
+  visible.value = false
+  sequence++
+})
+async function load(current = 1) {
+  const request = ++sequence
+  loading.value = true
+  page.value = current
+  rows.value = []
+  try {
+    const params = { search: search.value.trim(), page: current, page_size: 10 }
+    const data = video.value
+      ? await files.listVideos({ ...params, team_id: props.teamId })
+      : await images.listImageAsset(params)
+    if (request !== sequence) return
+    rows.value = data.items.map(row => ({ ...row, ...row.metadata, filename: row.filename || row.name }))
+    total.value = data.total
+  } catch (error) {
+    if (request === sequence) feedback.toast.error(error.message)
+  } finally {
+    if (request === sequence) loading.value = false
+  }
+}
+function choose(row) {
+  if (video.value) emit('asset', row)
+  emit('update:modelValue', Number(video.value ? row.id : row.file_id))
+  visible.value = false
+}
+async function upload(event) {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file || uploading.value) return
+  uploading.value = true
+  const team = props.teamId
+  try {
+    const row = await files.uploadVideo(file.name, file, team)
+    if (team === props.teamId && visible.value) choose({ ...row, ...row.metadata })
+  } catch (error) {
+    feedback.toast.error(error.message)
+  } finally {
+    uploading.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="asset-picker">
+    <template v-if="modelValue">
+      <span>{{ assetText({ resource_type: kind }, modelValue, { video_assets: assets }) }}</span>
+      <t-link v-if="selected?.resource_path" :href="files.resourceURL(selected)" target="_blank">预览</t-link>
+    </template>
+    <t-button variant="outline" :disabled="video && !teamId" @click="visible = true; search = ''; load()">
+      {{ modelValue ? '更换' : `从${label}库选择${label}` }}
+    </t-button>
+    <t-link v-if="modelValue" @click="emit('update:modelValue', null)">清空</t-link>
+    <Teleport to="body">
+    <ResourceOverlay v-model:visible="visible" :title="`从${label}库选择${label}`" :width="960" :footer="false" :busy="uploading">
+      <div class="asset-picker">
+        <t-input v-model="search" placeholder="搜索文件名或 ID" clearable @enter="load()" @clear="load()" />
+        <t-button @click="load()">搜索</t-button>
+        <template v-if="video">
+          <input ref="input" hidden type="file" accept=".mp4,.mov,.m4v,.webm,.mkv" @change="upload" />
+          <t-button variant="outline" :loading="uploading" @click="input.click()">上传新视频</t-button>
+        </template>
+      </div>
+      <t-table class="wt-resource-table" row-key="id" :columns="columns" :data="rows" :loading="loading" size="small">
+        <template #duration="{ row }">{{ row.duration ? `${Number(row.duration.toFixed(2))} 秒` : '—' }}</template>
+        <template #resolution="{ row }">{{ row.width && row.height ? `${row.width} × ${row.height}` : '—' }}</template>
+        <template #size_bytes="{ row }">{{ row.size_bytes ? `${(row.size_bytes / 1048576).toFixed(2)} MB` : '—' }}</template>
+        <template #created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
+        <template #op="{ row }">
+          <t-link v-if="row.resource_path" :href="files.resourceURL(row)" target="_blank">预览</t-link>
+          <t-button variant="text" size="small" theme="primary" :disabled="uploading" @click="choose(row)">选择</t-button>
+        </template>
+      </t-table>
+      <t-pagination :current="page" :total="total" :page-size="10" :show-page-size="false" @current-change="load" />
+    </ResourceOverlay>
+    </Teleport>
+  </div>
+</template>
+
+<style scoped>
+.asset-picker { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.asset-picker :deep(.t-input__wrap) { max-width: 320px; }
+</style>

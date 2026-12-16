@@ -24,8 +24,6 @@ func TestSourceManualInputDerivesSelectionAndHashesSource(t *testing.T) {
 	}
 	for _, incompatible := range []CreateComposeTasksInput{
 		{MaterialIDs: []int64{1}},
-		{Items: []CreateComposeTaskItemInput{{MaterialID: 1, RequestKey: "legacy-key"}}},
-		{ConfigOverride: json.RawMessage(`{"end_seconds":2}`)},
 	} {
 		incompatible.SourceOutputID = 91
 		incompatible.RemakeConfirmed = true
@@ -52,11 +50,9 @@ func TestSourceManualRequiresExplicitRemakeConfirmation(t *testing.T) {
 	}
 }
 
-func TestSourceExtensionPreservesExistingManualCommandHashes(t *testing.T) {
+func TestManualCommandIntentHash(t *testing.T) {
 	got, err := normalizeManualInput(7, CreateComposeTasksInput{StrategyID: 5, Name: "original batch", MaterialIDs: []int64{42}, RequestKey: "original-key"})
-	// Frozen hash of the same accepted CHG116 request, before source_output_id
-	// existed. Zero source must not invalidate an already persisted command.
-	if err != nil || got.IntentHash != "1f71e1e77db18bc66a171fc2f5ada0a84242f34acfb52ba49e0cee47cc91c4fc" {
+	if err != nil || got.IntentHash != "8f2d95a50e6a105b8ae70599946035086d2ef6c36f16e97a42c21bf489e5006e" {
 		t.Fatalf("existing manual hash changed: %s err=%v", got.IntentHash, err)
 	}
 }

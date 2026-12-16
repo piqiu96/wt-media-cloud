@@ -12,6 +12,13 @@ type FileOrigin struct {
 	OriginNote string `json:"origin_note,omitempty"`
 }
 
+type VideoMetadata struct {
+	FileOrigin
+	Duration float64 `json:"duration"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	Format   string  `json:"format"`
+}
 type ImageMetadata struct {
 	FileOrigin
 	ReferenceFileIDs []int64         `json:"-"` // Trusted in-process reference locks, never accepted from upload metadata.
@@ -26,6 +33,7 @@ type ImageMetadata struct {
 }
 
 type File struct {
+	VideoAsset       bool    `gorm:"-"`
 	ReferenceFileIDs []int64 `gorm:"-"`
 	// Ready writes metadata atomically with successful upload finalization.
 	MetadataJSON           json.RawMessage `gorm:"type:json;->"`
@@ -56,7 +64,7 @@ type File struct {
 // ObjectLocation preserves legacy references until the location backfill runs.
 func (f File) ObjectLocation() string {
 	if f.BucketKey == "" || f.ObjectKey == "" {
-		return f.ObjectKey
+		return ""
 	}
 	return (&url.URL{Scheme: "s3", Host: f.BucketKey, Path: "/" + f.ObjectKey}).String()
 }

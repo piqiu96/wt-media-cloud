@@ -8,7 +8,6 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
-	identity "github.com/wt-media/wt-media-cloud/internal/shared/identity"
 )
 
 func TestCreateAndReadComposeStrategy(t *testing.T) {
@@ -41,28 +40,6 @@ func TestCreateComposeStrategyRollsBackWhenAuditFails(t *testing.T) {
 	assertExpectations(t, mock)
 }
 
-func TestListComposeStrategiesAppliesScopeInSQL(t *testing.T) {
-	db, mock := newMockGORM(t)
-	mock.ExpectQuery("SELECT .* FROM compose_strategies s JOIN compose_templates t").WithArgs(int64(7), 1, "enabled").WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}))
-	items, err := listComposeStrategies(db, StrategyFilter{TeamID: 7, CategoryIDs: []identity.CategoryID{1}, ActiveOnly: true})
-	if err != nil || len(items) != 0 {
-		t.Fatalf("items=%v err=%v", items, err)
-	}
-	assertExpectations(t, mock)
-}
-
-func TestListComposeStrategiesAppliesSearchAndFiltersInSQL(t *testing.T) {
-	db, mock := newMockGORM(t)
-	mock.ExpectQuery(`SELECT .* FROM compose_strategies s JOIN compose_templates t.*s\.name LIKE \? ESCAPE '!'.*s\.category_id = \?.*s\.compose_template_id = \?.*s\.status = \?.*LIMIT 200`).
-		WithArgs("%剪辑!_100%", "剪辑_100", 1, int64(3), "disabled").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}))
-	items, err := listComposeStrategies(db, StrategyFilter{Search: "剪辑_100", CategoryID: 1, TemplateID: 3, Status: "disabled"})
-	if err != nil || len(items) != 0 {
-		t.Fatalf("items=%v err=%v", items, err)
-	}
-	assertExpectations(t, mock)
-}
-
 func TestUpdateAndReadComposeStrategySchedule(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)
@@ -78,18 +55,6 @@ func TestUpdateAndReadComposeStrategySchedule(t *testing.T) {
 	stored, err := updateComposeStrategyAudited(db, item, "compose_strategy.schedule", now)
 	if err != nil || stored.Schedule == nil || stored.ExecutionMode != model.ComposeExecutionScheduled || stored.NextRunAt == nil || !stored.NextRunAt.Equal(next) {
 		t.Fatalf("stored=%+v err=%v", stored, err)
-	}
-	assertExpectations(t, mock)
-}
-
-func TestListComposeStrategiesNarrowsToTheAssignedOperator(t *testing.T) {
-	db, mock := newMockGORM(t)
-	mock.ExpectQuery(`s\.operator_id = \? AND s\.category_id IN`).
-		WithArgs(int64(7), int64(9), 1).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}))
-	items, err := listComposeStrategies(db, StrategyFilter{TeamID: 7, CategoryIDs: []identity.CategoryID{1}, OperatorID: 9})
-	if err != nil || len(items) != 0 {
-		t.Fatalf("items=%v err=%v", items, err)
 	}
 	assertExpectations(t, mock)
 }

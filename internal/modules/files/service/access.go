@@ -54,9 +54,6 @@ func PublicURLWithOrigin(origin, bucket string, f model.File) string {
 	}
 	targetBucket := f.BucketKey
 	if targetBucket == "" {
-		targetBucket = bucket
-	}
-	if targetBucket == "" {
 		return ""
 	}
 	loc := model.File{BucketKey: targetBucket, ObjectKey: f.ObjectKey}.ObjectLocation()
@@ -75,9 +72,6 @@ func ThumbnailURLWithOrigin(origin, bucket string, f model.File) string {
 	}
 	targetBucket := f.BucketKey
 	if targetBucket == "" {
-		targetBucket = bucket
-	}
-	if targetBucket == "" {
 		return ""
 	}
 	loc := model.File{BucketKey: targetBucket, ObjectKey: *f.ThumbnailKey}.ObjectLocation()
@@ -94,9 +88,6 @@ func configuredPublicOrigin(bucket string) (string, string) {
 		return "", bucket
 	}
 	sc := cfg.Storage.ObjectStorage
-	if bucket == "" {
-		bucket = sc.Bucket
-	}
 	origin := sc.FilesPublicOrigins[bucket]
 	if origin == "" && bucket == sc.Bucket {
 		origin = sc.FilesPublicBaseURL

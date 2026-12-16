@@ -18,8 +18,8 @@ import (
 func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/files", List)
 	h.GET("/api/v1/video-library", ListVideos)
-	h.POST("/api/v1/video-library", RegisterVideo)
-	h.DELETE("/api/v1/video-library/:file_id", UnregisterVideo)
+	h.POST("/api/v1/video-library", UploadVideo)
+	h.DELETE("/api/v1/video-library/:file_id", DeleteVideo)
 	h.POST("/api/v1/files", Upload)
 	h.POST("/api/v1/files/publication-cover-crop", SavePublicationCrop)
 	h.GET("/api/v1/files/:file_id", Read)
@@ -28,6 +28,7 @@ func RegisterRoutes(h *server.Hertz) {
 	h.DELETE("/api/v1/files/:file_id", Delete)
 	h.GET("/api/v1/file-resources/:token", Resource)
 }
+
 func fail(c *hertzapp.RequestContext, err error) {
 	var dimensions *fileservice.CoverDimensionsError
 	switch {
@@ -52,6 +53,7 @@ func fail(c *hertzapp.RequestContext, err error) {
 		api.FailureNamed(c, consts.StatusServiceUnavailable, 17005, "文件操作暂未完成，请稍后重试", "file_unavailable")
 	}
 }
+
 func wired(c *hertzapp.RequestContext) (*fileservice.Service, bool) {
 	s, err := fileservice.Wired()
 	if err != nil {
@@ -60,6 +62,7 @@ func wired(c *hertzapp.RequestContext) (*fileservice.Service, bool) {
 	}
 	return s, true
 }
+
 func fileID(c *hertzapp.RequestContext) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("file_id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -68,7 +71,9 @@ func fileID(c *hertzapp.RequestContext) (int64, bool) {
 	}
 	return id, true
 }
-func List(_ context.Context, c *hertzapp.RequestContext)       { list(c, false) }
+
+func List(_ context.Context, c *hertzapp.RequestContext) { list(c, false) }
+
 func ListVideos(_ context.Context, c *hertzapp.RequestContext) { list(c, true) }
 
 func list(c *hertzapp.RequestContext, videos bool) {
@@ -95,7 +100,15 @@ func list(c *hertzapp.RequestContext, videos bool) {
 	var total int64
 	var err error
 	if videos {
-		items, total, err = s.ListVideos(actor, c.Query("search"), page, size)
+		var team int64
+		if value := c.Query("team_id"); value != "" {
+			team, err = strconv.ParseInt(value, 10, 64)
+			if err != nil || team <= 0 {
+				fail(c, fileservice.ErrInvalid)
+				return
+			}
+		}
+		items, total, err = s.ListVideos(actor, team, c.Query("search"), page, size)
 	} else {
 		items, total, err = s.ListDirectory(actor, c.Query("directory"), c.Query("type"), c.Query("search"), page, size)
 	}
@@ -105,7 +118,12 @@ func list(c *hertzapp.RequestContext, videos bool) {
 	}
 	api.Success(c, map[string]any{"items": items, "total": total, "page": page, "page_size": size, "upload_max_bytes": s.MaxBytes, "directories": filemodel.Directories()})
 }
-func Upload(ctx context.Context, c *hertzapp.RequestContext) {
+
+func Upload(ctx context.Context, c *hertzapp.RequestContext) { upload(ctx, c, false) }
+
+func UploadVideo(ctx context.Context, c *hertzapp.RequestContext) { upload(ctx, c, true) }
+
+func upload(ctx context.Context, c *hertzapp.RequestContext, video bool) {
 	actor, ok := middleware.AuthenticateRequest(c)
 	if !ok {
 		return
@@ -144,13 +162,30 @@ func Upload(ctx context.Context, c *hertzapp.RequestContext) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	item, err := s.Upload(ctx, actor, names[0], file.Filename, body)
+	save := s.Upload
+	if video {
+		if value := form.Value["team_id"]; len(value) > 0 {
+			team, err := strconv.ParseInt(value[0], 10, 64)
+			if err != nil || team <= 0 || len(value) != 1 {
+				fail(c, fileservice.ErrInvalid)
+				return
+			}
+			actor, err = fileservice.VideoUploadActor(actor, team)
+			if err != nil {
+				fail(c, err)
+				return
+			}
+		}
+		save = s.UploadVideo
+	}
+	item, err := save(ctx, actor, names[0], file.Filename, body)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	api.Created(c, item)
 }
+
 func Rename(_ context.Context, c *hertzapp.RequestContext) {
 	actor, ok := middleware.AuthenticateRequest(c)
 	if !ok {
@@ -178,6 +213,7 @@ func Rename(_ context.Context, c *hertzapp.RequestContext) {
 	}
 	api.Success(c, item)
 }
+
 func Usage(_ context.Context, c *hertzapp.RequestContext) {
 	actor, ok := middleware.AuthenticateRequest(c)
 	if !ok {
@@ -218,6 +254,7 @@ func Delete(ctx context.Context, c *hertzapp.RequestContext) {
 	}
 	api.Success(c, map[string]bool{"deleted": true})
 }
+
 func Resource(ctx context.Context, c *hertzapp.RequestContext) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Referrer-Policy", "no-referrer")

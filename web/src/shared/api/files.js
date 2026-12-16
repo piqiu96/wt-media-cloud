@@ -34,9 +34,16 @@ export function createFilesClient({ base = '/api/v1', fetch = globalThis.fetch }
       body.set('file', blob, 'publication-cover.jpeg')
       return api.post('/files/publication-cover-crop', body)
     },
+    listTeams() { return api.get('/operation-teams') },
     listVideos(params) { return api.get('/video-library', params) },
-    registerVideo(fileId) { return api.post('/video-library', { file_id: Number(fileId) }) },
-    unregisterVideo(fileId) { return api.delete(`/video-library/${fileId}`) },
+    uploadVideo(name, file, teamId) {
+      const body = new FormData()
+      body.set('name', name)
+      body.set('file', file)
+      if (teamId) body.set('team_id', String(teamId))
+      return api.post('/video-library', body)
+    },
+    deleteVideo(fileId) { return api.delete(`/video-library/${fileId}`) },
     upload(name, file) {
       const body = new FormData()
       body.set('name', name)

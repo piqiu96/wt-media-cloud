@@ -113,6 +113,7 @@ func ConfigureFileReferences() {
 			publication bool
 		}{
 			{"图片库、模板或封面底图", imageservice.CheckFileReferences, false},
+			{"合成策略", productionservice.CheckStrategyFileReferences, false},
 			{"成片封面", productionservice.CheckOutputFileReferences, false},
 			{"发布任务、批次或执行记录", publishservice.CheckFileReferences, true},
 			{"已发布作品", workservice.CheckFileReferences, false},
@@ -137,6 +138,9 @@ func ConfigureFileReferences() {
 			return e
 		}
 		if e := imageservice.CheckTemplateFileReferences(tx, id); e != nil {
+			return e
+		}
+		if e := productionservice.CheckStrategyFileReferences(tx, id); e != nil {
 			return e
 		}
 		if e := productionservice.CheckOutputFileReferences(tx, id); e != nil {

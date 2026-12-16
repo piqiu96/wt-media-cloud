@@ -850,7 +850,7 @@ func TestOutputAssetFactsMatchBusinessContractAndHideStorageKeys(t *testing.T) {
 	}
 }
 
-func TestSourceOutputCreateContractKeepsThreeExclusiveCommands(t *testing.T) {
+func TestSourceOutputCreateContractKeepsTwoExclusiveCommands(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "cloud-api", "v1", "content-production.openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -872,8 +872,8 @@ func TestSourceOutputCreateContractKeepsThreeExclusiveCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	create := contract.Components.Schemas["CreateComposeTasks"]
-	if !slices.Equal(create.Required, []string{"name"}) || len(create.OneOf) != 3 {
-		t.Fatal("manual, legacy and source commands must each have their own required fields")
+	if !slices.Equal(create.Required, []string{"name"}) || len(create.OneOf) != 2 {
+		t.Fatal("manual and source commands must each have their own required fields")
 	}
 	if got, want := marshalledKeys(t, productionservice.CreateComposeTasksInput{}), schemaPropertyNames(create.Properties); !slices.Equal(got, want) {
 		t.Fatalf("create fields wire=%v contract=%v", got, want)

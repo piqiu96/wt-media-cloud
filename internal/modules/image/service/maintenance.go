@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -26,13 +27,21 @@ func (s *Service) ListImageAssetReference(a identity.PublicUser, id uint64) ([]m
 	return s.ListReference(a, v.FileID)
 }
 func (s *Service) DeleteImageAsset(a identity.PublicUser, id, revision uint64) error {
-	if _, e := s.GetImageAsset(a, id); e != nil {
+	asset, e := s.GetImageAsset(a, id)
+	if e != nil {
 		return e
 	}
 	if revision == 0 {
 		return ErrInvalid
 	}
-	return s.Repo.Delete(id, revision, s.ReferenceCheck)
+	storage, err := files.Wired()
+	if err != nil {
+		return err
+	}
+	if err := s.Repo.Delete(id, revision, s.ReferenceCheck); err != nil {
+		return err
+	}
+	return storage.PurgeDeletedFile(context.Background(), asset.FileID)
 }
 
 type BatchItem struct {

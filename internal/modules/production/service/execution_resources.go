@@ -87,12 +87,12 @@ func freezeManifest(ctx context.Context, store manifestStore, task model.Compose
 	}
 	return fmt.Errorf("%w: freeze execution facts", compose.ErrGuideTemporary)
 }
-func resolveFileResource(ctx context.Context, token string) (frozenResource, error) {
+func resolveFileResource(ctx context.Context, id int64) (frozenResource, error) {
 	svc, err := files.Wired()
 	if err != nil {
 		return frozenResource{}, err
 	}
-	f, err := svc.ResolveToken(ctx, token)
+	f, err := svc.ReadSavedReference(ctx, id)
 	if err != nil {
 		if errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrInvalid) || errors.Is(err, files.ErrForbidden) {
 			return frozenResource{}, err
@@ -171,12 +171,12 @@ func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.
 			if err != nil {
 				return nil, nil, err
 			}
-		} else if token, owned := executor.FileResourceToken(request.URL); owned {
+		} else if request.FileID > 0 {
 			resolve := deps.ResolveFileResource
 			if resolve == nil {
 				resolve = resolveFileResource
 			}
-			expected, err = resolve(ctx, token)
+			expected, err = resolve(ctx, request.FileID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -184,7 +184,7 @@ func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.
 			expected.Location = request.URL
 		}
 		expected.Name = request.Name
-		if request.PoolIndexKey != "" || len(expected.Location) > 5 && expected.Location[:5] == "s3://" {
+		if request.FileID > 0 || request.PoolIndexKey != "" || len(expected.Location) > 5 && expected.Location[:5] == "s3://" {
 			err = downloadStoredResource(ctx, deps.Store, deps.BlobCache, expected, target)
 		} else {
 			fetch := deps.FetchGuide

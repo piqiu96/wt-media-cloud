@@ -1,4 +1,5 @@
 <script setup>
+import { assetText } from '../strategySettings.js'
 import { computed, ref } from 'vue'
 import ResourceForm from '../../../shared/ui/resource/ResourceForm.vue'
 import ResourceFieldHelp from '../../../shared/ui/resource/ResourceFieldHelp.vue'
@@ -39,10 +40,10 @@ function save() {
           <template #label>{{ field.label }}<ResourceFieldHelp v-if="!editable(field) || field.description" :label="field.label" :content="!editable(field) ? '固定参数，任务内不可调整。' : field.description" /></template>
           <div class="task-settings__field">
 
-              <t-input-number v-if="['integer','number'].includes(field.type)" v-model="draft[field.key]" theme="column" :min="field.minimum" :max="field.maximum_from_strategy ? activeGroup?.params?.[field.key] : field.maximum" :decimal-places="field.type === 'integer' ? 0 : undefined" :disabled="!editable(field)" :status="errors[field.key] ? 'error' : undefined" />
+              <span v-if="field.resource_type">{{ assetText(field, activeGroup?.params?.[field.key], strategy) }}</span>
+              <t-input-number v-else-if="['integer','number'].includes(field.type)" v-model="draft[field.key]" theme="column" :min="field.minimum" :max="field.maximum_from_strategy ? activeGroup?.params?.[field.key] : field.maximum" :decimal-places="field.type === 'integer' ? 0 : undefined" :disabled="!editable(field)" :status="errors[field.key] ? 'error' : undefined" />
               <t-switch v-else-if="field.type === 'boolean'" v-model="draft[field.key]" :disabled="!editable(field)" />
-              <t-input v-else-if="field.format === 'uri' || field.key === 'guide_video_url'" :value="activeGroup?.params?.[field.key] ? '已配置（固定）' : '未记录'" disabled />
-              <t-input v-else v-model="draft[field.key]" :disabled="!editable(field)" :status="errors[field.key] ? 'error' : undefined" />
+              <t-input v-else v-model="draft[field.key]" :type="field.format === 'uri' ? 'url' : 'text'" :disabled="!editable(field)" :status="errors[field.key] ? 'error' : undefined" />
 
 <p v-if="errors[field.key]" class="task-settings__error">{{ errors[field.key] }}</p>
           </div>

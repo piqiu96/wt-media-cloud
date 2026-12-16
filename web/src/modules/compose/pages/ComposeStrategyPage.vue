@@ -64,12 +64,21 @@ const operatorTeamReady = computed(() => Boolean(isAdmin.value ? form.value.team
 const visible = ref(false)
 const saving = ref(false)
 const editingID = ref(null)
+const videoAssets = ref({})
+function changeTeam() {
+  form.value.operator_id = ''
+  videoAssets.value = {}
+  for (const field of formSchemaFields.value) {
+    if (field.resource_type !== 'video') continue
+    for (const group of outputSettings.value) group.params[field.key] = null
+  }
+}
 const form = ref(defaultForm())
 const nextRunPreview = ref(null)
 const nextRunPreviewError = ref('')
 let previewSequence = 0
 // 模板参数区由所选模板的 schema 驱动：需要哪些字段、叫什么名字、什么类型都来自
-// schema（执行器 BasicCutV1() 发布），页面不写死字段清单。
+// schema，页面不写死字段清单。
 const outputSettings = ref([])
 const templateInfoVisible = ref(false)
 const selectedTemplate = computed(() => templates.value.find((item) => item.id === form.value.compose_template_id))
@@ -229,21 +238,9 @@ const templateOptions = computed(() => templates.value.map((template) => ({
   version: template.version,
 })))
 
-// 编辑时绑定的模板可能已停用（不在目录里）；此时从既有 config 反推字段——config
-// 是写入时按 schema 校验过的，字段集必然一致。标签退化为参数名。
 const formSchemaFields = computed(() => {
-  let schema = null
-  if (editingID.value) {
-    schema = templates.value.find((item) => item.id === form.value.compose_template_id)?.schema
-    if (!schema && form.value.configFallback) {
-      return Object.entries(form.value.configFallback).map(([key, value]) => ({
-        key, label: key, type: typeof value === 'number' ? 'integer' : typeof value, minimum: undefined, required: true,
-      }))
-    }
-  } else {
-    schema = templates.value.find((item) => item.id === form.value.compose_template_id)?.schema
-  }
-  return settingFields(schema, templates.value.find((item) => item.id === form.value.compose_template_id)?.default_params)
+  const template = templates.value.find(item => item.id === form.value.compose_template_id)
+  return settingFields(template?.schema, template?.default_params)
 })
 
 
@@ -293,7 +290,6 @@ function defaultForm() {
     operator_id: '',
     name: '',
     compose_template_id: '',
-    configFallback: null,
     execution_mode: 'manual',
     schedule: { mode: 'interval', interval_minutes: 30, daily_time: '09:00', timezone: 'Asia/Shanghai' },
     priority_rules: [{ priority: 1, action: 'match', logic: 'all', conditions: [defaultCondition()], _key: crypto.randomUUID() }],
@@ -364,6 +360,7 @@ function resetFilters() {
 
 function openCreate() {
   editingID.value = null
+  videoAssets.value = {}
   form.value = defaultForm()
   operatorOptions.value = []
   operatorError.value = ''
@@ -376,13 +373,13 @@ function openCreate() {
 
 function openEdit(row) {
   editingID.value = row.id
+  videoAssets.value = { ...row.video_assets }
   form.value = {
     team_id: row.team_id,
     category_id: row.category_id,
     operator_id: row.operator_id || '',
     name: row.name,
     compose_template_id: row.compose_template_id,
-    configFallback: templates.value.some((item) => item.id === row.compose_template_id) ? null : row.config,
     execution_mode: row.execution_mode || 'manual',
     schedule: { mode: row.schedule?.mode || 'interval', interval_minutes: row.schedule?.interval_minutes || 30, daily_time: row.schedule?.daily_time || '09:00', timezone: row.schedule?.timezone || 'Asia/Shanghai' },
     priority_rules: displayRules(row.priority_rules || []).map((rule) => ({ ...rule, _key: crypto.randomUUID() })),
@@ -575,7 +572,6 @@ async function save() {
   paramErrors.value = validateSettings(outputSettings.value, fields)
   if (Object.keys(paramErrors.value).length) return
   const settings = outputSettings.value.map((group) => ({ ...group, name: group.name.trim(), params: Object.fromEntries(fields.map((field) => [field.key, typeof group.params[field.key] === 'string' ? group.params[field.key].trim() : group.params[field.key]])) }))
-  const config = settings[0].params
   const singleLimit = Number(form.value.single_limit)
   const dailyLimit = Number(form.value.daily_limit)
   if (!Number.isInteger(singleLimit) || singleLimit < 1 || singleLimit > 100 || (form.value.execution_mode === 'scheduled' && (!Number.isInteger(dailyLimit) || dailyLimit < singleLimit || dailyLimit > 1000))) {
@@ -609,7 +605,7 @@ async function save() {
   saving.value = true
   try {
     if (editingID.value) {
-      await client.updateStrategy(editingID.value, { name, config, operator_id: Number(form.value.operator_id), ...execution })
+      await client.updateStrategy(editingID.value, { name, operator_id: Number(form.value.operator_id), ...execution })
     } else {
       const template = templates.value.find((item) => item.id === Number(form.value.compose_template_id))
       const payload = {
@@ -618,7 +614,6 @@ async function save() {
         operator_id: Number(form.value.operator_id),
         compose_template_id: template.id,
         compose_template_version: template.version,
-        config,
         ...execution,
       }
       if (isAdmin.value) payload.team_id = Number(form.value.team_id) || 0
@@ -736,7 +731,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
                 <t-input v-else :value="templateLabel(templates, form.compose_template_id)" disabled />
               </t-form-item>
               <t-form-item label="所属团队" required-mark>
-                <BusinessSelect v-if="isAdmin && !editingID" kind="team" v-model="form.team_id" clearable @change="form.operator_id = ''"><t-option v-for="team in teams" :key="team.id" :value="team.id" :label="team.name" /></BusinessSelect>
+                <BusinessSelect v-if="isAdmin && !editingID" kind="team" v-model="form.team_id" clearable @change="changeTeam"><t-option v-for="team in teams" :key="team.id" :value="team.id" :label="team.name" /></BusinessSelect>
                 <t-input v-else :value="String(teamName(isAdmin ? form.team_id : currentUser?.team_id) || '')" disabled />
               </t-form-item>
               <t-form-item label="负责人" required-mark><div class="strategy-field"><BusinessSelect kind="member" v-model="form.operator_id" clearable :loading="operatorsLoading" :disabled="operatorsLoading || !form.category_id || !operatorTeamReady" :placeholder="!form.category_id ? '先选择类目' : (!operatorTeamReady ? '先选择团队' : '选择负责人')" :status="operatorError ? 'error' : undefined" @change="operatorError = ''"><t-option v-for="option in operatorOptions" :key="option.id" :value="option.id" :label="option.display_name" /></BusinessSelect><p v-if="operatorError" class="strategy-field-error">{{ operatorError }}</p><p v-else-if="form.category_id && operatorTeamReady && !operatorsLoading && !operatorOptions.length" class="strategy-bind-hint">该团队与类目下没有可指派的运营</p></div></t-form-item>
@@ -745,7 +740,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
           </ResourceSection>
           <ResourceSection title="默认成片设置" variant="form">
             <p v-if="!form.compose_template_id" class="strategy-bind-hint">请先选择合成模板</p>
-            <template v-else><p class="strategy-section-note">各组独立保存参数，新增带入模板默认值。</p><ComposeStrategySettings v-model="outputSettings" :fields="formSchemaFields" :errors="paramErrors" /></template>
+            <template v-else><p class="strategy-section-note">各组独立保存参数，新增带入模板默认值。</p><ComposeStrategySettings v-model="outputSettings" :team-id="Number(isAdmin ? form.team_id : currentUser?.team_id)" :assets="videoAssets" @asset="asset => videoAssets[asset.id] = asset" :fields="formSchemaFields" :errors="paramErrors" /></template>
           </ResourceSection>
           <ResourceSection title="执行设置" variant="form">
             <ResourceForm class="resource-form-grid">

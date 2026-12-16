@@ -78,21 +78,12 @@ func NormalizeComposeOutputSettings(input []ComposeOutputSetting) ([]ComposeOutp
 	return result, nil
 }
 
-// EffectiveOutputSettings adapts historical single-config strategies and returns
-// detached values so request overrides never mutate a stored strategy.
 func (s ComposeStrategy) EffectiveOutputSettings() []ComposeOutputSetting {
 	groups := s.OutputSettings
 	if groups == nil && len(s.OutputSettingsJSON) > 0 {
 		if json.Unmarshal(s.OutputSettingsJSON, &groups) != nil {
 			return nil
 		}
-	}
-	if groups == nil {
-		var params map[string]any
-		if json.Unmarshal(s.Config, &params) != nil || params == nil {
-			return nil
-		}
-		groups = []ComposeOutputSetting{{Key: "default", Name: "默认成片", Platforms: []string{"bilibili", "baidu"}, Copies: 1, Params: params}}
 	}
 	result, err := NormalizeComposeOutputSettings(groups)
 	if err != nil {

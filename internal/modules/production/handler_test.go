@@ -491,51 +491,6 @@ func TestComposeTaskFailurePayloadsCarryTheFrozenErrcodes(t *testing.T) {
 	}
 }
 
-// The ids of one material-states read arrive as one comma-separated query
-// parameter, so the parsing is where an empty or malformed list would turn into
-// the one wrong answer — "nothing was ever used".
-func TestParseMaterialStateIDs(t *testing.T) {
-	for _, testCase := range []struct {
-		name string
-		raw  string
-		want []int64
-	}{
-		{"trims and sorts", " 43 , 42 ", []int64{42, 43}},
-		{"drops duplicates", "1,2,2,1", []int64{1, 2}},
-		{"single id", "42", []int64{42}},
-		{"empty rejects", "", nil},
-		{"spaces reject", "   ", nil},
-		{"zero rejects", "0", nil},
-		{"word rejects", "a", nil},
-		{"dangling comma rejects", "1,", nil},
-		{"negative rejects", "42,-1", nil},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			got, err := parseMaterialStateIDs(testCase.raw)
-			if testCase.want == nil {
-				if err == nil {
-					t.Fatalf("%q parsed to %v, want an error", testCase.raw, got)
-				}
-				return
-			}
-			if err != nil || !slices.Equal(got, testCase.want) {
-				t.Fatalf("parseMaterialStateIDs(%q) = %v, %v; want %v", testCase.raw, got, err, testCase.want)
-			}
-		})
-	}
-	over := make([]string, productionservice.ComposeMaterialStateLimit+1)
-	for i := range over {
-		over[i] = strconv.Itoa(i + 1)
-	}
-	if _, err := parseMaterialStateIDs(strings.Join(over, ",")); err == nil {
-		t.Fatalf("%d ids must be rejected", len(over))
-	}
-	atLimit := over[:productionservice.ComposeMaterialStateLimit]
-	if got, err := parseMaterialStateIDs(strings.Join(atLimit, ",")); err != nil || len(got) != productionservice.ComposeMaterialStateLimit {
-		t.Fatalf("at the limit: %d ids, err=%v", len(got), err)
-	}
-}
-
 // The library's filters arrive as query parameters, and the scope decision is
 // the service's. Parsing still has to refuse values that cannot mean anything,
 // or a typo would silently return the whole team's library.

@@ -65,6 +65,9 @@ func createComposeStrategyAudited(db *gorm.DB, item model.ComposeStrategy, actio
 		item.ScheduleJSON = encoded
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockStrategyVideos(tx, item); err != nil {
+			return err
+		}
 		if err := tx.Create(&item).Error; err != nil {
 			return err
 		}
@@ -98,6 +101,9 @@ func updateComposeStrategyAudited(db *gorm.DB, item model.ComposeStrategy, actio
 		}
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockStrategyVideos(tx, item); err != nil {
+			return err
+		}
 		result := tx.Exec(`UPDATE compose_strategies SET name = ?, operator_id = ?, config_json = ?, output_settings_json = ?, execution_mode = ?, schedule_json = ?, priority_rules_json = ?, single_limit = ?, daily_limit = ?, next_run_at = ?, status = ?, updated_by = ?, updated_at = ? WHERE id = ? AND team_id = ? AND category_id = ?`, item.Name, item.OperatorID, item.Config, []byte(item.OutputSettingsJSON), item.ExecutionMode, scheduleJSON, item.RulesJSON, item.SingleLimit, item.DailyLimit, item.NextRunAt, item.Status, item.UpdatedBy, now, item.ID, item.TeamID, item.CategoryID)
 		if result.Error != nil {
 			return result.Error
@@ -143,10 +149,6 @@ func findComposeStrategy(db *gorm.DB, id int64) (model.ComposeStrategy, bool, er
 	return item, err == nil, err
 }
 
-func (StrategyStore) List(filter StrategyFilter) ([]model.ComposeStrategy, error) {
-	return listComposeStrategies(database.DB(), filter)
-}
-
 const strategyListSelect = `SELECT s.id, s.team_id, s.category_id, s.operator_id, s.compose_template_id, s.compose_template_version, s.name, s.config_json, s.execution_mode, s.schedule_json, s.priority_rules_json, s.single_limit, s.daily_limit, s.next_run_at, s.status, s.created_by, s.updated_by, s.created_at, s.updated_at, s.output_settings_json`
 const strategyListFrom = ` FROM compose_strategies s JOIN compose_templates t ON t.id = s.compose_template_id AND t.version = s.compose_template_version`
 
@@ -190,25 +192,6 @@ func strategyListWhere(filter StrategyFilter) (string, []any) {
 	}
 	return query, args
 }
-func listComposeStrategies(db *gorm.DB, filter StrategyFilter) ([]model.ComposeStrategy, error) {
-	where, args := strategyListWhere(filter)
-	query := strategyListSelect + strategyListFrom + where
-	query += ` ORDER BY s.id DESC LIMIT 200`
-	rows, err := db.Raw(query, args...).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := make([]model.ComposeStrategy, 0)
-	for rows.Next() {
-		item, err := scanComposeStrategy(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
-}
 
 type strategyScanner interface{ Scan(...any) error }
 
@@ -242,8 +225,6 @@ func scanComposeStrategy(row strategyScanner) (model.ComposeStrategy, error) {
 		}
 		item.OutputSettings = normalized
 		item.OutputSettingsJSON = append(json.RawMessage(nil), outputSettings...)
-	} else {
-		item.OutputSettings = item.EffectiveOutputSettings()
 	}
 	if err := json.Unmarshal(rules, &item.PriorityRules); err != nil {
 		return model.ComposeStrategy{}, fmt.Errorf("strategy %d has invalid priority_rules_json: %w", item.ID, err)

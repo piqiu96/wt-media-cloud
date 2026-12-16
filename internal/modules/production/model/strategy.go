@@ -7,7 +7,19 @@ import (
 	sharedidentity "github.com/wt-media/wt-media-cloud/internal/shared/identity"
 )
 
+type VideoAsset struct {
+	ID           int64   `json:"id"`
+	Name         string  `json:"name"`
+	Filename     string  `json:"filename"`
+	Duration     float64 `json:"duration"`
+	Width        int     `json:"width"`
+	Height       int     `json:"height"`
+	SizeBytes    int64   `json:"size_bytes"`
+	ResourcePath string  `json:"resource_path"`
+}
 type ComposeStrategy struct {
+	VideoFileIDs       []int64                   `json:"-" gorm:"-"`
+	VideoAssets        map[int64]VideoAsset      `json:"video_assets" gorm:"-"`
 	ID                 int64                     `json:"id"`
 	TeamID             int64                     `json:"team_id"`
 	CategoryID         sharedidentity.CategoryID `json:"category_id"`

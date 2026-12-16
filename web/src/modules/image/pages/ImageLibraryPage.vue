@@ -186,7 +186,7 @@ async function remove(row) {
   if (
     !(await feedback.confirmWarning({
       title: "删除图片",
-      message: `从图片库删除「${row.name}」？被模板或正式任务引用时无法删除。原始文件保留在文件管理中。`,
+      message: `从图片库删除「${row.name}」？被模板或正式任务引用时无法删除。删除后将同步删除原文件及缩略图，无法恢复。`,
       confirmText: "删除",
       danger: true,
     }))

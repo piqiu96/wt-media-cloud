@@ -31,7 +31,6 @@ type CreateStrategyInput struct {
 	Name            string                       `json:"name"`
 	TemplateID      int64                        `json:"compose_template_id"`
 	TemplateVersion uint32                       `json:"compose_template_version"`
-	Config          json.RawMessage              `json:"config"`
 	OutputSettings  []model.ComposeOutputSetting `json:"output_settings"`
 	ExecutionMode   string                       `json:"execution_mode"`
 	Schedule        *model.ComposeSchedule       `json:"schedule"`
@@ -43,7 +42,6 @@ type CreateStrategyInput struct {
 type UpdateStrategyInput struct {
 	OperatorID     int64                        `json:"operator_id"`
 	Name           string                       `json:"name"`
-	Config         json.RawMessage              `json:"config"`
 	OutputSettings []model.ComposeOutputSetting `json:"output_settings"`
 	ExecutionMode  string                       `json:"execution_mode"`
 	Schedule       *model.ComposeSchedule       `json:"schedule"`
@@ -53,7 +51,6 @@ type UpdateStrategyInput struct {
 }
 
 type StrategyRepository interface {
-	List(repository.StrategyFilter) ([]model.ComposeStrategy, error)
 	Find(int64) (model.ComposeStrategy, bool, error)
 	FindTemplate(int64, uint32) (model.ComposeTemplate, bool, error)
 	CreateAudited(model.ComposeStrategy, string) (model.ComposeStrategy, error)
@@ -89,64 +86,24 @@ type ComposeStrategyListQuery struct {
 	Status     string
 }
 
-func ListComposeStrategies(actor identity.PublicUser, query ComposeStrategyListQuery) ([]model.ComposeStrategy, error) {
-	return wiredStrategyService().List(actor, query)
-}
 func GetComposeStrategy(actor identity.PublicUser, id int64) (model.ComposeStrategy, error) {
 	return wiredStrategyService().Get(actor, id)
 }
+
 func CreateComposeStrategy(actor identity.PublicUser, input CreateStrategyInput) (model.ComposeStrategy, error) {
 	return wiredStrategyService().Create(actor, input)
 }
+
 func UpdateComposeStrategy(actor identity.PublicUser, id int64, input UpdateStrategyInput) (model.ComposeStrategy, error) {
 	return wiredStrategyService().Update(actor, id, input)
 }
+
 func CopyComposeStrategy(actor identity.PublicUser, id int64, name string) (model.ComposeStrategy, error) {
 	return wiredStrategyService().Copy(actor, id, name)
 }
+
 func SetComposeStrategyStatus(actor identity.PublicUser, id int64, status string) (model.ComposeStrategy, error) {
 	return wiredStrategyService().SetStatus(actor, id, status)
-}
-
-func (s *StrategyService) List(actor identity.PublicUser, query ComposeStrategyListQuery) ([]model.ComposeStrategy, error) {
-	if actor.Status != identity.UserStatusEnabled {
-		return nil, ErrStrategyForbidden
-	}
-	if query.Status != "" && query.Status != model.ComposeStrategyEnabled && query.Status != model.ComposeStrategyDisabled {
-		return nil, fmt.Errorf("%w: unknown status %s", ErrStrategyInvalid, query.Status)
-	}
-	filter := repository.StrategyFilter{
-		ActiveOnly: actor.Role == identity.RoleOperator,
-		Search:     strings.TrimSpace(query.Search),
-		CategoryID: query.CategoryID,
-		TemplateID: query.TemplateID,
-		Status:     query.Status,
-	}
-	if actor.Role != identity.RoleAdmin {
-		if actor.Role != identity.RoleOperator && actor.Role != identity.RoleSeniorOperator {
-			return nil, ErrStrategyForbidden
-		}
-		if actor.TeamID == nil {
-			return []model.ComposeStrategy{}, nil
-		}
-		filter.TeamID = int64(*actor.TeamID)
-		// A senior operator manages every category of the team; an ordinary
-		// operator stays inside the categories assigned to them.
-		if actor.Role == identity.RoleOperator {
-			if len(actor.CategoryIDs) == 0 {
-				return []model.ComposeStrategy{}, nil
-			}
-			filter.CategoryIDs = actor.CategoryIDs
-		}
-	}
-	if actor.Role == identity.RoleOperator {
-		filter.OperatorID = int64(actor.ID)
-	}
-	items, err := s.store.List(filter)
-	if err != nil {
-		return nil, err
-	}
-	return s.withOperatorNames(items)
 }
 
 func (s *StrategyService) Get(actor identity.PublicUser, id int64) (model.ComposeStrategy, error) {
@@ -203,7 +160,7 @@ func (s *StrategyService) Create(actor identity.PublicUser, input CreateStrategy
 	} else if !ok {
 		return model.ComposeStrategy{}, fmt.Errorf("%w: operator must be an enabled team operator responsible for the category", ErrStrategyInvalid)
 	}
-	settings, settingsJSON, config, err := s.prepareOutputSettings(input.TemplateID, input.TemplateVersion, input.OutputSettings, input.Config, true)
+	settings, settingsJSON, config, err := s.prepareOutputSettings(input.TemplateID, input.TemplateVersion, input.OutputSettings, true)
 	if err != nil {
 		return model.ComposeStrategy{}, err
 	}
@@ -221,6 +178,9 @@ func (s *StrategyService) Create(actor identity.PublicUser, input CreateStrategy
 	item := model.ComposeStrategy{TeamID: teamID, CategoryID: input.CategoryID, OperatorID: &operatorID, TemplateID: input.TemplateID, TemplateVersion: input.TemplateVersion, Name: strings.TrimSpace(input.Name), Config: config, OutputSettings: settings, OutputSettingsJSON: settingsJSON, ExecutionMode: input.ExecutionMode, Schedule: input.Schedule, PriorityRules: input.PriorityRules, RulesJSON: rulesJSON, SingleLimit: input.SingleLimit, DailyLimit: input.DailyLimit, Status: model.ComposeStrategyEnabled, CreatedBy: int64(actor.ID), UpdatedBy: int64(actor.ID)}
 	item.NextRunAt, err = nextRunForStrategy(item, s.now())
 	if err != nil {
+		return model.ComposeStrategy{}, err
+	}
+	if err := s.bindVideos(&item); err != nil {
 		return model.ComposeStrategy{}, err
 	}
 	stored, err := s.store.CreateAudited(item, "compose_strategy.create")
@@ -255,10 +215,10 @@ func (s *StrategyService) Update(actor identity.PublicUser, id int64, input Upda
 		}
 	}
 	groups := input.OutputSettings
-	if groups == nil && len(item.OutputSettingsJSON) > 0 {
+	if groups == nil {
 		groups = item.EffectiveOutputSettings()
 	}
-	settings, settingsJSON, config, err := s.prepareOutputSettings(item.TemplateID, item.TemplateVersion, groups, input.Config, false)
+	settings, settingsJSON, config, err := s.prepareOutputSettings(item.TemplateID, item.TemplateVersion, groups, false)
 	if err != nil {
 		return model.ComposeStrategy{}, err
 	}
@@ -282,6 +242,9 @@ func (s *StrategyService) Update(actor identity.PublicUser, id int64, input Upda
 	}
 	item.NextRunAt, err = nextRunForStrategy(item, s.now())
 	if err != nil {
+		return model.ComposeStrategy{}, err
+	}
+	if err := s.bindVideos(&item); err != nil {
 		return model.ComposeStrategy{}, err
 	}
 	stored, err := s.store.UpdateAudited(item, "compose_strategy.update")
@@ -312,6 +275,9 @@ func (s *StrategyService) Copy(actor identity.PublicUser, id int64, name string)
 	}
 	item.ID, item.Name, item.Status, item.CreatedBy, item.UpdatedBy = 0, strings.TrimSpace(name), model.ComposeStrategyEnabled, int64(actor.ID), int64(actor.ID)
 	item.ExecutionMode, item.Schedule, item.ScheduleJSON, item.NextRunAt = model.ComposeExecutionManual, nil, nil, nil
+	if err := s.bindVideos(&item); err != nil {
+		return model.ComposeStrategy{}, err
+	}
 	stored, err := s.store.CreateAudited(item, "compose_strategy.copy")
 	if err != nil {
 		return model.ComposeStrategy{}, err
@@ -347,6 +313,9 @@ func (s *StrategyService) SetStatus(actor identity.PublicUser, id int64, status 
 	item.Status, item.UpdatedBy = status, int64(actor.ID)
 	item.NextRunAt, err = nextRunForStrategy(item, s.now())
 	if err != nil {
+		return model.ComposeStrategy{}, err
+	}
+	if err := s.bindVideos(&item); err != nil {
 		return model.ComposeStrategy{}, err
 	}
 	stored, err := s.store.UpdateAudited(item, "compose_strategy.status")
@@ -435,7 +404,32 @@ func (s *StrategyService) withOperatorNames(items []model.ComposeStrategy) ([]mo
 			items[i].OperatorName = names[*items[i].OperatorID]
 		}
 	}
-	return items, nil
+	var rows []videoProjection
+	schemas := map[int64]json.RawMessage{}
+	for index := range items {
+		item := &items[index]
+		if len(item.OutputSettings) == 0 {
+			continue
+		}
+		schema := schemas[item.TemplateID]
+		if schema == nil {
+			template, ok, err := s.store.FindTemplate(item.TemplateID, item.TemplateVersion)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			schema = template.Schema
+			schemas[item.TemplateID] = schema
+		}
+		ids, err := videoIDs(schema, item.OutputSettings)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, videoProjection{item.TeamID, ids, &item.VideoAssets})
+	}
+	return items, loadVideoAssets(rows)
 }
 
 func validateStrategyFields(name string) error {
@@ -465,34 +459,12 @@ func validateStrategyExecution(mode string, schedule *model.ComposeSchedule, sin
 	return nil
 }
 
-func (s *StrategyService) validateConfig(templateID int64, version uint32, config json.RawMessage, requireActive bool) error {
-	item, found, err := s.store.FindTemplate(templateID, version)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return ErrStrategyTemplateUnavailable
-	}
-	definition, err := deployedTemplate(item.Code, item.Version)
-	if err != nil || item.ExecutorID != definition.ExecutorID || (requireActive && item.Status != "active") || !sameJSON(item.Schema, definition.Schema) {
-		return ErrStrategyTemplateUnavailable
-	}
-	if _, err := definition.Executor.ValidateParams(config); err != nil {
-		return fmt.Errorf("%w: %v", ErrStrategyInvalid, err)
-	}
-	return nil
-}
-
 func sameJSON(a, b json.RawMessage) bool {
 	var left, right any
 	return json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil && reflect.DeepEqual(left, right)
 }
 
-func (s *StrategyService) prepareOutputSettings(templateID int64, version uint32, groups []model.ComposeOutputSetting, legacy json.RawMessage, active bool) ([]model.ComposeOutputSetting, json.RawMessage, json.RawMessage, error) {
-	legacyInput := groups == nil
-	if groups == nil {
-		groups = (model.ComposeStrategy{Config: legacy}).EffectiveOutputSettings()
-	}
+func (s *StrategyService) prepareOutputSettings(templateID int64, version uint32, groups []model.ComposeOutputSetting, active bool) ([]model.ComposeOutputSetting, json.RawMessage, json.RawMessage, error) {
 	normalized, err := model.NormalizeComposeOutputSettings(groups)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%w: %v", ErrStrategyInvalid, err)
@@ -505,7 +477,7 @@ func (s *StrategyService) prepareOutputSettings(templateID int64, version uint32
 		return nil, nil, nil, ErrStrategyTemplateUnavailable
 	}
 	definition, err := deployedTemplate(template.Code, version)
-	if err != nil {
+	if err != nil || template.ExecutorID != definition.ExecutorID || (active && template.Status != "active") || !sameJSON(template.Schema, definition.Schema) {
 		return nil, nil, nil, ErrStrategyTemplateUnavailable
 	}
 	defaults, _, err := templateDefaults(definition)
@@ -524,26 +496,22 @@ func (s *StrategyService) prepareOutputSettings(templateID int64, version uint32
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%w: params cannot be encoded", ErrStrategyInvalid)
 		}
-		if err = s.validateConfig(templateID, version, raw, active); err != nil {
-			return nil, nil, nil, err
+		if _, err := definition.Executor.ValidateParams(raw); err != nil {
+			return nil, nil, nil, fmt.Errorf("%w: %v", ErrStrategyInvalid, err)
 		}
 		if i == 0 {
 			first = raw
 		}
 	}
-	if legacyInput && len(defaults) == 0 {
-		first = append(json.RawMessage(nil), legacy...)
-	}
 	encoded, err := json.Marshal(normalized)
 	return normalized, encoded, first, err
 }
+
 func (s *StrategyService) validateOutputSettings(item model.ComposeStrategy, active bool) error {
-	_, _, _, err := s.prepareOutputSettings(item.TemplateID, item.TemplateVersion, item.EffectiveOutputSettings(), item.Config, active)
+	_, _, _, err := s.prepareOutputSettings(item.TemplateID, item.TemplateVersion, item.EffectiveOutputSettings(), active)
 	return err
 }
 
-// The old List method remains for internal compatibility; HTTP always calls
-// Page so no visible strategy directory is silently truncated at 200 rows.
 type strategyPageRepository interface {
 	Page(context.Context, repository.StrategyFilter, int, int) (repository.ComposeStrategyPage, error)
 }
@@ -551,6 +519,7 @@ type strategyPageRepository interface {
 func ListComposeStrategyPage(ctx context.Context, actor identity.PublicUser, query ComposeStrategyListQuery) (repository.ComposeStrategyPage, error) {
 	return wiredStrategyService().Page(ctx, actor, query)
 }
+
 func (s *StrategyService) Page(ctx context.Context, actor identity.PublicUser, query ComposeStrategyListQuery) (repository.ComposeStrategyPage, error) {
 	page, size := query.Page, query.PageSize
 	if page == 0 {

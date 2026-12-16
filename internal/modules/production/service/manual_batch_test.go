@@ -11,7 +11,7 @@ import (
 
 func TestManualSettingOverridesAreOnlyExplicitlyEditable(t *testing.T) {
 	d := composefixture.Resource()
-	base := model.ComposeStrategy{Config: json.RawMessage(`{"guide_video_url":"https://media.example.com/a.mp4","insert_seconds":1,"guide_duration_seconds":0,"max_duration_seconds":0}`)}
+	base := model.ComposeStrategy{OutputSettings: testSettings(json.RawMessage(`{"guide_video_url":"https://media.example.com/a.mp4","insert_seconds":1,"guide_duration_seconds":0,"max_duration_seconds":0}`))}
 	for _, params := range []map[string]any{{"guide_video_url": "https://media.example.com/a.mp4"}, {"unknown": 1}, {"insert_seconds": "2"}} {
 		if _, err := mergeManualSettings(base, d, []ComposeSettingOverride{{Key: "default", Params: params}}); !errors.Is(err, ErrComposeTaskInvalid) {
 			t.Fatalf("accepted %v err=%v", params, err)
@@ -29,13 +29,13 @@ func TestManualSettingOverridesAreOnlyExplicitlyEditable(t *testing.T) {
 	}
 }
 
-func TestManualCommandHashTracksIntentAndLegacyKeyNotContent(t *testing.T) {
-	input := CreateComposeTasksInput{StrategyID: 1, Name: "批次", Items: []CreateComposeTaskItemInput{{MaterialID: 4, RequestKey: "legacy-key-1"}}}
+func TestManualCommandHashTracksIntent(t *testing.T) {
+	input := CreateComposeTasksInput{StrategyID: 1, Name: "批次", MaterialIDs: []int64{4}, RequestKey: "request-key-1"}
 	first, err := normalizeManualInput(7, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.Items[0].MaterialID = 5
+	input.MaterialIDs[0] = 5
 	second, err := normalizeManualInput(7, input)
 	if err != nil {
 		t.Fatal(err)
@@ -70,11 +70,11 @@ func (s *manualBatchCapableStore) CreateManualBatch(command repository.ManualBat
 	id := int64(71)
 	return repository.ManualBatchResult{Batch: &model.ComposeTaskBatch{ID: id}, Created: []model.ComposeTask{{ID: 1, BatchID: &id}}, Failures: []repository.ManualBatchFailure{}}, nil
 }
-func TestLegacyProductionCreateDispatchesToBatchCapability(t *testing.T) {
+func TestProductionCreateDispatchesToBatchCapability(t *testing.T) {
 	svc, tasks, strategies, _, actor := composeTaskFixture()
 	capable := &manualBatchCapableStore{taskMemoryStore: tasks, strategy: strategies.items[0], template: strategies.template}
 	svc.tasks = capable
-	input := CreateComposeTasksInput{StrategyID: 5, Name: "兼容批次", Items: []CreateComposeTaskItemInput{{MaterialID: 42, RequestKey: "legacy-item-key"}}, ConfigOverride: json.RawMessage(`{"end_seconds":9}`)}
+	input := CreateComposeTasksInput{StrategyID: 5, Name: "兼容批次", RequestKey: "batch-key", MaterialIDs: []int64{42}, SettingOverrides: []ComposeSettingOverride{{Key: "default", Params: map[string]any{"end_seconds": float64(9)}}}}
 	result, err := svc.Create(actor, input)
 	if err != nil || result.Batch == nil || result.Created[0].BatchID == nil || tasks.creates != 0 {
 		t.Fatalf("result=%+v err=%v legacywrites=%d", result, err, tasks.creates)
@@ -85,7 +85,7 @@ func TestLegacyProductionCreateDispatchesToBatchCapability(t *testing.T) {
 }
 func TestManualOverridesRejectDuplicateGroupsAndLockedMetadata(t *testing.T) {
 	definition := composefixture.Cut()
-	strategy := model.ComposeStrategy{Config: json.RawMessage(`{"start_seconds":0,"end_seconds":9}`)}
+	strategy := model.ComposeStrategy{OutputSettings: testSettings(json.RawMessage(`{"start_seconds":0,"end_seconds":9}`))}
 	_, err := mergeManualSettings(strategy, definition, []ComposeSettingOverride{{Key: "default", Params: map[string]any{}}, {Key: "default", Params: map[string]any{}}})
 	if !errors.Is(err, ErrComposeTaskInvalid) {
 		t.Fatal("duplicate group accepted")
@@ -105,13 +105,13 @@ func TestManualOverridesRejectDuplicateGroupsAndLockedMetadata(t *testing.T) {
 	}
 }
 
-func TestManualLegacyHashCanonicalizesJSONPropertyOrder(t *testing.T) {
-	input := CreateComposeTasksInput{StrategyID: 5, Name: "同次提交", RequestKey: "canonical-key", MaterialIDs: []int64{42}, ConfigOverride: json.RawMessage(`{"start_seconds":1,"end_seconds":9}`)}
+func TestManualHashCanonicalizesJSONPropertyOrder(t *testing.T) {
+	input := CreateComposeTasksInput{StrategyID: 5, Name: "同次提交", RequestKey: "canonical-key", MaterialIDs: []int64{42}, SettingOverrides: []ComposeSettingOverride{{Key: "default", Params: map[string]any{"start_seconds": 1, "end_seconds": 9}}}}
 	a, err := normalizeManualInput(9, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.ConfigOverride = json.RawMessage(`{ "end_seconds":9, "start_seconds":1 }`)
+	input.SettingOverrides[0].Params = map[string]any{"end_seconds": 9, "start_seconds": 1}
 	b, err := normalizeManualInput(9, input)
 	if err != nil {
 		t.Fatal(err)

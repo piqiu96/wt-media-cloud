@@ -69,10 +69,8 @@ func (m *memoryFiles) BeginDelete(id int64) error {
 	m.records[id] = f
 	return nil
 }
-func (m *memoryFiles) References(int64) error      { return nil }
-func (m *memoryFiles) RegisterVideo(int64) error   { return nil }
-func (m *memoryFiles) UnregisterVideo(int64) error { return nil }
-func (m *memoryFiles) Delete(id int64) error       { delete(m.records, id); return nil }
+func (m *memoryFiles) References(int64) error { return nil }
+func (m *memoryFiles) Delete(id int64) error  { delete(m.records, id); return nil }
 func (m *memoryFiles) List(scope model.Scope, directory model.Directory, kind, search string, page, size int) ([]model.File, int64, error) {
 	m.directory, m.kind, m.search, m.page = directory, kind, search, page
 	var out []model.File
@@ -416,5 +414,25 @@ func TestPlatformCoverSlots(t *testing.T) {
 	}
 	if _, ok := PlatformCoverSlots("xiaohongshu"); ok {
 		t.Fatal("expected unknown platform cover slots to fail")
+	}
+}
+
+func (m *memoryFiles) BeginVideoDelete(id int64) error { return m.BeginDelete(id) }
+func TestVideoLibraryMetadata(t *testing.T) {
+	svc, repo, _ := testService()
+	actor := operator(1, 10, identity.RoleOperator)
+	if _, err := svc.UploadVideo(context.Background(), actor, "cover", "cover.png", strings.NewReader("png")); err == nil {
+		t.Fatal("image accepted")
+	}
+	svc.Inspect = func(context.Context, string, string) (string, string, media.Info, error) {
+		return "video", "video/mp4", media.Info{Width: 640, Height: 360, Duration: 1.25}, nil
+	}
+	view, err := svc.UploadVideo(context.Background(), actor, "clip", "clip.mp4", strings.NewReader("mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta model.VideoMetadata
+	if json.Unmarshal(view.Metadata, &meta) != nil || meta.Duration != 1.25 || meta.Width != 640 || meta.Height != 360 || meta.Format != "mp4" || !repo.records[view.ID].VideoAsset {
+		t.Fatalf("%+v", view)
 	}
 }

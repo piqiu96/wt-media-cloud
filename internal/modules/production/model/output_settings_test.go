@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-func TestEffectiveOutputSettingsLegacyAndIsolation(t *testing.T) {
-	s := ComposeStrategy{Config: json.RawMessage(`{"start_seconds":1,"end_seconds":9}`)}
+func TestEffectiveOutputSettingsIsolation(t *testing.T) {
+	s := ComposeStrategy{OutputSettingsJSON: json.RawMessage(`[{"key":"default","name":"设置","platforms":["bilibili","baidu"],"copies":1,"params":{"start_seconds":1,"end_seconds":9}}]`)}
 	groups := s.EffectiveOutputSettings()
 	if len(groups) != 1 || groups[0].Key != "default" || groups[0].Copies != 1 || len(groups[0].Platforms) != 2 || groups[0].Params["end_seconds"] != float64(9) {
-		t.Fatalf("legacy=%+v", groups)
+		t.Fatalf("settings=%+v", groups)
 	}
 	s.OutputSettings = groups
 	copied := s.EffectiveOutputSettings()
