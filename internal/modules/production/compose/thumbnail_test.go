@@ -50,3 +50,10 @@ func TestFrameTimes(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFrameTimesWithoutSourceSegments(t *testing.T) {
+	raw := []byte(`{"segments":[{"name":"ending","start":174,"duration":6}]}`)
+	if got := frameTimes(raw, 180000); got != [3]int64{18000, 81000, 144000} {
+		t.Fatal(got)
+	}
+}

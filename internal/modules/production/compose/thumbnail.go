@@ -33,9 +33,6 @@ func frameTimes(raw json.RawMessage, durationMS int64) [3]int64 {
 			Start, Duration float64
 		}
 	}
-	if len(raw) == 0 {
-		return [3]int64{durationMS / 10, durationMS * 45 / 100, durationMS * 8 / 10}
-	}
 	_ = json.Unmarshal(raw, &timeline)
 	var times [3]int64
 	for _, segment := range timeline.Segments {
@@ -48,6 +45,9 @@ func frameTimes(raw json.RawMessage, durationMS int64) [3]int64 {
 		case "source_after_ad":
 			times[1], times[2] = at(.3), at(.7)
 		}
+	}
+	if times == [3]int64{} {
+		return [3]int64{durationMS / 10, durationMS * 45 / 100, durationMS * 8 / 10}
 	}
 	return times
 }
