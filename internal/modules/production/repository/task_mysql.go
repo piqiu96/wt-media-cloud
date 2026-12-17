@@ -127,15 +127,15 @@ func composeTaskInsertWithAudit(tx *gorm.DB, item *model.ComposeTask, action str
 }
 
 type TaskLabel struct {
-	ID                                   int64
-	MaterialTitle, BatchName, OutputName string
-	ThumbnailID                          int64
+	ID                                                 int64
+	MaterialTitle, BatchName, OutputName, StrategyName string
+	ThumbnailID                                        int64
 }
 
 func (ComposeTaskStore) TaskLabels(ids []int64) ([]TaskLabel, error) {
 	var labels []TaskLabel
-	err := database.DB().Raw(`SELECT t.id,m.title material_title,b.name batch_name,o.name output_name, CAST(o.media_json->>'$.thumbnail_file_id' AS UNSIGNED) thumbnail_id
- FROM compose_tasks t JOIN materials m ON m.id=t.material_id LEFT JOIN compose_task_batches b ON b.id=t.batch_id LEFT JOIN composite_outputs o ON o.id=t.composite_output_id WHERE t.id IN ?`, ids).Scan(&labels).Error
+	err := database.DB().Raw(`SELECT t.id,s.name strategy_name,m.title material_title,b.name batch_name,o.name output_name, CAST(o.media_json->>'$.thumbnail_file_id' AS UNSIGNED) thumbnail_id
+ FROM compose_tasks t LEFT JOIN compose_strategies s ON s.id=t.compose_strategy_id JOIN materials m ON m.id=t.material_id LEFT JOIN compose_task_batches b ON b.id=t.batch_id LEFT JOIN composite_outputs o ON o.id=t.composite_output_id WHERE t.id IN ?`, ids).Scan(&labels).Error
 	return labels, err
 }
 func (ComposeTaskStore) Find(id int64) (model.ComposeTask, bool, error) {

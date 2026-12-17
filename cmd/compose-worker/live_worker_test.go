@@ -513,7 +513,7 @@ func TestLiveComposeWorkerQuarantinesAnExpiredLeaseAtStartup(t *testing.T) {
 		}
 		if status == "failed" {
 			if errorCode != "worker_interrupted" {
-				t.Fatalf("an expired lease must be quarantined, got error %q", errorCode)
+				t.Fatalf("an expired lease must be retryable, got error %q", errorCode)
 			}
 			break
 		}

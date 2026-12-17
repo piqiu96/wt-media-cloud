@@ -296,6 +296,7 @@ schemas:
       copy_index: {type: integer, minimum: 0, description: "One-based copy number for new tasks; zero on historical rows."}
       platforms: {type: [array, 'null'], items: {type: string, enum: [bilibili, baidu, xiaohongshu]}, description: "Frozen target platform labels; null on legacy tasks."}
       display_name: {type: string}
+      strategy_name: {type: string}
       material_title: {type: string}
       batch_name: {type: string}
       output_name: {type: string}
@@ -436,7 +437,7 @@ schemas:
       user_id: {type: integer, format: int64}
       status: {type: string, enum: [active, removed]}
       download_status: {type: string, enum: [downloading, downloaded, failed], description: 该用户在这条素材上的下载生命周期，按「最新一条 user_download 任务」派生
-          （pending/running→downloading；success→downloaded；failed/cancelled→failed）， 与素材云侧 `video_status` 正交。从未下载过时该键不出现。}
+          （pending/running→downloading；success→downloaded；failed→failed；cancelled→未下载）， 与素材云侧 `video_status` 正交。从未下载或已取消时该键不出现。}
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
       removed_at: {type: string, format: date-time, description: 关系仍是 active 时该键不出现。}

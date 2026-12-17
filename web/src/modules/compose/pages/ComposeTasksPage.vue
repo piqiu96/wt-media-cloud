@@ -73,14 +73,14 @@ const batchColumns = [
 const taskColumns = computed(() => [
   { colKey:'row-select',type:'multiple',width:44,checkProps:taskCheckProps },
   { colKey: 'id', title: '任务 ID', width: 90 },
-  { colKey: 'name', title: '任务名称', width: 140 },
+  { colKey: 'name', title: '任务名称', width: 115 },
 
-  { colKey: 'material_id', title: '关联素材', width: 140 },
-  { colKey: 'strategy', title: '合成策略', width: 112 },
+  { colKey: 'material_id', title: '关联素材', width: 110 },
+  { colKey: 'strategy', title: '合成策略', width: 104 },
   { colKey: 'operator', title: '负责人', width: 85 },
 
-  {colKey:'status',title:'状态',width:140},
-  {colKey:'batch',title:'任务批次',width:128}, {colKey:'output',title:'成片',width:124},
+  {colKey:'status',title:'状态',width: 122},
+  {colKey:'batch',title:'任务批次',width: 111}, {colKey:'output',title:'成片',width:124},
   { colKey: 'created_at', title: '创建时间', width: 112 },
 
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '重试'], {variant:'text'}), fixed: 'right' },
@@ -368,17 +368,17 @@ onMounted(() => {
             <template #id="{row}"><ResourceId :value="row.id" /></template>
             <template #name="{ row }"><span class="compose-task-name" :title="activeView === 'batches' ? row.name : taskName(row)">{{ activeView === 'batches' ? row.name : taskName(row) }}</span><span v-if="activeView === 'tasks'" class="compose-task-subline">{{ row.setting_name || '—' }}，{{ triggerLabel(row.trigger_type) }}</span></template>
             <template #trigger_type="{ row }">{{ triggerLabel(row.trigger_type) }}</template>
-            <template #material_id="{row}"><ResourceNameLink behavior="preview" @click="openRelated('material',row.material_id)">{{row.material_title}}</ResourceNameLink></template>
+            <template #material_id="{row}"><ResourceNameLink behavior="preview" :title="row.material_title" @click="openRelated('material',row.material_id)">{{row.material_title}}</ResourceNameLink></template>
             <template #strategy="{row}"><ResourceNameLink behavior="preview" @click="openRelated('strategy',row.compose_strategy_id)">{{strategyName(row)}}</ResourceNameLink></template>
             <template #operator="{ row }">{{ row.operator_name || '未记录' }}</template>
             <template #batch="{row}"><ResourceNameLink v-if="row.batch_id" behavior="preview" @click="openRelated('batch', row.batch_id)">{{ row.batch_name }}</ResourceNameLink></template>
-            <template #output="{row}"><ResourceNameLink v-if="outputID(row)" behavior="preview" @click="openRelated('output',outputID(row))"><img v-if="row.output_thumbnail_url" :src="row.output_thumbnail_url" width="40" height="28" alt="" />{{ row.output_name }}</ResourceNameLink><span v-else>—</span></template>
+            <template #output="{row}"><ResourceNameLink v-if="outputID(row)" behavior="preview" :title="row.output_name" @click="openRelated('output',outputID(row))"><img v-if="row.output_thumbnail_url" :src="row.output_thumbnail_url" width="40" height="28" alt="" />{{ row.output_name }}</ResourceNameLink><span v-else>—</span></template>
             <template #progress="{row}"><BusinessStatus :status="batchState(row.counts)" :label="batchLabels[batchState(row.counts)]"/><ComposeBatchProgress :counts="row.counts" compact /></template>
             <template #status="{ row }">
               <BusinessStatus :status="row.status" :label="taskStatus(row)" />
               <t-progress v-if="row.status==='running'" :percentage="row.progress" />
               <div v-if="row.status==='failed'" class="compose-task-name" :title="row.error_message">{{ row.error_message }}</div>
-              <span v-if="row.status==='success' && row.started_at && row.finished_at">{{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>
+              <span class="compose-task-subline" v-if="row.status==='success' && row.started_at && row.finished_at">{{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>
             </template>
             <template #created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
             <template #finished_at="{ row }">{{ formatDateTime(row.finished_at) }}</template>

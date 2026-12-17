@@ -5,6 +5,9 @@ import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue
 import ResourceDateRange from '../../../shared/ui/resource/ResourceDateRange.vue'
 import '../../compose/production.css'
 import BusinessSelect from '../../../shared/ui/fields/BusinessSelect.vue'
+import { formatDurationMs } from '../../../shared/utils/units.js'
+import { aspectLabel } from '../../../shared/utils/mediaAspect.js'
+import ResourceId from '../../../shared/ui/resource/ResourceId.vue'
 import MaterialPerformance from '../components/MaterialPerformance.vue'
 import { publishedRangeParams, materialVideoState } from '../materialFilters.js'
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js'
@@ -25,7 +28,6 @@ import {
   MY_USAGE_FILTERS, TEAM_USAGE_FILTERS, myUsageLabel, usageSummary,
   downloadActionLabel,
   categoryName,
-  usageStatusTone,
 } from '../labels.js'
 import { localDownloadReason } from '../../transfer/localDownloadEligibility.js'
 import { createSessionClient } from '../../../shared/api/session.js'
@@ -56,7 +58,7 @@ const statusFilter = ref('')
 const usageVisible=ref(false),usageMaterial=ref(null)
 function openUsage(row){usageMaterial.value=row;usageVisible.value=true}
 const categoryFilters = ref([]), publishedRange = ref([])
-const myUsageFilter = ref('unused'), teamUsageFilter = ref(''), usageStatusFilter = ref('active')
+const myUsageFilter = ref(''), teamUsageFilter = ref(''), usageStatusFilter = ref('active')
 const sortBy = ref('published_at')
 const sortOrder = ref('desc')
 const categories = ref([])
@@ -70,16 +72,14 @@ const batchLoading = ref(false)
 // Selection is keyed by the personal relation; all asset and usage facts remain separate.
 const columns = [
   { colKey: 'row-select', type: 'multiple', width: 44, checkProps: ({ row }) => ({ disabled: Boolean(downloadReason.value) || !canSelectForDownload(row) || batchLoading.value }) },
-  { colKey: 'id', title: '素材 ID', width: 80, sorter: true },
-  { colKey: 'material', title: '素材 / 作者', width: 280 },
-  { colKey: 'category', title: '类目', width: 100 },
-  { colKey: 'published_at', title: '发布时间', width: 155, sorter: true },
-  { colKey: 'metrics', title: '内容表现', width: 250 },
-  { colKey: 'my_usage', title: '我的使用', width: 100 },
-  { colKey: 'team_usage', title: '团队使用', width: 150 },
-  { colKey: 'video_status', title: '下载状态', width: 100 },
-  { colKey: 'usage_status', title: '加入状态', width: 100 },
-  { colKey: 'added_at', title: '加入时间', width: 155, sorter: true },
+  { colKey: 'id', title: '素材 ID', width: 96, sorter: true },
+  { colKey: 'material', title: '素材 / 作者', width: 180 },
+  { colKey: 'category', title: '类目', width: 72 },
+  { colKey: 'metrics', title: '内容表现', width: 100 },
+  { colKey: 'video_status', title: '下载状态', width: 104 },
+  { colKey: 'my_usage', title: '我的使用', width: 88 },
+  { colKey: 'team_usage', title: '团队使用', width: 134 },
+  { colKey: 'published_at', title: '发布时间', width: 112, sorter: true },
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情','重新下载','放弃'], {variant:'text',primary:true}), fixed: 'right' },
 ]
 
@@ -168,7 +168,7 @@ function localPresence(row) {
 
 // 走查七轮起，列表不再只返回使用中的关系，已放弃的行也在（并且可以就地恢复）。
 function reset() {
-  myUsageFilter.value = 'unused'
+  myUsageFilter.value = ''
   teamUsageFilter.value = ''
   usageStatusFilter.value = 'active'
   categoryFilters.value = (currentUser.value?.category_ids || []).filter(id => categories.value.some(row => row.id === id))
@@ -338,31 +338,22 @@ onMounted(() => {
         <ResourceSelectionToolbar :count="selectedRowKeys.length" unit="条素材" @clear="selectedRowKeys=[]"><t-tooltip :content="downloadReason" :disabled="!downloadReason"><span><t-button variant="outline" :loading="batchLoading" :disabled="Boolean(downloadReason)" @click="batchDownload">下载（{{ selectedRowKeys.length }}）</t-button></span></t-tooltip></ResourceSelectionToolbar>
         <div class="table-scroll-wrap resource-data-table">
           <t-table class="wt-resource-table" :data="pagedRows" :columns="columns" row-key="usage_id" hover size="small" :scroll="tableScroll" :sort="{ sortBy, descending: sortOrder === 'desc' }" @sort-change="changeSort" v-model:selected-row-keys="selectedRowKeys" empty="暂无符合条件的素材">
-            <template #id="{ row }">{{ row.id }}</template>
-            <!-- 封面、标题与「类目，作者」合成一格（走查七轮起副行是这两样；素材库那一页
-                 的副行仍是来源平台）。标题就是去来源平台的入口，蓝色可点；没有落地页的
-                 素材退回普通文本。 -->
+            <template #id="{ row }"><ResourceId :value="row.id" /></template>
             <template #material="{ row }">
               <div class="material-cell">
                 <MaterialCover class="material-cell__cover" :url="row.cover_url" />
                 <div class="material-cell__text">
                   <t-link theme="primary" class="material-title" :title="row.title || '未命名素材'" @click="openDetail(row)">{{ row.title || '未命名素材' }}</t-link>
                   <span class="material-cell__source">{{ cellSubline(row) }}</span>
+                  <span class="material-cell__source">{{ aspectLabel(row.aspect) }} {{ row.media_summary?.duration_ms ? formatDurationMs(row.media_summary.duration_ms) : '' }}</span>
                 </div>
               </div>
             </template>
             <template #category="{row}">{{ categoryName(categories,row.category_id) }}</template>
             <template #my_usage="{row}">{{ myUsageLabel(row.my_usage) }}</template>
-            <template #team_usage="{row}"><t-link theme="primary" @click="openUsage(row)">{{ usageSummary(row) }}</t-link></template>
-            <template #metrics="{row}"><MaterialPerformance :material="row" /></template>
+            <template #team_usage="{row}"><t-link v-if="currentUser?.role !== 'operator' && row.usage?.operator_count" theme="primary" @click="openUsage(row)">{{ usageSummary(row) }}</t-link><span v-else>{{ usageSummary(row) }}</span></template>
+            <template #metrics="{row}"><MaterialPerformance :material="row" compact /></template>
             <template #video_status="{ row }"><ResourceStatusBadge :tone="fileStatus(row).tone" :label="fileStatus(row).label" /></template>
-            <!-- 有值渲染值，没值画 —；两条分支不能合成一条带默认值的（缺值兜底成「使用中」
-                 就是替服务端宣布一条它没说过关系）。 -->
-            <template #usage_status="{ row }">
-              <ResourceStatusBadge v-if="row.usage_status" :tone="usageStatusTone(row.usage_status)" :label="row.usage_status === 'active' ? '已加入' : '已移出'" />
-              <template v-else>—</template>
-            </template>
-            <template #added_at="{ row }">{{ formatDateTime(row.added_at) }}</template>
             <template #published_at="{ row }">{{ formatDateTime(row.published_at) }}</template>
             <!-- CHG-069 任务 23：按钮由「使用状态 × 下载状态」矩阵驱动（任务状态与业务状态
                  严格隔离），每行最多 3 颗全部平铺（规范 §5.6）。已放弃只给恢复；使用中按

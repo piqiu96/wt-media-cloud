@@ -24,7 +24,7 @@ const emit = defineEmits(['update:visible', 'created'])
 const client = createComposeClient(), session = createSessionClient(), materialsClient = createMaterialsClient()
 const currentUser = ref(null), categories = ref([]), teams = ref([]), strategyDetail = ref(null), templates = ref([])
 const taskName = ref(''), teamID = ref(null), categoryID = ref(null), operatorID = ref(null), strategyID = ref(null)
-const loading = ref(false), saving = ref(false), error = ref(''), nameError = ref(''), strategyError = ref(''), selected = ref([]), overrides = ref({}), materialVisible = ref(false), failures = ref([])
+const loading = ref(false), saving = ref(false), error = ref(''), strategyError = ref(''), selected = ref([]), overrides = ref({}), materialVisible = ref(false), failures = ref([])
 const submitted = ref({signature:'',key:''})
 const categoryOptions = computed(() => enabledCategories(categories.value))
 const isSource = computed(() => Boolean(props.sourceOutput?.output?.id))
@@ -39,13 +39,14 @@ const groups = computed(() => selectedStrategy.value ? strategySettings(selected
 const estimated = computed(() => selected.value.length * groups.value.reduce((sum,row) => sum + row.copies,0))
 watch(() => props.visible, async (visible) => {
   if (!visible) return
-  strategyDetail.value=null; taskName.value=''; teamID.value=null; categoryID.value=null; operatorID.value=null; strategyID.value=null; selected.value=[]; overrides.value={}; error.value=''; nameError.value=''; strategyError.value=''; failures.value=[]; submitted.value={signature:'',key:''}
+  strategyDetail.value=null; taskName.value=''; teamID.value=null; categoryID.value=null; operatorID.value=null; strategyID.value=null; selected.value=[]; overrides.value={}; error.value='';  strategyError.value=''; failures.value=[]; submitted.value={signature:'',key:''}
   loading.value=true
   try {
     const [me, templateRows, categoryRows, teamRows] = await Promise.all([session.me(),isSource.value && props.sourceOutput?.trace?.strategy?.template_schema ? Promise.resolve([]) : client.listTemplates(),client.listCategories(),client.listTeams()])
     currentUser.value=me; templates.value=templateRows || []; categories.value=categoryRows || []; teams.value=teamRows || []
     if (isSource.value) {
       const output = props.sourceOutput.output
+      taskName.value = defaultBatchName(props.sourceOutput.trace?.strategy)
       teamID.value=output.team_id; categoryID.value=output.category_id; operatorID.value=output.operator_id; strategyID.value=output.compose_strategy_id
       if(sourceSeed.value.reason) error.value=sourceSeed.value.reason
       else selected.value=[sourceSeed.value.material]
@@ -54,10 +55,18 @@ watch(() => props.visible, async (visible) => {
   } catch(e) { error.value=e?.message || '新建任务配置读取失败' }
   finally { loading.value=false }
 })
+function defaultBatchName(strategy) {
+  if (!strategy?.name) return ''
+  const now = new Date()
+  const digits = value => String(value).padStart(2, '0')
+  const date = `${now.getFullYear()}${digits(now.getMonth()+1)}${digits(now.getDate())}`
+  return `${Array.from(strategy.name).slice(0,46).join('')} ${date}-${digits(now.getHours())}${digits(now.getMinutes())}`
+}
 function acceptStrategy(detail) {
   if (!props.visible || isSource.value) return
   const inherited = taskStrategyContext(detail, strategyID.value, categoryID.value, currentUser.value)
   if (detail && !inherited) return
+  if (detail && !taskName.value) taskName.value = defaultBatchName(detail)
   strategyDetail.value = detail
   teamID.value = inherited?.team_id ?? null
   operatorID.value = inherited?.operator_id ?? null
@@ -85,7 +94,7 @@ function close() {
 }
 async function submit() {
   if(saving.value) return
-  nameError.value='';strategyError.value='';error.value=''
+  strategyError.value='';error.value=''
   const name=taskName.value.trim()
   if(isSource.value && sourceSeed.value.reason) {error.value=sourceSeed.value.reason;return}
   if(!selectedStrategy.value) {strategyError.value='请选择合成策略';return}
@@ -117,7 +126,7 @@ async function submit() {
         <FeedbackAlert v-if="error" theme="error" :message="error" />
         <ResourceCard><ResourceSection title="基本信息" variant="form"><ResourceForm class="resource-form-grid">
           <template v-if="isSource">
-          <t-form-item label="批次名称"><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="留空按策略名称和时间生成" :status="nameError?'error':undefined" /><p v-if="nameError" class="task-create__error">{{ nameError }}</p></div></t-form-item>
+          <t-form-item label="批次名称"><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="留空按策略名称和时间生成" /></div></t-form-item>
             <t-form-item label="运营团队"><span>{{ context.team_name || '—' }}</span></t-form-item>
             <t-form-item label="所属类目"><span>{{ context.category_name || '—' }}</span></t-form-item>
             <t-form-item label="负责人"><span>{{ sourceOutput.output.operator_name || '—' }}</span></t-form-item>
@@ -127,7 +136,7 @@ async function submit() {
           <template v-else>
           <t-form-item label="所属类目" required-mark><BusinessSelect kind="category" :value="categoryID" :disabled="loading" clearable @change="changeContext('category',$event)"><t-option v-for="row in categoryOptions" :key="row.id" :value="row.id" :label="row.name" /></BusinessSelect></t-form-item>
           <t-form-item label="合成策略" required-mark><div class="task-create__field"><ComposeStrategyPicker :model-value="strategyID" :filters="strategyFilters" :disabled="loading || !categoryID" show-assignment :placeholder="categoryID ? '选择合成策略' : '先选择类目'" :status="strategyError?'error':undefined" @update:model-value="changeContext('strategy',$event)" @detail="acceptStrategy" /><p v-if="strategyError" class="task-create__error">{{ strategyError }}</p></div></t-form-item>
-          <t-form-item label="批次名称"><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="留空按策略名称和时间生成" :status="nameError?'error':undefined" /><p v-if="nameError" class="task-create__error">{{ nameError }}</p></div></t-form-item>
+          <t-form-item label="批次名称"><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="留空按策略名称和时间生成" /></div></t-form-item>
           <t-form-item label="运营团队"><t-input :value="context.team_name" disabled placeholder="选择策略后带出" /></t-form-item>
           <t-form-item label="负责人"><t-input :value="context.operator_name" disabled placeholder="选择策略后带出" /></t-form-item>
           </template>

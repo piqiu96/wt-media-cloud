@@ -268,7 +268,7 @@ export function usageSummary(material) {
   if (outputs === null || outputs === 0) return '—'
   const operators = Number(material?.usage?.operator_count) || 0
   if (operators === 0) return `成片 ${usageCount(outputs)}`
-  return `成片 ${usageCount(outputs)} · 使用 ${usageCount(operators)} 人`
+  return `成片 ${usageCount(outputs)} / ${usageCount(operators)} 人`
 }
 
 /**

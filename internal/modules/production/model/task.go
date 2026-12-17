@@ -38,7 +38,7 @@ func ComposeTaskDisplayName(materialTitle string, materialID int64) string {
 	return title
 }
 func ComposeBatchName(strategy string, now time.Time) string {
-	return strategy + " " + now.Format("20060102-1504")
+	return strategy + " " + now.Local().Format("20060102-1504")
 }
 
 type ComposeTaskStatus string
@@ -66,6 +66,7 @@ type ComposeTask struct {
 	SettingName        string                    `json:"setting_name"`
 	PlatformsJSON      json.RawMessage           `json:"platforms" gorm:"column:platforms_json;type:json"`
 	CopyIndex          int                       `json:"copy_index"`
+	StrategyName       string                    `json:"strategy_name" gorm:"-"`
 	MaterialTitle      string                    `json:"material_title" gorm:"-"`
 	BatchName          string                    `json:"batch_name" gorm:"-"`
 	OutputName         string                    `json:"output_name" gorm:"-"`

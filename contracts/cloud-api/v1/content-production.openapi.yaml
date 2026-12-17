@@ -269,8 +269,7 @@ paths:
     post:
       operationId: createComposeTasks
       summary: Create one manual task batch with one task per material, output setting and copy.
-      description: The nominated operator owns each material usage; the actor is the audit creator. A material may be produced again after
-        explicit remake confirmation. Same command replay returns the original batch and per-material outcome; a new command creates new
+      description: The nominated operator owns each material usage; the actor is the audit creator. Omit the name or leave it blank to generate it from the strategy and local time. Same command replay returns the original batch and per-material outcome; a new command creates new
         tasks. A zero-accepted result has a null batch. Each task freezes the final permitted parameter snapshot; retries keep the original
         task and configuration.
       security: [{sessionCookie: []}]
@@ -289,7 +288,7 @@ paths:
         '400': {description: Command body invalid (named compose_task_invalid).}
         '403': {description: Strategy or a material is outside the actor's scope (named compose_task_forbidden).}
         '404': {description: Strategy absent or outside the actor's scope (named compose_task_not_found).}
-        '409': {description: 'Template unavailable, reused request key with different command content, or remake confirmation required
+        '409': {description: 'Template unavailable or reused request key with different command content
             (compose_task_conflict).'}
     get:
       operationId: listComposeTasks
@@ -870,7 +869,7 @@ paths:
       summary: Read authorized task batches with server paging and whole-batch counts.
       security: [{sessionCookie: []}]
       parameters:
-      - {in: query, name: status, required: false, schema: {type: string, enum: [pending, running, success, failed, cancelled]}}
+      - {in: query, name: status, required: false, schema: {type: string, enum: [pending, running, success, partial_failed, failed, cancelled]}}
       - {in: query, name: trigger_type, required: false, schema: {type: string, enum: [manual, immediate, scheduled]}}
       - {in: query, name: compose_strategy_id, required: false, schema: {type: integer, format: int64, minimum: 1}}
       - {in: query, name: team_id, required: false, description: Administrators may narrow to one team; operators and seniors are pinned
@@ -1644,6 +1643,7 @@ components:
         copy_index: {type: integer, minimum: 0, description: "One-based copy number for new tasks; zero on historical rows."}
         platforms: {type: [array, 'null'], items: {type: string, enum: [bilibili, baidu, xiaohongshu]}, description: "Frozen target platform labels; null on legacy tasks."}
         display_name: {type: string}
+        strategy_name: {type: string}
         material_title: {type: string}
         batch_name: {type: string}
         output_name: {type: string}
@@ -1758,7 +1758,7 @@ components:
         user_id: {type: integer, format: int64}
         status: {type: string, enum: [active, removed]}
         download_status: {type: string, enum: [downloading, downloaded, failed], description: 该用户在这条素材上的下载生命周期，按「最新一条 user_download 任务」派生
-            （pending/running→downloading；success→downloaded；failed/cancelled→failed）， 与素材云侧 `video_status` 正交。从未下载过时该键不出现。}
+            （pending/running→downloading；success→downloaded；failed→failed；cancelled→未下载）， 与素材云侧 `video_status` 正交。从未下载或已取消时该键不出现。}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         removed_at: {type: string, format: date-time, description: 关系仍是 active 时该键不出现。}

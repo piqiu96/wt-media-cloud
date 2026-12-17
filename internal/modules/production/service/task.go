@@ -30,9 +30,8 @@ type CreateComposeTasksInput struct {
 	StrategyID       int64                    `json:"strategy_id"`
 	// OperatorID is optional on the wire; when present it must name the
 	// strategy's own operator, because a task snapshots that assignment.
-	OperatorID int64 `json:"operator_id"`
-	// Name is the required 1-60 character operator label for this batch.
-	Name string `json:"name"`
+	OperatorID int64  `json:"operator_id"`
+	Name       string `json:"name"`
 }
 
 type ListComposeTasksInput struct {
@@ -270,6 +269,7 @@ func (s *ComposeTaskService) withOperatorNames(items []model.ComposeTask) ([]mod
 		for _, label := range labels {
 			item := byID[label.ID]
 			item.MaterialTitle = label.MaterialTitle
+			item.StrategyName = label.StrategyName
 			item.BatchName = label.BatchName
 			item.OutputName = label.OutputName
 			if label.ThumbnailID > 0 {

@@ -2,20 +2,20 @@
 import { metricLabel } from '../materialFilters.js'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 
-const props = defineProps({ material: { type: Object, required: true }, detail: Boolean })
+const props = defineProps({ material: { type: Object, required: true }, detail: Boolean, compact: Boolean })
 const metrics = [['like_count', '点赞'], ['favorite_count', '收藏'], ['comment_count', '评论']]
-const displayedMetrics = () => props.detail ? [...metrics, ['share_count', '转发']] : metrics
+const displayedMetrics = () => props.detail ? [...metrics, ['share_count', '转发']] : props.compact ? metrics.slice(0, 2) : metrics
 </script>
 
 <template>
   <div class="material-performance" :class="{ 'material-performance--detail': detail }">
-    <div class="material-performance__metrics">
+    <div class="material-performance__metrics" :class="{ compact }">
       <div v-for="[key, label] in displayedMetrics()" :key="key">
         <span>{{ label }}</span>
         <span>{{ metricLabel(material, key) }}</span>
       </div>
     </div>
-    <small>数据更新时间：{{ material.metrics_updated_at ? formatDateTime(material.metrics_updated_at) : '—' }}</small>
+    <small v-if="!compact">数据更新时间：{{ material.metrics_updated_at ? formatDateTime(material.metrics_updated_at) : '—' }}</small>
   </div>
 </template>
 
@@ -28,4 +28,6 @@ const displayedMetrics = () => props.detail ? [...metrics, ['share_count', '转�
 .material-performance--detail .material-performance__metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .material-performance--detail { max-width: 560px; gap: 12px; }
 .material-performance--detail span:last-child { font-size: 20px; }
+.material-performance__metrics.compact { grid-template-columns: 1fr; gap: 2px; }
+.material-performance__metrics.compact > div { display: flex; justify-content: space-between; }
 </style>
