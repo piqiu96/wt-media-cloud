@@ -127,14 +127,14 @@ describe('compose api client', () => {
       .mockResolvedValueOnce(ok({ id: 9, status: 'cancelled' }))
     const client = createComposeClient({ fetch })
 
-    await client.createComposeTasks({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{ad_start_max_seconds:20}}], remake_confirmed:true })
+    await client.createComposeTasks({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{ad_start_max_seconds:20}}] })
     await client.listComposeTasks({ status: 'pending', compose_strategy_id: '3' })
     await client.getComposeTask(9)
     await client.cancelComposeTask(9)
 
     expect(fetch.mock.calls[0][0]).toBe('/api/v1/compose-tasks')
     expect(fetch.mock.calls[0][1].method).toBe('POST')
-    expect(fetch.mock.calls[0][1].body).toBe(JSON.stringify({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{ad_start_max_seconds:20}}], remake_confirmed:true }))
+    expect(fetch.mock.calls[0][1].body).toBe(JSON.stringify({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{ad_start_max_seconds:20}}] }))
     expect(fetch.mock.calls[1][0]).toBe('/api/v1/compose-tasks?status=pending&compose_strategy_id=3')
     expect(fetch.mock.calls[1][1].method).toBe('GET')
     expect(fetch.mock.calls[2][0]).toBe('/api/v1/compose-tasks/9')
@@ -161,23 +161,19 @@ describe('compose api client', () => {
     expect(fetch.mock.calls[1][1].method).toBe('POST')
   })
 
-  it('maps paged output assets and material aggregation without an archive command', async () => {
+  it('maps paged output assets without an archive command', async () => {
     const page={items:[{id:5}],total:210,page:3,page_size:20}
     const fetch=vi.fn().mockResolvedValue(ok(page))
     const client=createComposeClient({fetch})
     await expect(client.listComposeOutputs({material_id:8,batch_id:12,page:3,page_size:20,platform:'baidu',video_status:'ready'})).resolves.toEqual(page)
-    await client.listComposeOutputMaterials({page:2,page_size:10,search:'素材',operator_id:3})
     await client.getComposeOutput(5)
     await client.getComposeOutputVideoUrl(5)
     await client.createOutputDownload(5)
     expect(fetch.mock.calls[0][0]).toBe('/api/v1/compose-outputs?material_id=8&batch_id=12&page=3&page_size=20&platform=baidu&video_status=ready')
-    const aggregation=new URL(fetch.mock.calls[1][0],'https://cloud.test')
-    expect(aggregation.pathname).toBe('/api/v1/compose-output-materials')
-    expect(Object.fromEntries(aggregation.searchParams)).toEqual({page:'2',page_size:'10',search:'素材',operator_id:'3'})
-    expect(fetch.mock.calls[2][0]).toBe('/api/v1/compose-outputs/5')
-    expect(fetch.mock.calls[3][0]).toBe('/api/v1/compose-outputs/5/video-url')
-    expect(fetch.mock.calls[4][0]).toBe('/api/v1/compose-outputs/5/downloads')
-    expect(fetch.mock.calls[4][1].method).toBe('POST')
+    expect(fetch.mock.calls[1][0]).toBe('/api/v1/compose-outputs/5')
+    expect(fetch.mock.calls[2][0]).toBe('/api/v1/compose-outputs/5/video-url')
+    expect(fetch.mock.calls[3][0]).toBe('/api/v1/compose-outputs/5/downloads')
+    expect(fetch.mock.calls[3][1].method).toBe('POST')
     expect(client.archiveComposeOutput).toBeUndefined()
   })
 
@@ -203,15 +199,10 @@ describe('compose batch operations', () => {
     expect(fetch.mock.calls[1][0]).toBe('/api/v1/compose-tasks/batch-cancel')
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({task_ids:[2,3]})
   })
-  it('reads privileged disposition through attempts and retains protected recovery write', async () => {
-    const fetch=vi.fn().mockResolvedValue(ok([{attempt:1,uncertain_review:{actor_user_id:9,evidence:'受权依据'}}]))
-    const client=createComposeClient({fetch})
-    await expect(client.listComposeTaskAttempts(5)).resolves.toMatchObject([{uncertain_review:{actor_user_id:9}}])
-    await client.resolveComposeUncertain(5,{old_execution_stopped:true,no_output_committed:true,evidence:'受权依据'})
+  it('reads sanitized logs for each attempt', async () => {
+    const data = [{ attempt: 1, logs_json: [{event:'upload.done'}] }]
+    const fetch=vi.fn().mockResolvedValue(ok(data))
+    await expect(createComposeClient({fetch}).listComposeTaskAttempts(5)).resolves.toEqual(data)
     expect(fetch.mock.calls[0][0]).toBe('/api/v1/compose-tasks/5/attempts')
-    expect(fetch.mock.calls[1][0]).toBe('/api/v1/compose-tasks/5/uncertain-review')
-    expect(fetch.mock.calls[1][1].method).toBe('POST')
-    expect(client.listComposeUncertainReviews).toBeUndefined()
-    expect(client.listStrategyMaterialStates).toBeUndefined()
   })
 })

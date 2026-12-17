@@ -1,4 +1,5 @@
 <script setup>
+import {downloadOptions,downloadPage} from '../../transfer/downloadStatus.js'
 import MaterialUsageDialog from '../components/MaterialUsageDialog.vue'
 import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue'
 import ResourceDateRange from '../../../shared/ui/resource/ResourceDateRange.vue'
@@ -21,13 +22,10 @@ import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { useAutoRefresh } from '../../../shared/utils/useAutoRefresh.js'
 import {
-  VIDEO_STATUSES,
   MY_USAGE_FILTERS, TEAM_USAGE_FILTERS, myUsageLabel, usageSummary,
   downloadActionLabel,
   categoryName,
   usageStatusTone,
-  videoStatusLabel,
-  videoStatusTone,
 } from '../labels.js'
 import { localDownloadReason } from '../../transfer/localDownloadEligibility.js'
 import { createSessionClient } from '../../../shared/api/session.js'
@@ -65,7 +63,7 @@ const categories = ref([])
 const detailVisible = ref(false)
 const detail = ref(null)
 const detailLoading = ref(false)
-const pagination = ref({ current: 1, pageSize: 20 })
+const pagination = ref({ current: 1, pageSize: 10 })
 const selectedRowKeys = ref([])
 const batchLoading = ref(false)
 
@@ -79,7 +77,7 @@ const columns = [
   { colKey: 'metrics', title: '内容表现', width: 250 },
   { colKey: 'my_usage', title: '我的使用', width: 100 },
   { colKey: 'team_usage', title: '团队使用', width: 150 },
-  { colKey: 'video_status', title: '视频状态', width: 100 },
+  { colKey: 'video_status', title: '下载状态', width: 100 },
   { colKey: 'usage_status', title: '加入状态', width: 100 },
   { colKey: 'added_at', title: '加入时间', width: 155, sorter: true },
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情','重新下载','放弃'], {variant:'text',primary:true}), fixed: 'right' },
@@ -193,10 +191,11 @@ async function load({ quiet = false, keepPage = false, applyFilters = false } = 
   if (!quiet) loading.value = true
   if (!quiet) error.value = ''
   try {
-    const draft = { category_ids: categoryFilters.value.join(','), ...publishedRangeParams(publishedRange.value), my_usage: myUsageFilter.value, team_usage: teamUsageFilter.value, usage_status: usageStatusFilter.value, page: pagination.value.current, page_size: pagination.value.pageSize, search: search.value.trim(), video_status: statusFilter.value, sort_by: sortBy.value, sort_order: sortOrder.value }
+    const draft = { category_ids: categoryFilters.value.join(','), ...publishedRangeParams(publishedRange.value), my_usage: myUsageFilter.value, team_usage: teamUsageFilter.value, usage_status: usageStatusFilter.value, page: pagination.value.current, page_size: pagination.value.pageSize, search: search.value.trim(), download_status: statusFilter.value, sort_by: sortBy.value, sort_order: sortOrder.value }
     if (applyFilters || !appliedQuery.value) appliedQuery.value = JSON.parse(JSON.stringify(draft))
     const params = { ...appliedQuery.value, page: pagination.value.current, page_size: pagination.value.pageSize, sort_by: sortBy.value, sort_order: sortOrder.value }
-    const data = await client.listMyMaterials(params)
+    const {download_status,...request} = params
+    const data = await downloadPage(query => client.listMyMaterials(query), request, download_status, usage => fileStatus(toRows([usage])[0]))
     if (sequence !== loadSequence) return
     rows.value = toRows(data.items || [])
     total.value = data.total || 0
@@ -333,14 +332,14 @@ onMounted(() => {
           <label class="wt-filter-field compose-date-filter"><span class="wt-filter-field__label">发布时间</span><ResourceDateRange v-model="publishedRange" value-type="YYYY-MM-DD" clearable /></label>
 <label class="wt-filter-field"><span class="wt-filter-field__label">团队使用</span><t-select v-model="teamUsageFilter" :options="TEAM_USAGE_FILTERS" clearable placeholder="全部" /></label>
 <label class="wt-filter-field"><span class="wt-filter-field__label">加入状态</span><t-select v-model="usageStatusFilter" :options="[{value:'active',label:'已加入'},{value:'removed',label:'已移出'}]" clearable placeholder="全部" /></label>
-<label class="wt-filter-field"><span class="wt-filter-field__label">视频状态</span><t-select v-model="statusFilter" clearable placeholder="全部"><t-option v-for="status in VIDEO_STATUSES" :key="status" :value="status" :label="videoStatusLabel(status)" /></t-select></label>
+<label class="wt-filter-field"><span class="wt-filter-field__label">下载状态</span><t-select v-model="statusFilter" :options="downloadOptions" clearable placeholder="全部" /></label>
 <div class="wt-filter-actions"><t-button theme="primary" @click="load({ applyFilters: true })">查询</t-button><t-button class="wt-secondary-button" variant="outline" @click="reset">重置</t-button></div>
         </ResourceFilterBar>
         <ResourceSelectionToolbar :count="selectedRowKeys.length" unit="条素材" @clear="selectedRowKeys=[]"><t-tooltip :content="downloadReason" :disabled="!downloadReason"><span><t-button variant="outline" :loading="batchLoading" :disabled="Boolean(downloadReason)" @click="batchDownload">下载（{{ selectedRowKeys.length }}）</t-button></span></t-tooltip></ResourceSelectionToolbar>
         <div class="table-scroll-wrap resource-data-table">
           <t-table class="wt-resource-table" :data="pagedRows" :columns="columns" row-key="usage_id" hover size="small" :scroll="tableScroll" :sort="{ sortBy, descending: sortOrder === 'desc' }" @sort-change="changeSort" v-model:selected-row-keys="selectedRowKeys" empty="暂无符合条件的素材">
             <template #id="{ row }">{{ row.id }}</template>
-            <!-- 封面、标题与「类目 · 作者」合成一格（走查七轮起副行是这两样；素材库那一页
+            <!-- 封面、标题与「类目，作者」合成一格（走查七轮起副行是这两样；素材库那一页
                  的副行仍是来源平台）。标题就是去来源平台的入口，蓝色可点；没有落地页的
                  素材退回普通文本。 -->
             <template #material="{ row }">

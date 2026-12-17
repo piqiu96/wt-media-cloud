@@ -68,7 +68,7 @@ const detail = ref(null)
 const detailLoading = ref(false)
 const usageVisible = ref(false)
 const usageMaterial = ref(null)
-const pagination = ref({ current: 1, pageSize: 20 })
+const pagination = ref({ current: 1, pageSize: 10 })
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
 // 使用情况对全部角色可见：服务端对所有角色都返回成片数与使用人数，只对普通运营

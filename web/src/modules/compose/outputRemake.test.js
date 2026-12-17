@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { outputRemakeBody, outputRemakeSeed, submitOutputRemake, remakeTaskName } from './outputRemake.js'
+import { outputRemakeBody, outputRemakeSeed, submitOutputRemake } from './outputRemake.js'
 const schema={properties:{start:{type:'integer',editable:true},fixed:{type:'integer'},guide_video_url:{type:'string',editable:false}}}
 const detail={output:{id:8,material_id:3,actions:{remake:true}},trace:{material:{title:'原素材'},compose_task:{setting_key:'old',setting_name:'原组',platforms:['baidu'],template_code:'cut',template_version:1,config_snapshot:{start:2,fixed:5,guide_video_url:'（下载地址已隐藏）'}}}}
 const templates=[{code:'cut',version:2,schema:{properties:{wrong:{}}}},{code:'cut',version:1,schema}]
@@ -8,7 +8,7 @@ describe('output remake source',()=>{
   const seed=outputRemakeSeed(detail,templates)
   expect(seed.template.version).toBe(1)
   expect(seed.strategy.output_settings).toEqual([{key:'old',name:'原组',platforms:['baidu'],copies:1,params:detail.trace.compose_task.config_snapshot}])
-  expect(outputRemakeBody(detail,' 新制作 ',seed,{old:{start:4,fixed:20,guide_video_url:'unsafe'}})).toEqual({name:'新制作',source_output_id:8,remake_confirmed:true,setting_overrides:[{key:'old',params:{start:4}}]})
+  expect(outputRemakeBody(detail,' 新制作 ',seed,{old:{start:4,fixed:20,guide_video_url:'unsafe'}})).toEqual({name:'新制作',source_output_id:8,setting_overrides:[{key:'old',params:{start:4}}]})
  })
  it('refuses missing snapshots, disabled actions or a missing exact template without choosing latest',()=>{
   expect(outputRemakeSeed(detail,[templates[0]]).reason).toContain('原模板版本')
@@ -44,11 +44,6 @@ describe('output remake source',()=>{
   expect(createComposeTasks).toHaveBeenCalledTimes(2)
  })
 
- it('limits the seeded task name to 60 Unicode characters while retaining its purpose suffix',()=>{
-  const name=remakeTaskName('😀长标题'.repeat(30))
-  expect(Array.from(name)).toHaveLength(60)
-  expect(name.endsWith(' · 再次制作')).toBe(true)
-  expect(name).not.toContain('\uFFFD')
- })
+
 
 })

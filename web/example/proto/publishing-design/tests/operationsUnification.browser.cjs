@@ -20,10 +20,10 @@ async function setup(t,path='/publishing/plans',viewport={width:1440,height:1000
 }
 const planRows=page=>page.locator('.plan-list-panel .t-table__body tr');
 
-test('same document shell covers plans, batches, templates and production without duplicate action handlers',async t=>{
+test('same document shell covers plans, batches, templates without duplicate action handlers',async t=>{
  const page=await setup(t);await page.getByRole('heading',{name:'发布计划',exact:true}).waitFor();
  await page.evaluate(()=>window.__workbenchToken='same-document');
- for(const name of ['发布批次','封面模板','素材库','我的素材','合成策略','合成任务','成片管理','图片库','发布任务','发布计划','发布任务','发布计划']){
+ for(const name of ['发布批次','封面模板','图片库','发布任务','发布计划','发布任务','发布计划']){
   await menu(page,name);await page.getByRole('heading',{name,exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.__workbenchToken),'same-document');assert.equal(await page.locator('.operations-nav').count(),1);
   assert.equal(await page.locator('.operations-nav a[aria-current="page"]').innerText(),name);
@@ -96,9 +96,9 @@ test('mobile navigation stays accessible and shared plan footer spans the conten
 });
 
 test('accepted Back across modules preserves destination URL and Forward restores plan list',async t=>{
- const page=await setup(t,'/production/materials');await page.getByRole('heading',{name:'素材库',exact:true}).waitFor();
+ const page=await setup(t,'/publishing/tasks');await page.getByRole('heading',{name:'发布任务',exact:true}).waitFor();
  await menu(page,'发布计划');await planRows(page).filter({hasText:'PL-202611-002'}).locator('[data-act="edit"]').click();await page.locator('.plan-basic-name input').fill('返回保护回归');
  await page.evaluate(()=>history.go(-2));await page.getByRole('dialog').getByRole('button',{name:'放弃修改',exact:true}).click();
- await page.getByRole('heading',{name:'素材库',exact:true}).waitFor();assert.match(page.url(),/\/production\/materials$/);
+ await page.getByRole('heading',{name:'发布任务',exact:true}).waitFor();assert.match(page.url(),/\/publishing\/tasks$/);
  await page.goForward();await page.getByRole('heading',{name:'发布计划',exact:true}).waitFor();assert.match(page.url(),/\/publishing\/plans$/);
 });

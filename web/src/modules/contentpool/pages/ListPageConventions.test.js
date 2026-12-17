@@ -41,9 +41,9 @@ describe('content pool list page conventions', () => {
   // 自己被改坏时页面一行业不用动 —— 这四条钉的是它的输出。
   it('formats timestamps to the minute and renders midnight as 00:xx', () => {
     // 用本地时间构造，避免断言依赖运行环境的时区。
-    expect(formatDateTime(new Date(2026, 8, 23, 16, 42, 54))).toBe('2026/9/23 16:42')
+    expect(formatDateTime(new Date(2026, 8, 23, 16, 42, 54))).toBe('2026/09/23 16:42')
     // hour12: false 在部分实现下会把午夜渲染成 24:05。
-    expect(formatDateTime(new Date(2026, 8, 23, 0, 5, 0))).toBe('2026/9/23 00:05')
+    expect(formatDateTime(new Date(2026, 8, 23, 0, 5, 0))).toBe('2026/09/23 00:05')
     // 最宽的一刻：150px 定宽按这个长度算的。
     expect(formatDateTime(new Date(2026, 11, 31, 23, 59, 59))).toBe('2026/12/31 23:59')
     expect(formatDateTime(null)).toBe('-')

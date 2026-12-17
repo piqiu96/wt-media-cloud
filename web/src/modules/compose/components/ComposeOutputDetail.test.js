@@ -7,13 +7,13 @@ async function render(props){const app=createSSRApp({render:()=>h(ComposeOutputD
 describe('output asset detail',()=>{
  it('renders expanded asset sections without a player or cover placeholder',async()=>{
   const html=await render({detail,management:true})
-  for(const label of ['基本信息','成片 ID','视频状态','成片名称','负责人','视频信息','制作来源','适用平台'])expect(html).toContain(label)
+  for(const label of ['基本信息','成片 ID','候选封面','成片名称','负责人','成片预览','制作来源','适用平台'])expect(html).toContain(label)
   expect(html).not.toContain('<video');expect(html).not.toContain('暂时无法预览');expect(html).not.toContain('<details')
-  expect(html.indexOf('基本信息')).toBeLessThan(html.indexOf('视频信息'))
+  expect(html.indexOf('基本信息')).toBeGreaterThan(html.indexOf('成片预览'))
  })
  it('opens the real file URL by its fixed filename and compacts measured metadata',async()=>{
-  const html=await render({detail,previewUrl:'https://media.test/real.mp4'})
-  expect(html).toContain('href="https://media.test/real.mp4"');expect(html).toContain('原素材-42.mp4');expect(html).toContain('target="_blank"')
+  const html=await render({detail,inlineVideo:true,previewUrl:'https://media.test/real.mp4'})
+  expect(html).toContain('src="https://media.test/real.mp4"');expect(html).toContain('原素材-42.mp4');expect(html).toContain('controls')
   expect(html).toContain('12.5');expect(html).toContain('720 × 1280');expect(html).toContain('2.0 KB')
  })
  it('renders a player when opened from a publication task',async()=>{
@@ -27,7 +27,7 @@ describe('output asset detail',()=>{
  })
  it('does not invent platform publishing state or missing historical names and measurements',async()=>{
   const html=await render({detail:{...detail,output:{id:42,media:{},video:{status:'unknown',reason:'尚未核验'}},trace:detail.trace}})
-  expect(html).not.toContain('发布情况');expect(html).not.toContain('未安排');expect(html).not.toContain('已安排');expect(html).not.toContain('待发布')
+  expect(html).toContain('发布情况');expect(html).not.toContain('未安排');expect(html).not.toContain('已安排');expect(html).not.toContain('待发布')
   expect(html).toContain('文件名未记录');expect(html).toContain('分辨率 —');expect(html).toContain('文件大小 —');expect(html).not.toContain('undefined')
  })
 })

@@ -87,10 +87,10 @@ describe('compose strategy page', () => {
 
   // 批次结果归集（CHG-20261015-095）：统计由服务端 GROUP BY 给出，页面不二次
   // 推算；批次按运行记录的计划时间懒加载，部分失败要能逐素材看到。
-  it('reads unified paged runs and navigates only through the actual batch ID', () => {
+  it('reads unified paged runs and opens a summary for the actual batch ID', () => {
     expect(source).toContain('client.listStrategyRuns(strategyID, params)')
     expect(source).toContain('if (!run.batch_id) return')
-    expect(source).toContain('batch_id: String(run.batch_id)')
+    expect(source).toContain('client.getComposeTaskBatch(run.batch_id)')
     expect(source).not.toContain('client.listStrategyRunTasks')
     expect(source).not.toContain('client.listStrategyRunHistory')
     const columns = source.slice(source.indexOf('const runColumns = ['), source.indexOf('const runTableScroll'))

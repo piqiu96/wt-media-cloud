@@ -60,7 +60,6 @@ try {
           else if (p === '/api/v1/publication') data = { items: tasks, total: tasks.length, summary: { all: tasks.length } };
           else if (/\/publication\/\d+$/.test(p)) data = tasks.find(task => p.endsWith('/' + task.id));
           else if (p.endsWith('/attempt')) data = [];
-          else if (p === '/api/v1/compose-output-materials') data = { items: [{ material_id: '20', material_title: '走查素材', category_id: '1', output_count: 1 }], total: 1 };
           else if (p === '/api/v1/compose-outputs/130') data = { output };
           else if (p === '/api/v1/compose-outputs' || p === '/api/v1/publication/output') data = { items: [output], total: 1 };
           else if (p === '/api/v1/file-transfer-tasks') data = { items: [], total: 0 };

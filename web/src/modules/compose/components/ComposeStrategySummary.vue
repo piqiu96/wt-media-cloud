@@ -1,4 +1,5 @@
 <script setup>
+import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import { assetText, platformText, settingFields, strategySettings } from '../strategySettings.js'
 import { scheduleLabel } from '../scheduleForm.js'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
@@ -51,7 +52,7 @@ function parameterValue(field, value) {
 
 <template>
   <div class="compose-strategy-summary">
-    <ResourceSection title="基本信息">
+    <ResourceCard><ResourceSection title="基本信息">
       <ResourceDescriptions>
         <t-descriptions-item v-if="!overview" label="策略名称" full>{{ strategy.name }}</t-descriptions-item>
         <t-descriptions-item label="策略 ID">{{ strategy.id }}</t-descriptions-item>
@@ -63,8 +64,8 @@ function parameterValue(field, value) {
         <t-descriptions-item label="创建时间">{{ formatDateTime(strategy.created_at) }}</t-descriptions-item>
         <t-descriptions-item label="修改时间">{{ formatDateTime(strategy.updated_at) }}</t-descriptions-item>
       </ResourceDescriptions>
-    </ResourceSection>
-    <ResourceSection v-if="showConfig" title="默认成片设置">
+    </ResourceSection></ResourceCard>
+    <ResourceCard><ResourceSection v-if="showConfig" title="默认成片设置">
       <div class="strategy-output-groups">
         <section v-for="setting in strategySettings(strategy)" :key="setting.key" class="strategy-output-group">
           <h4>{{ setting.name }}</h4>
@@ -75,8 +76,8 @@ function parameterValue(field, value) {
           </ResourceDescriptions>
         </section>
       </div>
-    </ResourceSection>
-    <ResourceSection title="执行设置">
+    </ResourceSection></ResourceCard>
+    <ResourceCard><ResourceSection title="执行设置">
       <ResourceDescriptions>
         <t-descriptions-item label="执行方式">{{ strategy.execution_mode === 'scheduled' ? '定时执行' : '手动执行' }}</t-descriptions-item>
         <t-descriptions-item label="每次素材上限">{{ strategy.single_limit }} 条</t-descriptions-item>
@@ -87,8 +88,7 @@ function parameterValue(field, value) {
           <t-descriptions-item label="下次执行">{{ strategy.next_run_at ? formatDateTime(strategy.next_run_at) : '—' }}</t-descriptions-item>
         </template>
       </ResourceDescriptions>
-    </ResourceSection>
-    <ResourceSection title="选材条件">
+    <h4>选材条件</h4>
       <div class="table-scroll-wrap resource-data-table resource-embedded-table">
         <t-table class="wt-resource-table" :data="orderedRules()" :columns="ruleColumns" row-key="priority" size="small" :scroll="{ x: '660px' }" empty="暂无选材条件">
           <template #action="{ row }">{{ row.action === 'filter' ? '排除' : '选入' }}</template>
@@ -96,7 +96,7 @@ function parameterValue(field, value) {
           <template #conditions="{ row }"><div v-for="(condition, index) in row.conditions || []" :key="index" class="strategy-condition">{{ conditionText(condition) }}</div></template>
         </t-table>
       </div>
-    </ResourceSection>
+    </ResourceSection></ResourceCard>
   </div>
 </template>
 

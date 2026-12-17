@@ -80,8 +80,8 @@ describe('compose task polling', () => {
     polling.stop()
   })
 
-  it('polls at the documented five-second rhythm and unmounts its timer', () => {
-    expect(POLL_INTERVAL_MS).toBe(5000)
+  it('polls at the documented three-second rhythm and unmounts its timer', () => {
+    expect(POLL_INTERVAL_MS).toBe(3000)
     expect(source).toContain('onUnmounted(stop)')
     expect(source).toContain('clearInterval(timer)')
   })

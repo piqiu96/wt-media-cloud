@@ -11,7 +11,7 @@ describe('feedback toast', () => {
   it('shows ordinary failures in the top right and closes automatically', () => {
     feedback.toast.error('保存失败')
     expect(error).toHaveBeenCalledWith(expect.objectContaining({
-      content: '保存失败', placement: 'top-right', duration: 4000,
+      content: '保存失败', placement: 'top', duration: 4000,
     }))
   })
 
@@ -19,7 +19,7 @@ describe('feedback toast', () => {
     const content = () => '立即下载'
     feedback.toast.success({ content, duration: 5000 })
     expect(success).toHaveBeenCalledWith(expect.objectContaining({
-      content, placement: 'top-right', duration: 5000,
+      content, placement: 'top', duration: 5000,
     }))
   })
 })

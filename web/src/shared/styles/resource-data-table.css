@@ -96,3 +96,9 @@
   height: 48px; padding: 10px 16px; font-size: 13px; line-height: 22px;
 }
 .resource-data-table.resource-embedded-table:is(.is-summary, .is-editable) .t-table__body td { height: 64px; }
+
+.resource-data-table :is(td, th).t-table__cell--fixed-right-first {
+  border-left: 1px solid var(--wt-border);
+  box-shadow: -4px 0 8px var(--wt-color-border-subtle);
+}
+.resource-data-table time { white-space: normal; word-break: keep-all; overflow-wrap: normal; }

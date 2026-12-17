@@ -1,4 +1,5 @@
 <script setup>
+import ResourceId from '../../shared/ui/resource/ResourceId.vue'
 import { feedback } from '../../shared/ui/feedback/index.js'
 // 素材详情抽屉，素材库与我的素材共用一份。行内只放识别信息（封面、ID、标题、文件状态），
 // 其余在这里；云端视频地址不随素材 body 返回，点击「打开云端视频」时才向
@@ -63,10 +64,6 @@ const transfer = createFileTransferClient()
 const join = computed(() => joinStatus(props.material))
 const usageVisible = ref(false)
 watch(() => props.visible, visible => { if (!visible) usageVisible.value = false })
-async function copyPlatformID() {
-  try { await navigator.clipboard.writeText(props.material.platform_content_id); feedback.toast.success('已复制') }
-  catch { feedback.toast.error('复制失败，请手动复制') }
-}
 // 本机那一份：扫描结果里的一条（`{ name, directory, presence, bytes }`），没量到就是
 // `null`。名字也在里面 —— 「打开目录」按下去那一刻要把它送出去。
 const localFile = ref(null)
@@ -99,7 +96,8 @@ function deriveDownloadStatus(tasks, assetId) {
     if (task?.purpose !== 'user_download') continue
     if (task?.status === 'pending' || task?.status === 'running') return 'downloading'
     if (task?.status === 'success') return 'downloaded'
-    if (task?.status === 'failed' || task?.status === 'cancelled') return 'failed'
+    if (task?.status === 'cancelled') return 'not_downloaded'
+    if (task?.status === 'failed') return 'failed'
     return ''
   }
   return ''
@@ -221,7 +219,7 @@ async function openDirectory() {
 
 <template>
   <ResourceOverlay :visible="visible" title="素材详情" kind="drawer" :width="800"
-    :footer="(mode === 'readonly' && showPageLink) || (mode === 'mine' && downloadStatus === 'downloading' && !!activeTransferTask)" @update:visible="$emit('update:visible', $event)">
+    :footer="(mode === 'readonly' && showPageLink) || (mode === 'mine' && ['not_downloaded','failed'].includes(fileStatus.key))" @update:visible="$emit('update:visible', $event)">
     <FeedbackAlert v-if="error" theme="error" :message="error" />
     <t-button v-if="error" variant="text" @click="$emit('retry')">重试</t-button>
     <t-loading :loading="loading" :show-overlay="true">
@@ -233,7 +231,7 @@ async function openDirectory() {
         <ResourceSection title="基本信息"><ResourceDescriptions>
           <t-descriptions-item label="素材 ID">{{ material.id }}</t-descriptions-item>
           <t-descriptions-item label="平台">{{ platformLabel(material.platform) }}</t-descriptions-item>
-          <t-descriptions-item label="平台作品 ID"><span>{{ material.platform_content_id || '—' }}</span><t-button v-if="material.platform_content_id" size="small" variant="text" aria-label="复制平台作品 ID" @click="copyPlatformID"><CopyIcon /></t-button></t-descriptions-item>
+          <t-descriptions-item label="平台作品 ID"><ResourceId :value="material.platform_content_id" label="平台作品 ID" /></t-descriptions-item>
           <t-descriptions-item label="类目">{{ categoryName(categories, material.category_id) }}</t-descriptions-item>
           <t-descriptions-item label="作者"><a v-if="material.author_home_url" class="wt-primary-link" :href="material.author_home_url" target="_blank" rel="noopener noreferrer">{{ material.author_name || '作者主页' }}</a><template v-else>{{ material.author_name || '—' }}</template></t-descriptions-item>
           <t-descriptions-item label="发布时间">{{ formatDateTime(material.published_at) }}</t-descriptions-item>
@@ -249,7 +247,7 @@ async function openDirectory() {
           <t-descriptions-item label="团队使用" full><t-link v-if="usageOutputCount(material)" theme="primary" @click="usageVisible = true">{{ usageSummary(material) }}</t-link><template v-else>—</template></t-descriptions-item>
         </ResourceDescriptions></ResourceSection>
         <ResourceSection title="视频文件"><ResourceDescriptions>
-          <t-descriptions-item label="视频状态"><ResourceStatusBadge :tone="fileStatus.tone" :label="fileStatus.label" /></t-descriptions-item>
+          <t-descriptions-item v-if="mode==='mine'" label="下载状态"><ResourceStatusBadge :tone="fileStatus.tone" :label="fileStatus.label" /></t-descriptions-item>
           <t-descriptions-item label="文件大小">{{ formatBytes(material.video_size_bytes) }}</t-descriptions-item>
           <t-descriptions-item label="视频文件"><a v-if="material.video_status === 'ready'" class="wt-primary-link" href="#" @click.prevent="openCloudVideo">打开视频</a><template v-else>—</template></t-descriptions-item>
         </ResourceDescriptions>
@@ -266,10 +264,11 @@ async function openDirectory() {
               <t-progress v-if="activeRow.showBar" theme="line" :percentage="activeRow.progress.percent" :label="false" />
               <p class="detail-download__meta">
                 <span>{{ activeRow.sizeText }}</span>
-                <span v-if="activeRow.rateText">· {{ activeRow.rateText }}</span>
-                <span v-if="activeRow.etaText">· 预计 {{ activeRow.etaText }}</span>
+                <span v-if="activeRow.rateText">，{{ activeRow.rateText }}</span>
+                <span v-if="activeRow.etaText">，预计 {{ activeRow.etaText }}</span>
               </p>
             </div>
+      <t-button v-if="mode === 'mine' && downloadStatus === 'downloading' && activeTransferTask" class="wt-secondary-button" variant="outline" :disabled="cancelRequested" @click="cancelDownload">{{ cancelRequested ? '正在取消…' : '取消下载' }}</t-button>
 
           </div>
           <!-- 本机那一份在哪个文件夹里。这一行说的是磁盘上的文件，与上面那条云端地址
@@ -290,7 +289,7 @@ async function openDirectory() {
 
     <template #footer>
       <t-button v-if="mode === 'readonly' && showPageLink" class="wt-secondary-button" variant="outline" @click="$emit('go-page', material)">前往素材页面</t-button>
-      <t-button v-if="mode === 'mine' && downloadStatus === 'downloading' && activeTransferTask" class="wt-secondary-button" variant="outline" :disabled="cancelRequested" @click="cancelDownload">{{ cancelRequested ? '正在取消…' : '取消下载' }}</t-button>
+      <t-button v-if="mode==='mine' && material?.usage_status!=='removed' && ['not_downloaded','failed'].includes(fileStatus.key)" theme="primary" :disabled="!!downloadReason" :title="downloadReason" @click="emit('download',material)">{{downloadActionLabel(fileStatus.key)}}</t-button>
     </template>
   </ResourceOverlay>
   <MaterialUsageDialog v-model:visible="usageVisible" :material="material" />

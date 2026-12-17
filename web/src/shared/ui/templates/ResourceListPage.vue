@@ -50,7 +50,7 @@ const emit = defineEmits(["search", "batch-action", "refresh"])
       row-key="id"
       :data="[]"
       :columns="[]"
-      :pagination="{ pageSize: 20, total: 0 }"
+      :pagination="{ pageSize: 10, total: 0 }"
       empty="暂无数据"
     >
       <template #empty>

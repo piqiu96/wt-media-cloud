@@ -1,11 +1,12 @@
 <script setup>
+import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import { computed, ref, watch } from 'vue'
 import { DialogPlugin } from 'tdesign-vue-next'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceForm from '../../../shared/ui/resource/ResourceForm.vue'
 import ResourceRowActions from '../../../shared/ui/resource/ResourceRowActions.vue'
 import BusinessSelect from '../../../shared/ui/fields/BusinessSelect.vue'
-import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue'
+import ResourceDetailPage from '../../../shared/ui/resource/ResourceDetailPage.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
 import { createComposeClient } from '../../../shared/api/compose.js'
 import { createMaterialsClient } from '../../../shared/api/materials.js'
@@ -13,7 +14,7 @@ import { createSessionClient } from '../../../shared/api/session.js'
 import { enabledCategories } from '../../../shared/utils/categories.js'
 import { settingFields, strategySettings } from '../strategySettings.js'
 import { groupOverridePayload, validateTaskGroup } from '../taskGroupOverrides.js'
-import { outputRemakeBody, outputRemakeSeed, submitOutputRemake, remakeTaskName } from '../outputRemake.js'
+import { outputRemakeBody, outputRemakeSeed, submitOutputRemake } from '../outputRemake.js'
 import { taskStrategyFilters, taskStrategyContext } from '../taskCreationContext.js'
 import ComposeStrategyPicker from './ComposeStrategyPicker.vue'
 import ComposeTaskSettings from './ComposeTaskSettings.vue'
@@ -23,7 +24,7 @@ const emit = defineEmits(['update:visible', 'created'])
 const client = createComposeClient(), session = createSessionClient(), materialsClient = createMaterialsClient()
 const currentUser = ref(null), categories = ref([]), teams = ref([]), strategyDetail = ref(null), templates = ref([])
 const taskName = ref(''), teamID = ref(null), categoryID = ref(null), operatorID = ref(null), strategyID = ref(null)
-const loading = ref(false), saving = ref(false), error = ref(''), nameError = ref(''), strategyError = ref(''), selected = ref([]), overrides = ref({}), remakeConfirmed = ref(false), materialVisible = ref(false), failures = ref([])
+const loading = ref(false), saving = ref(false), error = ref(''), nameError = ref(''), strategyError = ref(''), selected = ref([]), overrides = ref({}), materialVisible = ref(false), failures = ref([])
 const submitted = ref({signature:'',key:''})
 const categoryOptions = computed(() => enabledCategories(categories.value))
 const isSource = computed(() => Boolean(props.sourceOutput?.output?.id))
@@ -36,17 +37,15 @@ const selectedTemplate = computed(() => isSource.value ? sourceSeed.value.templa
 const context = computed(() => ({ aspect: selectedStrategy.value?.aspect, strategy_id:strategyID.value, operator_id:operatorID.value, team_id:teamID.value, category_id:categoryID.value, operator_name:isSource.value ? props.sourceOutput.output.operator_name : strategyDetail.value?.operator_name, team_name:teams.value.find((row) => row.id === teamID.value)?.name, category_name:categories.value.find((row) => row.id === categoryID.value)?.name }))
 const groups = computed(() => selectedStrategy.value ? strategySettings(selectedStrategy.value) : [])
 const estimated = computed(() => selected.value.length * groups.value.reduce((sum,row) => sum + row.copies,0))
-const hasPriorWork = computed(() => isSource.value || selected.value.some((row) => Number(row.usage?.output_count || 0) > 0 || Object.entries(row.strategy_history || {}).some(([key,value]) => key.endsWith('_count') && Number(value)>0)))
 watch(() => props.visible, async (visible) => {
   if (!visible) return
-  strategyDetail.value=null; taskName.value=''; teamID.value=null; categoryID.value=null; operatorID.value=null; strategyID.value=null; selected.value=[]; overrides.value={}; error.value=''; nameError.value=''; strategyError.value=''; failures.value=[]; remakeConfirmed.value=false; submitted.value={signature:'',key:''}
+  strategyDetail.value=null; taskName.value=''; teamID.value=null; categoryID.value=null; operatorID.value=null; strategyID.value=null; selected.value=[]; overrides.value={}; error.value=''; nameError.value=''; strategyError.value=''; failures.value=[]; submitted.value={signature:'',key:''}
   loading.value=true
   try {
     const [me, templateRows, categoryRows, teamRows] = await Promise.all([session.me(),isSource.value && props.sourceOutput?.trace?.strategy?.template_schema ? Promise.resolve([]) : client.listTemplates(),client.listCategories(),client.listTeams()])
     currentUser.value=me; templates.value=templateRows || []; categories.value=categoryRows || []; teams.value=teamRows || []
     if (isSource.value) {
       const output = props.sourceOutput.output
-      taskName.value = remakeTaskName(output.name)
       teamID.value=output.team_id; categoryID.value=output.category_id; operatorID.value=output.operator_id; strategyID.value=output.compose_strategy_id
       if(sourceSeed.value.reason) error.value=sourceSeed.value.reason
       else selected.value=[sourceSeed.value.material]
@@ -67,7 +66,7 @@ function changeContext(field,value) {
   const apply = () => {
     if(field==='category') { categoryID.value=value; strategyID.value=null }
     if(field==='strategy') strategyID.value=value
-    teamID.value=null; operatorID.value=null; strategyDetail.value=null; selected.value=[]; overrides.value={}; remakeConfirmed.value=false; strategyError.value=''; failures.value=[]
+    teamID.value=null; operatorID.value=null; strategyDetail.value=null; selected.value=[]; overrides.value={}; strategyError.value=''; failures.value=[]
   }
   const previous={category:categoryID.value,strategy:strategyID.value}[field]
   if(previous===value) return
@@ -76,9 +75,9 @@ function changeContext(field,value) {
 }
 function acceptSelection(rows) {
   selected.value=Object.values(Object.fromEntries([...selected.value,...rows].map((row)=>[row.id,row])))
-  remakeConfirmed.value=false
+
 }
-function removeSelected(id) { selected.value=selected.value.filter((row)=>row.id!==id);remakeConfirmed.value=false }
+function removeSelected(id) { selected.value=selected.value.filter((row)=>row.id!==id); }
 function close() {
   if(saving.value) return
   if(!taskName.value && !selected.value.length && !Object.keys(overrides.value).length) { emit('update:visible',false);return }
@@ -88,17 +87,15 @@ async function submit() {
   if(saving.value) return
   nameError.value='';strategyError.value='';error.value=''
   const name=taskName.value.trim()
-  if(!name) {nameError.value='请输入任务名称';return}
   if(isSource.value && sourceSeed.value.reason) {error.value=sourceSeed.value.reason;return}
   if(!selectedStrategy.value) {strategyError.value='请选择合成策略';return}
   if(!selected.value.length) {error.value='请选择至少一条素材';return}
-  if(hasPriorWork.value && !remakeConfirmed.value) {error.value='请确认本次重新制作';return}
   const fields=settingFields(selectedTemplate.value?.schema)
   for(const group of groups.value) {
     const issues=validateTaskGroup(group,{...group.params,...overrides.value[group.key]},fields)
     if(Object.keys(issues).length) {error.value=`${group.name}：${Object.values(issues)[0]}`;return}
   }
-  const body=isSource.value ? outputRemakeBody(props.sourceOutput,name,sourceSeed.value,overrides.value) : {name,strategy_id:strategyID.value,operator_id:operatorID.value,material_ids:selected.value.map((row)=>row.id),setting_overrides:groupOverridePayload(groups.value,overrides.value,fields),remake_confirmed:remakeConfirmed.value}
+  const body=isSource.value ? outputRemakeBody(props.sourceOutput,name,sourceSeed.value,overrides.value) : {name,strategy_id:strategyID.value,operator_id:operatorID.value,material_ids:selected.value.map((row)=>row.id),setting_overrides:groupOverridePayload(groups.value,overrides.value,fields)}
   const signature=JSON.stringify(body)
   if(submitted.value.signature!==signature) submitted.value={signature,key:crypto.randomUUID()}
   body.request_key=submitted.value.key
@@ -114,13 +111,13 @@ async function submit() {
 }
 </script>
 <template>
-  <ResourceOverlay kind="drawer" :visible="visible" :title="isSource ? '再次制作' : '新建合成任务'" :width="880" :busy="saving" @close="close">
+  <ResourceDetailPage v-if="visible" :title="isSource ? '再次制作' : '新建合成任务'" :busy="saving" @back="close">
     <t-loading :loading="loading" :show-overlay="true">
       <div class="task-create wt-resource-page resource-visual-approved production-page">
         <FeedbackAlert v-if="error" theme="error" :message="error" />
-        <ResourceSection title="基本信息" variant="form"><ResourceForm class="resource-form-grid">
+        <ResourceCard><ResourceSection title="基本信息" variant="form"><ResourceForm class="resource-form-grid">
           <template v-if="isSource">
-          <t-form-item label="任务名称" required-mark><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="输入本次任务批次名称" :status="nameError?'error':undefined" /><p v-if="nameError" class="task-create__error">{{ nameError }}</p></div></t-form-item>
+          <t-form-item label="批次名称"><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="留空按策略名称和时间生成" :status="nameError?'error':undefined" /><p v-if="nameError" class="task-create__error">{{ nameError }}</p></div></t-form-item>
             <t-form-item label="运营团队"><span>{{ context.team_name || '—' }}</span></t-form-item>
             <t-form-item label="所属类目"><span>{{ context.category_name || '—' }}</span></t-form-item>
             <t-form-item label="负责人"><span>{{ sourceOutput.output.operator_name || '—' }}</span></t-form-item>
@@ -130,24 +127,23 @@ async function submit() {
           <template v-else>
           <t-form-item label="所属类目" required-mark><BusinessSelect kind="category" :value="categoryID" :disabled="loading" clearable @change="changeContext('category',$event)"><t-option v-for="row in categoryOptions" :key="row.id" :value="row.id" :label="row.name" /></BusinessSelect></t-form-item>
           <t-form-item label="合成策略" required-mark><div class="task-create__field"><ComposeStrategyPicker :model-value="strategyID" :filters="strategyFilters" :disabled="loading || !categoryID" show-assignment :placeholder="categoryID ? '选择合成策略' : '先选择类目'" :status="strategyError?'error':undefined" @update:model-value="changeContext('strategy',$event)" @detail="acceptStrategy" /><p v-if="strategyError" class="task-create__error">{{ strategyError }}</p></div></t-form-item>
-          <t-form-item label="任务名称" required-mark><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="输入本次任务批次名称" :status="nameError?'error':undefined" /><p v-if="nameError" class="task-create__error">{{ nameError }}</p></div></t-form-item>
+          <t-form-item label="批次名称"><div class="task-create__field"><t-input v-model="taskName" :maxlength="60" placeholder="留空按策略名称和时间生成" :status="nameError?'error':undefined" /><p v-if="nameError" class="task-create__error">{{ nameError }}</p></div></t-form-item>
           <t-form-item label="运营团队"><t-input :value="context.team_name" disabled placeholder="选择策略后带出" /></t-form-item>
           <t-form-item label="负责人"><t-input :value="context.operator_name" disabled placeholder="选择策略后带出" /></t-form-item>
           </template>
-        </ResourceForm></ResourceSection>
-        <ResourceSection title="选用素材" variant="form">
+        </ResourceForm></ResourceSection></ResourceCard>
+        <ResourceCard><ResourceSection title="选用素材" variant="form">
           <div class="task-create__heading"><span class="task-create__hint">已选 {{ selected.length }} 条素材</span><t-button v-if="!isSource" variant="outline" class="wt-secondary-button" :disabled="!selectedStrategy" @click="materialVisible=true">选择素材</t-button></div>
           <t-table v-if="selected.length" class="wt-resource-table resource-data-table resource-embedded-table is-summary" :data="selected" :columns="[{colKey:'id',title:'素材 ID',width:80},{colKey:'title',title:'素材名称',width:400,ellipsis:true},...(!isSource ? [{colKey:'op',title:'操作',width:80}] : [])]" row-key="id" size="small" :scroll="{x:'560px'}"><template #op="{row}"><ResourceRowActions><t-button variant="text" @click="removeSelected(row.id)">移除</t-button></ResourceRowActions></template></t-table>
           <p v-else class="task-create__hint">请选择素材</p>
-        </ResourceSection>
+        </ResourceSection></ResourceCard>
         <p v-if="isSource" class="task-create__hint">沿用原素材、原模板版本与原成片设置，生成一份新成片。仅可调整模板开放的参数。确认创建时，原素材将加入负责人的“我的素材”，并准备制作所需视频。</p>
-        <ResourceSection v-if="selectedStrategy" title="成片设置" variant="form"><ComposeTaskSettings v-model="overrides" :strategy="selectedStrategy" :template="selectedTemplate" :material-count="selected.length" /></ResourceSection>
-        <div v-if="selected.length" class="task-create__summary"><strong>已选 {{ selected.length }} 条素材，预计创建 {{ estimated }} 个任务、生成 {{ estimated }} 个成片</strong><t-checkbox v-if="hasPriorWork" v-model="remakeConfirmed">所选素材已有产出或任务，确认本次新建任务，保留旧任务和成片。</t-checkbox></div>
-        <div v-if="failures.length" class="task-create__failures"><p v-for="(item,index) in failures" :key="item.material_id || index">素材 {{ item.material_id }} · {{ item.message || item.reason || '未受理' }}</p></div>
+        <ResourceCard v-if="selectedStrategy"><ResourceSection title="成片设置" variant="form"><ComposeTaskSettings v-model="overrides" :strategy="selectedStrategy" :template="selectedTemplate" :material-count="selected.length" /></ResourceSection></ResourceCard>
+        <div v-if="failures.length" class="task-create__failures"><p v-for="(item,index) in failures" :key="item.material_id || index">素材 {{ item.material_id }}，{{ item.message || item.reason || '未受理' }}</p></div>
       </div>
     </t-loading>
-    <template #footer><t-button variant="outline" class="wt-secondary-button" :disabled="saving" @click="close">取消</t-button><t-button theme="primary" :loading="saving" :disabled="!selected.length || !selectedStrategy || (isSource && Boolean(sourceSeed.reason)) || (hasPriorWork && !remakeConfirmed)" @click="submit">创建任务</t-button></template>
-  </ResourceOverlay>
+    <template #footer><span>已选 {{ selected.length }} 条素材，预计创建 {{ estimated }} 个任务，生成 {{ estimated }} 个成片</span><t-button theme="primary" :loading="saving" :disabled="!selected.length || !selectedStrategy || (isSource && Boolean(sourceSeed.reason))" @click="submit">创建任务</t-button></template>
+  </ResourceDetailPage>
   <ComposeTaskMaterialSelector v-if="!isSource" v-model:visible="materialVisible" :context="context" :selected="selected" @selected="acceptSelection" />
 </template>
 <style scoped>

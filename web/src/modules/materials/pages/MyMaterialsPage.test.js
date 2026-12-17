@@ -46,10 +46,8 @@ describe('my materials page', () => {
   })
 
   // 筛选栏有一个「文件状态」下拉；过滤函数若只看搜索词，这个控件会安静地什么都不做。
-  // 状态筛选由 /my-materials 的 video_status 参数完成，页面不再对返回行二次过滤，
-  // 但控件必须与请求参数接线。
-  it('sends the file status filter it renders to the server', () => {
-    expect(source).toContain('video_status: statusFilter.value')
+  it('filters by download status across pages', () => {
+    expect(source).toContain('download_status: statusFilter.value')
     expect(source).toContain('v-model="statusFilter"')
     expect(source).not.toContain('row.video_status !== statusFilter.value')
   })
@@ -222,11 +220,9 @@ describe('my materials page', () => {
     expect(source).not.toContain('formatBytes(row.video_size_bytes)')
   })
 
-  // 走查四轮：两页共用同一条行形状与同一个列名。「视频状态」只描述源视频文件的准备
-  // 进度，叫「文件状态」才不会和并不存在的素材业务状态混起来。
   it('uses the same 素材 cell and 文件状态 column name as the library', () => {
     expect(source).toContain('<template #material="{ row }">')
-    expect(source).toContain("{ colKey: 'video_status', title: '视频状态'")
+    expect(source).toContain("{ colKey: 'video_status', title: '下载状态'")
     expect(source).not.toContain("title: '文件状态'")
     for (const gone of ["title: '封面'", "title: '标题'", "title: '来源平台'"]) {
       expect(source, `不该再有 ${gone} 列`).not.toContain(gone)
@@ -250,8 +246,7 @@ describe('my materials page', () => {
     expect(cell).not.toContain('video_status')
     expect(cell).toContain('materialVideoState(row, localPresence(row))')
     expect(cell).toContain('materialVideoState(row, localPresence(row))')
-    // 下载状态与素材云侧状态不合并：video_status 那四档仍是服务端筛选参数，不参与本格。
-    expect(source).toContain('video_status: statusFilter.value')
+    expect(source).toContain('download_status: statusFilter.value')
     expect(source).not.toContain('row.video_status')
   })
 

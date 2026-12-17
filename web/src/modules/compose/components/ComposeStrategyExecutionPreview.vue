@@ -27,14 +27,14 @@ function conditionText(condition) {
       <ComposeBatchProgress :counts="view.active_batch.counts || {}" />
     </template>
     <template v-else>
-      <div class="execution-preview__summary"><span>本次素材 <strong>{{ view.selected_count }} 条</strong></span><span>预计成片 <strong>{{ view.estimated_output_count }} 个</strong></span></div>
+      <div class="execution-preview__summary"><span>本次素材 <span>{{ view.selected_count }} 条</span></span><span>预计成片 <span>{{ view.estimated_output_count }} 个</span></span></div>
       <t-alert v-if="!view.selected_count" theme="info" message="没有可选素材" />
       <ResourceDescriptions><t-descriptions-item label="策略">{{ view.strategy?.name }}</t-descriptions-item><t-descriptions-item v-if="view.daily_remaining !== null && view.daily_remaining !== undefined" label="每日剩余">{{ view.daily_remaining }} 条</t-descriptions-item></ResourceDescriptions>
       <ResourceSection title="成片设置"><div class="table-scroll-wrap resource-data-table resource-embedded-table"><t-table class="wt-resource-table" :data="view.settings || []" :columns="[{colKey:'name',title:'成片设置',width:240},{colKey:'platforms',title:'适用平台',width:180},{colKey:'copies',title:'每条份数',width:100},{colKey:'estimate',title:'预计成片',width:110}]" row-key="key" size="small"><template #platforms="{row}">{{ platformText(row.platforms) }}</template><template #estimate="{row}">{{ view.selected_count * row.copies }} 个</template></t-table></div></ResourceSection>
       <ResourceSection title="选材结果"><div class="table-scroll-wrap resource-data-table resource-embedded-table"><t-table class="wt-resource-table" :data="view.materials || []" :columns="[{colKey:'title',title:'素材',width:240},{colKey:'result',title:'结果',width:100},{colKey:'basis',title:'依据',width:320}]" :scroll="{x:'660px'}" row-key="material_id" size="small" empty="暂无候选素材">
-        <template #title="{row}"><div class="execution-preview__material"><strong :title="row.title">{{ row.title || `素材 ${row.material_id}` }}</strong><span>ID {{ row.material_id }}</span></div></template>
+        <template #title="{row}"><div class="execution-preview__material"><span :title="row.title">{{ row.title || `素材 ${row.material_id}` }}</span><span>ID {{ row.material_id }}</span></div></template>
         <template #result="{row}"><ResourceStatusBadge :tone="row.selected ? 'success':'neutral'" :label="row.selected ? '选入':'跳过'" /></template>
-        <template #basis="{row}"><div class="execution-preview__basis"><span>{{ reasons[row.reason] || row.reason }}</span><span v-for="(condition,index) in row.conditions || []" :key="index">{{ conditionText(condition) }}<template v-if="condition.state && !['missing','unknown'].includes(condition.state)"> · {{ condition.state === 'matched' ? '满足' : ['unmatched','not_matched'].includes(condition.state) ? '不满足' : condition.state }}</template></span></div></template>
+        <template #basis="{row}"><div class="execution-preview__basis"><span>{{ reasons[row.reason] || row.reason }}</span><span v-for="(condition,index) in row.conditions || []" :key="index">{{ conditionText(condition) }}<template v-if="condition.state && !['missing','unknown'].includes(condition.state)">，{{ condition.state === 'matched' ? '满足' : ['unmatched','not_matched'].includes(condition.state) ? '不满足' : condition.state }}</template></span></div></template>
       </t-table></div></ResourceSection>
     </template>
   </div>
@@ -43,9 +43,9 @@ function conditionText(condition) {
 .execution-preview { display:grid;gap:20px;min-width:0; }
 .execution-preview__summary { display:flex;gap:40px;flex-wrap:wrap;padding:20px;background:var(--wt-bg-page);border-radius:var(--wt-radius-sm); }
 .execution-preview__summary > span { display:flex;align-items:center;gap:12px;font-size:14px; }
-.execution-preview__summary strong { color:var(--wt-text-primary);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums; }
+.execution-preview__summary > span:first-child { color:var(--wt-text-primary);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums; }
 .execution-preview__material,.execution-preview__basis { display:grid;gap:4px;min-width:0; }
-.execution-preview__material strong { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400; }
+.execution-preview__material > span:first-child { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400; }
 .execution-preview__material span,.execution-preview__basis span:not(:first-child) { color:var(--wt-text-tertiary);font-size:12px; }
 .execution-preview :deep(.resource-section) { margin-top:0; }
 </style>

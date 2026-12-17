@@ -46,8 +46,9 @@ describe('material detail drawer', () => {
     const footer=sliceBetween(template,'<template #footer>', '</template>\n  </ResourceOverlay>')
     for (const action of ['add','download','restore','give-up']) expect(footer).not.toContain(`$emit('${action}'`)
     expect(footer).toContain("mode === 'readonly' && showPageLink")
-    expect(footer).toContain('@click="cancelDownload"')
-    expect(footer).toContain(':disabled="cancelRequested"')
+    expect(footer).toContain("emit('download',material)")
+    expect(template.slice(0,template.indexOf('<template #footer>'))).toContain('@click="cancelDownload"')
+    expect(template).toContain(':disabled="cancelRequested"')
     expect(source).toContain("downloadStatus === 'downloading' && activeTransferTask")
   })
   it('keeps missing relation data unknown and displays real successful-output facts', () => {

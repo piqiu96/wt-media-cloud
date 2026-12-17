@@ -30,7 +30,7 @@ watch(footer, element => {
   observer = new ResizeObserver(() => { footerHeight.value = element.getBoundingClientRect().height })
   observer.observe(element)
 }, { flush: 'post' })
-onMounted(async () => { await nextTick(); heading.value?.focus({ preventScroll: true }); window.addEventListener('resize', updateFooterBounds) })
+onMounted(async () => { await nextTick(); const host = updateFooterBounds(); if (host) host.scrollTop = 0; else window.scrollTo(0, 0); heading.value?.focus({ preventScroll: true }); window.addEventListener('resize', updateFooterBounds) })
 onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); window.removeEventListener('resize', updateFooterBounds) })
 </script>
 <template>
@@ -43,7 +43,7 @@ onBeforeUnmount(() => { observer?.disconnect(); hostObserver?.disconnect(); wind
       <slot />
     </div>
     <footer v-if="returnButton || $slots.footer" ref="footer" :style="footerBounds" class="resource-detail-page__footer" aria-label="页面操作">
-      <Button v-if="returnButton" class="resource-detail-page__back" theme="default" variant="outline" :aria-description="backLabel" :disabled="busy" @click="emit('back')">返回</Button>
+      <Button v-if="returnButton" class="resource-detail-page__back" theme="default" variant="base" :aria-description="backLabel" :disabled="busy" @click="emit('back')">返回</Button>
       <div v-if="$slots.footer" class="resource-detail-page__actions"><slot name="footer" /></div>
     </footer>
   </section>

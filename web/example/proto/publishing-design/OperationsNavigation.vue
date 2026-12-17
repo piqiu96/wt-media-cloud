@@ -18,7 +18,7 @@ const menuItems = navigationGroups.map(group => ({
   icon: group.icon,
   children: group.pages.map(page => ({ title: page.label, path: operationURL(page.id) })),
 }))
-const defaultExpanded = ['discovery', 'production']
+const defaultExpanded = ['discovery', 'publishing']
 const home = operationURL('materials')
 
 function close() {

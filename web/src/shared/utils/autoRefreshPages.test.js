@@ -1,3 +1,4 @@
+import {downloadPage} from '../../modules/transfer/downloadStatus.js'
 import { publishedRangeParams, metricRangeParams } from '../../modules/materials/materialFilters.js'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
@@ -32,7 +33,7 @@ function serverLoader(path, client, overrides = {}) {
   const load = source.slice(start, source.indexOf('\n}', start) + 2)
   const ref = (value) => ({ value })
   const state = {
-    appliedQuery: ref(null), appliedAdvancedCount: ref(0), appliedFilters: ref(null),
+    downloadPage, appliedQuery: ref(null), appliedAdvancedCount: ref(0), appliedFilters: ref(null),
     client, sessionClient: { me: async () => ({role:'admin'}) }, currentUser: ref({role:'admin'}), templates: ref([]), categories: ref([]), teams: ref([]), pagination: ref({ current: 3, pageSize: 25 }),
     rows: ref([{ id: 'previous' }]), total: ref(72), loading: ref(false), error: ref('previous notice'),
     filters: ref({ search: ' query ', created_range: [] }), activeView: ref('batches'),

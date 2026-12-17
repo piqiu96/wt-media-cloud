@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url');const path=require('node:path');
 const base=process.env.EXAMPLE_URL||'http://127.0.0.1:8768';let browser;
 before(async()=>browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE}));
 after(async()=>browser?.close());
-async function setup(t,url='/example/operations/production/materials'){
+async function setup(t,url='/example/operations/publishing/tasks'){
  const context=await browser.newContext({viewport:{width:1440,height:1000}});t.after(()=>context.close());
  const page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];
  page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
@@ -16,11 +16,11 @@ async function setup(t,url='/example/operations/production/materials'){
 const heading=(p,name)=>p.getByRole('heading',{name,exact:true});
 async function account(p){await p.getByRole('button',{name:'我的账号',exact:true}).click();await p.getByText('我的账号',{exact:true}).last().click();await heading(p,'我的账号').waitFor();}
 
-test('account and local settings reuse the production/publishing document and one navigation',async t=>{
- const p=await setup(t);await heading(p,'素材库').waitFor();await p.evaluate(()=>window.__accountShellToken='same-shell');
+test('account and local settings reuse the publishing document and one navigation',async t=>{
+ const p=await setup(t);await heading(p,'发布任务').waitFor();await p.evaluate(()=>window.__accountShellToken='same-shell');
  await account(p);assert.match(p.url(),/\/account\/profile$/);assert.equal(await p.locator('.identity strong').innerText(),'陈小雨');
  assert.equal(await p.locator('.operations-nav-link').filter({hasText:'我的账号'}).count(),0);
- for(const name of ['发布任务','发布批次','发布计划','桌面设置','素材库']){
+ for(const name of ['发布任务','发布批次','发布计划','桌面设置','发布任务']){
   await menu(p,name);await heading(p,name).waitFor();assert.equal(await p.locator('.operations-nav').count(),1);assert.equal(await p.locator('.app-sidebar').count(),0);assert.equal(await p.locator('iframe').count(),0);assert.equal(await p.evaluate(()=>window.__accountShellToken),'same-shell');
  }
  await account(p);await p.reload();await heading(p,'我的账号').waitFor();assert.equal(await p.locator('.operations-nav').count(),1);
@@ -35,7 +35,7 @@ test('profile save updates shared account entry and actor switching uses the sam
 });
 
 test('unsaved profile protects shared menu and browser Back',async t=>{
- const p=await setup(t);await heading(p,'素材库').waitFor();await account(p);await p.getByRole('button',{name:'编辑',exact:true}).click();await p.locator('.profile-form input[type=text]').fill('保留草稿');
+ const p=await setup(t);await heading(p,'发布任务').waitFor();await account(p);await p.getByRole('button',{name:'编辑',exact:true}).click();await p.locator('.profile-form input[type=text]').fill('保留草稿');
  await menu(p,'发布任务');await p.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();assert.equal(await p.locator('.profile-form input[type=text]').inputValue(),'保留草稿');
  await p.goBack();await p.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();assert.match(p.url(),/\/account\/profile$/);assert.equal(await p.locator('.profile-form input[type=text]').inputValue(),'保留草稿');
  await menu(p,'发布任务');await p.getByRole('dialog').getByRole('button',{name:'放弃修改',exact:true}).click();await heading(p,'发布任务').waitFor();

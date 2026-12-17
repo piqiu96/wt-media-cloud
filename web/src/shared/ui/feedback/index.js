@@ -1,7 +1,7 @@
 import './feedback.css'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 
-const options = { placement: 'top-right', duration: 4000, closeBtn: true }
+const options = { placement: 'top', duration: 4000, closeBtn: true }
 
 function toast(theme, message) {
   const config = message && typeof message === 'object'

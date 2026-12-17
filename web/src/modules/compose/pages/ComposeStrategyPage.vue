@@ -1,4 +1,7 @@
 <script setup>
+import ResourceDetailPage from '../../../shared/ui/resource/ResourceDetailPage.vue'
+import ResourceId from '../../../shared/ui/resource/ResourceId.vue'
+import ComposeBatchProgress from '../components/ComposeBatchProgress.vue'
 import { aspectLabel, STRATEGY_ASPECTS } from '../../../shared/utils/mediaAspect.js'
 import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue'
 import ResourceDateRange from '../../../shared/ui/resource/ResourceDateRange.vue'
@@ -135,7 +138,6 @@ const copyName = ref('')
 
 const detailVisible = ref(false)
 const detailRow = ref(null)
-const detailTab = ref('overview')
 const runPendingID = ref(null)
 const statusPendingID = ref(null)
 const runHistory = ref([])
@@ -147,10 +149,11 @@ const runFilters = ref({ trigger_type: '', created_range: [] })
 const appliedRunFilters = ref({ trigger_type: '', created_range: [] })
 let runHistorySequence = 0
 
-function openRunBatch(run) {
+const runBatch = ref(null)
+async function openRunBatch(run) {
   if (!run.batch_id) return
-  detailVisible.value = false
-  router.push({ name: 'Compose', query: { batch_id: String(run.batch_id) } })
+  try { runBatch.value = (await client.getComposeTaskBatch(run.batch_id)).batch }
+  catch (error) { feedback.toast.error(error.message || '读取批次失败') }
 }
 
 async function loadRunHistory(strategyID) {
@@ -195,7 +198,6 @@ function openRunTask(task) { router.push({ name: 'Compose', query: { task_id: St
 
 function openDetail(row) {
   detailRow.value = row
-  detailTab.value = 'overview'
   runHistory.value = []
   runHistoryTotal.value = 0
   runPagination.value = { current: 1, pageSize: 10 }
@@ -207,7 +209,7 @@ function openDetail(row) {
 
 // 列表总数与当前页均由服务端按权限和筛选计算。
 const filters = ref({ search: '', category_id: '', template_id: '', aspect: '', status: '' })
-const pagination = ref({ current: 1, pageSize: 20 })
+const pagination = ref({ current: 1, pageSize: 10 })
 const total = ref(0)
 let loadSequence = 0
 function query() { pagination.value.current = 1; return load({ applyFilters: true }) }
@@ -215,14 +217,14 @@ function onPageChange() { load() }
 function onPageSizeChange() { pagination.value.current = 1; load() }
 
 const columns = computed(() => [
-  { colKey: 'id', title: 'ID', width: 70 },
+  { colKey: 'id', title: 'ID', width: 96 },
   { colKey: 'name', title: '策略名称', width: 180 },
+  { colKey: 'aspect', title: '画幅方向', width: 94 },
   { colKey: 'template', title: '合成模板', width: 115 },
+  { colKey: 'schedule', title: '执行计划', width: 180 },
   { colKey: 'category', title: '类目', width: 85 },
   ...(isAdmin.value ? [{ colKey: 'team', title: '团队', width: 100 }] : []),
   { colKey: 'operator', title: '负责人', width: 90 },
-  { colKey: 'schedule', title: '执行计划', width: 180 },
-  { colKey: 'aspect', title: '画幅方向', width: 94 },
   { colKey: 'status', title: '状态', width: 80 },
   { colKey: 'op', title: '操作', width: opColumnWidth(canManage.value ? ['立即执行', '详情', '编辑', '复制'] : ['详情'], { variant: 'text', primary: canManage.value, loading: canManage.value }), fixed: 'right' },
 ])
@@ -511,7 +513,7 @@ function toggleStatus(row, nextEnabled) {
     body: next === 'enabled'
       ? `即将启用「${row.name}」。启用后可立即执行${row.execution_mode === 'scheduled' ? '，也会按计划创建任务' : ''}。`
       : `停用「${row.name}」后不再创建新的人工或定时任务；已有任务和历史成片不受影响。`,
-    confirmBtn: { content: next === 'enabled' ? '启用' : '停用', theme: next === 'enabled' ? 'primary' : 'danger' },
+    confirmBtn: { content: next === 'enabled' ? '启用' : '停用', theme: 'primary' },
     onConfirm: async () => {
       if (statusPendingID.value !== null) return
       statusPendingID.value = row.id
@@ -661,6 +663,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
 <template>
   <t-loading :loading="loading" :show-overlay="true">
     <div class="wt-resource-page resource-visual-approved resource-list-page production-page strategy-page">
+      <template v-if="!visible && !detailVisible">
       <FeedbackAlert v-if="error" theme="error" :message="error" closable style="margin-bottom:16px" @close="error=''" />
       <ResourcePageHeader title="合成策略" description="设置制作方法、选材条件和执行时间。">
         <template #actions>
@@ -692,7 +695,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
 </ResourceFilterBar>
         <div class="table-scroll-wrap resource-data-table">
           <t-table class="wt-resource-table" :data="pagedRows" :columns="columns" row-key="id" hover size="small" :scroll="tableScroll" empty="暂无合成策略">
-            <template #id="{ row }"><span class="strategy-id">{{ row.id }}</span></template>
+            <template #id="{ row }"><ResourceId :value="row.id" /></template>
             <template #name="{ row }">
               <div class="strategy-name-cell">
                 <span class="strategy-name-cell__main" :title="row.name">{{ row.name }}</span><span class="strategy-name-cell__sub">{{ strategySettings(row).map(group => `${group.name} × ${group.copies}`).join('、') }}</span>
@@ -708,7 +711,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
               <t-switch v-if="canManage" :value="row.status === 'enabled'" :label="['启用', '停用']" :loading="statusPendingID === row.id" :disabled="statusPendingID !== null" @change="(value) => toggleStatus(row, value)" />
               <t-switch v-else :value="row.status === 'enabled'" :label="['启用', '停用']" disabled title="当前角色只能查看策略状态" />
             </template>
-            <template #schedule="{ row }"><div class="strategy-schedule-cell"><span class="strategy-schedule-cell__mode">{{ scheduleState(row) }}</span><span>每次 {{ row.single_limit }}<template v-if="row.execution_mode === 'scheduled'"> / 每日 {{ row.daily_limit }}</template> 条素材</span><span>{{ (row.priority_rules || []).filter(rule => rule.action === 'filter').length }} 条排除 · {{ (row.priority_rules || []).filter(rule => rule.action === 'match').length }} 条选入</span></div></template>
+            <template #schedule="{ row }"><div class="strategy-schedule-cell"><span class="strategy-schedule-cell__mode">{{ scheduleState(row) }}</span><span>每次 {{ row.single_limit }}<template v-if="row.execution_mode === 'scheduled'"> / 每日 {{ row.daily_limit }}</template> 条素材</span></div></template>
             <template #op="{ row }">
               <ResourceRowActions>
                 <t-button v-if="canManage" size="small" class="is-primary" variant="text" :loading="runPendingID === row.id" :disabled="row.status !== 'enabled' || runPendingID !== null" :title="row.status !== 'enabled' ? '策略已停用，不能执行' : ''" @click="runNow(row)">立即执行</t-button>
@@ -724,9 +727,10 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
         <div class="pagination-bar"><t-pagination :show-jumper="false" v-model:current="pagination.current" v-model:pageSize="pagination.pageSize" :total="total" :page-size-options="[10, 20, 50]" @current-change="onPageChange" @page-size-change="onPageSizeChange" /></div>
       </ResourceCard>
 
-      <ResourceOverlay kind="drawer" :visible="visible" :title="editingID ? '编辑合成策略' : '新增合成策略'" :width="960" :busy="saving" @close="requestCloseEditor">
+      </template>
+      <ResourceDetailPage v-if="visible" :title="editingID ? '编辑合成策略' : '新增合成策略'" :busy="saving" @back="requestCloseEditor">
         <div ref="editorRoot" class="strategy-editor">
-          <ResourceSection title="基本信息" variant="form">
+          <ResourceCard><ResourceSection title="基本信息" variant="form">
             <ResourceForm class="resource-form-grid">
               <t-form-item label="策略名称" class="resource-form-full" required-mark><div class="strategy-field"><t-input v-model="form.name" :maxlength="120" placeholder="输入策略名称" :status="nameError ? 'error' : undefined" /><p v-if="nameError" class="strategy-field-error">{{ nameError }}</p></div></t-form-item>
               <t-form-item label="所属类目" required-mark>
@@ -737,7 +741,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
                 <t-select v-model="form.aspect" :options="STRATEGY_ASPECTS" :disabled="!!editingID" @change="clearAdVideos" />
               </t-form-item>
               <t-form-item required-mark>
-                <template #label><span class="strategy-template-label">合成模板<ResourceFieldHelp content="模板决定制作方式。保存后如需更换模板，请复制策略。" /><t-link v-if="form.compose_template_id" theme="primary" @click="templateInfoVisible = true">模板说明 ↗</t-link></span></template>
+                <template #label><span class="strategy-template-label">合成模板<ResourceFieldHelp content="模板决定制作方式。保存后如需更换模板，请复制策略。" /><t-link v-if="form.compose_template_id" theme="primary" @click="templateInfoVisible = true">模板说明 </t-link></span></template>
                 <t-select v-if="!editingID" v-model="form.compose_template_id" clearable placeholder="选择合成模板" @change="onTemplateChange"><t-option v-for="option in templateOptions" :key="option.value" :value="option.value" :label="option.label" /></t-select>
                 <t-input v-else :value="templateLabel(templates, form.compose_template_id)" disabled />
               </t-form-item>
@@ -748,26 +752,26 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
               <t-form-item label="负责人" required-mark><div class="strategy-field"><BusinessSelect kind="member" v-model="form.operator_id" clearable :loading="operatorsLoading" :disabled="operatorsLoading || !form.category_id || !operatorTeamReady" :placeholder="!form.category_id ? '先选择类目' : (!operatorTeamReady ? '先选择团队' : '选择负责人')" :status="operatorError ? 'error' : undefined" @change="operatorError = ''"><t-option v-for="option in operatorOptions" :key="option.id" :value="option.id" :label="option.display_name" /></BusinessSelect><p v-if="operatorError" class="strategy-field-error">{{ operatorError }}</p><p v-else-if="form.category_id && operatorTeamReady && !operatorsLoading && !operatorOptions.length" class="strategy-bind-hint">该团队与类目下没有可指派的运营</p></div></t-form-item>
 
             </ResourceForm>
-          </ResourceSection>
-          <ResourceSection title="默认成片设置" variant="form">
+          </ResourceSection></ResourceCard>
+          <ResourceCard><ResourceSection title="默认成片设置" variant="form">
             <p v-if="!form.compose_template_id" class="strategy-bind-hint">请先选择合成模板</p>
             <template v-else><p class="strategy-section-note">各组独立保存参数，新增带入模板默认值。</p><ComposeStrategySettings :aspect="form.aspect" v-model="outputSettings" :team-id="Number(isAdmin ? form.team_id : currentUser?.team_id)" :assets="videoAssets" @asset="asset => videoAssets[asset.id] = asset" :fields="formSchemaFields" :errors="paramErrors" /></template>
-          </ResourceSection>
-          <ResourceSection title="执行设置" variant="form">
+          </ResourceSection></ResourceCard>
+          <ResourceCard><ResourceSection title="执行设置" variant="form">
             <ResourceForm class="resource-form-grid">
               <t-form-item required-mark><template #label>执行方式<ResourceFieldHelp :content="form.execution_mode === 'scheduled' ? '按计划自动执行；也可点击立即执行。保存不会立即开始。' : '点击立即执行，确认素材和预计成片数后开始。'" /></template><t-select v-model="form.execution_mode" :options="[{value:'manual',label:'手动执行'},{value:'scheduled',label:'定时执行'}]" /></t-form-item>
-              <t-form-item label="每次素材上限" required-mark><t-input-number v-model="form.single_limit" :min="1" :max="100" suffix="条" theme="column" /></t-form-item>
+              <t-form-item label="每次素材上限" required-mark><t-input-number v-model="form.single_limit" :min="1" :max="100" suffix="条" theme="normal" /></t-form-item>
               <template v-if="form.execution_mode === 'scheduled'">
                 <t-form-item label="计划类型" required-mark><t-select v-model="form.schedule.mode" :options="[{value:'daily',label:'每天固定时间'},{value:'interval',label:'固定间隔'}]" /></t-form-item>
-                <t-form-item v-if="form.schedule.mode === 'interval'" label="间隔分钟" required-mark><t-input-number v-model="form.schedule.interval_minutes" :min="1" :max="1440" suffix="分钟" theme="column" /></t-form-item>
+                <t-form-item v-if="form.schedule.mode === 'interval'" label="间隔分钟" required-mark><t-input-number v-model="form.schedule.interval_minutes" :min="1" :max="1440" suffix="分钟" theme="normal" /></t-form-item>
                 <t-form-item v-else label="每日执行时间" required-mark><t-time-picker v-model="form.schedule.daily_time" format="HH:mm" /></t-form-item>
-                <t-form-item label="每日素材上限" required-mark><t-input-number v-model="form.daily_limit" :min="1" :max="1000" suffix="条" theme="column" /></t-form-item>
+                <t-form-item label="每日素材上限" required-mark><t-input-number v-model="form.daily_limit" :min="1" :max="1000" suffix="条" theme="normal" /></t-form-item>
                 <t-form-item required-mark><template #label>时区<ResourceFieldHelp content="使用 IANA 时区名称，例如 Asia/Shanghai、UTC。" /></template><t-input v-model="form.schedule.timezone" placeholder="Asia/Shanghai" /></t-form-item>
                 <t-form-item label="下次执行" class="resource-form-full"><t-input :value="nextRunPreview ? formatDateTime(nextRunPreview) : nextRunPreviewError || '填写计划后计算'" disabled /></t-form-item>
               </template>
             </ResourceForm>
-          </ResourceSection>
-          <ResourceSection title="选材条件" variant="form" description="先排除，再按优先级选入。缺少必要指标或已在本策略创建过任务的素材将跳过。">
+          </ResourceSection></ResourceCard>
+          <ResourceCard><ResourceSection title="选材条件" variant="form" description="先排除，再按优先级选入。缺少必要指标或已在本策略创建过任务的素材将跳过。">
             <template #default>
               <div v-for="(rule, index) in form.priority_rules" :key="rule._key" class="strategy-rule" :class="{ 'is-drop-target': ruleDropTarget === rule._key }" @dragover.prevent="ruleDropTarget = rule._key" @dragleave.self="ruleDropTarget = null" @drop.prevent="dropRule($event, rule)">
                 <ResourceReorderActions :item-key="rule._key" scope="rules" :index="index" :count="form.priority_rules.length" @move="moveRule(index, $event)" @remove="removeRule(index)" @dragend="ruleDropTarget = null">{{ rule.action === 'filter' ? '排除规则' : '选入优先级' }} {{ rule.priority }}</ResourceReorderActions>
@@ -778,7 +782,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
                     <div v-for="(condition, conditionIndex) in rule.conditions" :key="conditionIndex" class="strategy-rule__condition">
                       <t-form-item label="指标"><t-select v-model="condition.field" :options="conditionFields" @change="changeConditionField(condition)" /></t-form-item>
                       <t-form-item label="比较"><t-select v-model="condition.operator" :options="conditionOperators(condition.field)" @change="changeConditionOperator(condition)" /></t-form-item>
-                      <t-form-item label="数值"><t-date-picker v-if="condition.field === 'published_at' && ['gte', 'lt'].includes(condition.operator)" v-model="condition.value" enable-time-picker value-type="time-stamp" format="YYYY-MM-DD HH:mm:ss" clearable /><t-input-number v-else v-model="condition.value" :min="['recent_hours','recent_days'].includes(condition.operator) ? 1 : 0" :max="condition.operator === 'recent_hours' ? 8760 : condition.operator === 'recent_days' ? 365 : undefined" theme="column" /></t-form-item>
+                      <t-form-item label="数值"><t-date-picker v-if="condition.field === 'published_at' && ['gte', 'lt'].includes(condition.operator)" v-model="condition.value" enable-time-picker value-type="time-stamp" format="YYYY-MM-DD HH:mm:ss" clearable /><t-input-number v-else v-model="condition.value" :min="['recent_hours','recent_days'].includes(condition.operator) ? 1 : 0" :max="condition.operator === 'recent_hours' ? 8760 : condition.operator === 'recent_days' ? 365 : undefined" theme="normal" /></t-form-item>
                       <t-button size="small" variant="text" :disabled="rule.conditions.length === 1" @click="updateRuleDraft(() => rule.conditions.splice(conditionIndex, 1))">移除条件</t-button>
                     </div>
                     <t-button size="small" theme="primary" variant="text" @click="updateRuleDraft(() => rule.conditions.push(defaultCondition()))">添加条件</t-button>
@@ -787,17 +791,17 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
               </div>
               <t-button variant="outline" @click="addRule">添加优先级规则</t-button>
             </template>
-          </ResourceSection>
+          </ResourceSection></ResourceCard>
         </div>
-        <template #footer><t-button class="wt-secondary-button" variant="outline" :disabled="saving" @click="requestCloseEditor">取消</t-button><t-button theme="primary" :loading="saving" @click="save">保存</t-button></template>
-      </ResourceOverlay>
+        <template #footer><t-button theme="primary" :loading="saving" @click="save">保存</t-button></template>
+      </ResourceDetailPage>
 
       <ResourceOverlay v-model:visible="templateInfoVisible" title="模板说明" :width="720" :footer="false">
-        <strong>{{ templateLabel(templates, form.compose_template_id) }}</strong>
+        <span>{{ templateLabel(templates, form.compose_template_id) }}</span>
         <p>{{ selectedTemplate?.description || selectedTemplate?.schema?.description || '此版本暂未提供用途说明' }}</p>
         <div v-for="field in formSchemaFields" :key="field.key" class="strategy-overview__rule">
-          <strong>{{ field.label }}</strong><p>{{ field.description || '暂无参数说明' }}</p>
-          <span>{{ field.required ? '必填' : '选填' }} · {{ field.editable === true ? '任务内可调整' : '任务内固定' }}<template v-if="field.minimum !== undefined"> · 最小 {{ field.minimum }}</template><template v-if="field.maximum !== undefined"> · 最大 {{ field.maximum }}</template><template v-if="field.default !== undefined"> · 默认 {{ field.default }}</template></span>
+          <span>{{ field.label }}</span><p>{{ field.description || '暂无参数说明' }}</p>
+          <span>{{ field.required ? '必填' : '选填' }}，{{ field.editable === true ? '任务内可调整' : '任务内固定' }}<template v-if="field.minimum !== undefined">，最小 {{ field.minimum }}</template><template v-if="field.maximum !== undefined">，最大 {{ field.maximum }}</template><template v-if="field.default !== undefined">，默认 {{ field.default }}</template></span>
         </div>
       </ResourceOverlay>
       <ResourceOverlay :visible="executionVisible" title="立即执行预览" :width="800" :busy="!!runPendingID" :footer="Boolean(executionView?.active_batch || executionError || executionView?.selected_count)" @close="!runPendingID && (executionVisible = false)">
@@ -821,12 +825,9 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
         </template>
       </ResourceOverlay>
 
-      <ResourceOverlay v-model:visible="detailVisible" title="合成策略详情" kind="drawer" :width="960" :footer="false">
-        <t-tabs v-if="detailRow" v-model="detailTab" class="strategy-detail-tabs">
-          <t-tab-panel value="overview" label="策略信息">
+      <ResourceDetailPage v-if="detailVisible && detailRow" title="合成策略详情" @back="detailVisible=false">
             <ComposeStrategySummary :strategy="detailRow" :team="teamName(detailRow.team_id)" :category="categoryName(detailRow.category_id)" :templates="templates" />
-          </t-tab-panel>
-          <t-tab-panel value="runs" label="执行记录">
+          <ResourceCard><ResourceSection title="执行记录">
             <div class="strategy-history">
               <ResourceFilterBar>
                 <label class="wt-filter-field"><span class="wt-filter-field__label">触发方式</span><t-select v-model="runFilters.trigger_type" :options="TRIGGER_TYPE_OPTIONS" clearable placeholder="全部" /></label>
@@ -847,9 +848,10 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
                 <div class="pagination-bar"><t-pagination :show-jumper="false" v-model:current="runPagination.current" v-model:pageSize="runPagination.pageSize" :total="runHistoryTotal" :page-size-options="[10, 20, 50]" @current-change="onRunPageChange" @page-size-change="onRunPageChange" /></div>
               </t-loading>
             </div>
-          </t-tab-panel>
-        </t-tabs>
-
+          </ResourceSection></ResourceCard>
+      </ResourceDetailPage>
+      <ResourceOverlay kind="dialog" :visible="!!runBatch" title="批次摘要" :width="560" :footer="false" @close="runBatch=null">
+        <template v-if="runBatch"><p>{{ runBatch.name }}</p><p>批次 ID <ResourceId :value="runBatch.id" /></p><ComposeBatchProgress :counts="runBatch.counts" /></template>
       </ResourceOverlay>
     </div>
   </t-loading>
