@@ -2,8 +2,8 @@
 width = 1280
 height = 720
 fps = 30
-crf = 20
-preset = "medium"
+crf = 21
+preset = "veryfast"
 blur = 20
 brightness = -0.08
 shadow_blur = 8
@@ -12,7 +12,7 @@ shadow_offset = 8
 tail_seconds = 6.0
 tail_fade = 0.35
 ending_index_key = "file-ku/video-slices/index.json"
-filter_threads = 1
+filter_threads = 4
 
 [ad_pip_ending.params]
 start_seconds = 0.0

@@ -20,6 +20,16 @@ func sourceCanvasSize(source MediaInput) (int, int) {
 	return max(2, int(width*factor/2+1e-9)*2), max(2, int(height*factor/2+1e-9)*2)
 }
 
+func fitDisplaySize(media MediaInput, maxWidth, maxHeight int) (int, int) {
+	dar := media.DisplayWidth / media.DisplayHeight
+	if media.DisplayWidth <= 0 || media.DisplayHeight <= 0 {
+		dar = float64(media.Width) / float64(media.Height)
+	}
+	w := max(2, int(math.Floor(min(float64(maxWidth), float64(maxHeight)*dar)/2+1e-9))*2)
+	h := max(2, int(math.Floor(min(float64(maxHeight), float64(maxWidth)/dar)/2+1e-9))*2)
+	return w, h
+}
+
 // Scale to the available area using the displayed aspect ratio. Clamp the
 // smaller axis for very narrow inputs so yuv420p always has a usable size.
 func fitDisplay(width, height int) string {
@@ -65,9 +75,13 @@ func (p dynamicPlan) Compile(input RenderInput) (RenderResult, error) {
 	}
 	cfg.Width, cfg.Height = sourceCanvasSize(input.Source)
 	cfg.Blur = min(cfg.Blur, min(cfg.Width, cfg.Height)/4)
-	normalize := fmt.Sprintf("setsar=1,fps=%d,settb=AVTB,format=yuv420p", cfg.FPS)
-	sourceFit := fmt.Sprintf("scale=%d:%d,%s", cfg.Width, cfg.Height, normalize)
-	background := fmt.Sprintf("%s,boxblur=%d:1,eq=brightness=%s", sourceFit, cfg.Blur, seconds(cfg.Brightness))
+	normalize := fmt.Sprintf("setsar=1,settb=AVTB,format=yuv420p")
+	sourceFit := fmt.Sprintf("fps=%d,scale=%d:%d,%s", cfg.FPS, cfg.Width, cfg.Height, normalize)
+	blurW := max(16, (cfg.Width/4)/2*2)
+	blurH := max(16, (cfg.Height/4)/2*2)
+	smallBlur := max(1, min(cfg.Blur/4, min(blurW, blurH)/4))
+	background := fmt.Sprintf("fps=%d,scale=%d:%d:flags=bilinear,boxblur=%d:1,scale=%d:%d:flags=bilinear,%s,eq=brightness=%s",
+		cfg.FPS, blurW, blurH, smallBlur, cfg.Width, cfg.Height, normalize, seconds(cfg.Brightness))
 	audio := func(stream, label string, start, duration float64, fade bool) {
 		chain := fmt.Sprintf("atrim=start=%s:duration=%s,asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=%s", seconds(start), seconds(duration), seconds(duration))
 		if fade {
@@ -82,18 +96,20 @@ func (p dynamicPlan) Compile(input RenderInput) (RenderResult, error) {
 		graph = append(graph, fmt.Sprintf("[%s]trim=start=%s:duration=%s,setpts=PTS-STARTPTS,%s[%sbg]", source, seconds(start), seconds(duration), background, label))
 		width := int(float64(cfg.Width)*ratio) / 2 * 2
 		height := cfg.Height - 4*cfg.ShadowBlur - 2*cfg.ShadowOffset
-		foregroundFit := fitDisplay(max(2, width), max(2, height))
-		graph = append(graph, fmt.Sprintf("[%s]trim=duration=%s,setpts=PTS-STARTPTS,%s,setsar=1,fps=%d,settb=AVTB,format=rgba,split=2[%sfg][%sshadow0]", foreground, seconds(duration), foregroundFit, cfg.FPS, label, label))
+		fgW, fgH := fitDisplaySize(ad, max(2, width), max(2, height))
+		graph = append(graph, fmt.Sprintf("[%s]trim=duration=%s,setpts=PTS-STARTPTS,fps=%d,scale=%d:%d,%s[%sfg]", foreground, seconds(duration), cfg.FPS, fgW, fgH, normalize, label))
 		pad := cfg.ShadowBlur * 2
-		graph = append(graph, fmt.Sprintf("[%sshadow0]colorchannelmixer=rr=0:gg=0:bb=0:aa=%s,pad=iw+%d:ih+%d:%d:%d:color=black@0,gblur=sigma=%d[%sshadow]", label, seconds(cfg.ShadowOpacity), pad*2, pad*2, pad, pad, cfg.ShadowBlur, label))
-		graph = append(graph, fmt.Sprintf("[%sbg][%sshadow]overlay=x=(W-w)/2:y=(H-h)/2+%d:shortest=1[%sshaded]", label, label, cfg.ShadowOffset, label))
+		frameDur := seconds(1.0 / float64(cfg.FPS))
+		graph = append(graph, fmt.Sprintf("color=c=black@%s:s=%dx%d:r=%d:d=%s,format=rgba,pad=iw+%d:ih+%d:%d:%d:color=black@0,gblur=sigma=%d[%sshadow]",
+			seconds(cfg.ShadowOpacity), fgW, fgH, cfg.FPS, frameDur, pad*2, pad*2, pad, pad, cfg.ShadowBlur, label))
+		graph = append(graph, fmt.Sprintf("[%sbg][%sshadow]overlay=x=(W-w)/2:y=(H-h)/2+%d:eof_action=repeat[%sshaded]", label, label, cfg.ShadowOffset, label))
 		graph = append(graph, fmt.Sprintf("[%sshaded][%sfg]overlay=x=(W-w)/2:y=(H-h)/2:shortest=1,format=yuv420p[%sv]", label, label, label))
 	}
 	normal := func(stream, label string, start, duration float64, fade bool) {
 		trim := fmt.Sprintf("[%s]trim=start=%s:duration=%s,setpts=PTS-STARTPTS", stream, seconds(start), seconds(duration))
 		chain := trim + "," + sourceFit
 		if label == "tail" {
-			chain = fmt.Sprintf("%s,%s,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,%s", trim, fitDisplay(cfg.Width, cfg.Height), cfg.Width, cfg.Height, normalize)
+			chain = fmt.Sprintf("%s,fps=%d,%s,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,%s", trim, cfg.FPS, fitDisplay(cfg.Width, cfg.Height), cfg.Width, cfg.Height, normalize)
 		}
 		if fade {
 			chain += fmt.Sprintf(",fade=t=out:st=%s:d=%s", seconds(duration-cfg.TailFade), seconds(cfg.TailFade))
