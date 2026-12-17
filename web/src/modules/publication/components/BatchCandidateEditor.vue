@@ -114,7 +114,7 @@ function applyArtwork(profile, result) {
     </template>
     <div class="batch-stack">
       <div class="batch-content-source"><div><small>发布账号</small><strong>{{accountName}}</strong><span>{{platform === 'bilibili' ? 'B站' : '百家号'}}</span></div><div><small>发布成片</small><strong :title="outputName">{{outputName}}</strong><span>成片 ID：{{row.composite_output_id}}</span></div></div>
-      <ResourceSection title="文案与创作声明">
+      <ResourceSection title="文案">
         <template #actions><PublicationContentGenerator :context="generationContext" :values="values" :output-name="outputName" :category-name="categoryName" :template="Object.values(configs).some(config => config.method === 'template')" :disabled="locked" @adopt="adopt" /></template>
         <BilibiliContentFields v-if="platform === 'bilibili'" :content="row.content" :disabled="locked" @patch="emit('edit', $event)" />
         <div v-else class="batch-form-grid">
@@ -130,11 +130,6 @@ function applyArtwork(profile, result) {
           </label>
           <label>话题<t-input :value="row.content.topics || ''" :maxlength="50" aria-label="话题" :disabled="locked"
             @change="emit('edit', { topics: $event })" /></label>
-          <label>创作声明
-            <t-select :value="row.content.declaration || ''" :options="[{ label: '无需声明', value: '无需声明' }]"
-              clearable placeholder="按内容事实选择" aria-label="创作声明" :disabled="locked"
-              @change="emit('edit', { declaration: $event || '' })" />
-          </label>
         </div>
       </ResourceSection>
       <ResourceSection title="封面">

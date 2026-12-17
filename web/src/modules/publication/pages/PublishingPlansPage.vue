@@ -1185,7 +1185,7 @@ onBeforeUnmount(() => {
       <template #footer>
         <t-button variant="outline" :disabled="busy" @click="operation = ''">取消</t-button>
         <t-button :theme="operation === 'cancel' ? 'danger' : 'primary'" :loading="busy"
-          :disabled="(operation === 'cancel' || plan?.goal_results.some(g => g.shortfall > 0)) && !reason.trim()"
+          :disabled="operation === 'finish' && plan?.goal_results.some(g => g.shortfall > 0) && !reason.trim()"
           @click="command">{{ planLabels[operation] }}</t-button>
       </template>
     </ResourceOverlay>

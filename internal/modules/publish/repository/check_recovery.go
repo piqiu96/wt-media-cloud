@@ -11,6 +11,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const manualCheckCooldown = 30 * time.Second
+
 func (s ExecutionStore) RequestPublicCheck(id uint64, actor int64, revision uint64, now time.Time) (model.Task, error) {
 	var task model.Task
 	err := currentTransaction(s.DB, func(tx *gorm.DB) error {
@@ -24,17 +26,32 @@ func (s ExecutionStore) RequestPublicCheck(id uint64, actor int64, revision uint
 		if v.Status.AwaitingPublicVerification() && v.ManualCheckRequestedAt != nil && v.Revision == revision+1 {
 			return nil // An identical request already scheduled this read.
 		}
-		if v.Revision != revision || !checkWindowOpen(v, now) || !v.CheckRetryAvailable || v.CheckStoppedAt == nil ||
+		if v.Revision != revision || !v.Status.AwaitingPublicVerification() ||
 			v.CurrentAttemptID == nil || v.PlatformSubmissionID == nil || *v.PlatformSubmissionID == "" {
 			return ErrConflict
 		}
+		// 已定时待公开须到达平台预约公开时间后才允许触发「重新核验」。
+		if v.Status == model.StatusScheduled && (v.ScheduledPublishAt == nil || now.Before(*v.ScheduledPublishAt)) {
+			return ErrConflict
+		}
+		// 30 秒冷却防误连点（基于独立的 last_manual_check_at，不被快速核验回写清空）。
+		cooldownBase := v.LastManualCheckAt
+		if cooldownBase == nil {
+			cooldownBase = v.ManualCheckRequestedAt
+		}
+		if cooldownBase != nil && now.Sub(*cooldownBase) < manualCheckCooldown {
+			return ErrConflict
+		}
 		if err = updateTask(tx, v, map[string]any{
-			"manual_check_requested_at": now, "next_check_at": now, "check_retry_available": false,
+			"manual_check_requested_at": now, "last_manual_check_at": now, "next_check_at": now, "check_stopped_at": nil, "check_retry_available": false,
 			"check_browser_used_at": nil, "check_not_found_count": 0,
 			"last_check_message": "等待本机执行原稿核验", "updated_at": now,
 		}); err != nil {
 			return err
 		}
+		logPublishEvent("info", publishLogFields{
+			Event: "publication.check_requested", TaskID: v.ID, AttemptID: *v.CurrentAttemptID, Platform: v.Platform, UID: v.PlatformAccountUID, Stage: string(v.Status),
+		})
 		return auditDetails(tx, actor, id, "publication.check_requested", map[string]any{
 			"attempt_id": *v.CurrentAttemptID, "revision": revision + 1,
 		})

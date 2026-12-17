@@ -1,5 +1,5 @@
 schema_version: 1
-revision: "2026.11.25.2"
+revision: "2026.12.14.1"
 errors:
   publication_invalid: {errcode: 18001, http_status: 400, retryable: false, message: Invalid publication content, resources or batch configuration.}
   publication_not_found: {errcode: 18002, http_status: 404, retryable: false, message: Missing or inaccessible publication resource or batch.}
@@ -11,7 +11,18 @@ errors:
   publication_batch_shortfall_changed: {errcode: 18008, http_status: 409, retryable: false, message: The exact creation shortfall needs current confirmation.}
   publication_batch_pause_changed: {errcode: 18009, http_status: 409, retryable: false, message: The pause or its exception basis changed.}
   publication_batch_unresolved: {errcode: 18010, http_status: 409, retryable: false, message: Unresolved tasks or a changed failure set prevent finish.}
-  publication_capacity_wait: {errcode: 18011, http_status: 409, retryable: true, message: Original-scene continuation must wait for capacity.}
+  publication_capacity_wait: {errcode: 18011, http_status: 409, retryable: true, message: Execution must wait for capacity.}
   publication_agent_upgrade_required: {errcode: 18012, http_status: 409, retryable: false, message: New publication work requires the current Agent contract.}
   publication_profile_use_conflict: {errcode: 18013, http_status: 409, retryable: false, message: The original Profile use identity or settlement evidence conflicts.}
   publication_admission_closed: {errcode: 18014, http_status: 409, retryable: true, message: Publication admission is temporarily closed during legacy Profile reconciliation.}
+task_codes:
+  queue: [queue_capacity_full, queue_account_cooldown, queue_account_risk_paused, queue_not_before, queue_batch_waiting_group, queue_batch_paused, queue_batch_stopped, queue_admission_closed]
+  agent: [agent_offline, agent_upgrade_required, agent_token_invalid, agent_heartbeat_timeout, agent_download_failed, agent_stopped_pre_submit]
+  browser: [browser_service_unavailable, browser_profile_busy, browser_profile_maintenance, browser_open_unconfirmed, browser_close_unconfirmed, browser_closed_unexpectedly, browser_upload_timeout, browser_dom_broken]
+  network: [network_proxy_error, network_connection_failed, network_timeout]
+  account: [account_not_logged_in, account_auth_expired, account_uid_mismatch, account_banned, account_disabled]
+  platform: [platform_captcha_required, platform_rate_limited, platform_risk_blocked, platform_draft_exists, platform_tag_rejected, platform_cover_rejected, platform_schedule_invalid, platform_api_error]
+  content: [content_output_occupied, content_input_changed, content_invalid]
+  submit: [submit_manual_pending, submit_result_uncertain]
+  check: [check_not_found_3x, check_blocked, check_timeout_24h]
+  conflict: [conflict_revision, conflict_state, conflict_parent_blocked]

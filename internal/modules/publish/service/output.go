@@ -38,6 +38,9 @@ type OutputCandidatePage struct {
 type outputOccupancyReader interface {
 	OutputOccupancies(string, []int64) ([]model.OutputOccupancy, error)
 }
+type platformUnavailableOutputReader interface {
+	PlatformUnavailableOutputIDs(string, uint64) ([]int64, error)
+}
 
 func (s *Service) OutputCandidates(ctx context.Context, a identity.PublicUser, in production.ListComposeOutputsInput) (OutputCandidatePage, error) {
 	empty := OutputCandidatePage{}
@@ -66,6 +69,17 @@ func (s *Service) OutputCandidates(ctx context.Context, a identity.PublicUser, i
 			return OutputCandidatePage{Items: []OutputCandidate{}, Page: in.Page, PageSize: in.PageSize}, nil
 		}
 		in.CategoryIDs = allowed
+	}
+	if in.OnlyAvailable && len(in.OutputIDs) == 0 {
+		in.VideoStatus = "ready"
+		in.ExcludeArchived = true
+		if reader, ok := s.Repo.(platformUnavailableOutputReader); ok {
+			unavailable, err := reader.PlatformUnavailableOutputIDs(in.Platform, in.ExcludeBatchID)
+			if err != nil {
+				return empty, err
+			}
+			in.ExcludeOutputIDs = unavailable
+		}
 	}
 	page, err := s.OutputPage(ctx, a, in)
 	if err != nil {

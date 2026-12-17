@@ -492,9 +492,12 @@ try {
 
   if (width >= 1024) {
    const empty = page.locator('.resource-empty-state');
+   const taskHeaders = page.locator('.publication-task-table thead:visible').first().locator('th');
+   const expectedHeaders = ['任务 ID', '发布内容', '平台 / 类目', '发布账号', '状态', '创建时间', '操作'];
    listMode = 'empty';
    await page.reload();
    await empty.getByRole('heading', { name: '暂无发布任务', exact: true }).waitFor();
+   assert.deepEqual((await taskHeaders.allTextContents()).map(label => label.trim()), expectedHeaders);
    assert.equal(await page.getByRole('button', { name: '快速发布', exact: true }).count(), 1);
    await audit('list-empty');
    listMode = 'normal';
@@ -502,6 +505,7 @@ try {
    await search.fill('无匹配任务');
    await page.getByRole('button', { name: '查询', exact: true }).click();
    await empty.getByRole('heading', { name: '没有符合筛选条件的记录', exact: true }).waitFor();
+   assert.deepEqual((await taskHeaders.allTextContents()).map(label => label.trim()), expectedHeaders);
    await audit('list-filtered-empty');
    await empty.getByRole('button', { name: '重置筛选', exact: true }).click();
    await page.getByRole('row').filter({ hasText: pickableOutput.material_title }).waitFor();

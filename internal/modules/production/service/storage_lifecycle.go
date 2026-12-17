@@ -35,6 +35,8 @@ type StorageLifecycle struct {
 	UnusedMaterialDays int
 	PublishedVideoDays int
 	DownloadThumbnail  func(context.Context, string) ([]byte, error)
+	SkipCoverSource    func(int64) bool
+	OnCoverResult      func(int64, error) bool
 }
 
 func wiredStorageLifecycle() *StorageLifecycle {
@@ -53,12 +55,44 @@ func wiredStorageLifecycle() *StorageLifecycle {
 // converts them to 320px WebP thumbnails, and stores them under wt-media.
 func MaterialCoverSweep() func(context.Context) error {
 	var cursor int64
+	retryAt := make(map[int64]time.Time)
+	failCount := make(map[int64]int)
 	return func(ctx context.Context) error {
 		if !storage.Configured() {
 			return nil
 		}
 		lc := wiredStorageLifecycle()
-		nextCursor, err := lc.SyncMaterialCoversBatch(ctx, cursor, 8, time.Now().UTC())
+		now := time.Now().UTC()
+		lc.SkipCoverSource = func(id int64) bool {
+			until, ok := retryAt[id]
+			return ok && until.After(now)
+		}
+		lc.OnCoverResult = func(id int64, err error) bool {
+			if err == nil {
+				delete(retryAt, id)
+				delete(failCount, id)
+				return false
+			}
+			n := failCount[id] + 1
+			failCount[id] = n
+			if !errors.Is(err, compose.ErrGuideTemporary) {
+				// 永久性地址失效（HTTP 403/404 或非公网 HTTPS），退避 24h 且仅首次记录告警。
+				retryAt[id] = now.Add(24 * time.Hour)
+				return n == 1
+			}
+			backoff := 5 * time.Minute
+			switch {
+			case n >= 4:
+				backoff = 12 * time.Hour
+			case n == 3:
+				backoff = 2 * time.Hour
+			case n == 2:
+				backoff = 30 * time.Minute
+			}
+			retryAt[id] = now.Add(backoff)
+			return n == 1
+		}
+		nextCursor, err := lc.SyncMaterialCoversBatch(ctx, cursor, 8, now)
 		cursor = nextCursor
 		return err
 	}
@@ -116,10 +150,22 @@ func (l *StorageLifecycle) SyncMaterialCoversBatch(ctx context.Context, cursor i
 			return next, err
 		}
 		next = row.ID
+		if l.SkipCoverSource != nil && l.SkipCoverSource(row.ID) {
+			continue
+		}
 		data, err := download(ctx, row.CoverURL)
 		if err != nil {
-			failures = errors.Join(failures, fmt.Errorf("material cover source %d: %w", row.ID, err))
+			shouldLog := true
+			if l.OnCoverResult != nil {
+				shouldLog = l.OnCoverResult(row.ID, err)
+			}
+			if shouldLog {
+				failures = errors.Join(failures, fmt.Errorf("material cover source %d: %w", row.ID, err))
+			}
 			continue
+		}
+		if l.OnCoverResult != nil {
+			l.OnCoverResult(row.ID, nil)
 		}
 		sum := sha256.Sum256(data)
 		key := MaterialCoverPrefix + strconv.FormatInt(row.ID, 10) + "_" + hex.EncodeToString(sum[:6]) + ".webp"

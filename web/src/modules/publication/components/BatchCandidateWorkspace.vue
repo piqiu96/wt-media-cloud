@@ -238,10 +238,8 @@ function acceptPair() {
   pairing.value = null;
 }
 
-async function remove(row) {
+function remove(row) {
   if (props.resourcesLocked || props.disabled) return;
-  const accepted = await feedback.confirmWarning({ title: "移除候选", message: `确定移除「${outputName(row)}」？`, confirmText: "移除", danger: true });
-  if (!accepted || props.disabled) return;
   const index = rows.value.findIndex(item => item.row_key === row.row_key);
   if (index < 0) return;
   rows.value.splice(index, 1);

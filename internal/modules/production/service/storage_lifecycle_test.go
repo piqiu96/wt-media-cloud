@@ -198,3 +198,35 @@ func TestRetentionConfigDefaults(t *testing.T) {
 		t.Fatalf("default generated cover retention = %d", cfg.EffectiveGeneratedCoverOriginalRetentionDays())
 	}
 }
+
+func TestSyncMaterialCoversBatchSkipsBackedOffSources(t *testing.T) {
+	db, mock := openMockGorm(t)
+	now := time.Date(2026, 12, 13, 2, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(`SELECT id, cover_url\s+FROM source_contents`).
+		WithArgs(int64(0), 8).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "cover_url"}).
+			AddRow(int64(1047), "https://expired.example/a.jpg").
+			AddRow(int64(1048), "https://expired.example/b.jpg"))
+
+	called := 0
+	lc := &StorageLifecycle{
+		DB:    db,
+		Store: &fakeLifecycleStore{},
+		DownloadThumbnail: func(context.Context, string) ([]byte, error) {
+			called++
+			return nil, errors.New("guide download failed; endpoint is not public HTTPS")
+		},
+		SkipCoverSource: func(id int64) bool { return id == 1047 },
+		OnCoverResult:   func(id int64, err error) bool { return false },
+	}
+	next, err := lc.SyncMaterialCoversBatch(context.Background(), 0, 8, now)
+	if err != nil {
+		t.Fatalf("expected silenced backed-off error, got %v", err)
+	}
+	if next != 1048 || called != 1 {
+		t.Fatalf("expected next=1048 called=1, got next=%d called=%d", next, called)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

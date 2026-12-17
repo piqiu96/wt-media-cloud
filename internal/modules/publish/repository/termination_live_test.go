@@ -70,37 +70,20 @@ func TestLiveCancelUnclaimedOnlyAndAuditRollback(t *testing.T) {
 	}
 }
 
-func TestLiveAbandonRequiresOriginalSafeFailureAndReleasesOnlyThen(t *testing.T) {
+func TestLiveCancelFailedReleasesOccupancyAndPreventsRetry(t *testing.T) {
 	s, c, original := unresolvedPublication(t)
 	v, _ := s.Get(c.Task.ID)
 	now := time.Now().UTC()
-	input := model.Abandonment{AttemptID: c.Attempt.ID, ExpectedRevision: v.Revision, Evidence: resolution(c, v).Evidence}
-	if _, err := s.Abandon(v, 9, input, now); !errors.Is(err, repo.ErrConflict) {
-		t.Fatalf("unknown abandoned: %v", err)
+	if _, err := s.Cancel(v, model.Cancellation{ExpectedRevision: v.Revision}, 9, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("unknown cancelled: %v", err)
 	}
 	failed, err := s.ResolveResult(v, 9, resolution(c, v), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.ExpectedRevision = failed.Revision
-	bad := input
-	bad.Evidence.PlatformUID = "foreign"
-	if _, err := s.Abandon(failed, 9, bad, now); !errors.Is(err, repo.ErrConflict) {
-		t.Fatal(err)
-	}
-	bad = input
-	bad.AttemptID++
-	if _, err := s.Abandon(failed, 9, bad, now); !errors.Is(err, repo.ErrConflict) {
-		t.Fatal(err)
-	}
-	bad = input
-	bad.Evidence.SceneClosed = false
-	if _, err := s.Abandon(failed, 9, bad, now); !errors.Is(err, repo.ErrConflict) {
-		t.Fatal(err)
-	}
-	abandoned, err := s.Abandon(failed, 9, input, now)
-	if err != nil || abandoned.Status != model.StatusAbandoned {
-		t.Fatalf("%+v %v", abandoned, err)
+	cancelled, err := s.Cancel(failed, model.Cancellation{ExpectedRevision: failed.Revision}, 9, now)
+	if err != nil || cancelled.Status != model.StatusCancelled {
+		t.Fatalf("%+v %v", cancelled, err)
 	}
 	history, err := s.Attempt(v.ID)
 	if err != nil || *history[0].ResultHash != original.ResultHash || history[0].ResolvedAt == nil {
@@ -108,10 +91,10 @@ func TestLiveAbandonRequiresOriginalSafeFailureAndReleasesOnlyThen(t *testing.T)
 	}
 	next := task("new-arrangement", v.CompositeOutputID, v.CoverFileID)
 	if _, err := s.Create(next); err != nil {
-		t.Fatalf("safe abandonment kept occupancy: %v", err)
+		t.Fatalf("safe cancellation kept occupancy: %v", err)
 	}
-	if _, err := s.Retry(abandoned, abandoned.Revision, 9, now); !errors.Is(err, repo.ErrConflict) {
-		t.Fatalf("abandoned task restarted: %v", err)
+	if _, err := s.Retry(cancelled, cancelled.Revision, 9, now); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("cancelled task restarted: %v", err)
 	}
 }
 
@@ -169,9 +152,9 @@ func TestLiveAbandonAndRetryCannotBothWin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := model.Abandonment{AttemptID: c.Attempt.ID, ExpectedRevision: failed.Revision, Evidence: resolution(c, failed).Evidence}
+	in := model.Cancellation{ExpectedRevision: failed.Revision}
 	outcomes := make(chan error, 2)
-	go func() { _, err := s.Abandon(failed, 9, in, now); outcomes <- err }()
+	go func() { _, err := s.Cancel(failed, in, 9, now); outcomes <- err }()
 	go func() { _, err := s.Retry(failed, failed.Revision, 9, now); outcomes <- err }()
 	successes := 0
 	for n := 0; n < 2; n++ {
@@ -186,11 +169,11 @@ func TestLiveAbandonAndRetryCannotBothWin(t *testing.T) {
 	}
 	current, _ := s.Get(v.ID)
 	_, err = s.Create(task("after-race", v.CompositeOutputID, v.CoverFileID))
-	if current.Status == model.StatusAbandoned && err != nil || current.Status == model.StatusQueued && !errors.Is(err, repo.ErrOccupied) {
+	if current.Status == model.StatusCancelled && err != nil || current.Status == model.StatusQueued && !errors.Is(err, repo.ErrOccupied) {
 		t.Fatalf("state=%s occupancy=%v", current.Status, err)
 	}
 }
-func TestLiveAbandonAuditFailureDoesNotRelease(t *testing.T) {
+func TestLiveCancelAuditFailureDoesNotRelease(t *testing.T) {
 	s, c, _ := unresolvedPublication(t)
 	v, _ := s.Get(c.Task.ID)
 	now := time.Now().UTC()
@@ -198,11 +181,11 @@ func TestLiveAbandonAuditFailureDoesNotRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := model.Abandonment{AttemptID: c.Attempt.ID, ExpectedRevision: failed.Revision, Evidence: resolution(c, failed).Evidence}
+	in := model.Cancellation{ExpectedRevision: failed.Revision}
 	if err = s.DB.Exec("DROP TABLE audit_logs").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Abandon(failed, 9, in, now); err == nil {
+	if _, err = s.Cancel(failed, in, 9, now); err == nil {
 		t.Fatal("audit failure ignored")
 	}
 	current, _ := s.Get(v.ID)

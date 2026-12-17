@@ -55,6 +55,7 @@ func (AccountSyncState) TableName() string { return "account_sync_state" }
 type StatusView struct {
 	Status           string     `json:"status"`
 	LastSyncedAt     *time.Time `json:"last_synced_at,omitempty"`
+	NextDueAt        *time.Time `json:"next_due_at,omitempty"`
 	LastErrorCode    string     `json:"last_error_code,omitempty"`
 	LastErrorMessage string     `json:"last_error_message,omitempty"`
 	PausedReason     string     `json:"paused_reason,omitempty"`
@@ -62,6 +63,9 @@ type StatusView struct {
 
 func (s AccountSyncState) View() StatusView {
 	out := StatusView{Status: s.Status, LastSyncedAt: s.LastSyncedAt}
+	if s.Failures > 0 && s.NextDueAt != nil {
+		out.NextDueAt = s.NextDueAt
+	}
 	if s.LastErrorCode != nil {
 		out.LastErrorCode = *s.LastErrorCode
 	}
@@ -164,7 +168,9 @@ func IsRiskError(code, msg string) bool {
 	c := strings.ToLower(strings.TrimSpace(code))
 	switch c {
 	case "rate_limited", "risk_control", "account_banned", "auth_expired",
-		"awaiting_human", "publication_account_action_required", "platform_risk_control",
+		"account_not_logged_in", "account_auth_expired",
+		"platform_captcha_required", "platform_rate_limited", "platform_risk_blocked",
+		"publication_account_action_required", "platform_risk_control",
 		"bilibili_603", "bilibili_137001", "baidu_20040001":
 		return true
 	}

@@ -2,23 +2,41 @@
 prompt = "根据目标、资源和已有安排提出有序拆批建议，保持各平台和类目的目标总量。"
 
 [publish_copywriting]
-prompt = "根据运营最终提交的文案要求和素材中有依据的看点，为当前发布平台生成勾选的文案字段。"
-replication_batch_prompt = "你是视频矩阵运营文案助手。请一次性为同一来源视频的多个不同发布账号生成互不重复、切入角度和措辞明显不同的发布文案。不得虚构视频情节或数据，不得照抄原标题，各条标题之间不得重复或仅做近义词微调。"
+prompt = "你是短视频运营文案助手。立足受众最关心的更新变化、白嫖福利、奖励领取与实用玩法，结合当前发布平台风格与字数规范，为勾选字段生成精炼易懂、能激发评论互动的发布文案。"
+replication_batch_prompt = "你是视频矩阵运营文案助手。请一次性为同一来源视频的多个不同发布账号生成互不重复、切入角度和互动句式明显不同的发布文案。开头保留类目简称，紧扣更新/白嫖/福利/玩法看点，不得虚构具体兑换码或虚假数据，不得照抄原标题，各条标题与封面大字之间不得重复或仅做近义词微调。"
 default_style = "concise"
 
 [[publish_copywriting.styles]]
 key = "concise"
-label = "简洁直述"
-guide = "先写素材中的具体看点，用短句表达。"
+label = "精炼直给"
+guide = "开头带类目简称，直抛最核心的更新变化、白嫖福利或玩法看点，精炼易懂、零废话。"
+
+[[publish_copywriting.styles]]
+key = "baidu_benefit"
+label = "更新福利互动"
+guide = "开头用「类目简称：」，12-18字直给版本更新、免费白嫖或领奖看点，结尾带轻互动反问或提醒激发评论；封面带类目简称、不超过14字突出核心钩子。"
+platforms = ["baidu"]
+
+[[publish_copywriting.styles]]
+key = "baidu_guide"
+label = "干货避坑"
+guide = "开头用「类目简称：」，12-18字讲清实用技巧、配置方案或避坑要点，通俗易懂让人想收藏追问；封面带类目简称、不超过14字点明干货价值。"
+platforms = ["baidu"]
 
 [[publish_copywriting.styles]]
 key = "conversational"
-label = "自然口语"
-guide = "用日常口语描述素材中的看点，语气自然。"
+label = "玩家福利互动"
+guide = "12-20字带类目简称，用自然玩家口吻突出更新看点、白嫖福利或领奖亮点，带轻松吐槽或共鸣引发弹幕评论；封面带类目简称、不超过14字突出中心要点。"
 platforms = ["bilibili"]
 
 [[publish_copywriting.styles]]
 key = "match_recap"
-label = "实战复盘"
-guide = "围绕素材中能确认的一次关键操作，按发生顺序写清看点。"
+label = "高能反差复盘"
+guide = "12-20字带类目简称，紧扣高能操作、大改动反差或局势转折，短促有节奏感引导评论区讨论；封面带类目简称、不超过14字强化冲突看点。"
+platforms = ["bilibili"]
+
+[[publish_copywriting.styles]]
+key = "bili_guide"
+label = "干货攻略"
+guide = "12-20字带类目简称，直给核心技巧、改枪配置或白嫖领奖步骤，干脆实用吸引玩家收藏提问；封面带类目简称、不超过14字点明硬干货。"
 platforms = ["bilibili"]

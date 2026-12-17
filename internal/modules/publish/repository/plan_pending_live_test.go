@@ -45,7 +45,6 @@ func TestPlanPendingPagesShareProgressVerificationFactsBeforeCountAndPagination(
 		{name: "pending", status: model.StatusPending, pending: true},
 		{name: "queued", status: model.StatusQueued, pending: true},
 		{name: "running", status: model.StatusRunning, pending: true},
-		{name: "awaiting_human", status: model.StatusAwaitingHuman, pending: true},
 		{name: "late_unknown", status: model.StatusUncertain, accepted: &expired, conclusion: model.StatusReviewing, verified: &manual, pending: true},
 		{name: "normal_review", status: model.StatusReviewing, accepted: &recent},
 		{name: "stopped_review", status: model.StatusReviewing, accepted: &recent, stopped: &stop, pending: true},
@@ -126,7 +125,7 @@ func TestPlanPendingPagesShareProgressVerificationFactsBeforeCountAndPagination(
 	oracle := map[uint64]bool{}
 	for _, v := range progress.Tasks {
 		switch v.Status {
-		case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain:
+		case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain:
 			oracle[*v.BatchID] = true
 		}
 		if v.VerificationRequiredAt(now) {

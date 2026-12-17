@@ -30,24 +30,28 @@ var (
 )
 
 type ListComposeOutputsInput struct {
-	OutputIDs     []int64               `json:"-"`
-	Page          int                   `json:"page"`
-	PageSize      int                   `json:"page_size"`
-	MaterialID    int64                 `json:"material_id"`
-	BatchID       int64                 `json:"batch_id"`
-	Platform      string                `json:"platform"`
-	VideoStatus   string                `json:"video_status"`
-	CategoryIDs   []identity.CategoryID `json:"category_ids"`
-	PublishStatus string                `json:"publish_status"`
-	Source        string                `json:"source"`
-	Search        string                `json:"search"`
-	TriggerType   string                `json:"trigger_type"`
-	CategoryID    identity.CategoryID   `json:"category_id"`
-	TeamID        int64                 `json:"team_id"`
-	OperatorID    int64                 `json:"operator_id"`
-	OperatorScope string                `json:"operator_scope"`
-	CreatedFrom   time.Time             `json:"created_from"`
-	CreatedBefore time.Time             `json:"created_before"`
+	OutputIDs        []int64               `json:"-"`
+	ExcludeOutputIDs []int64               `json:"-"`
+	ExcludeArchived  bool                  `json:"-"`
+	OnlyAvailable    bool                  `json:"-"`
+	ExcludeBatchID   uint64                `json:"-"`
+	Page             int                   `json:"page"`
+	PageSize         int                   `json:"page_size"`
+	MaterialID       int64                 `json:"material_id"`
+	BatchID          int64                 `json:"batch_id"`
+	Platform         string                `json:"platform"`
+	VideoStatus      string                `json:"video_status"`
+	CategoryIDs      []identity.CategoryID `json:"category_ids"`
+	PublishStatus    string                `json:"publish_status"`
+	Source           string                `json:"source"`
+	Search           string                `json:"search"`
+	TriggerType      string                `json:"trigger_type"`
+	CategoryID       identity.CategoryID   `json:"category_id"`
+	TeamID           int64                 `json:"team_id"`
+	OperatorID       int64                 `json:"operator_id"`
+	OperatorScope    string                `json:"operator_scope"`
+	CreatedFrom      time.Time             `json:"created_from"`
+	CreatedBefore    time.Time             `json:"created_before"`
 }
 
 // ComposeOutputRepository is the my-outputs read and the one actor-facing

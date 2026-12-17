@@ -29,7 +29,7 @@ func CoverReclaimEligible(tx *gorm.DB, id int64) (bool, error) {
 		if task.WorkID == nil || task.PublishedAt == nil {
 			return false, nil
 		}
-	case model.StatusCancelled, model.StatusAbandoned:
+	case model.StatusCancelled:
 	default:
 		return false, nil
 	}
@@ -37,7 +37,7 @@ func CoverReclaimEligible(tx *gorm.DB, id int64) (bool, error) {
 		return false, nil
 	}
 	var pending int64
-	err = tx.Model(&model.Attempt{}).Where("publication_id=? AND (status IN ? OR (status=? AND resolved_at IS NULL))", task.ID, []model.AttemptStatus{model.AttemptStatusRunning, model.AttemptStatusAwaitingHuman}, model.AttemptStatusInterrupted).Count(&pending).Error
+	err = tx.Model(&model.Attempt{}).Where("publication_id=? AND (status=? OR (status=? AND resolved_at IS NULL))", task.ID, model.AttemptStatusRunning, model.AttemptStatusInterrupted).Count(&pending).Error
 	if err != nil || pending != 0 {
 		return false, err
 	}

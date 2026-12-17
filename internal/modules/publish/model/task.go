@@ -55,8 +55,12 @@ type Task struct {
 	RowKey               *string             `json:"row_key,omitempty"`
 	ExecutionGroupNo     *uint32             `json:"execution_group_no"`
 	ExecutionStage       *AttemptStage       `json:"execution_stage" gorm:"->;-:migration"`
+	BlockCode            string              `json:"block_code,omitempty" gorm:"-"`
 	ExecutionBlock       *TaskExecutionBlock `json:"execution_block,omitempty" gorm:"-"`
 	AllowedActions       *[]string           `json:"allowed_actions,omitempty" gorm:"-"`
+	DisabledReasons      map[string]string   `json:"disabled_reasons,omitempty" gorm:"-"`
+	SuggestedWorkURL     string              `json:"suggested_work_url,omitempty" gorm:"-"`
+	PreviewURL           string              `json:"preview_url,omitempty" gorm:"-"`
 	ManualPublishReady   bool                `json:"-" gorm:"-"`
 	ManualAttempt        bool                `json:"-" gorm:"-"`
 	ManualResolveReady   bool                `json:"-" gorm:"-"`
@@ -82,6 +86,7 @@ type Task struct {
 
 	CheckRetryAvailable    bool       `json:"check_retry_available"`
 	ManualCheckRequestedAt *time.Time `json:"manual_check_requested_at"`
+	LastManualCheckAt      *time.Time `json:"last_manual_check_at,omitempty"`
 
 	ScheduledResolveReady bool `json:"-" gorm:"-"`
 	FailedAttemptUnsafe   bool `json:"-" gorm:"-"`

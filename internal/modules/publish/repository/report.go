@@ -23,10 +23,10 @@ func currentAttempt(tx *gorm.DB, task uint64, user int64, attempt uint64) (model
 }
 func feedback(v model.Task, a model.Attempt) model.ExecutionFeedback {
 	reason := ""
-	if a.ErrorCode != nil && *a.ErrorCode == model.ExecutionInputChanged {
-		reason = *a.ErrorCode
+	if a.ErrorCode != nil && model.IsInputChangedCode(*a.ErrorCode) {
+		reason = model.ExecutionInputChanged
 	}
-	return model.ExecutionFeedback{SceneParked: a.Status == model.AttemptStatusAwaitingHuman && a.ReliablyParkedAt != nil && a.AutomaticSlot == nil, StopReason: reason, TaskStatus: v.Status, AttemptStatus: a.Status, AttemptID: a.ID, Seq: a.ReportSeq, StopRequested: reason != "" || v.CancelRequestedAt != nil || v.AuthorizedAt == nil || v.Status != model.StatusRunning && v.Status != model.StatusAwaitingHuman, ResultHash: a.ResultHash}
+	return model.ExecutionFeedback{SceneParked: false, StopReason: reason, TaskStatus: v.Status, AttemptStatus: a.Status, AttemptID: a.ID, Seq: a.ReportSeq, StopRequested: reason != "" || v.CancelRequestedAt != nil || v.AuthorizedAt == nil || v.Status != model.StatusRunning, ResultHash: a.ResultHash}
 }
 
 type reportStep struct {
@@ -61,7 +61,7 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 				return e
 			}
 		}
-		if r.SceneParked && (r.Stage != model.AttemptStageAwaitingHuman || !currentSession) {
+		if r.SceneParked {
 			return ErrConflict
 		}
 		if r.Activity != "" && (r.Stage != "" || !currentSession) {
@@ -105,7 +105,7 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 				out = parentFeedback(v, a, parent)
 				return nil
 			}
-			if a.Status == model.AttemptStatusRunning || a.Status == model.AttemptStatusAwaitingHuman {
+			if a.Status == model.AttemptStatusRunning {
 				if e := updateAttempt(tx, a, map[string]any{"heartbeat_at": now, "report_seq": r.Seq}); e != nil {
 					return e
 				}
@@ -114,14 +114,14 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			out = parentFeedback(v, a, parent)
 			return nil
 		}
-		if !currentSession && r.Stage != model.AttemptStageAwaitingHuman {
+		if !currentSession {
 			return ErrConflict
 		}
 		v, a, e := currentAttempt(tx, candidate.ID, user, r.AttemptID)
 		if e != nil {
 			return e
 		}
-		if a.ResolvedAt != nil || a.Status != model.AttemptStatusRunning && a.Status != model.AttemptStatusAwaitingHuman || r.Seq == 0 || r.Seq < a.ReportSeq {
+		if a.ResolvedAt != nil || a.Status != model.AttemptStatusRunning || r.Seq == 0 || r.Seq < a.ReportSeq {
 			return ErrConflict
 		}
 		var steps []reportStep
@@ -148,25 +148,16 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			if a.Stage != model.AttemptStageReady || !verified(a, r) {
 				return ErrConflict
 			}
-		case model.AttemptStageAwaitingHuman:
-			if a.Stage != model.AttemptStageClaimed && a.Stage != model.AttemptStagePreparing && a.Stage != model.AttemptStageReady && a.Stage != model.AttemptStageAwaitingHuman {
-				return ErrConflict
-			}
-			if a.SubmitStartedAt != nil {
-				return ErrConflict
-			}
 		default:
 			return ErrConflict
 		}
 		if r.Stage == model.AttemptStageReady || r.Stage == model.AttemptStageSubmitting || r.Stage == model.AttemptStagePreparing {
-			input, err := s.readInput(tx, v)
+			input, err := s.readRunningInput(tx, v)
 			if err != nil && !errors.Is(err, ErrInputChanged) {
 				return err
 			}
-			if errors.Is(err, ErrInputChanged) || !sameExecutionInput(input, a.Input) || (a.ErrorCode != nil && *a.ErrorCode == model.ExecutionInputChanged) {
+			if errors.Is(err, ErrInputChanged) || !sameExecutionInput(input, a.Input) || (a.ErrorCode != nil && model.IsInputChangedCode(*a.ErrorCode)) {
 				reason := model.ExecutionInputChanged
-				// Preserve the stage and submission barrier. Only the executor
-				// can prove no submission and a safely closed browser scene.
 				if err := updateTask(tx, v, map[string]any{"updated_at": now}); err != nil {
 					return err
 				}
@@ -175,6 +166,9 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 				}
 				a.ErrorCode = &reason
 				a.ReportSeq = r.Seq
+				logPublishEvent("warn", publishLogFields{
+					Event: "cloud.report", TaskID: v.ID, AttemptID: a.ID, Platform: v.Platform, UID: v.PlatformAccountUID, ProfileID: a.ProfileID, Stage: string(r.Stage), Code: reason,
+				})
 				out = parentFeedback(v, a, parent)
 				return nil
 			}
@@ -182,7 +176,7 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 		if r.Stage == model.AttemptStageSubmitting && s.RequireAdmission && !stoppedParent(parent) {
 			if !a.AdmissionV2 {
 				out = parentFeedback(v, a, parent)
-				out.StopRequested, out.StopReason = true, "PUBLICATION_AGENT_UPGRADE_REQUIRED"
+				out.StopRequested, out.StopReason = true, model.CodeAgentUpgradeRequired
 				return nil
 			}
 			if e = admissionOpen(tx); e != nil {
@@ -190,7 +184,7 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 					return e
 				}
 				out = parentFeedback(v, a, parent)
-				out.StopRequested, out.StopReason = true, "PUBLICATION_ADMISSION_CLOSED"
+				out.StopRequested, out.StopReason = true, model.CodeQueueAdmissionClosed
 				return nil
 			}
 		}
@@ -200,7 +194,6 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 				return e
 			}
 		}
-		previousStage := a.Stage
 		steps = append(steps, reportStep{Seq: r.Seq, Report: r, At: now})
 		a.Stage = r.Stage
 		a.ReportSeq = r.Seq
@@ -211,22 +204,6 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			updates["submit_started_at"] = now
 		}
 		taskUpdates := map[string]any{"updated_at": now}
-		awaitingHuman := r.Stage == model.AttemptStageAwaitingHuman && v.Status == model.StatusRunning
-		if awaitingHuman {
-			updates["paused_stage"] = previousStage
-			updates["last_resume_revision"] = nil
-			a.Status = model.AttemptStatusAwaitingHuman
-			v.Status = model.StatusAwaitingHuman
-			updates["status"] = a.Status
-			taskUpdates["status"] = v.Status
-		}
-		if r.SceneParked && a.ReliablyParkedAt == nil {
-			if a.PausedStage == nil && !awaitingHuman {
-				return ErrConflict
-			}
-			updates["automatic_slot"], updates["reliably_parked_at"] = nil, now
-			a.AutomaticSlot, a.ReliablyParkedAt = nil, &now
-		}
 
 		// Bind permission to the task authorization/version as well as the
 		// report version, so concurrent cancellation cannot be overwritten.
@@ -237,19 +214,9 @@ func (s ExecutionStore) Report(candidate model.Task, user int64, r model.Executi
 			return e
 		}
 		v.Revision++
-		if awaitingHuman {
-			if e := audit(tx, user, v.ID, "publication.awaiting_human", v.Revision); e != nil {
-				return e
-			}
-			if s.PublishPolicy != nil {
-				_ = syncstate.PauseAccount(tx, syncstate.AccountTarget{
-					MediaAccountID: v.MediaAccountID,
-					OperatorID:     v.OperatorID,
-					TeamID:         v.TeamID,
-					Platform:       v.Platform,
-				}, "awaiting_human", "发布触发安全验证或登录校验，已联动暂停该账号排队发稿与同步", now)
-			}
-		}
+		logPublishEvent("info", publishLogFields{
+			Event: "cloud.report", TaskID: v.ID, AttemptID: a.ID, Platform: v.Platform, UID: v.PlatformAccountUID, ProfileID: a.ProfileID, Stage: string(r.Stage),
+		})
 		out = parentFeedback(v, a, parent)
 		out.AllowSubmit = allowed && a.Input.AutomaticallySubmits()
 		out.AllowManualHandoff = allowed && !a.Input.AutomaticallySubmits()
@@ -281,7 +248,7 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		}
 		manual := !a.Input.AutomaticallySubmits()
 		manualClose := manual && result.Status == model.StatusUncertain && r.SceneClosed
-		autoUncertainClosed := !manual && result.Status == model.StatusUncertain && result.Evidence.SceneClosed
+		autoUncertainClosed := !manual && result.Status == model.StatusUncertain && (result.Evidence.SceneClosed || r.SceneClosed)
 		if manual && !validManualResult(a, result, r.SceneClosed) {
 			return ErrConflict
 		}
@@ -317,7 +284,7 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 				return nil
 			}
 			if r.SceneClosed {
-				if !result.Status.AwaitingPublicVerification() {
+				if !result.Status.AwaitingPublicVerification() && !(manual && a.ManualReceipt != nil) {
 					return ErrConflict
 				}
 				if e = closeAcceptedScene(tx, a.ID, now); e != nil {
@@ -331,7 +298,7 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 			return ErrConflict
 		}
 		status := result.Status
-		if r.SceneClosed && !manualClose && !status.AwaitingPublicVerification() {
+		if r.SceneClosed && !manualClose && !autoUncertainClosed && !status.AwaitingPublicVerification() {
 			return ErrConflict
 		}
 		attemptStatus := model.AttemptStatusCompleted
@@ -420,6 +387,9 @@ func (s ExecutionStore) Complete(candidate model.Task, user int64, r model.Compl
 		a.Status = attemptStatus
 		a.ReportSeq = r.Seq
 		a.ResultHash = &r.ResultHash
+		logPublishEvent("info", publishLogFields{
+			Event: "cloud.complete", TaskID: v.ID, AttemptID: a.ID, Platform: v.Platform, UID: v.PlatformAccountUID, ProfileID: a.ProfileID, Stage: string(taskStatus), Code: result.ErrorCode,
+		})
 		out = parentFeedback(v, a, parent)
 		return advanceBatch(tx, parent, now)
 	})
@@ -436,22 +406,30 @@ func acceptManualReceipt(tx *gorm.DB, parent *model.Batch, v model.Task, a model
 		if *a.ManualReceipt != receipt {
 			return out, ErrConflict
 		}
+		if r.SceneClosed && a.SceneClosedAt == nil {
+			if err := closeAcceptedScene(tx, a.ID, now); err != nil {
+				return out, err
+			}
+		}
 		out = parentFeedback(v, a, parent)
 		out.ManualReceiptID = receipt.ID
 		return out, nil
 	}
+	// 手动发布抓包命中回执后立即流转 reviewing / scheduled，不再硬等窗口完全关闭；
+	// 窗口锁继续等待 r.SceneClosed 确认后释放。
 	if a.SubmitStartedAt == nil || a.ResolvedAt != nil || a.Status != model.AttemptStatusInterrupted ||
-		a.ErrorCode == nil || *a.ErrorCode != model.ManualSubmissionPending ||
-		v.Status != model.StatusUncertain || v.PlatformSubmissionID != nil ||
-		(a.SceneClosedAt == nil && !r.SceneClosed) {
+		a.ErrorCode == nil || !model.IsManualSubmissionPendingCode(*a.ErrorCode) ||
+		v.Status != model.StatusUncertain || v.PlatformSubmissionID != nil {
 		return out, ErrConflict
 	}
 	scheduledAt := receipt.ScheduledAt()
 	if scheduledAt != nil && !scheduledAt.After(*a.SubmitStartedAt) {
 		return out, ErrConflict
 	}
-	if err := closeAcceptedScene(tx, a.ID, now); err != nil {
-		return out, err
+	if r.SceneClosed || a.SceneClosedAt != nil {
+		if err := closeAcceptedScene(tx, a.ID, now); err != nil {
+			return out, err
+		}
 	}
 	status := receipt.Status()
 	taskUpdates := map[string]any{"status": status, "updated_at": now, "platform_submission_id": receipt.ID,
@@ -472,6 +450,9 @@ func acceptManualReceipt(tx *gorm.DB, parent *model.Batch, v model.Task, a model
 	}); err != nil {
 		return out, err
 	}
+	logPublishEvent("info", publishLogFields{
+		Event: "publication.manual_receipt", TaskID: v.ID, AttemptID: a.ID, Platform: v.Platform, UID: v.PlatformAccountUID, ProfileID: a.ProfileID, Stage: string(status),
+	})
 	v.Status, v.Revision = status, v.Revision+1
 	a.Status = model.AttemptStatusCompleted
 	out = parentFeedback(v, a, parent)
@@ -511,7 +492,7 @@ func parentFeedback(v model.Task, a model.Attempt, b *model.Batch) model.Executi
 	if stoppedParent(b) {
 		out.StopRequested = true
 		if out.StopReason == "" {
-			out.StopReason = "PUBLICATION_BATCH_STOPPED"
+			out.StopReason = model.CodeQueueBatchStopped
 		}
 	}
 	return out

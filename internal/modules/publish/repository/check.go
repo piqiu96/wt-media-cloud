@@ -17,13 +17,16 @@ const scheduledCheckBuffer = time.Minute
 func withinPublicCheckWindow(db *gorm.DB, now time.Time, supportsScheduled bool) *gorm.DB {
 	cutoff := now.Add(-model.PublicCheckLifetime)
 	if !supportsScheduled {
-		return db.Where("status=? AND accepted_at>?", model.StatusReviewing, cutoff)
+		return db.Where("status=? AND (accepted_at>? OR manual_check_requested_at IS NOT NULL)", model.StatusReviewing, cutoff)
 	}
-	return db.Where("accepted_at IS NOT NULL AND ((status=? AND accepted_at>?) OR (status=? AND scheduled_publish_at>? AND scheduled_publish_at<=?))",
-		model.StatusReviewing, cutoff, model.StatusScheduled, cutoff, now.Add(-scheduledCheckBuffer))
+	return db.Where("accepted_at IS NOT NULL AND ((status=? AND (accepted_at>? OR manual_check_requested_at IS NOT NULL)) OR (status=? AND ((scheduled_publish_at>? AND scheduled_publish_at<=?) OR (manual_check_requested_at IS NOT NULL AND scheduled_publish_at<=?))))",
+		model.StatusReviewing, cutoff, model.StatusScheduled, cutoff, now.Add(-scheduledCheckBuffer), now)
 }
 
 func checkWindowOpen(v model.Task, now time.Time) bool {
+	if v.ManualCheckRequestedAt != nil && v.Status.AwaitingPublicVerification() {
+		return v.Status != model.StatusScheduled || (v.ScheduledPublishAt != nil && !now.Before(*v.ScheduledPublishAt))
+	}
 	start := v.PublicCheckStart()
 	return v.Status.AwaitingPublicVerification() && v.AcceptedAt != nil && start != nil && now.Before(start.Add(model.PublicCheckLifetime)) &&
 		(v.Status != model.StatusScheduled || !now.Before(start.Add(scheduledCheckBuffer)))
@@ -50,8 +53,8 @@ func (s ExecutionStore) SchedulePublicCheck(now time.Time) error {
 		return err
 	}
 	cutoff := now.Add(-model.PublicCheckLifetime)
-	base := s.DB.Model(&model.Task{}).Where("platform IN ? AND (check_stopped_at IS NULL OR manual_check_requested_at IS NOT NULL OR check_retry_available=TRUE) AND accepted_at IS NOT NULL", []string{"baidu", "bilibili"})
-	if err := base.Where("(status=? AND accepted_at<=?) OR (status=? AND scheduled_publish_at<=?)", model.StatusReviewing, cutoff, model.StatusScheduled, cutoff).UpdateColumns(map[string]any{"check_stopped_at": now, "next_check_at": nil, "manual_check_requested_at": nil, "check_retry_available": false, "last_check_message": "已超过24小时自动核验期限，请人工核实或补录结果"}).Error; err != nil {
+	base := s.DB.Model(&model.Task{}).Where("platform IN ? AND check_stopped_at IS NULL AND manual_check_requested_at IS NULL AND accepted_at IS NOT NULL", []string{"baidu", "bilibili"})
+	if err := base.Where("(status=? AND accepted_at<=?) OR (status=? AND scheduled_publish_at<=?)", model.StatusReviewing, cutoff, model.StatusScheduled, cutoff).UpdateColumns(map[string]any{"check_stopped_at": now, "next_check_at": nil, "check_retry_available": false, "last_check_message": "已超过24小时自动核验期限，可点击重新核验或补录结果"}).Error; err != nil {
 		return err
 	}
 	due := s.DB.Model(&model.Task{}).Where("platform IN ? AND current_attempt_id IS NOT NULL AND platform_submission_id IS NOT NULL AND platform_submission_id<>'' AND next_check_at IS NULL AND check_stopped_at IS NULL", []string{"baidu", "bilibili"})

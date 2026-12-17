@@ -88,6 +88,12 @@ func outputQuery(db *gorm.DB, f ComposeOutputFilter) *gorm.DB {
 			q = q.Where("o.id IN ?", f.OutputIDs)
 		}
 	}
+	if f.ExcludeArchived {
+		q = q.Where("o.publish_status <> ?", "archived")
+	}
+	if len(f.ExcludeOutputIDs) > 0 {
+		q = q.Where("o.id NOT IN ?", f.ExcludeOutputIDs)
+	}
 	return q
 }
 func (ComposeOutputStore) Page(ctx context.Context, f ComposeOutputFilter, page, size int) (ComposeOutputPage, error) {

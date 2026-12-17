@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: WT Media Publication Task
-  version: 2026.12.09.1
-  description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may cancel unclaimed tasks; stopping a claimed scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing results or abandon failed tasks only against the exact original recorded safe disposition, checked by the existing transaction. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. Baidu task preparation is available. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
+  version: 2026.12.14.1
+  description: Administrators manage Cloud records only. Senior operators execute and copy only their own tasks and create with their own accounts. Managers may terminate unclaimed or safely failed tasks (automatically releasing output occupancy); stopping a running scene or verifying an uncertain scene belongs to the task operator. Managers supplement reviewing/scheduled public results only against the exact original recorded receipt. Task platform_submission_id/target_url contain original receipts; platform_work_id/work_url/work_id only identify verified public work (ADR-0035). Standalone creation requires separate revision-bound start authorization. Batch tasks receive formal authorization at first batch start and dispatch only through their current fixed group and parent control. IDs and revisions are decimal strings; timestamps RFC3339. Uses errcode/message/data/logid.
 paths:
   /api/v1/publication/platform-rules:
     get:
@@ -121,9 +121,9 @@ paths:
         - {in: query, name: category_id, schema: {$ref: '#/components/schemas/ID'}}
         - {in: query, name: created_from, schema: {type: string, format: date-time}}
         - {in: query, name: created_before, schema: {type: string, format: date-time}}
-        - {in: query, name: status, schema: {type: string, enum: [pending, queued, running, awaiting_human, uncertain, reviewing, scheduled, failed, published, cancelled, abandoned]}}
+        - {in: query, name: status, schema: {type: string, enum: [pending, queued, running, uncertain, reviewing, scheduled, failed, published, cancelled]}}
       responses:
-        '200': {description: '{items:[Publication],total,page,page_size,summary:{all,awaiting_human,running,uncertain}}. Summary uses the same non-status filters and actor scope, independent of pagination. Scope uses account owner, team and category; creator is audit only.'}
+        '200': {description: '{items:[Publication],total,page,page_size,summary:{all,failed,running,uncertain}}. Summary uses the same non-status filters and actor scope, independent of pagination. Scope uses account owner, team and category; creator is audit only.'}
         '400': {description: 'Invalid query.'}
     post:
       operationId: createPublication
@@ -155,13 +155,15 @@ paths:
     get:
       operationId: listPublicationOutputCandidates
       security: [{sessionCookie: []}]
-      description: Publication preserves the authorized production page and adds platform-specific occupancy. Saved unpublished batches hold soft reservations and formal tasks hold hard occupancy until safely abandoned. Occupied rows remain visible. The batch summary is visible to the batch operator only.
+      description: Publication preserves the authorized production page and adds platform-specific occupancy. Saved unpublished batches hold soft reservations and formal tasks hold hard occupancy until safely cancelled. When only_available is true (and output_ids is empty), occupied, archived, and non-ready outputs are excluded before pagination. The batch summary is visible to the batch operator only.
       parameters:
         - {in: query, name: platform, required: true, schema: {type: string, enum: [baidu, bilibili, xiaohongshu]}}
         - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
         - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
         - {in: query, name: search, schema: {type: string, maxLength: 100}}
         - {in: query, name: category_id, schema: {$ref: '#/components/schemas/ID'}}
+        - {in: query, name: only_available, schema: {type: boolean}, description: When true (and output_ids is empty), excludes platform-occupied, archived, and non-ready outputs before pagination.}
+        - {in: query, name: exclude_batch_id, schema: {$ref: '#/components/schemas/ID'}, description: Optional batch ID whose own soft reservations remain eligible when only_available is true.}
         - {in: query, name: output_ids, schema: {type: string, pattern: '^[1-9][0-9]*(,[1-9][0-9]*)*$'}, description: Comma-separated distinct IDs (up to 1000). Applies along with filters before pagination.}
       responses:
         '200':
@@ -241,8 +243,8 @@ paths:
       parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [expected_revision], additionalProperties: false, properties: {expected_revision: {$ref: '#/components/schemas/ID'}}}}}}
       responses:
-        '200': {description: 'The owning operator schedules the same accepted submission for a fresh read-only check. No new publishing attempt is created.'}
-        '409': {description: 'Stale revision or the original submission is no longer eligible for manual recheck.'}
+        '200': {description: 'The owning operator schedules the same accepted submission for a fresh read-only check anytime in reviewing or past-due scheduled (30s cooldown). No new publishing attempt is created.'}
+        '409': {description: 'Stale revision, cooldown active, or task not eligible for manual recheck.'}
   /api/v1/publication/{id}/resolve:
     post:
       operationId: resolvePublication
@@ -250,8 +252,8 @@ paths:
       parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ManualResultResolution'}}}}
       responses:
-        '200': {description: 'Saves the conclusion against the current original attempt and revision. Management supplementation is limited to published results of eligible tasks. Public links are canonicalized and bound to the work ID. Existing submission IDs are preserved. Audit and work association are saved atomically.'}
-        '409': {description: 'Stale revision/attempt, active scene, unsafe or unsupported conclusion. A definitive manual publication conclusion requires the original Agent to have acknowledged verified closure.'}
+        '200': {description: 'Saves the conclusion against the current original attempt and revision. Owning operator may resolve uncertain to failed to release window lock; reviewing and scheduled accept published or failed directly.'}
+        '409': {description: 'Stale revision/attempt, active scene, unsafe or unsupported conclusion.'}
   /api/v1/publication/{id}/retry:
     post:
       operationId: retryPublication
@@ -266,19 +268,10 @@ paths:
       operationId: cancelPublication
       security: [{sessionCookie: []}]
       parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [expected_revision, reason], additionalProperties: false, properties: {expected_revision: {$ref: '#/components/schemas/ID'}, reason: {type: string, minLength: 1, maxLength: 200}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [expected_revision], additionalProperties: false, properties: {expected_revision: {$ref: '#/components/schemas/ID'}, reason: {type: string, maxLength: 200}}}}}}
       responses:
-        '200': {description: 'Unclaimed pending/queued task cancelled atomically against claim. Running original attempt without issued submission permission receives a stop request and remains running until verified original safe-close/unsubmitted completion projects cancelled. Unknown completion remains uncertain. Retains output occupancy, authorization history and immutable original attempt result. Task read models include advisory boolean can_cancel; command always rechecks atomically alongside the parent stop, claim and submit fences.'}
-        '409': {description: 'Stale revision, issued submission permission, prior stop request or unsafe state. Missing submission timestamp never proves safe closure.'}
-  /api/v1/publication/{id}/abandon:
-    post:
-      operationId: abandonPublication
-      security: [{sessionCookie: []}]
-      parameters: [{in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ID'}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Abandonment'}}}}
-      responses:
-        '200': {description: 'Explicitly abandons the current safely failed original attempt and releases only this task output occupancy. Original input, result and verification remain immutable.'}
-        '409': {description: 'Stale revision/attempt, mismatched original account, unknown/publishable/open scene or state other than failed.'}
+        '200': {description: 'Terminates unclaimed pending/queued, pre-submit running (after verified safe-close), or safely failed tasks into cancelled, releasing output hard occupancy automatically.'}
+        '409': {description: 'Stale revision, issued submission permission, prior stop request or unsafe state.'}
   /api/v1/publication/{id}/copy:
     get:
       operationId: copyPublication
@@ -288,7 +281,7 @@ paths:
         - {in: query, name: expected_revision, required: true, schema: {$ref: '#/components/schemas/ID'}}
       responses:
         '200':
-          description: 'Read-only reusable new-form input after scope and current revision checks. Published/cancelled/abandoned allowed; failed requires the exact original safely resolved unsubmitted attempt. Does not create a task, authorize execution or acquire occupancy. Prefills the original output and reusable content. A new account selection and human confirmation are required.'
+          description: 'Read-only reusable new-form input for published and cancelled tasks (failed is not copyable). Cancelled prefills original composite output and cover; published clears output and cover.'
           content:
             application/json:
               schema:
@@ -296,7 +289,7 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [platform, category_id, composite_output_id, content]
+                    required: [platform, category_id, content]
                     additionalProperties: false
                     properties:
                       platform: {type: string}
@@ -312,7 +305,13 @@ paths:
                           declaration: {type: string}
                           title: {type: string}
                           bilibili: {$ref: '#/components/schemas/BilibiliOptions'}
-        '409': {description: 'Stale revision, unsafe original attempt or state that cannot be copied.'}
+                          cover_file_id: {$ref: '#/components/schemas/ID'}
+                          portrait_cover_file_id: {$ref: '#/components/schemas/ID'}
+                          space_cover_file_id: {$ref: '#/components/schemas/ID'}
+                          cover_render: {$ref: '#/components/schemas/CoverRender'}
+                          portrait_cover_render: {$ref: '#/components/schemas/CoverRender'}
+                          space_cover_render: {$ref: '#/components/schemas/CoverRender'}
+        '409': {description: 'Stale revision or state that cannot be reused.'}
 components:
   securitySchemes:
     sessionCookie: {type: apiKey, in: cookie, name: wt_media_session}
@@ -490,23 +489,6 @@ components:
         conclusion: {enum: [failed, uncertain, reviewing, published]}
         attempt_id: {$ref: '#/components/schemas/ID'}
         task_revision: {$ref: '#/components/schemas/ID'}
-    Abandonment:
-      type: object
-      additionalProperties: false
-      required: [attempt_id, expected_revision, evidence]
-      properties:
-        attempt_id: {$ref: '#/components/schemas/ID'}
-        expected_revision: {$ref: '#/components/schemas/ID'}
-        evidence:
-          type: object
-          additionalProperties: false
-          required: [platform_uid, reason, basis, scene_closed, no_publishable_work]
-          properties:
-            platform_uid: {type: string, minLength: 1, maxLength: 255}
-            reason: {type: string, minLength: 1, maxLength: 200}
-            basis: {type: string, minLength: 10, maxLength: 2000}
-            scene_closed: {type: boolean, const: true}
-            no_publishable_work: {type: boolean, const: true}
     ID: {type: string, pattern: '^[1-9][0-9]*$'}
     # Formal generated artifacts require matching cover_render even after the original template is disabled.
     CoverRender:
@@ -615,7 +597,7 @@ components:
         confirmed: {type: boolean, const: true}
     TaskStatus:
       type: string
-      enum: [pending, queued, running, awaiting_human, uncertain, reviewing, scheduled, failed, published, cancelled, abandoned]
+      enum: [pending, queued, running, uncertain, reviewing, scheduled, failed, published, cancelled]
     Publication:
       type: object
       required: [id, platform, status, revision, content, resources, operator_id, composite_output_id]
@@ -628,7 +610,8 @@ components:
         row_key: {type: string, description: Frozen saved row identity for a batch task.}
         task_order: {type: integer, minimum: 0}
         execution_group_no: {type: [integer, 'null'], minimum: 1}
-        execution_stage: {type: [string, 'null'], enum: [claimed, preparing, ready, submitting, awaiting_human, connection_lost, finished, null]}
+        execution_stage: {type: [string, 'null'], enum: [claimed, preparing, ready, submitting, connection_lost, finished, null]}
+        block_code: {type: string, description: Standardized queue/agent/browser block code for pending/queued tasks.}
         execution_block:
           type: object
           required: [code, message]
@@ -637,8 +620,13 @@ components:
             message: {type: string}
         allowed_actions:
           type: array
-          description: The task owner sees manual_publish when eligible for a manual claim. An uncertain task with failure_code MANUAL_SUBMISSION_PENDING is waiting for manual publication verification. It exposes resolve after the original Agent acknowledges safe closure.
-          items: {type: string, enum: [edit, start, cancel, retry, resume, resolve, abandon, copy, manual_publish]}
+          description: Backend-evaluated action list (single source of truth for UI rendering).
+          items: {type: string, enum: [edit, start, cancel, retry, resolve, check, copy, manual_publish]}
+        disabled_reasons:
+          type: object
+          additionalProperties: {type: string}
+        suggested_work_url: {type: string, readOnly: true, description: Auto-derived public URL suggestion (e.g. Bilibili BV link from aid).}
+        preview_url: {type: string, readOnly: true, description: Platform preview page link for quick verification (e.g. Baidu preview page).}
         operator_id: {$ref: '#/components/schemas/ID'}
         composite_output_id: {$ref: '#/components/schemas/ID'}
         content: {$ref: '#/components/schemas/Content'}

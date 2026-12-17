@@ -30,6 +30,23 @@ func parseOutputCandidateQuery(c *app.RequestContext) (production.ListComposeOut
 		}
 		in.CategoryID = identity.CategoryID(n)
 	}
+	if raw := strings.TrimSpace(c.Query("only_available")); raw != "" {
+		switch raw {
+		case "true", "1":
+			in.OnlyAvailable = true
+		case "false", "0":
+			in.OnlyAvailable = false
+		default:
+			return in, service.ErrInvalid
+		}
+	}
+	if raw := strings.TrimSpace(c.Query("exclude_batch_id")); raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || n == 0 {
+			return in, service.ErrInvalid
+		}
+		in.ExcludeBatchID = n
+	}
 	if raw := c.Query("output_ids"); raw != "" {
 		ids := strings.Split(raw, ",")
 		if len(ids) > 1000 {

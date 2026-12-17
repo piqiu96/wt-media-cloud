@@ -93,7 +93,6 @@ function reset() {
 }
 function taskAction(task) {
   const actions = task.allowed_actions || [];
-  if (actions.includes("resume")) return "去处理";
   if (actions.includes("resolve")) return "补录结果";
   if (actions.includes("retry")) return "处理失败";
   return "查看任务";
@@ -129,7 +128,7 @@ function taskAction(task) {
         <template #account="{ row }"><span class="batch-task-resource-name" :title="row.resources?.account_name || accountName(row)">{{ row.resources?.account_name || accountName(row) }}</span></template>
         <template #output="{ row }"><span class="batch-task-resource-name" :title="row.resources?.output_name || outputName(row)">{{ row.resources?.output_name || outputName(row) }}</span></template>
         <template #status="{ row }"><ResourceStatusBadge :label="publicationStatuses[row.status] || '状态未知'"
-          :tone="row.status === 'published' ? 'success' : ['failed','awaiting_human','uncertain'].includes(row.status) ? 'warning' : 'neutral'" /><small v-if="row.verification_required" class="batch-muted batch-task-block">公开结果需人工核实</small></template>
+          :tone="row.status === 'published' ? 'success' : ['failed','uncertain'].includes(row.status) ? 'warning' : 'neutral'" /><small v-if="row.verification_required" class="batch-muted batch-task-block">公开结果需人工核实</small></template>
         <template #group="{ row }">{{ row.execution_group_no ? '第 ' + row.execution_group_no + ' 组' : '—' }}</template>
         <template #execution="{ row }">
           <span v-if="row.execution_stage">{{ executionPhase(row.execution_stage) }}</span>

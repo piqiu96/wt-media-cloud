@@ -27,7 +27,7 @@ function issues(row){
   else if(account(row).eligible===false||account(row).enabled===false)current.push({message:account(row).reason||'账号当前不可用'});
   if(!output(row))current.push({message:'成片信息暂不可用'});
   else{
-    const message=batchOutputProblem(output(row),row.category_id,props.batch.team_id,props.batch.platform);
+    const message=batchOutputProblem(output(row),row.category_id,props.batch.team_id,props.batch.platform,props.batch.id);
     if(message)current.push({field:'composite_output_id',code:output(row).occupied?'output_occupied':undefined,message});
   }
   current.push(...(props.batch.readiness?.issues||[]).filter(issue=>issue.row_key===row.row_key));

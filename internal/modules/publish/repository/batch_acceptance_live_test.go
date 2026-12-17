@@ -94,10 +94,8 @@ func TestBatchMixedExceptionsCountTasksNotReviewingOrAttemptHistory(t *testing.T
 	reviewing := acceptanceClaim(t, s, "mixed-reviewing", now)
 	acceptanceReviewing(t, s, reviewing, now)
 	next := now.Add(11 * time.Second)
-	human := acceptanceClaim(t, s, "mixed-human", next)
-	if ack, err := s.Report(human.Task, 9, model.ExecutionReport{AttemptID: human.Attempt.ID, Seq: 1, Stage: model.AttemptStageAwaitingHuman, SceneParked: true}, true, next); err != nil || !ack.SceneParked {
-		t.Fatalf("park: %+v %v", ack, err)
-	}
+	failed2 := acceptanceClaim(t, s, "mixed-failed-2", next)
+	failOriginalAttempt(t, s, failed2, next)
 	unknown := acceptanceClaim(t, s, "mixed-unknown", next)
 	acceptanceUnknown(t, s, unknown, next)
 	paused := acceptancePause(t, s, b.ID, next)
@@ -108,7 +106,7 @@ func TestBatchMixedExceptionsCountTasksNotReviewingOrAttemptHistory(t *testing.T
 		}
 		got[e.TaskID] = e.Status
 	}
-	want := map[uint64]model.Status{failed.Task.ID: model.StatusFailed, human.Task.ID: model.StatusAwaitingHuman, unknown.Task.ID: model.StatusUncertain}
+	want := map[uint64]model.Status{failed.Task.ID: model.StatusFailed, failed2.Task.ID: model.StatusFailed, unknown.Task.ID: model.StatusUncertain}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("mixed exception set: %+v want %+v (reviewing task %d excluded)", got, want, reviewing.Task.ID)
 	}
@@ -140,7 +138,7 @@ func TestBatchMixedExceptionsCountTasksNotReviewingOrAttemptHistory(t *testing.T
 	for _, e := range after.Execution.Pause.Exceptions {
 		counts[e.TaskID]++
 	}
-	if len(counts) != 3 || counts[failed.Task.ID] != 1 || counts[human.Task.ID] != 1 || counts[unknown.Task.ID] != 1 {
+	if len(counts) != 3 || counts[failed.Task.ID] != 1 || counts[failed2.Task.ID] != 1 || counts[unknown.Task.ID] != 1 {
 		t.Fatalf("attempt history inflated exception count: %+v", after.Execution.Pause.Exceptions)
 	}
 	history, err := s.Attempt(failed.Task.ID)
@@ -202,18 +200,12 @@ func TestBatchParentFencesSingleTaskStartAndRetry(t *testing.T) {
 	}
 }
 
-func TestBatchFinishRejectsHumanAndUnknownWithoutChangingTheirHold(t *testing.T) {
-	for _, status := range []model.Status{model.StatusAwaitingHuman, model.StatusUncertain} {
+func TestBatchFinishRejectsUnknownWithoutChangingItsHold(t *testing.T) {
+	for _, status := range []model.Status{model.StatusUncertain} {
 		t.Run(string(status), func(t *testing.T) {
 			s, b, now := testExecutableBatch(t, 1, 10, "auto_continue")
 			c := acceptanceClaim(t, s, "finish-unresolved", now)
-			if status == model.StatusAwaitingHuman {
-				if _, err := s.Report(c.Task, 9, model.ExecutionReport{AttemptID: c.Attempt.ID, Seq: 1, Stage: model.AttemptStageAwaitingHuman, SceneParked: true}, true, now); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				acceptanceUnknown(t, s, c, now)
-			}
+			acceptanceUnknown(t, s, c, now)
 			b, err := s.GetBatch(b.ID)
 			if err != nil {
 				t.Fatal(err)

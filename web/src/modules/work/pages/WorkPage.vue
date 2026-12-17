@@ -262,6 +262,23 @@ function metricValue(row, key) {
     ? value.toLocaleString("zh-CN")
     : "—";
 }
+function formatRetryHint(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()) || d.getTime() <= Date.now()) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `（预计 ${hh}:${mm} 后重试）`;
+}
+const SYNC_ERROR_LABELS = {
+  profile_busy: "浏览器窗口占用中",
+  profile_unavailable: "浏览器窗口暂不可用",
+  page_not_ready: "平台页面未就绪",
+  auth_expired: "账号登录已失效，请打开窗口重新登录",
+  rate_limited: "平台请求受限，已暂停同步",
+  identity_mismatch: "账号身份不匹配",
+  unavailable: "平台接口暂时不可用",
+};
 function metricStatus(row) {
   if (!metricsSupported(row)) return "暂不支持";
   const sync = row.metrics_sync;
@@ -272,7 +289,8 @@ function metricStatus(row) {
     return "同步中…";
   }
   if (sync?.last_error_code && sync?.status === "idle") {
-    return sync.last_error_message || "账号同步异常，请稍后重试";
+    const base = sync.last_error_message || SYNC_ERROR_LABELS[sync.last_error_code] || "账号同步异常，请稍后重试";
+    return `${base}${formatRetryHint(sync.next_due_at)}`;
   }
   const m = row.metrics;
   if (!m || m.status === "queued") return "同步中…";

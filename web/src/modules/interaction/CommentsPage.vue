@@ -144,12 +144,30 @@ const workColumns = computed(() => [
 
 const refreshPaused = () => loading.value || selectedWorkIds.value.length || Boolean(drawerWork.value) || Boolean(operation.value) || syncingSelection.value
 
+const SYNC_ERROR_LABELS = {
+  profile_busy: '浏览器窗口占用中',
+  profile_unavailable: '浏览器窗口暂不可用',
+  page_not_ready: '平台页面未就绪',
+  auth_expired: '账号登录已失效，请打开窗口重新登录',
+  rate_limited: '平台请求受限，已暂停同步',
+  identity_mismatch: '账号身份不匹配',
+  unavailable: '平台接口暂时不可用',
+}
+function formatRetryHint(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime()) || d.getTime() <= Date.now()) return ''
+  return `（预计 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 后重试）`
+}
 function workSyncText(row) {
   const sync = row.sync_state
   if (!sync) return '尚未同步'
   if (sync.status === 'paused') return sync.last_error_message || '账号触发风控/登录暂停，请人工打开窗口恢复'
   if (sync.status === 'queued' || sync.status === 'running') return '同步中…'
-  if (sync.last_error_code) return sync.last_error_message || '同步异常，请稍后重试'
+  if (sync.last_error_code) {
+    const base = sync.last_error_message || SYNC_ERROR_LABELS[sync.last_error_code] || '同步异常，请稍后重试'
+    return `${base}${formatRetryHint(sync.next_due_at)}`
+  }
   return sync.last_synced_at ? `更新于 ${formatDateTime(sync.last_synced_at, { timeZone: 'Asia/Shanghai' })}` : '尚未同步'
 }
 

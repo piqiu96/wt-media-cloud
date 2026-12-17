@@ -3,13 +3,22 @@ import { computed } from 'vue'
 import { batchProgress, TASK_STATUS_LABELS } from '../batchActions.js'
 const props = defineProps({ counts: { type: Object, default: () => ({}) }, compact: Boolean })
 const progress = computed(() => batchProgress(props.counts))
+const headingLabel = computed(() => (progress.value.total > 0 && progress.value.finished >= progress.value.total ? '已结束' : '已完成'))
+const compactSummary = computed(() => {
+  const parts = []
+  if (props.counts.running) parts.push(`处理中 ${props.counts.running}`)
+  if (props.counts.pending) parts.push(`排队中 ${props.counts.pending}`)
+  if (props.counts.success || !parts.length) parts.push(`成功 ${props.counts.success || 0}`)
+  if (props.counts.failed || !parts.length) parts.push(`失败 ${props.counts.failed || 0}`)
+  return parts.join(' · ')
+})
 </script>
 <template>
   <div class="batch-progress" :class="{ 'batch-progress--compact': compact }">
-    <div class="batch-progress__heading"><span>已结束 <strong>{{ progress.finished }} / {{ progress.total }}</strong></span><span>{{ progress.percent }}%</span></div>
+    <div class="batch-progress__heading"><span>{{ headingLabel }} <strong>{{ progress.finished }} / {{ progress.total }}</strong></span><span>{{ progress.percent }}%</span></div>
     <t-progress :percentage="progress.percent" :label="false" :status="progress.finished === progress.total && counts.failed ? 'warning' : 'default'" />
     <div v-if="!compact" class="batch-progress__counts"><div v-for="(label,key) in TASK_STATUS_LABELS" :key="key"><span>{{ label }}</span><strong>{{ counts[key] || 0 }}</strong></div></div>
-    <span v-else class="batch-progress__summary">成功 {{ counts.success || 0 }} · 失败 {{ counts.failed || 0 }}</span>
+    <span v-else class="batch-progress__summary">{{ compactSummary }}</span>
   </div>
 </template>
 <style scoped>

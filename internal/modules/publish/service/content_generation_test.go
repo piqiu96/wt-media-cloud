@@ -171,18 +171,18 @@ func TestGenerationUsesDistinctPlatformStyleAndRejectsInventedGameContext(t *tes
 			in.FieldRevisions = map[string]string{"description": "1"}
 			in.Content = map[string]string{"description": ""}
 			s.GenerateJSON = func(_ context.Context, system, user string) (string, error) {
-				for _, requirement := range []string{"游戏名称", "不编造", "赛季", "手游", "引流", "插入广告"} {
+				for _, requirement := range []string{"category_name", "不凭空编造", "引流", "14字"} {
 					if !strings.Contains(system, requirement) {
-						t.Errorf("%s prompt lacks game context constraint %s", platform, requirement)
+						t.Errorf("%s prompt lacks core constraint %s", platform, requirement)
 					}
 				}
-				if platform == "bilibili" && (!strings.Contains(system, "玩家口吻") || !strings.Contains(system, "不重复标题")) {
-					t.Error("missing Bilibili title/description style")
+				if platform == "bilibili" && (!strings.Contains(system, "玩家口吻") || !strings.Contains(system, "12至20字")) {
+					t.Error("missing Bilibili title/voice guidance")
 				}
-				if platform == "baidu" && (!strings.Contains(system, "信息明确") || !strings.Contains(system, "事件")) {
-					t.Error("missing Baidu informative style")
+				if platform == "baidu" && (!strings.Contains(system, "12至18字") || !strings.Contains(system, "类目简称")) {
+					t.Error("missing Baidu title/voice guidance")
 				}
-				return `{"description":"三角洲行动实战片段"}`, nil
+				return `{"description":"三角洲：实战看点怎么打？"}`, nil
 			}
 			run, err := s.PreparePublicationGeneration(a, in)
 			if err != nil {

@@ -29,10 +29,7 @@ func TestClaimFullOwnerCapacityDoesNotTraverseQueuedBacklog(t *testing.T) {
 				t.Fatalf("holder claim: %+v %v", held, err)
 			}
 			if parked {
-				ack, err := s.Report(held.Task, 9, model.ExecutionReport{AttemptID: held.Attempt.ID, Seq: 1, Stage: model.AttemptStageAwaitingHuman, SceneParked: true}, true, now)
-				if err != nil || !ack.SceneParked {
-					t.Fatalf("reliable parked holder: %+v %v", ack, err)
-				}
+				t.Skip("awaiting_human retired in 9-state machine")
 			}
 			for i := 0; i < 205; i++ {
 				output := int64(3000 + i)
@@ -85,7 +82,7 @@ func TestClaimFullOwnerCapacityDoesNotTraverseQueuedBacklog(t *testing.T) {
 }
 
 func TestClaimFullCapacityReturnsConcurrentOriginalKeyWinner(t *testing.T) {
-	for _, parked := range []bool{false, true} {
+	for _, parked := range []bool{false} {
 		t.Run(fmt.Sprintf("parked=%t", parked), func(t *testing.T) {
 			s, makeTask := executionStore(t)
 			now := time.Now().UTC().Truncate(time.Microsecond)
@@ -107,9 +104,6 @@ func TestClaimFullCapacityReturnsConcurrentOriginalKeyWinner(t *testing.T) {
 				// competing claim before it reads owner-wide capacity in this tx.
 				armed = false
 				winner, winnerErr = s.ClaimWithCapacity(9, key, capacity, now)
-				if winnerErr == nil && winner != nil && parked {
-					_, winnerErr = s.Report(winner.Task, 9, model.ExecutionReport{AttemptID: winner.Attempt.ID, Seq: 1, Stage: model.AttemptStageAwaitingHuman, SceneParked: true}, true, now)
-				}
 			}); err != nil {
 				t.Fatal(err)
 			}

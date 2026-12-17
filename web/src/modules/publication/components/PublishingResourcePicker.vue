@@ -16,6 +16,8 @@ import { createPublicationClient, createPublicationBatchClient } from "../../../
 import { createImageClient } from "../../../shared/api/image.js";
 import { batchOutputID, batchOutputProblem } from "../useBatchResourceCatalog.js";
 import { accountUnavailable, isOwnOutputReservation, outputOccupancy, outputUnavailable } from "../eligibility.js";
+import { formatBytes } from "../../../shared/utils/units.js";
+import { formatPublicationTime } from "../dateTime.js";
 const props = defineProps({
   visible: Boolean,
   kind: String,
@@ -49,20 +51,52 @@ const titles = {
   output: "选择成片",
   image: "选择发布封面",
 };
-const columns = computed(() => [
-  { colKey: "id", title: "ID", width: 80 },
-  {
-    colKey: "name",
-    title: props.kind === "account" ? "发布账号" : "名称",
-    width: 240,
-  },
-  {
-    colKey: "scope",
-    title: props.kind === "account" ? "账号所属用户 / 真实 UID" : "资源信息",
-    width: 200,
-  },
-  { colKey: "op", title: "选择", width: 240 },
-]);
+const columns = computed(() => {
+  if (props.kind === "output") {
+    return [
+      { colKey: "id", title: "ID", width: 76 },
+      { colKey: "name", title: "成片名称", width: 440 },
+      { colKey: "scope", title: "视频信息", width: 190 },
+      { colKey: "op", title: "操作", width: 100, fixed: "right" },
+    ];
+  }
+  return [
+    { colKey: "id", title: "ID", width: 80 },
+    {
+      colKey: "name",
+      title: props.kind === "account" ? "发布账号" : "名称",
+      width: 240,
+    },
+    {
+      colKey: "scope",
+      title: props.kind === "account" ? "账号所属用户 / 真实 UID" : "资源信息",
+      width: 200,
+    },
+    { colKey: "op", title: "选择", width: 240 },
+  ];
+});
+function outputDurationText(row) {
+  const ms = Number(row?.media?.duration_ms);
+  const seconds = Number.isFinite(ms) && ms > 0
+    ? ms / 1000
+    : Number(row?.media?.duration ?? row?.media?.duration_seconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const totalSec = Math.round(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+function outputSpecParts(row) {
+  const parts = [];
+  const duration = outputDurationText(row);
+  if (duration) parts.push(duration);
+  const w = Number(row?.media?.width);
+  const h = Number(row?.media?.height);
+  if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) parts.push(`${w}×${h}`);
+  const size = formatBytes(row?.file_size_bytes);
+  if (size && size !== "-") parts.push(size);
+  return parts;
+}
 function imageCategory(row) {
   const ids = row.category_ids || [];
   if (!ids.length) return "通用";
@@ -90,7 +124,13 @@ async function load() {
     else if (props.kind === "account")
       data = await accounts.listPage({ ...params, platform: props.platform, user_id: props.userId });
     else if (props.kind === "output")
-      data = await publication.outputs({ ...params, platform: props.platform || "baidu", ...(props.batch && { category_id: props.category }) });
+      data = await publication.outputs({
+        ...params,
+        platform: props.platform || "baidu",
+        only_available: true,
+        ...(props.category && { category_id: props.category }),
+        ...(props.batchId && { exclude_batch_id: props.batchId }),
+      });
     else data = await images.listImageAsset({ ...params, usage: props.usage, enabled: true, category_id: props.category });
     if (n !== sequence) return;
     if (!props.batch && props.kind === "output" && (data.items || []).some(row => !['none', 'soft_reserved', 'hard_occupied'].includes(outputOccupancy(row))))
@@ -119,7 +159,7 @@ function reason(row) {
     return row.eligible === true ? "" : row.reason || "账号资格未知";
   }
   if (props.batch && props.kind === "output") {
-    if (props.excludedIds.includes(batchOutputID(row))) return "已选择该成片";
+    if (props.excludedIds.includes(batchOutputID(row))) return "已选择";
     return batchOutputProblem(row, props.category, props.teamId, props.platform, props.batchId);
   }
   return props.kind === "account"
@@ -216,24 +256,34 @@ onMounted(() => { if (props.visible) resetPicker(); });
         :columns="columns"
         :row-key="batch && kind === 'output' ? 'composite_output_id' : 'id'"
         :loading="busy"
-        empty="没有符合当前范围的资源"
+        :empty="kind === 'output' ? '暂无可选成片（已占用或草稿预占的成片已自动隐藏）' : '没有符合当前范围的资源'"
         :scroll="{ x: '800px' }"
       >
         <template #name="{ row }">
           <span v-if="batch && kind === 'account'">{{ row.name }}</span>
           <ResourceNameLink v-else-if="kind === 'account'" behavior="preview" @click.stop="emit('view-account', String(row.id))">{{ row.platform_name || "未识别账号" }}</ResourceNameLink>
-          <template v-else>{{ row.name || row.file_name || "未命名" }}</template>
+          <div v-else class="picker-output-text">
+            <strong class="picker-output-title" :title="row.name || row.file_name || '未命名'">{{ row.name || row.file_name || "未命名" }}</strong>
+            <div v-if="row.strategy_name || row.author_name" class="picker-output-meta">
+              <span v-if="row.strategy_name">{{ row.strategy_name }}</span>
+              <span v-if="row.author_name">{{ row.author_name }}</span>
+            </div>
+          </div>
         </template>
         <template #scope="{ row }"
           ><span v-if="batch && kind === 'account'">本人账号</span><span v-else-if="kind === 'account'"
             >{{ row.user_name || "—" }} ·
-            {{ row.platform_account_id || "未识别" }}</span><span v-else-if="kind === 'output'"
-            ><template v-if="!batch">类目 {{ row.category_id }} · </template>
-            {{
-              row.video?.status === OutputVideoStatus.Ready ? "视频可读" : "视频不可用"
-            }}</span></template>
+            {{ row.platform_account_id || "未识别" }}</span><div v-else-if="kind === 'output'" class="picker-output-spec">
+              <div class="picker-output-spec-row">
+                <template v-if="outputSpecParts(row).length">
+                  <span v-for="(part, idx) in outputSpecParts(row)" :key="idx">{{ part }}</span>
+                </template>
+                <span v-else>—</span>
+              </div>
+              <small v-if="row.created_at" class="picker-output-sub">{{ formatPublicationTime(row.created_at) }}</small>
+            </div></template>
         <template #op="{ row }"
-          ><span v-if="reason(row)" class="picker-reason">{{
+          ><span v-if="reason(row)" class="picker-reason" :title="reason(row)">{{
             reason(row)
           }}</span><ResourceRowActions v-else><t-button
             :disabled="busy"
@@ -286,8 +336,52 @@ onMounted(() => { if (props.visible) resetPicker(); });
 .publication-image-option__name, .publication-image-option__meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .publication-image-option__name { font-size: var(--wt-font-size-body); }
 .publication-image-option__meta { color: var(--wt-text-tertiary); font-size: var(--wt-font-size-assist); }
-.picker-reason {
-  color: var(--wt-text-secondary);
+.picker-output-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.picker-output-title {
+  font-weight: 500;
   font-size: 13px;
+  line-height: 1.45;
+  color: var(--wt-text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.picker-output-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--wt-text-tertiary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.picker-output-spec {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--wt-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.picker-output-spec-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.picker-output-sub {
+  color: var(--wt-text-tertiary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.picker-reason {
+  color: var(--wt-text-tertiary);
+  font-size: 12px;
 }
 </style>

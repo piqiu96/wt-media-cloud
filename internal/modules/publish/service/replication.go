@@ -487,10 +487,8 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 	for _, idx := range indices {
 		rowKeys = append(rowKeys, rows[idx].RowKey)
 	}
-	itemExample := map[string]string{"row_key": rowKeys[0]}
-	for _, field := range fields {
-		itemExample[field] = "生成的字符串"
-	}
+	itemExample := generationOutputExample(in.Platform, fields)
+	itemExample["row_key"] = rowKeys[0]
 	current := map[string]string{titleField: in.OriginalTitle}
 	if in.Platform == platform.Baidu && inherited.HasTopics && inherited.Topics != "" {
 		current["topics"] = inherited.Topics
@@ -505,17 +503,17 @@ func (s *Service) generateReplicationContentsBatch(ctx context.Context, a identi
 	if basePrompt == "" {
 		basePrompt = defaultReplicationBatchPrompt
 	}
-	system := fmt.Sprintf("%s 本次需生成 %d 套文案，只返回一个 JSON 对象，格式为 {\"items\": [...]}，数组长度必须恰好为 %d，且每项必须包含 row_key 以及 selected_fields 中的全部字符串字段。", basePrompt, len(indices), len(indices))
+	system := fmt.Sprintf("%s 本次需生成 %d 套文案，只返回一个 JSON 对象，格式为 {\"items\": [...]}，数组长度必须恰好为 %d，且每项必须包含 row_key 以及 selected_fields 中的全部字符串字段。各套文案须突出更新变化、白嫖/领奖福利或核心玩法，激发评论互动，且不同账号的切入角度与互动句式必须明显区分，禁止具体日期和公告官话。", basePrompt, len(indices), len(indices))
 	switch in.Platform {
 	case platform.Baidu:
-		system += fmt.Sprintf("description为百度标题，与话题合计（含分隔空格）不得超过%d字；如已有固定话题请控制description长度确保总字数不超过%d字。", rule.DescriptionMaxLength, rule.DescriptionMaxLength)
+		system += fmt.Sprintf("description为百度正文标题，推荐12-18字且开头固定「<类目简称>：」格式，与话题合计（含分隔空格）不得超过%d字；如已有固定话题请控制description长度确保总字数不超限；如生成topics须给1-2个百度真实常见高频#话题。", rule.DescriptionMaxLength)
 	case platform.Bilibili:
-		system += fmt.Sprintf("title为B站标题（1-%d字，不含换行）；description默认返回空字符串；如包含tags须为1-%d个换行分隔的独立标签。", rule.TitleMaxLength, rule.TagsMaxCount)
+		system += fmt.Sprintf("title为B站玩家口吻标题，推荐12-20字（硬上限%d字，不含换行）且靠前带类目简称；description默认返回空字符串；如包含tags须为5-8个换行分隔的高搜索价值独立标签（硬上限%d个，不写日期废标签）。", rule.TitleMaxLength, rule.TagsMaxCount)
 	default:
 		return done
 	}
 	if coverMode == "template" {
-		system += "cover_title为独立简短封面短标题，各条互不重复且不照抄整句标题。"
+		system += "cover_title为醒目封面大字，固定带类目简称且不超过14字（推荐8-14字），提炼最抓眼的中心要点与点击钩子，各条互不重复且不写成无动力的4-6字碎词。"
 	}
 	if s.Prompts.Copywriting.Prompt != "" {
 		system = s.Prompts.Copywriting.Prompt + "\n" + system
@@ -664,11 +662,11 @@ func projectReplicationBatch(b model.Batch, tasks []model.Task) ReplicationBatch
 	for _, task := range tasks {
 		out.TaskCounts[task.Status]++
 		switch task.Status {
-		case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain, model.StatusReviewing, model.StatusScheduled:
+		case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain, model.StatusReviewing, model.StatusScheduled:
 			out.UnresolvedCount++
 		}
 		switch task.Status {
-		case model.StatusFailed, model.StatusAwaitingHuman, model.StatusUncertain:
+		case model.StatusFailed, model.StatusUncertain:
 			out.HasException = true
 		case model.StatusPublished:
 			if task.WorkID != nil && *task.WorkID > 0 {

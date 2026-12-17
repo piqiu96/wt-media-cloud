@@ -56,6 +56,7 @@ func missing(err error) error {
 // same revision fence used to issue the one-time submission permission.
 const cancellationProjection = `publication_task.*, (cancel_requested_at IS NULL AND (
  (status IN ('pending','queued') AND current_attempt_id IS NULL) OR
+ (status='failed' AND platform_submission_id IS NULL AND work_id IS NULL) OR
  (status='running' AND EXISTS (SELECT 1 FROM publication_attempt AS active_attempt
  WHERE active_attempt.id=publication_task.current_attempt_id
  AND active_attempt.publication_id=publication_task.id
@@ -184,7 +185,7 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 			}
 		}
 		updates := map[string]any{"content_json": mustJSON(v.Content), "resource_snapshot_json": string(v.ResourceSnapshot), "cover_file_id": v.CoverFileID, "updated_at": time.Now().UTC()}
-		if old.Status == model.StatusPending {
+		if old.Status == model.StatusPending || old.Status == model.StatusFailed {
 			updates["not_before"] = v.NotBefore
 			updates["scheduled_publish_at"] = v.ScheduledPublishAt
 		}
@@ -238,7 +239,7 @@ func (s Store) Summary(f Filter) (map[string]int64, error) {
 	if err := s.query(f).Select("status,COUNT(*) AS count").Group("status").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	counts := map[string]int64{"all": 0, string(model.StatusAwaitingHuman): 0, string(model.StatusRunning): 0, string(model.StatusUncertain): 0}
+	counts := map[string]int64{"all": 0, string(model.StatusFailed): 0, string(model.StatusRunning): 0, string(model.StatusUncertain): 0}
 	for _, row := range rows {
 		counts[string(row.Status)] = row.Count
 		counts["all"] += row.Count
@@ -303,7 +304,7 @@ func failedEditCandidate(v model.Task) bool {
 
 func safeFailedAttempt(v model.Task, a model.Attempt) bool {
 	return a.PublicationID == v.ID && a.ExecutorUserID == v.OperatorID && a.Input.PlatformUID == v.PlatformAccountUID &&
-		!taskHasSubmission(v) && !attemptMayHaveSubmitted(a) && safeDisposition(a) == model.StatusFailed
+		!taskHasSubmission(v) && safeDisposition(a) == model.StatusFailed
 }
 
 func (s Store) populateTaskReadState(tasks []model.Task) error {
@@ -313,42 +314,99 @@ func (s Store) populateTaskReadState(tasks []model.Task) error {
 	for i := range tasks {
 		v := &tasks[i]
 		v.VerificationRequired = v.VerificationRequiredAt(now)
+		v.SuggestedWorkURL = model.SuggestedWorkURL(v.Platform, v.PlatformSubmissionID)
+		v.PreviewURL = model.PreviewURL(v.Platform, v.PlatformSubmissionID)
 		if manualClaimStatus(*v) && v.CurrentAttemptID == nil {
 			v.ManualPublishReady = manualClaimTaskReady(*v, now)
 		}
 		v.FailedAttemptUnsafe = v.Status == model.StatusFailed && v.CurrentAttemptID != nil
-		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman || v.Status == model.StatusScheduled) {
+		if v.CurrentAttemptID != nil && (manualClaimStatus(*v) || v.Status == model.StatusUncertain || v.Status == model.StatusScheduled) {
 			id := *v.CurrentAttemptID
 			ids = append(ids, id)
 			byAttempt[id] = v
 		}
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	var attempts []model.Attempt
-	if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note", "scene_closed_at", "manual_receipt_json").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
-		return err
-	}
-	for _, attempt := range attempts {
-		v := byAttempt[attempt.ID]
-		if v.Status == model.StatusFailed {
-			safelyFailed := safeFailedAttempt(*v, attempt)
-			v.FailedAttemptUnsafe = !safelyFailed
-			v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
-			v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
+	if len(ids) > 0 {
+		var attempts []model.Attempt
+		if err := s.DB.Select("id", "publication_id", "executor_user_id", "status", "result_status", "result_hash", "evidence_json", "input_snapshot_json", "submit_started_at", "resolved_at", "resolution_note", "scene_closed_at", "manual_receipt_json").Where("id IN ?", ids).Find(&attempts).Error; err != nil {
+			return err
 		}
-		if v.Status == model.StatusScheduled && attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID &&
-			attempt.Input.PlatformUID == v.PlatformAccountUID && safeDisposition(attempt) == model.StatusScheduled {
-			v.ScheduledResolveReady = scheduledReceiptMatches(*v, attempt)
-		}
-		if (v.Status == model.StatusUncertain || v.Status == model.StatusAwaitingHuman) &&
-			attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
-			v.ManualAttempt = !attempt.Input.AutomaticallySubmits()
-			v.ManualResolveReady = v.ManualAttempt && attempt.SceneClosedAt != nil && attempt.Status == model.AttemptStatusInterrupted
+		for _, attempt := range attempts {
+			v := byAttempt[attempt.ID]
+			if v.Status == model.StatusFailed {
+				safelyFailed := safeFailedAttempt(*v, attempt)
+				v.FailedAttemptUnsafe = !safelyFailed
+				v.CanEditFailed = failedEditCandidate(*v) && safelyFailed
+				v.ManualPublishReady = safelyFailed && manualClaimTaskReady(*v, now)
+			}
+			if v.Status == model.StatusScheduled && attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID &&
+				attempt.Input.PlatformUID == v.PlatformAccountUID && safeDisposition(attempt) == model.StatusScheduled {
+				v.ScheduledResolveReady = scheduledReceiptMatches(*v, attempt)
+			}
+			if v.Status == model.StatusUncertain &&
+				attempt.PublicationID == v.ID && attempt.ExecutorUserID == v.OperatorID {
+				v.ManualAttempt = !attempt.Input.AutomaticallySubmits()
+				v.ManualResolveReady = v.ManualAttempt && attempt.SceneClosedAt != nil && attempt.Status == model.AttemptStatusInterrupted
+			}
 		}
 	}
+	s.populateQueueBlocks(tasks, now)
 	return nil
+}
+
+func (s Store) populateQueueBlocks(tasks []model.Task, now time.Time) {
+	if s.DB == nil {
+		return
+	}
+	for i := range tasks {
+		v := &tasks[i]
+		if v.Status != model.StatusPending && v.Status != model.StatusQueued {
+			continue
+		}
+		if v.NotBefore != nil && v.NotBefore.After(now) {
+			setTaskBlock(v, model.CodeQueueNotBefore, model.BlockCodeMessage(model.CodeQueueNotBefore))
+			continue
+		}
+		if v.Status != model.StatusQueued {
+			continue
+		}
+		if blockCode := s.diagnoseQueuedBlock(v, now); blockCode != "" {
+			setTaskBlock(v, blockCode, model.BlockCodeMessage(blockCode))
+		}
+	}
+}
+
+func setTaskBlock(v *model.Task, code, message string) {
+	v.BlockCode = code
+	if message == "" {
+		message = model.BlockCodeMessage(code)
+	}
+	v.ExecutionBlock = &model.TaskExecutionBlock{Code: code, Message: message}
+}
+
+func (s Store) diagnoseQueuedBlock(v *model.Task, now time.Time) string {
+	var pausedCount int64
+	if v.MediaAccountID > 0 {
+		if err := s.DB.Table("account_sync_state").Where("media_account_id=? AND status='paused'", v.MediaAccountID).Count(&pausedCount).Error; err == nil && pausedCount > 0 {
+			return model.CodeQueueAccountRiskPaused
+		}
+	}
+	var snap struct {
+		Profile string `json:"browser_profile_id"`
+	}
+	if len(v.ResourceSnapshot) > 0 && json.Unmarshal(v.ResourceSnapshot, &snap) == nil && snap.Profile != "" {
+		if pid, err := strconv.ParseUint(snap.Profile, 10, 64); err == nil && pid > 0 {
+			var maintCount int64
+			if err := s.DB.Table("browser_profiles").Where("id=? AND ((reserved_proxy_id IS NOT NULL AND reserved_proxy_id<>'') OR (cookie_operation_id IS NOT NULL AND cookie_operation_id<>''))", pid).Count(&maintCount).Error; err == nil && maintCount > 0 {
+				return model.CodeBrowserProfileMaint
+			}
+			var busyCount int64
+			if err := s.DB.Model(&model.ProfileUse{}).Where("browser_profile_id=? AND released_at IS NULL", pid).Count(&busyCount).Error; err == nil && busyCount > 0 {
+				return model.CodeBrowserProfileBusy
+			}
+		}
+	}
+	return ""
 }
 
 func manualClaimTaskReady(task model.Task, now time.Time) bool {

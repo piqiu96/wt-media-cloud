@@ -27,6 +27,7 @@ type ExecutionStore struct {
 	RequireAdmission bool
 	PublishPolicy    *config.PublishPolicyConfig
 	ReadInput        func(*gorm.DB, model.Task) (model.ExecutionInput, error)
+	ReadRunningInput func(*gorm.DB, model.Task) (model.ExecutionInput, error)
 	RecordWork       func(*gorm.DB, model.Task, model.Attempt, model.ResultResolution, time.Time) (uint64, error)
 }
 
@@ -40,6 +41,22 @@ func (s ExecutionStore) readInput(tx *gorm.DB, v model.Task) (model.ExecutionInp
 		return model.ExecutionInput{}, errors.New("publication input reader is unavailable")
 	}
 	in, err := s.ReadInput(tx, v)
+	if v.ScheduledPublishAt != nil {
+		at := v.ScheduledPublishAt.UTC()
+		in.ScheduledPublishAt = &at
+	}
+	return in, err
+}
+
+func (s ExecutionStore) readRunningInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error) {
+	reader := s.ReadRunningInput
+	if reader == nil {
+		reader = s.ReadInput
+	}
+	if reader == nil {
+		return model.ExecutionInput{}, errors.New("publication input reader is unavailable")
+	}
+	in, err := reader(tx, v)
 	if v.ScheduledPublishAt != nil {
 		at := v.ScheduledPublishAt.UTC()
 		in.ScheduledPublishAt = &at
@@ -281,6 +298,9 @@ func (s ExecutionStore) ClaimWithCapabilities(user int64, key string, agent mode
 				if s.PublishPolicy != nil {
 					claimed.PublishMethod = s.PublishPolicy.DefaultMethod(v.Platform)
 				}
+				logPublishEvent("info", publishLogFields{
+					Event: "publication.claim", TaskID: v.ID, AttemptID: a.ID, Platform: v.Platform, UID: v.PlatformAccountUID, ProfileID: a.ProfileID, Stage: string(a.Stage),
+				})
 				return nil
 			})
 			if e == nil {
@@ -294,11 +314,26 @@ func (s ExecutionStore) ClaimWithCapabilities(user int64, key string, agent mode
 				continue
 			}
 			if errors.Is(e, errOwnerCapacityFull) {
-				// Another claimant may have committed this request key while this
-				// transaction was waiting; return its immutable original attempt.
+				logPublishEvent("info", publishLogFields{
+					Event: "claim.skipped", TaskID: candidate.ID, Platform: candidate.Platform, UID: candidate.PlatformAccountUID, Code: model.CodeQueueCapacityFull,
+				})
 				return s.automaticPrior(user, key, scheduledPlatforms)
 			}
 			if errors.Is(e, ErrConflict) || errors.Is(e, ErrNotFound) || errors.Is(e, ErrProfileUse) || errors.Is(e, ErrCapacityWait) || errors.Is(e, ErrParentBlocked) {
+				skipCode := model.CodeConflictState
+				switch {
+				case errors.Is(e, ErrProfileUse):
+					skipCode = model.CodeBrowserProfileBusy
+				case errors.Is(e, ErrCapacityWait):
+					skipCode = model.CodeQueueAccountCooldown
+				case errors.Is(e, ErrParentBlocked):
+					skipCode = model.CodeConflictParentBlocked
+				case errors.Is(e, ErrInputChanged):
+					skipCode = model.CodeContentInputChanged
+				}
+				logPublishEvent("info", publishLogFields{
+					Event: "claim.skipped", TaskID: candidate.ID, Platform: candidate.Platform, UID: candidate.PlatformAccountUID, Code: skipCode,
+				})
 				continue
 			}
 			return nil, e
@@ -333,7 +368,7 @@ const staleAttemptHeartbeatTimeout = 90 * time.Second
 
 func (s ExecutionStore) InterruptStale(now time.Time) error {
 	var candidates []model.Attempt
-	if e := s.DB.Where("status IN ? AND heartbeat_at<?", []model.AttemptStatus{model.AttemptStatusRunning, model.AttemptStatusAwaitingHuman}, now.Add(-staleAttemptHeartbeatTimeout)).Order("id").Limit(100).Find(&candidates).Error; e != nil {
+	if e := s.DB.Where("status=? AND heartbeat_at<?", model.AttemptStatusRunning, now.Add(-staleAttemptHeartbeatTimeout)).Order("id").Limit(100).Find(&candidates).Error; e != nil {
 		return e
 	}
 	for _, candidate := range candidates {
@@ -357,18 +392,21 @@ func (s ExecutionStore) InterruptStale(now time.Time) error {
 			if e := tx.First(&a, candidate.ID).Error; e != nil {
 				return e
 			}
-			if v.CurrentAttemptID == nil || *v.CurrentAttemptID != a.ID || a.ResolvedAt != nil || a.Status != model.AttemptStatusRunning && a.Status != model.AttemptStatusAwaitingHuman || !a.HeartbeatAt.Before(now.Add(-staleAttemptHeartbeatTimeout)) {
+			if v.CurrentAttemptID == nil || *v.CurrentAttemptID != a.ID || a.ResolvedAt != nil || a.Status != model.AttemptStatusRunning || !a.HeartbeatAt.Before(now.Add(-staleAttemptHeartbeatTimeout)) {
 				return nil
 			}
-			if e := updateTask(tx, v, map[string]any{"status": model.StatusUncertain, "updated_at": now}); e != nil {
+			if e := updateTask(tx, v, map[string]any{"status": model.StatusUncertain, "failure_code": model.CodeAgentHeartbeatLost, "failure_message": "客户端心跳超时，请核实发布结果", "updated_at": now}); e != nil {
 				return e
 			}
-			if e := updateAttempt(tx, a, map[string]any{"status": model.AttemptStatusInterrupted, "stage": model.AttemptStageConnectionLost, "finished_at": now}); e != nil {
+			if e := updateAttempt(tx, a, map[string]any{"status": model.AttemptStatusInterrupted, "stage": model.AttemptStageConnectionLost, "error_code": model.CodeAgentHeartbeatLost, "finished_at": now}); e != nil {
 				return e
 			}
 			if e = audit(tx, 0, v.ID, "publication.connection_lost", v.Revision+1); e != nil {
 				return e
 			}
+			logPublishEvent("warn", publishLogFields{
+				Event: "publication.heartbeat_timeout", TaskID: v.ID, AttemptID: a.ID, Platform: v.Platform, UID: v.PlatformAccountUID, ProfileID: a.ProfileID, Code: model.CodeAgentHeartbeatLost,
+			})
 			return advanceBatch(tx, parent, now)
 		})
 		if e != nil && !errors.Is(e, ErrConflict) {

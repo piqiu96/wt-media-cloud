@@ -57,7 +57,7 @@ func RecommendKeywords(ctx context.Context, actor identityservice.PublicUser, in
 	var response struct {
 		Keywords []string `json:"keywords"`
 	}
-	err = discoveryJSON(ctx, "crawl_keywords", prompt, `只返回 JSON 对象 {"keywords":["具体搜索词"]}，最多返回 8 个词。`,
+	err = discoveryJSON(ctx, "crawl_keywords", prompt, `只返回 JSON 对象 {"keywords":["4-9字抖音高频短词"]}，返回 6-8 个不同切入维度的词（最多 8 个），严禁书面长句。`,
 		map[string]any{"context": map[string]any{"platform": input.Platform, "category_id": input.CategoryID, "category_name": category.Name}, "input": input}, &response, 0, 0)
 	if err != nil {
 		return nil, err

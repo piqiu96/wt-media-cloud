@@ -133,7 +133,7 @@ func (s ExecutionStore) StartPlan(id uint64, actor int64, in model.StartPlanInpu
 }
 func planTaskUnresolved(t model.Task, now time.Time) bool {
 	switch t.Status {
-	case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain:
+	case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain:
 		return true
 	}
 	return t.VerificationRequiredAt(now)

@@ -8,13 +8,12 @@ const services = vi.hoisted(() => ({
   draft: { get: vi.fn(), save: vi.fn(), clear: vi.fn(), remember: vi.fn(), persistent: false },
   chooseDraft: vi.fn(),
   images: { getImageAsset: vi.fn() },
-  publication: { platformRules: vi.fn(), copy: vi.fn(), outputs: vi.fn(), findByRequest: vi.fn(), get: vi.fn(), attempt: vi.fn(), list: vi.fn(), edit: vi.fn(), create: vi.fn(), start: vi.fn(), recheck: vi.fn(), retry: vi.fn(), cancel: vi.fn(), abandon: vi.fn() },
+  publication: { platformRules: vi.fn(), copy: vi.fn(), outputs: vi.fn(), findByRequest: vi.fn(), get: vi.fn(), attempt: vi.fn(), list: vi.fn(), edit: vi.fn(), create: vi.fn(), start: vi.fn(), recheck: vi.fn(), retry: vi.fn(), cancel: vi.fn() },
   compose: { getComposeOutput: vi.fn() },
   accounts: { get: vi.fn() },
-  human: vi.fn(),
   manual: vi.fn(),
 }));
-vi.mock('../../../shared/api/publicationRun.js',()=>({handlePublicationHuman:services.human,prepareManualPublication:services.manual,nativePublicationDesktop:()=>true}));
+vi.mock('../../../shared/api/publicationRun.js',()=>({prepareManualPublication:services.manual,nativePublicationDesktop:()=>true}));
 vi.mock('../../../shared/api/image.js', () => ({ createImageClient: () => services.images }));
 vi.mock('../../../shared/api/session.js', () => ({ createSessionClient: () => services.session }));
 vi.mock('../../../shared/api/publicationDraft.js', () => ({ createPublicationDraftClient: () => services.draft }));
@@ -30,6 +29,7 @@ import { feedback } from '../../../shared/ui/feedback/index.js';
 
 const task = id => ({
   id, operator_id: '9', revision: '1', status: 'pending', can_cancel: true, request_key: `request-${id}`,
+  allowed_actions: ['start', 'edit', 'cancel'],
   category_id: '1', media_account_id: '9', composite_output_id: '10', platform: 'baidu',
   content: { description: `标题-${id}`, cover_file_id: '11', portrait_cover_file_id:'12', declaration: '无需声明', confirmed: true },
   resources: {},
@@ -89,7 +89,7 @@ beforeEach(async () => {
   services.publication.outputs.mockResolvedValue({ items: [{ id: 10, composite_output_id: "10", occupied: false }] });
   services.publication.list.mockResolvedValue({ items: [], total: 0, summary: {} });
   services.publication.edit.mockImplementation(async (id, input) => ({ ...task(id), content: input.content, revision: '2' }));
-  services.publication.create.mockImplementation(async input => ({ ...input, id: 'C', revision: '1', status: 'pending' }));
+  services.publication.create.mockImplementation(async input => ({ ...input, id: 'C', revision: '1', status: 'pending', allowed_actions: ['start', 'edit', 'cancel'] }));
   services.accounts.get.mockResolvedValue({ id: '9', user_id: '9', role: 'operator' });
   services.compose.getComposeOutput.mockResolvedValue({ output: { id: '10' } });
   // Mount the real page's setup without its visual shell. Navigation and save
@@ -113,7 +113,7 @@ it('does not show task A attempts after editing and saving task B from the list'
 });
 
 it('returns to the same task and its execution history after opening edit from detail', async () => {
-  const failed = { ...task('A'), status: 'failed', can_edit_failed: true, current_attempt_id: 'attempt-A' };
+  const failed = { ...task('A'), status: 'failed', can_edit_failed: true, allowed_actions: ['edit', 'retry', 'cancel'], current_attempt_id: 'attempt-A' };
   services.publication.get.mockResolvedValue(failed);
   await state.openDetail(failed);
   await state.edit(failed);
@@ -126,16 +126,19 @@ it('returns to the same task and its execution history after opening edit from d
   expect(state.view.value).toBe('list');
 });
 
-it('shows Edit for a safely failed task and reloads the same history after saving', async () => {
-  const failed = { ...task('A'), status: 'failed', can_edit_failed: true, current_attempt_id: 'attempt-A' };
+it('shows Edit for a safely failed task and allows editing scheduled_publish_at', async () => {
+  const failed = { ...task('A'), status: 'failed', can_edit_failed: true, allowed_actions: ['edit', 'retry', 'cancel'], current_attempt_id: 'attempt-A' };
   expect(state.taskActions(failed).map(action => action.key)).toContain('edit');
   expect(state.taskActions(failed).map(action => action.key)).not.toContain('start');
-  expect(state.taskActions({ ...failed, can_edit_failed: false }).map(action => action.key)).not.toContain('edit');
+  expect(state.taskActions(failed).map(action => action.key)).not.toContain('copy');
+  expect(state.taskActions({ ...failed, allowed_actions: ['cancel'] }).map(action => action.key)).not.toContain('edit');
   services.publication.get.mockResolvedValue(failed);
-  services.publication.edit.mockImplementation(async (id, input) => ({ ...failed, content: input.content, revision: '2' }));
+  services.publication.edit.mockImplementation(async (id, input) => ({ ...failed, content: input.content, scheduled_publish_at: input.scheduled_publish_at, revision: '2' }));
   await state.edit(failed);
   state.form.value.content.description = '修改后的内容';
+  state.schedule.value = '2026-12-20T12:00';
   await state.submit();
+  expect(services.publication.edit).toHaveBeenCalledWith('A', expect.objectContaining({ scheduled_publish_at: '2026-12-20T04:00:00.000Z' }));
   expect(state.detail.value.status).toBe('failed');
   expect(state.detail.value.content.description).toBe('修改后的内容');
   expect(state.attempts.value).toEqual(history);
@@ -277,7 +280,7 @@ it('keeps the created task visible when clearing local input fails', async () =>
   await state.submit();
   expect(state.view.value).toBe('list');
   expect(state.readyTask.value.id).toBe('C');
-  expect(state.error.value).toContain('任务已创建');
+  expect(feedback.toast.info).toHaveBeenCalledWith(expect.stringContaining('任务已创建'));
   expect(state.pendingRequest.value).toBeNull();
 });
 
@@ -342,33 +345,22 @@ it('keeps an unreadable cover reference through another explicit save', async ()
 });
 
 it('rechecks cancellation against the original list revision before showing a decision', async () => {
- services.publication.get.mockResolvedValue({...task('A'),status:'running',revision:'2',current_attempt_id:'21'});
- await state.openTermination(task('A'),'cancel');
+ services.publication.get.mockResolvedValue({...task('A'),status:'running',revision:'2',current_attempt_id:'21',allowed_actions:['cancel']});
+ await state.openTermination(task('A'));
  expect(state.terminationVisible.value).toBe(false);
  expect(services.publication.cancel).not.toHaveBeenCalled();
  expect(feedback.toast.error).toHaveBeenCalledWith(expect.stringContaining('状态已变化'));
  expect(state.error.value).toBe('');
 });
-it('submits cancellation once and refreshes after a lost reply', async () => {
- await state.openTermination(task('A'),'cancel');
+it('closes dialog, refreshes, and toasts error after a lost cancellation reply', async () => {
+ await state.openTermination(task('A'));
  expect(state.terminationVisible.value).toBe(true);
  services.publication.cancel.mockRejectedValue(new Error('响应中断'));
  await state.saveTermination({expected_revision:'1'});
  expect(services.publication.cancel).toHaveBeenCalledTimes(1);
  expect(services.publication.list).toHaveBeenCalled();
- expect(state.terminationError.value).toContain('查询核对');
- expect(state.terminationVisible.value).toBe(true);
-});
-it('keeps abandonment evidence on failure and sends the frozen original attempt', async () => {
- const failed = {...task('A'),status:'failed',current_attempt_id:'21'};
- services.publication.get.mockResolvedValue(failed);
- await state.openTermination(failed,'abandon');
- const input = {expected_revision:'1',attempt_id:'21',evidence:{basis:'原账号现场核实，没有可继续发布稿件'}};
- services.publication.abandon.mockRejectedValue(new Error('任务已变化'));
- await state.saveTermination(input);
- expect(services.publication.abandon).toHaveBeenCalledWith('A',input);
- expect(state.terminationTask.value.current_attempt_id).toBe('21');
- expect(state.terminationVisible.value).toBe(true);
+ expect(feedback.toast.error).toHaveBeenCalledWith(expect.stringContaining('响应中断'));
+ expect(state.terminationVisible.value).toBe(false);
 });
 
 it('uses the real output thumbnail by default and follows an output change without replacing a chosen image', async () => {
@@ -428,18 +420,17 @@ it('keeps the frozen generated cover through draft restore without rereading the
 });
 
 it('shows the running stop request without claiming final cancellation', async () => {
- const running = {...task('A'), status:'running',current_attempt_id:'21',can_cancel:true};
+ const running = {...task('A'), status:'running',current_attempt_id:'21',can_cancel:true,allowed_actions:['cancel']};
  services.publication.get.mockResolvedValue(running);
- await state.openTermination(running,'cancel');
+ await state.openTermination(running);
  expect(state.terminationVisible.value).toBe(true);
- services.publication.cancel.mockResolvedValue({...running,cancel_requested_at:'2026-11-21T00:00:00Z',can_cancel:false});
+ services.publication.cancel.mockResolvedValue({...running,cancel_requested_at:'2026-11-21T00:00:00Z',can_cancel:false,allowed_actions:[]});
  await state.saveTermination({expected_revision:'1',reason:'停止当前安排'});
- expect(feedback.toast.success).toHaveBeenCalledWith('已请求安全停止，等待执行端确认；请查看任务结果');
+ expect(feedback.toast.success).toHaveBeenCalledWith('已请求停止，等待确认');
  expect(state.terminationVisible.value).toBe(false);
 });
-it('hides running termination after submission permission or a previous stop request', async () => {
- expect(state.cancellable({...task('A'),status:'running',can_cancel:false})).toBe(false);
- expect(state.cancellable({...task('A'),status:'running',can_cancel:true,cancel_requested_at:'2026-11-21'})).toBe(false);
+it('hides running termination when backend omits cancel action', async () => {
+ expect(state.taskActions({...task('A'),status:'running',allowed_actions:[]}).map(a => a.key)).not.toContain('cancel');
 });
 
 it('copies original output and human text into a new unconfirmed form',async()=>{
@@ -483,7 +474,7 @@ it('preserves an existing draft instead of replacing it with copied task text',a
 it('keeps the list on rejected conditional copy and never initializes new work',async()=>{
  services.publication.copy.mockRejectedValue(new Error('原尝试尚未安全结束'));
  await state.copyTask({...task('A'),status:'failed'});
- expect(state.view.value).toBe('list');expect(state.error.value).toContain('尚未安全结束');
+ expect(state.view.value).toBe('list');expect(feedback.toast.error).toHaveBeenCalledWith(expect.stringContaining('尚未安全结束'));
  expect(services.draft.get).not.toHaveBeenCalled();expect(services.publication.create).not.toHaveBeenCalled();
 });
 
@@ -495,7 +486,7 @@ it('discards delayed copy content after the signed-in user changes before draft 
  finish({platform:'baidu',category_id:'1',content:{description:'原账号私有文案',topics:'',declaration:''}});
  await copying;
  expect(state.view.value).toBe('list');expect(services.draft.get).not.toHaveBeenCalled();expect(services.draft.clear).not.toHaveBeenCalled();
- expect(state.error.value).toContain('登录账号已变化');
+ expect(feedback.toast.error).toHaveBeenCalledWith(expect.stringContaining('登录账号已变化'));
 });
 it('does not clear an original draft after an account switch during the recovery choice',async()=>{
  services.publication.copy.mockResolvedValue({platform:'baidu',category_id:'1',content:{description:'原账号私有文案',topics:'',declaration:''}});
@@ -512,35 +503,6 @@ it('discards a copy response after the page has been disposed',async()=>{
  finish({platform:'baidu',category_id:'1',content:{description:'迟到的文案',topics:'',declaration:''}});
  await copying;
  expect(services.draft.get).not.toHaveBeenCalled();expect(state.view.value).toBe('list');
-});
-
-it('handles human verification in the original task and retains retry context on a lost reply',async()=>{
- const waiting={...task('1'),revision:'5',status:'awaiting_human',current_attempt_id:'7'};
- services.publication.get.mockResolvedValue(waiting);
- services.human.mockResolvedValue({attempt_id:'7',status:'awaiting_human'});
- await state.openHumanScene(waiting);
- expect(services.human).toHaveBeenCalledWith({task:waiting,userId:'9'});
- expect(state.humanVisible.value).toBe(true);
- services.human.mockRejectedValueOnce(new Error('继续应答丢失'));
- await state.continueHumanScene();
- expect(state.humanVisible.value).toBe(true);
- expect(state.humanTask.value.revision).toBe('5');
- expect(state.humanError.value).toBe('继续应答丢失');
- services.human.mockResolvedValueOnce({attempt_id:'7',status:'running'});
- await state.continueHumanScene();
- expect(services.human).toHaveBeenLastCalledWith({task:waiting,userId:'9',resume:true});
- expect(state.humanVisible.value).toBe(false);
-});
-it('never continues an original scene after the signed-in user changes',async()=>{
- const waiting={...task('1'),status:'awaiting_human',current_attempt_id:'7'};
- services.publication.get.mockResolvedValue(waiting);
- services.human.mockResolvedValue({attempt_id:'7',status:'awaiting_human'});
- await state.openHumanScene(waiting);
- services.session.me.mockResolvedValue({id:'10',role:'operator'});
- await state.continueHumanScene();
- expect(services.human).toHaveBeenCalledTimes(1);
- expect(state.humanError.value).toContain('登录身份已变化');
- expect(state.humanVisible.value).toBe(true);
 });
 
 it('refreshes reviewing results and pauses while the human supplementation dialog is open',async()=>{
@@ -609,55 +571,46 @@ it('rejects administrator creation and copy before accessing drafts or copied co
   expect(state.form.value).toBe(null);
   expect(services.draft.get).not.toHaveBeenCalled();
   expect(services.chooseDraft).not.toHaveBeenCalled();
-  expect(state.error.value).toContain('管理员');
+  expect(feedback.toast.error).toHaveBeenCalledWith(expect.stringContaining('管理员'));
   await state.copyTask({ ...task('A'), status: 'published' });
   expect(services.publication.copy).not.toHaveBeenCalled();
   expect(services.draft.get).not.toHaveBeenCalled();
 });
 
-it('rejects administrator execution and original-scene continuation but keeps Cloud detail accessible', async () => {
+it('rejects administrator execution but keeps Cloud detail accessible', async () => {
   services.session.me.mockResolvedValue({ id: '1', role: 'admin' });
   await state.startExecution(task('A'));
   expect(feedback.confirmWarning).not.toHaveBeenCalled();
-  await state.retryExecution({ ...task('A'), status: 'failed' });
-  expect(feedback.confirmWarning).not.toHaveBeenCalled();
-  await state.openHumanScene({ ...task('A'), status: 'awaiting_human', current_attempt_id: '7' });
-  expect(services.human).not.toHaveBeenCalled();
-  state.humanTask.value = { ...task('A'), status: 'awaiting_human', current_attempt_id: '7' };
-  state.humanUserId.value = '1';
-  await state.continueHumanScene();
-  expect(services.human).not.toHaveBeenCalled();
+  await state.retryExecution({ ...task('A'), status: 'failed', allowed_actions: ['retry'] });
+  expect(services.publication.retry).not.toHaveBeenCalled();
   await state.openDetail(task('A'));
   expect(state.view.value).toBe('detail');
   expect(state.detail.value.id).toBe('A');
 });
 
-
-it('keeps member execution and original-scene actions out of the senior workflow', async () => {
+it('keeps member execution actions out of the senior workflow', async () => {
  services.session.me.mockResolvedValue({id:'8',role:'senior_operator'});
  const member=task('7');services.publication.get.mockResolvedValue(member);
  await state.startExecution(member);
- await state.retryExecution({...member,status:'failed'});
- await state.copyTask({...member,status:'published'});
- await state.openHumanScene({...member,status:'awaiting_human',current_attempt_id:'21'});
+ await state.retryExecution({...member,status:'failed',allowed_actions:['retry']});
+ await state.copyTask({...member,status:'published',allowed_actions:['copy']});
  expect(services.publication.start).not.toHaveBeenCalled();
  expect(services.publication.retry).not.toHaveBeenCalled();
  expect(services.publication.copy).not.toHaveBeenCalled();
- expect(services.human).not.toHaveBeenCalled();
  expect(feedback.confirmWarning).not.toHaveBeenCalled();
  expect(services.draft.get).not.toHaveBeenCalled();
  await state.openDetail(member);expect(state.detail.value.id).toBe('7');
 });
 it('keeps member scene verification and running stop out of Cloud management',async()=>{
  services.session.me.mockResolvedValue({id:'8',role:'senior_operator'});
- const member={...task('7'),status:'uncertain',current_attempt_id:'21'};
+ const member={...task('7'),status:'uncertain',current_attempt_id:'21',allowed_actions:['resolve']};
  services.publication.get.mockResolvedValue(member);
  await state.openVerification(member);expect(state.recoveryVisible.value).toBe(false);
- services.publication.get.mockResolvedValue({...member,status:'running',can_cancel:true});
- await state.openTermination({...member,status:'running'},'cancel');
+ services.publication.get.mockResolvedValue({...member,status:'running',can_cancel:true,allowed_actions:['cancel']});
+ await state.openTermination({...member,status:'running',allowed_actions:['cancel']});
  expect(state.terminationVisible.value).toBe(false);
  services.publication.get.mockResolvedValue(task('7'));
- await state.openTermination(task('7'),'cancel');expect(state.terminationVisible.value).toBe(true);
+ await state.openTermination(task('7'));expect(state.terminationVisible.value).toBe(true);
 });
 it('preserves draft text but blocks a member account restored into the senior own preparation',async()=>{
  services.session.me.mockResolvedValue({id:'8',role:'senior_operator'});
@@ -670,61 +623,47 @@ it('preserves draft text but blocks a member account restored into the senior ow
  await state.submit();expect(services.publication.create).not.toHaveBeenCalled();
 });
 
-it('lets management supplement an eligible work while requiring saved attempt proof for abandonment',async()=>{
+it('lets management supplement an eligible reviewing work',async()=>{
  services.session.me.mockResolvedValue({id:'8',role:'senior_operator'});
- const member={...task('7'),status:'reviewing',current_attempt_id:'21',platform_account_uid:'uid9'};
+ const member={...task('7'),status:'reviewing',current_attempt_id:'21',platform_account_uid:'uid9',allowed_actions:['resolve']};
  services.publication.get.mockResolvedValue(member);
  await state.openVerification(member);
  expect(state.recoveryVisible.value).toBe(true);expect(state.recoveryManagement.value).toBe(true);
  expect(services.publication.attempt).not.toHaveBeenCalled();
- const recorded={id:'21',publication_id:'7',executor_user_id:'9',status:'completed',result_hash:'hash',input_snapshot:{platform_uid:'uid9'}};
- const failed={...member,status:'failed'};services.publication.get.mockResolvedValue(failed);
- await state.openTermination(failed,'abandon');expect(state.terminationVisible.value).toBe(false);
- services.publication.attempt.mockResolvedValue([{...recorded,submit_started_at:null,evidence:{status:'failed',evidence:{scene_closed:true,platform_uid:'uid9',not_submitted:true}}}]);
- await state.openTermination(failed,'abandon');expect(state.terminationVisible.value).toBe(true);expect(state.terminationEvidence.value.no_publishable_work).toBe(true);
 });
-it('senior own start and retry remain available with explicit confirmation',async()=>{
+it('senior own start uses minimal confirm and retry fires directly without confirm dialog',async()=>{
  services.session.me.mockResolvedValue({id:'9',role:'senior_operator'});
  await state.startExecution(task('7'));expect(services.publication.start).toHaveBeenCalledWith('7',{expected_revision:'1'});
- services.publication.get.mockResolvedValue({...task('7'),status:'failed'});
- await state.retryExecution({...task('7'),status:'failed'});expect(services.publication.retry).toHaveBeenCalledWith('7',{expected_revision:'1'});
-});
-
-it('reports blocked abandonment once as a toast without turning it into a page error',async()=>{
- services.session.me.mockResolvedValue({id:'1',role:'admin'});
- const member={...task('7'),status:'failed',current_attempt_id:'21',platform_account_uid:'uid9'};
- services.publication.get.mockResolvedValue(member);
- services.publication.attempt.mockResolvedValue([]);
- await state.openTermination(member,'abandon');
- expect(feedback.toast.error).toHaveBeenCalledWith('原尝试缺少安全结束且未投稿的记录，请由任务所属运营先核实');
- expect(feedback.toast.error).toHaveBeenCalledTimes(1);
- expect(state.error.value).toBe('');
- expect(state.terminationVisible.value).toBe(false);
- expect(services.publication.abandon).not.toHaveBeenCalled();
+ expect(feedback.confirmWarning).toHaveBeenCalledTimes(1);
+ feedback.confirmWarning.mockClear();
+ const failed = {...task('7'),status:'failed',allowed_actions:['retry','edit','cancel']};
+ services.publication.get.mockResolvedValue(failed);
+ await state.retryExecution(failed);expect(services.publication.retry).toHaveBeenCalledWith('7',{expected_revision:'1'});
+ expect(feedback.confirmWarning).not.toHaveBeenCalled();
 });
 
 
-it('shows manual examination only after a recoverable check failure and renders execution without enabling publish actions', async () => {
-  const reviewing = { ...task('31'), status: 'reviewing', can_cancel: false, current_attempt_id: '83' };
+it('shows recheck on reviewing and due scheduled tasks and disables during cooldown', async () => {
+  const reviewing = { ...task('31'), status: 'reviewing', can_cancel: false, current_attempt_id: '83', allowed_actions: ['check', 'resolve'] };
   state.currentUser.value = { id: '9', role: 'operator' };
-  expect(state.taskActions(reviewing).map(item => item.label)).not.toContain('人工检验');
-  const failed = { ...reviewing, check_retry_available: true };
-  expect(state.taskActions(failed).map(item => item.label)).toContain('人工检验');
-  expect(state.taskActions({ ...failed, operator_id: '8' }).map(item => item.label)).not.toContain('人工检验');
-  const checking = { ...reviewing, manual_check_requested_at: '2026-11-28T01:00:00Z', revision: '2' };
+  expect(state.taskActions(reviewing).map(item => item.label)).toContain('重新核验');
+  expect(state.taskActions({ ...reviewing, operator_id: '8' }).map(item => item.label)).not.toContain('重新核验');
+  const cooled = { ...reviewing, allowed_actions: ['resolve'], disabled_reasons: { check: '30 秒内不可重复核验，请稍后再试' } };
+  expect(state.taskActions(cooled)).toContainEqual(expect.objectContaining({ key: 'recheck', label: '重新核验', disabled: true, reason: '30 秒内不可重复核验，请稍后再试' }));
+  const checking = { ...reviewing, manual_check_requested_at: '2026-11-28T01:00:00Z', revision: '2', allowed_actions: ['resolve'] };
   services.publication.recheck.mockResolvedValue(checking);
   services.publication.list.mockResolvedValue({ items: [checking], total: 1, summary: {} });
-  await state.runTaskAction('recheck', failed);
+  await state.runTaskAction('recheck', reviewing);
   expect(services.publication.recheck).toHaveBeenCalledWith('31', { expected_revision: '1' });
   expect(state.displayStatus(checking)).toBe('running');
-  expect(state.taskActions(checking)).toContainEqual(expect.objectContaining({ label: '检验中', disabled: true }));
+  expect(state.taskActions(checking)).toContainEqual(expect.objectContaining({ label: '核验中', disabled: true }));
   expect(state.taskActions(checking).map(item => item.key)).not.toContain('start');
   expect(services.publication.start).not.toHaveBeenCalled();
 });
 
 
-it('reports a rejected manual examination as a toast and keeps the task in review', async () => {
-  const reviewing = { ...task('31'), status: 'reviewing', check_retry_available: true };
+it('reports a rejected recheck as a toast and keeps the task in review', async () => {
+  const reviewing = { ...task('31'), status: 'reviewing', allowed_actions: ['check', 'resolve'] };
   state.currentUser.value = { id: '9', role: 'operator' };
   services.publication.recheck.mockRejectedValueOnce(new Error('任务状态已变化，请刷新后再试'));
   await state.runTaskAction('recheck', reviewing);
@@ -735,7 +674,7 @@ it('reports a rejected manual examination as a toast and keeps the task in revie
 
 it('disables retry with a reason when the platform rules close publication', async () => {
   state.currentUser.value = { id: '9', role: 'operator' };
-  const failed = { ...task('7'), platform: 'bilibili', status: 'failed' };
+  const failed = { ...task('7'), platform: 'bilibili', status: 'failed', allowed_actions: ['retry', 'cancel'] };
   await state.platforms.reload();
   expect(state.taskActions(failed).find(action => action.key === 'retry')).toMatchObject({
     disabled: true, reason: '当前平台尚未开放发布',
@@ -746,7 +685,7 @@ it('disables retry with a reason when the platform rules close publication', asy
 });
 
 it('shows a rejected retry in a toast and reloads without a persistent page error', async () => {
-  const failed = { ...task('7'), status: 'failed' };
+  const failed = { ...task('7'), status: 'failed', allowed_actions: ['retry', 'cancel'] };
   services.publication.get.mockResolvedValue(failed);
   services.publication.retry.mockRejectedValueOnce(new Error('当前平台尚未开放该操作'));
   await state.retryExecution(failed);
@@ -839,7 +778,7 @@ it('rechecks the saved revision before authorizing execution', async () => {
   services.publication.get.mockResolvedValueOnce({ ...task('C'), revision: '2' });
   await state.publishReadyTask();
   expect(services.publication.start).not.toHaveBeenCalled();
-  expect(state.error.value).toContain('状态已变化');
+  expect(feedback.toast.error).toHaveBeenCalledWith(expect.stringContaining('状态已变化'));
 });
 
 

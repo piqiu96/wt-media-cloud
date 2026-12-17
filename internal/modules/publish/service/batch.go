@@ -132,7 +132,7 @@ func projectBatch(a identity.PublicUser, v model.Batch) model.Batch {
 		}
 		if (v.ExecutionStatus == model.BatchRunning || v.ExecutionStatus == model.BatchPaused) &&
 			v.Execution.TaskCounts[model.StatusPending]+v.Execution.TaskCounts[model.StatusQueued]+v.Execution.TaskCounts[model.StatusRunning]+
-				v.Execution.TaskCounts[model.StatusAwaitingHuman]+v.Execution.TaskCounts[model.StatusUncertain] == 0 {
+				v.Execution.TaskCounts[model.StatusUncertain] == 0 {
 			v.AllowedActions = append(v.AllowedActions, "finish")
 		}
 		if batchCopyAllowed(v) {

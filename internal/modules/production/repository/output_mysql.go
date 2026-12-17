@@ -23,8 +23,10 @@ type ComposeOutputFilter struct {
 	MaterialID  int64
 	BatchID     int64
 	Platform    string
-	OutputIDs   []int64
-	RestrictIDs bool
+	OutputIDs        []int64
+	RestrictIDs      bool
+	ExcludeOutputIDs []int64
+	ExcludeArchived  bool
 	TeamID      int64
 	OperatorID  int64
 	// IncludeUnownedCreatedBy mirrors ComposeTaskFilter: historical outputs
