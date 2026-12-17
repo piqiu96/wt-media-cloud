@@ -1,6 +1,5 @@
 <script setup>
-import { assetText } from '../strategySettings.js'
-import { platformText, settingFields, strategySettings } from '../strategySettings.js'
+import { assetText, isHiddenDefaultParam, platformText, settingFields, strategySettings } from '../strategySettings.js'
 import { scheduleLabel } from '../scheduleForm.js'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
@@ -41,6 +40,7 @@ function parameters(setting) {
   const fields = settingFields(template?.schema)
   const params = setting.params || {}
   const keys = [...fields.map((field) => field.key).filter((key) => key in params), ...Object.keys(params).filter((key) => !fields.some((field) => field.key === key))]
+    .filter((key) => !isHiddenDefaultParam(key, params[key]))
   return keys.map((key) => ({ key, label: fields.find((field) => field.key === key)?.label || key, value: parameterValue(fields.find(field => field.key === key), params[key]) }))
 }
 function parameterValue(field, value) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
-import { copySetting, initialParams, newSetting, settingFields, strategySettings, validateSettings } from './strategySettings.js'
+import { copySetting, initialParams, isHiddenDefaultParam, newSetting, settingFields, strategySettings, validateSettings, visibleFormFields } from './strategySettings.js'
 const fields = settingFields({ required: ['start', 'website'], properties: { start: { title: '开始', type: 'integer', minimum: 0, maximum: 20, default: 3 }, website: { type: 'string', format: 'uri' } } })
 describe('strategy output settings', () => {
   it('opens reactive saved groups and copies without mutating the saved snapshot or retaining identity', () => {
@@ -29,5 +29,22 @@ describe('strategy output settings', () => {
   it('does not infer a group or invent an asset ID', () => {
     expect(strategySettings({ config: { start: 8 } })).toEqual([])
     expect(initialParams([{ key: 'clip', type: 'integer', minimum: 1, resource_type: 'video' }])).toEqual({ clip: null })
+  })
+  it('hides start_seconds and end_seconds from forms and default-zero summaries while keeping initial 0 defaults', () => {
+    const templateFields = settingFields({
+      required: ['ad_video_file_id', 'start_seconds', 'end_seconds', 'max_duration_seconds'],
+      properties: {
+        ad_video_file_id: { type: 'integer', minimum: 1, resource_type: 'video' },
+        start_seconds: { type: 'number', minimum: 0 },
+        end_seconds: { type: 'number', minimum: 0, auto_zero: true },
+        max_duration_seconds: { type: 'number', minimum: 1 },
+      },
+    }, { start_seconds: 0, end_seconds: 0, max_duration_seconds: 180 })
+    expect(initialParams(templateFields)).toEqual({ ad_video_file_id: null, start_seconds: 0, end_seconds: 0, max_duration_seconds: 180 })
+    expect(visibleFormFields(templateFields).map((f) => f.key)).toEqual(['ad_video_file_id', 'max_duration_seconds'])
+    expect(isHiddenDefaultParam('start_seconds', 0)).toBe(true)
+    expect(isHiddenDefaultParam('end_seconds', 0)).toBe(true)
+    expect(isHiddenDefaultParam('start_seconds', 3)).toBe(false)
+    expect(isHiddenDefaultParam('max_duration_seconds', 0)).toBe(false)
   })
 })

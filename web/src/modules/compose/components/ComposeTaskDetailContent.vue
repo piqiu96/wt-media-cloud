@@ -1,12 +1,11 @@
 <script setup>
-import { assetText } from '../strategySettings.js'
+import { assetText, isHiddenDefaultParam, platformText } from '../strategySettings.js'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatDurationMs } from '../../../shared/utils/units.js'
 import { attemptSteps, stepMetricsText } from '../attemptSteps.js'
-import { platformText } from '../strategySettings.js'
 import { schemaFields } from '../schemaFields.js'
 import { triggerLabel } from '../labels.js'
 import { UNCERTAIN_CODE, retryHint } from '../retryPolicy.js'
@@ -49,7 +48,7 @@ function stageText(row) {
 
 function snapshotFields(row) {
   const template = props.templates.find((item) => item.code === row.template_code && item.version === row.template_version)
-  return schemaFields(template?.schema).filter((field) => Object.hasOwn(row.config_snapshot || {}, field.key))
+  return schemaFields(template?.schema).filter((field) => Object.hasOwn(row.config_snapshot || {}, field.key) && !isHiddenDefaultParam(field.key, row.config_snapshot?.[field.key]))
 }
 function snapshotValue(row, field) {
   const value = row.config_snapshot?.[field.key]

@@ -6,7 +6,7 @@ import ResourceFieldHelp from '../../../shared/ui/resource/ResourceFieldHelp.vue
 import ResourceReorderActions from '../../../shared/ui/resource/ResourceReorderActions.vue'
 import { draggedKey, reorderItems } from '../reorder.js'
 import { preserveDraftScroll } from '../preserveDraftScroll.js'
-import { OUTPUT_PLATFORMS, newSetting, copySetting } from '../strategySettings.js'
+import { OUTPUT_PLATFORMS, newSetting, copySetting, visibleFormFields } from '../strategySettings.js'
 const props = defineProps({ teamId: Number, assets: Object, modelValue: { type: Array, required: true }, fields: { type: Array, default: () => [] }, errors: { type: Object, default: () => ({}) } })
 const emit = defineEmits(['update:modelValue', 'asset'])
 const root = ref(null)
@@ -52,7 +52,7 @@ function remove(index) { if (props.modelValue.length > 1) update(props.modelValu
           <div class="strategy-setting__field"><t-input-number v-model="group.copies" :min="1" :max="20" suffix="份" theme="column" :status="errors[group.key]?.copies ? 'error' : undefined" /><p v-if="errors[group.key]?.copies" class="strategy-setting__error">{{ errors[group.key].copies }}</p></div>
         </t-form-item>
         <div class="strategy-setting__subtitle">模板参数</div>
-        <t-form-item v-for="field in fields" :key="field.key" :class="{'strategy-setting__full': field.resource_type}" :required-mark="field.required">
+        <t-form-item v-for="field in visibleFormFields(fields)" :key="field.key" :class="{'strategy-setting__full': field.resource_type}" :required-mark="field.required">
           <template #label><span>{{ field.label }} <ResourceFieldHelp v-if="field.description" :label="field.label" :content="field.description" /></span></template>
           <div class="strategy-setting__field">
             <ComposeVideoAssetPicker v-if="field.resource_type" v-model="group.params[field.key]" :kind="field.resource_type" :team-id="teamId" :assets="assets" @asset="emit('asset', $event)" />
