@@ -75,6 +75,9 @@ func (m *memoryFiles) List(scope model.Scope, directory model.Directory, kind, s
 	m.directory, m.kind, m.search, m.page = directory, kind, search, page
 	var out []model.File
 	for _, f := range m.records {
+		if directory.Aspect != "" && f.VideoAspect() != directory.Aspect {
+			continue
+		}
 		if f.UploadedAt != nil && (scope.All || scope.OwnerID == f.OwnerID || (scope.TeamID > 0 && f.TeamID != nil && scope.TeamID == *f.TeamID)) {
 			out = append(out, f)
 		}

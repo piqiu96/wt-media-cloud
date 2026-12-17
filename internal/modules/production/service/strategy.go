@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"math"
 	"reflect"
 	"slices"
@@ -25,6 +26,7 @@ var (
 )
 
 type CreateStrategyInput struct {
+	Aspect          media.Aspect                 `json:"aspect"`
 	TeamID          int64                        `json:"team_id"`
 	CategoryID      identity.CategoryID          `json:"category_id"`
 	OperatorID      int64                        `json:"operator_id"`
@@ -76,6 +78,7 @@ func wiredStrategyService() *StrategyService {
 
 // ComposeStrategyListQuery carries the authorized strategy page filters.
 type ComposeStrategyListQuery struct {
+	Aspect     media.Aspect
 	Page       int
 	PageSize   int
 	TeamID     int64
@@ -129,6 +132,9 @@ func (s *StrategyService) Create(actor identity.PublicUser, input CreateStrategy
 	if !canManageStrategies(actor) {
 		return model.ComposeStrategy{}, ErrStrategyForbidden
 	}
+	if !media.ValidStrategyAspect(input.Aspect) {
+		return model.ComposeStrategy{}, ErrStrategyInvalid
+	}
 	teamID := input.TeamID
 	if actor.Role == identity.RoleSeniorOperator {
 		if actor.TeamID == nil || (teamID != 0 && teamID != int64(*actor.TeamID)) {
@@ -175,7 +181,7 @@ func (s *StrategyService) Create(actor identity.PublicUser, input CreateStrategy
 		return model.ComposeStrategy{}, fmt.Errorf("%w: priority_rules are invalid", ErrStrategyInvalid)
 	}
 	operatorID := input.OperatorID
-	item := model.ComposeStrategy{TeamID: teamID, CategoryID: input.CategoryID, OperatorID: &operatorID, TemplateID: input.TemplateID, TemplateVersion: input.TemplateVersion, Name: strings.TrimSpace(input.Name), Config: config, OutputSettings: settings, OutputSettingsJSON: settingsJSON, ExecutionMode: input.ExecutionMode, Schedule: input.Schedule, PriorityRules: input.PriorityRules, RulesJSON: rulesJSON, SingleLimit: input.SingleLimit, DailyLimit: input.DailyLimit, Status: model.ComposeStrategyEnabled, CreatedBy: int64(actor.ID), UpdatedBy: int64(actor.ID)}
+	item := model.ComposeStrategy{Aspect: input.Aspect, TeamID: teamID, CategoryID: input.CategoryID, OperatorID: &operatorID, TemplateID: input.TemplateID, TemplateVersion: input.TemplateVersion, Name: strings.TrimSpace(input.Name), Config: config, OutputSettings: settings, OutputSettingsJSON: settingsJSON, ExecutionMode: input.ExecutionMode, Schedule: input.Schedule, PriorityRules: input.PriorityRules, RulesJSON: rulesJSON, SingleLimit: input.SingleLimit, DailyLimit: input.DailyLimit, Status: model.ComposeStrategyEnabled, CreatedBy: int64(actor.ID), UpdatedBy: int64(actor.ID)}
 	item.NextRunAt, err = nextRunForStrategy(item, s.now())
 	if err != nil {
 		return model.ComposeStrategy{}, err
@@ -532,6 +538,9 @@ func (s *StrategyService) Page(ctx context.Context, actor identity.PublicUser, q
 	if page < 1 || size < 1 || size > 100 || page-1 > math.MaxInt/size || query.TeamID < 0 || query.OperatorID < 0 || query.CategoryID < 0 || query.TemplateID < 0 || len([]rune(strings.TrimSpace(query.Search))) > 100 {
 		return result, ErrStrategyInvalid
 	}
+	if query.Aspect != "" && !media.ValidStrategyAspect(query.Aspect) {
+		return result, ErrStrategyInvalid
+	}
 	if query.Status != "" && query.Status != model.ComposeStrategyEnabled && query.Status != model.ComposeStrategyDisabled {
 		return result, ErrStrategyInvalid
 	}
@@ -542,7 +551,7 @@ func (s *StrategyService) Page(ctx context.Context, actor identity.PublicUser, q
 		}
 		return result, ErrStrategyInvalid
 	}
-	f := repository.StrategyFilter{TeamID: scope.TeamID, OperatorID: scope.OperatorID, ActiveOnly: actor.Role == identity.RoleOperator, Search: strings.TrimSpace(query.Search), CategoryID: query.CategoryID, TemplateID: query.TemplateID, Status: query.Status}
+	f := repository.StrategyFilter{Aspect: query.Aspect, TeamID: scope.TeamID, OperatorID: scope.OperatorID, ActiveOnly: actor.Role == identity.RoleOperator, Search: strings.TrimSpace(query.Search), CategoryID: query.CategoryID, TemplateID: query.TemplateID, Status: query.Status}
 	if actor.Role == identity.RoleOperator {
 		if len(actor.CategoryIDs) == 0 {
 			return result, nil

@@ -3,12 +3,12 @@ import { settingFields,initialParams,validateSettings } from './strategySettings
 import { validateTaskGroup } from './taskGroupOverrides.js'
 
 describe('dynamic composition defaults and bounds',()=>{
- const schema={properties:{start_seconds:{type:'number',minimum:0,editable:true},end_seconds:{type:'number',minimum:0,auto_zero:true,editable:true},max_duration_seconds:{type:'number',minimum:1,maximum_from_strategy:true,editable:true}},required:['start_seconds','end_seconds','max_duration_seconds']}
- const fields=settingFields(schema,{start_seconds:0,end_seconds:0,max_duration_seconds:180})
- it('prefills deployment defaults rather than lower bounds',()=>expect(initialParams(fields)).toEqual({start_seconds:0,end_seconds:0,max_duration_seconds:180}))
- it('accepts automatic end and rejects increasing the strategy cap',()=>{
-  const group={params:{start_seconds:0,end_seconds:0,max_duration_seconds:180}}
-  expect(validateTaskGroup(group,{...group.params,start_seconds:5},fields)).toEqual({})
+ const schema={properties:{max_duration_seconds:{type:'number',minimum:1,maximum_from_strategy:true,editable:true}},required:['max_duration_seconds']}
+ const fields=settingFields(schema,{max_duration_seconds:180})
+ it('prefills deployment defaults rather than lower bounds',()=>expect(initialParams(fields)).toEqual({max_duration_seconds:180}))
+ it('rejects increasing the strategy cap',()=>{
+  const group={params:{max_duration_seconds:180}}
+  expect(validateTaskGroup(group,{...group.params,max_duration_seconds:100},fields)).toEqual({})
   expect(validateTaskGroup(group,{...group.params,max_duration_seconds:200},fields)).toHaveProperty('max_duration_seconds')
  })
  it('accepts HTTPS links for ordinary URI parameters',()=>{

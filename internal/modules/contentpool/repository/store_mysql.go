@@ -17,9 +17,9 @@ import (
 	"gorm.io/gorm"
 )
 
-const sourceColumns = `id, team_id, category_id, platform, platform_content_id, title, description, cover_url, source_url, author_id, author_sec_uid, author_uid, author_home_url, author_name, source_type, strategy_id, crawl_task_id, like_count, favorite_count, view_count, comment_count, share_count, published_at, status, ignored_reason, audit_note, failure_reason, material_id, created_by, updated_by, audited_by, audited_at, created_at, updated_at, metrics_updated_at, cover_thumbnail_key`
+const sourceColumns = `id, team_id, category_id, platform, platform_content_id, title, description, cover_url, source_url, author_id, author_sec_uid, author_uid, author_home_url, author_name, source_type, strategy_id, crawl_task_id, like_count, favorite_count, view_count, comment_count, share_count, published_at, status, ignored_reason, audit_note, failure_reason, material_id, created_by, updated_by, audited_by, audited_at, created_at, updated_at, metrics_updated_at, cover_thumbnail_key, aspect`
 
-const sourceViewColumns = `s.id, s.team_id, s.category_id, s.platform, s.platform_content_id, s.title, s.description, s.cover_url, s.source_url, s.author_id, s.author_sec_uid, s.author_uid, s.author_home_url, s.author_name, s.source_type, s.strategy_id, s.crawl_task_id, s.like_count, s.favorite_count, s.view_count, s.comment_count, s.share_count, s.published_at, s.status, s.ignored_reason, s.audit_note, s.failure_reason, s.material_id, s.created_by, s.updated_by, s.audited_by, s.audited_at, s.created_at, s.updated_at, s.metrics_updated_at, s.cover_thumbnail_key, COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(t.snapshot_json, '$.strategy_name')), ''), st.name, '') AS strategy_name, CASE WHEN t.id IS NULL THEN '' ELSE CONCAT(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(t.snapshot_json, '$.strategy_name')), ''), st.name, '人工任务'), '_', DATE_FORMAT(t.created_at, '%Y%m%d%H%i%s')) END AS crawl_task_name, COALESCE(u.nickname, u.username, '') AS created_by_name, COALESCE(uu.nickname, uu.username, '') AS updated_by_name, COALESCE(au.nickname, au.username, '') AS audited_by_name`
+const sourceViewColumns = `s.id, s.team_id, s.category_id, s.platform, s.platform_content_id, s.title, s.description, s.cover_url, s.source_url, s.author_id, s.author_sec_uid, s.author_uid, s.author_home_url, s.author_name, s.source_type, s.strategy_id, s.crawl_task_id, s.like_count, s.favorite_count, s.view_count, s.comment_count, s.share_count, s.published_at, s.status, s.ignored_reason, s.audit_note, s.failure_reason, s.material_id, s.created_by, s.updated_by, s.audited_by, s.audited_at, s.created_at, s.updated_at, s.metrics_updated_at, s.cover_thumbnail_key, s.aspect, COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(t.snapshot_json, '$.strategy_name')), ''), st.name, '') AS strategy_name, CASE WHEN t.id IS NULL THEN '' ELSE CONCAT(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(t.snapshot_json, '$.strategy_name')), ''), st.name, '人工任务'), '_', DATE_FORMAT(t.created_at, '%Y%m%d%H%i%s')) END AS crawl_task_name, COALESCE(u.nickname, u.username, '') AS created_by_name, COALESCE(uu.nickname, uu.username, '') AS updated_by_name, COALESCE(au.nickname, au.username, '') AS audited_by_name`
 
 const refreshSourceMetricsSQL = `UPDATE source_contents SET like_count = ?, favorite_count = ?, view_count = ?, comment_count = ?, share_count = ?, raw_json = ?, metrics_updated_at = ?, updated_at = ? WHERE team_id = ? AND platform = ? AND platform_content_id = ? AND (metrics_updated_at IS NULL OR metrics_updated_at < ?)`
 
@@ -27,8 +27,8 @@ func CreateSource(v model.SourceContent, raw json.RawMessage) (model.SourceConte
 	return createSource(database.DB(), v, raw)
 }
 func createSource(db *gorm.DB, v model.SourceContent, raw json.RawMessage) (model.SourceContent, error) {
-	result := db.Exec(`INSERT INTO source_contents (team_id, category_id, platform, platform_content_id, title, description, cover_url, source_url, author_id, author_sec_uid, author_uid, author_home_url, author_name, source_type, strategy_id, crawl_task_id, like_count, favorite_count, view_count, comment_count, share_count, published_at, status, raw_json, audit_note, created_by, updated_by, created_at, updated_at, metrics_updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`,
-		v.TeamID, nullableCategoryIDPtr(v.CategoryID), v.Platform, v.PlatformContentID, v.Title, nullIfEmpty(v.Description), nullIfEmpty(v.CoverURL), nullIfEmpty(v.SourceURL), nullIfEmpty(v.AuthorID), nullIfEmpty(v.AuthorSecUID), nullIfEmpty(v.AuthorUID), nullIfEmpty(v.AuthorHomeURL), nullIfEmpty(v.AuthorName), v.SourceType, nullableID(v.StrategyID), nullableID(v.CrawlTaskID), v.LikeCount, v.FavoriteCount, v.ViewCount, v.CommentCount, v.ShareCount, v.PublishedAt, raw, nullIfEmpty(v.AuditNote), v.CreatedBy, v.CreatedBy, v.CreatedAt, v.UpdatedAt, v.MetricsUpdatedAt)
+	result := db.Exec(`INSERT INTO source_contents (team_id, category_id, platform, platform_content_id, title, description, cover_url, source_url, author_id, author_sec_uid, author_uid, author_home_url, author_name, source_type, strategy_id, crawl_task_id, like_count, favorite_count, view_count, comment_count, share_count, published_at, status, raw_json, audit_note, created_by, updated_by, created_at, updated_at, metrics_updated_at,aspect) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?)`,
+		v.TeamID, nullableCategoryIDPtr(v.CategoryID), v.Platform, v.PlatformContentID, v.Title, nullIfEmpty(v.Description), nullIfEmpty(v.CoverURL), nullIfEmpty(v.SourceURL), nullIfEmpty(v.AuthorID), nullIfEmpty(v.AuthorSecUID), nullIfEmpty(v.AuthorUID), nullIfEmpty(v.AuthorHomeURL), nullIfEmpty(v.AuthorName), v.SourceType, nullableID(v.StrategyID), nullableID(v.CrawlTaskID), v.LikeCount, v.FavoriteCount, v.ViewCount, v.CommentCount, v.ShareCount, v.PublishedAt, raw, nullIfEmpty(v.AuditNote), v.CreatedBy, v.CreatedBy, v.CreatedAt, v.UpdatedAt, v.MetricsUpdatedAt, v.Aspect)
 	if result.Error != nil {
 		var mysqlError *mysql.MySQLError
 		if errors.As(result.Error, &mysqlError) && mysqlError.Number == 1062 {
@@ -111,6 +111,10 @@ func sourceViewConditions(filter Filter) ([]string, []any) {
 		for _, categoryID := range categoryIDs {
 			args = append(args, categoryID)
 		}
+	}
+	if filter.Aspect != "" {
+		conditions = append(conditions, "s.aspect = ?")
+		args = append(args, filter.Aspect)
 	}
 	if filter.Platform != "" {
 		conditions = append(conditions, "s.platform = ?")
@@ -240,7 +244,7 @@ func scanSource(row scannable) (model.SourceContent, error) {
 	var categoryID sql.NullInt64
 	var description, cover, coverThumbKey, url, authorID, authorSecUID, authorUID, authorHomeURL, authorName, sourceType, reason, auditNote, failureReason sql.NullString
 	var published, metricsUpdatedAt sql.NullTime
-	err := row.Scan(&item.ID, &team, &categoryID, &item.Platform, &item.PlatformContentID, &item.Title, &description, &cover, &url, &authorID, &authorSecUID, &authorUID, &authorHomeURL, &authorName, &sourceType, &strategyID, &taskID, &likeCount, &favoriteCount, &viewCount, &commentCount, &shareCount, &published, &status, &reason, &auditNote, &failureReason, &materialID, &creator, &updatedBy, &auditedBy, &auditedAt, &item.CreatedAt, &item.UpdatedAt, &metricsUpdatedAt, &coverThumbKey)
+	err := row.Scan(&item.ID, &team, &categoryID, &item.Platform, &item.PlatformContentID, &item.Title, &description, &cover, &url, &authorID, &authorSecUID, &authorUID, &authorHomeURL, &authorName, &sourceType, &strategyID, &taskID, &likeCount, &favoriteCount, &viewCount, &commentCount, &shareCount, &published, &status, &reason, &auditNote, &failureReason, &materialID, &creator, &updatedBy, &auditedBy, &auditedAt, &item.CreatedAt, &item.UpdatedAt, &metricsUpdatedAt, &coverThumbKey, &item.Aspect)
 	if err != nil {
 		return item, err
 	}
@@ -305,7 +309,7 @@ func scanSourceWithExtras(row scannable, strategyName *sql.NullString, crawlTask
 	var categoryID sql.NullInt64
 	var description, cover, coverThumbKey, url, authorID, authorSecUID, authorUID, authorHomeURL, authorName, sourceType, reason, auditNote, failureReason sql.NullString
 	var published, metricsUpdatedAt sql.NullTime
-	err := row.Scan(&item.ID, &team, &categoryID, &item.Platform, &item.PlatformContentID, &item.Title, &description, &cover, &url, &authorID, &authorSecUID, &authorUID, &authorHomeURL, &authorName, &sourceType, &strategyID, &taskID, &likeCount, &favoriteCount, &viewCount, &commentCount, &shareCount, &published, &status, &reason, &auditNote, &failureReason, &materialID, &creator, &updatedBy, &auditedBy, &auditedAt, &item.CreatedAt, &item.UpdatedAt, &metricsUpdatedAt, &coverThumbKey, strategyName, crawlTaskName, createdByName, updatedByName, auditedByName)
+	err := row.Scan(&item.ID, &team, &categoryID, &item.Platform, &item.PlatformContentID, &item.Title, &description, &cover, &url, &authorID, &authorSecUID, &authorUID, &authorHomeURL, &authorName, &sourceType, &strategyID, &taskID, &likeCount, &favoriteCount, &viewCount, &commentCount, &shareCount, &published, &status, &reason, &auditNote, &failureReason, &materialID, &creator, &updatedBy, &auditedBy, &auditedAt, &item.CreatedAt, &item.UpdatedAt, &metricsUpdatedAt, &coverThumbKey, &item.Aspect, strategyName, crawlTaskName, createdByName, updatedByName, auditedByName)
 	if err != nil {
 		return item, err
 	}

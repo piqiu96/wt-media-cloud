@@ -66,7 +66,7 @@ func TestLiveOutputPaginationAndMaterialAggregationScope(t *testing.T) {
 		if i == 3 {
 			material = materials[1]
 		}
-		task := model.ComposeTask{TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: &owner, MaterialID: material, StrategyID: strategy.ID, TemplateCode: configuredTemplate.Code, TemplateVersion: strategy.TemplateVersion, ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":1}`), PlatformsJSON: json.RawMessage(`["bilibili"]`), SettingKey: "one", SettingName: "短版", Status: model.ComposeTaskSuccess, TriggerType: "manual", CreatedBy: owner, RequestKey: fmt.Sprintf("%s-%d", key, i)}
+		task := model.ComposeTask{TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: &owner, MaterialID: material, StrategyID: strategy.ID, TemplateCode: configuredTemplate.Code, TemplateVersion: strategy.TemplateVersion, ConfigSnapshot: json.RawMessage(`{"clip_from":0,"clip_to":1}`), PlatformsJSON: json.RawMessage(`["bilibili"]`), SettingKey: "one", SettingName: "短版", Status: model.ComposeTaskSuccess, TriggerType: "manual", CreatedBy: owner, RequestKey: fmt.Sprintf("%s-%d", key, i)}
 		if i == 2 {
 			task.CategoryID = historicCategory
 		}

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
-	"github.com/wt-media/wt-media-cloud/internal/modules/production/executor"
+	adpip "github.com/wt-media/wt-media-cloud/internal/modules/production/executor/templates/ad_pip_ending"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,15 +33,15 @@ func TestLiveDynamicPoolUsesCurrentBucket(t *testing.T) {
 	defer storage.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	var defaults executor.DynamicDefaults
-	raw, err := json.Marshal(cfg.Compose.Templates["dynamic_pip_ending"].Render)
+	var defaults adpip.RenderConfig
+	raw, err := json.Marshal(cfg.Compose.Templates["ad_pip_ending"].Render)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = json.Unmarshal(raw, &defaults); err != nil {
 		t.Fatal(err)
 	}
-	got, err := choosePoolResource(ctx, storage.Get(), defaults.EndingIndexKey, 20261106)
+	got, err := choosePoolResource(ctx, storage.Get(), defaults.EndingIndexKey, 20261106, "landscape")
 	if err != nil {
 		t.Fatal(err)
 	}

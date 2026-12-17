@@ -1,4 +1,5 @@
 <script setup>
+import { aspectLabel, STRATEGY_ASPECTS } from '../../../shared/utils/mediaAspect.js'
 import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue'
 import ResourceDateRange from '../../../shared/ui/resource/ResourceDateRange.vue'
 import '../production.css'
@@ -205,7 +206,7 @@ function openDetail(row) {
 }
 
 // 列表总数与当前页均由服务端按权限和筛选计算。
-const filters = ref({ search: '', category_id: '', template_id: '', status: '' })
+const filters = ref({ search: '', category_id: '', template_id: '', aspect: '', status: '' })
 const pagination = ref({ current: 1, pageSize: 20 })
 const total = ref(0)
 let loadSequence = 0
@@ -221,6 +222,7 @@ const columns = computed(() => [
   ...(isAdmin.value ? [{ colKey: 'team', title: '团队', width: 100 }] : []),
   { colKey: 'operator', title: '负责人', width: 90 },
   { colKey: 'schedule', title: '执行计划', width: 180 },
+  { colKey: 'aspect', title: '画幅方向', width: 94 },
   { colKey: 'status', title: '状态', width: 80 },
   { colKey: 'op', title: '操作', width: opColumnWidth(canManage.value ? ['立即执行', '详情', '编辑', '复制'] : ['详情'], { variant: 'text', primary: canManage.value, loading: canManage.value }), fixed: 'right' },
 ])
@@ -263,7 +265,7 @@ async function load({ quiet = false, applyFilters = false } = {}) {
     // 管理员的创建表单另用它选目标团队。
     if (!quiet || !currentUser.value) currentUser.value = await sessionClient.me()
     const [strategyRows, templateRows, categoryRows, teamRows] = await Promise.all([
-      client.listStrategies({ search: criteria.search.trim(), category_id: criteria.category_id, template_id: criteria.template_id, status: criteria.status, page: pagination.value.current, page_size: pagination.value.pageSize }),
+      client.listStrategies({ search: criteria.search.trim(), category_id: criteria.category_id, template_id: criteria.template_id, aspect: criteria.aspect, status: criteria.status, page: pagination.value.current, page_size: pagination.value.pageSize }),
       client.listTemplates(), client.listCategories(), client.listTeams().catch(() => []),
     ])
     if (sequence !== loadSequence) return
@@ -289,6 +291,7 @@ function defaultForm() {
     category_id: '',
     operator_id: '',
     name: '',
+    aspect: 'landscape',
     compose_template_id: '',
     execution_mode: 'manual',
     schedule: { mode: 'interval', interval_minutes: 30, daily_time: '09:00', timezone: 'Asia/Shanghai' },
@@ -353,7 +356,7 @@ watch(() => [visible.value, form.value.execution_mode, form.value.schedule.mode,
 })
 
 function resetFilters() {
-  filters.value = { search: '', category_id: '', template_id: '', status: '' }
+  filters.value = { search: '', category_id: '', template_id: '', aspect: '', status: '' }
   pagination.value.current = 1
   load({ applyFilters: true })
 }
@@ -379,7 +382,7 @@ function openEdit(row) {
     category_id: row.category_id,
     operator_id: row.operator_id || '',
     name: row.name,
-    compose_template_id: row.compose_template_id,
+    aspect: row.aspect, compose_template_id: row.compose_template_id,
     execution_mode: row.execution_mode || 'manual',
     schedule: { mode: row.schedule?.mode || 'interval', interval_minutes: row.schedule?.interval_minutes || 30, daily_time: row.schedule?.daily_time || '09:00', timezone: row.schedule?.timezone || 'Asia/Shanghai' },
     priority_rules: displayRules(row.priority_rules || []).map((rule) => ({ ...rule, _key: crypto.randomUUID() })),
@@ -407,6 +410,9 @@ function editorDirty() {
 
 // 选了模板（或换模板）后按该模板 schema 重置参数区：整数字段给 schema 下限（无下限给 0），
 // 字符串给空串，布尔给 false。
+function clearAdVideos() {
+  for (const group of outputSettings.value) group.params.ad_video_file_id = null
+}
 function onTemplateChange() {
   outputSettings.value = form.value.compose_template_id ? [newSetting(formSchemaFields.value)] : []
   clearParamErrors()
@@ -612,7 +618,7 @@ async function save() {
         category_id: form.value.category_id,
         name,
         operator_id: Number(form.value.operator_id),
-        compose_template_id: template.id,
+        aspect: form.value.aspect, compose_template_id: template.id,
         compose_template_version: template.version,
         ...execution,
       }
@@ -673,6 +679,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
           <label class="wt-filter-field"><span class="wt-filter-field__label">合成模板</span><t-select v-model="filters.template_id" clearable placeholder="全部">
             <t-option v-for="template in templates" :key="template.id" :value="template.id" :label="`${template.name} v${template.version}`" />
           </t-select></label>
+          <label class="wt-filter-field"><span class="wt-filter-field__label">画幅方向</span><t-select v-model="filters.aspect" :options="STRATEGY_ASPECTS" clearable placeholder="全部" /></label>
           <label class="wt-filter-field"><span class="wt-filter-field__label">状态</span><t-select v-model="filters.status" clearable placeholder="全部">
             <t-option value="enabled" label="启用" />
             <t-option value="disabled" label="停用" />
@@ -696,6 +703,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
             <!-- 历史策略没有负责人来源：显示“未记录”，不拿创建人冒充。 -->
             <template #operator="{ row }">{{ row.operator_name || '未记录' }}</template>
             <template #template="{ row }">{{ templateLabel(templates, row.compose_template_id) }}</template>
+            <template #aspect="{ row }"><t-tag v-if="row.aspect" variant="light">{{ aspectLabel(row.aspect) }}</t-tag><span v-else>—</span></template>
             <template #status="{ row }">
               <t-switch v-if="canManage" :value="row.status === 'enabled'" :label="['启用', '停用']" :loading="statusPendingID === row.id" :disabled="statusPendingID !== null" @change="(value) => toggleStatus(row, value)" />
               <t-switch v-else :value="row.status === 'enabled'" :label="['启用', '停用']" disabled title="当前角色只能查看策略状态" />
@@ -725,6 +733,9 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
                 <BusinessSelect v-if="!editingID" kind="category" v-model="form.category_id" clearable @change="form.operator_id = ''"><t-option v-for="category in enabledCategoryOptions" :key="category.id" :value="category.id" :label="category.name" /></BusinessSelect>
                 <t-input v-else :value="String(categoryName(form.category_id) || '')" disabled />
               </t-form-item>
+              <t-form-item label="画幅方向" required-mark>
+                <t-select v-model="form.aspect" :options="STRATEGY_ASPECTS" :disabled="!!editingID" @change="clearAdVideos" />
+              </t-form-item>
               <t-form-item required-mark>
                 <template #label><span class="strategy-template-label">合成模板<ResourceFieldHelp content="模板决定制作方式。保存后如需更换模板，请复制策略。" /><t-link v-if="form.compose_template_id" theme="primary" @click="templateInfoVisible = true">模板说明 ↗</t-link></span></template>
                 <t-select v-if="!editingID" v-model="form.compose_template_id" clearable placeholder="选择合成模板" @change="onTemplateChange"><t-option v-for="option in templateOptions" :key="option.value" :value="option.value" :label="option.label" /></t-select>
@@ -740,7 +751,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
           </ResourceSection>
           <ResourceSection title="默认成片设置" variant="form">
             <p v-if="!form.compose_template_id" class="strategy-bind-hint">请先选择合成模板</p>
-            <template v-else><p class="strategy-section-note">各组独立保存参数，新增带入模板默认值。</p><ComposeStrategySettings v-model="outputSettings" :team-id="Number(isAdmin ? form.team_id : currentUser?.team_id)" :assets="videoAssets" @asset="asset => videoAssets[asset.id] = asset" :fields="formSchemaFields" :errors="paramErrors" /></template>
+            <template v-else><p class="strategy-section-note">各组独立保存参数，新增带入模板默认值。</p><ComposeStrategySettings :aspect="form.aspect" v-model="outputSettings" :team-id="Number(isAdmin ? form.team_id : currentUser?.team_id)" :assets="videoAssets" @asset="asset => videoAssets[asset.id] = asset" :fields="formSchemaFields" :errors="paramErrors" /></template>
           </ResourceSection>
           <ResourceSection title="执行设置" variant="form">
             <ResourceForm class="resource-form-grid">

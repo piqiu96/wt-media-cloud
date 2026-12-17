@@ -78,8 +78,8 @@ func TestAdTemplateUsesSourceCanvas(t *testing.T) {
 			result, err := runner.Run(ctx, run, Request{
 				TemplateCode: "ad_pip_ending", TemplateVersion: tc.version, InputPath: source,
 				Resources: map[string]string{"ad": ad, "ending": ending}, Seed: 42,
-				Params:   json.RawMessage(`{"ad_video_file_id":42,"start_seconds":0,"end_seconds":0,"max_duration_seconds":30,"ad_start_min_seconds":3,"ad_start_max_seconds":3,"ad_pip_width":0.5,"transition_seconds":0.2}`),
-				Defaults: json.RawMessage(`{"width":320,"height":180,"fps":10,"crf":28,"preset":"ultrafast","blur":2,"brightness":-0.08,"shadow_blur":2,"shadow_opacity":0.35,"shadow_offset":2,"tail_seconds":6,"tail_fade":0.35,"ending_index_key":"ending/index.json","filter_threads":1}`),
+				Params:   json.RawMessage(`{"ad_video_file_id":42,"max_duration_seconds":30,"ad_start_min_seconds":3,"ad_start_max_seconds":3,"ad_pip_width":0.5,"transition_seconds":0.2}`),
+				Defaults: json.RawMessage(`{"fps":10,"crf":28,"preset":"ultrafast","blur":2,"brightness":-0.08,"shadow_blur":2,"shadow_opacity":0.35,"shadow_offset":2,"tail_seconds":6,"tail_fade":0.35,"ending_index_key":"ending/index.json","filter_threads":1}`),
 			})
 			if err != nil {
 				t.Fatal(err)

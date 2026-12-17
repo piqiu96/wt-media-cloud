@@ -7,7 +7,7 @@ export const generationFields = {
 };
 
 export const coverProfiles = [
-  { key: "horizontal", label: "横版封面 · 16:9", aspect: [16, 9], file: "cover_file_id", render: "cover_render" },
+  { key: "landscape", label: "横版封面 · 16:9", aspect: [16, 9], file: "cover_file_id", render: "cover_render" },
   { key: "portrait", label: "竖版封面 · 3:4", aspect: [3, 4], file: "portrait_cover_file_id", render: "portrait_cover_render" },
 ];
 

@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strings"
 	"time"
 
@@ -66,6 +67,7 @@ const (
 // only the snapshot. Claim/lease/heartbeat columns exist from day one but only
 // the worker lifecycle (M4-C5) writes them.
 type ComposeTask struct {
+	Aspect            media.Aspect              `json:"-" gorm:"-"`
 	VideoAssets       map[int64]VideoAsset      `json:"video_assets" gorm:"-"`
 	ID                int64                     `json:"id"`
 	BatchID           *int64                    `json:"batch_id"`
@@ -207,23 +209,34 @@ type ComposeUncertainReview struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type CoverCandidate struct {
+	FileID       int64  `json:"file_id,string"`
+	Origin       string `json:"origin"`
+	FrameMS      int64  `json:"frame_ms"`
+	ResourcePath string `json:"resource_path,omitempty"`
+	Width        int    `json:"width,omitempty"`
+	Height       int    `json:"height,omitempty"`
+}
+
 // CompositeOutput is the verified-output asset (engineering spec §3.5). The
 // worker writes it inside the same transaction that marks the task success —
 // a row here always has a verified object behind it. Publish facts live in
 // the M6 publication domain; PublishStatus is only this row's projection.
 type CompositeOutput struct {
-	Thumbnail     *ComposeOutputThumbnail `json:"thumbnail" gorm:"-"`
-	Name          string                  `json:"name" gorm:"column:name"`
-	FileName      string                  `json:"file_name" gorm:"column:file_name"`
-	MaterialTitle string                  `json:"material_title" gorm:"-"`
-	AuthorName    string                  `json:"author_name" gorm:"-"`
-	StrategyName  string                  `json:"strategy_name" gorm:"-"`
-	BatchID       *int64                  `json:"batch_id" gorm:"-"`
-	SettingKey    string                  `json:"setting_key" gorm:"-"`
-	SettingName   string                  `json:"setting_name" gorm:"-"`
-	Platforms     []string                `json:"platforms" gorm:"-"`
-	Video         ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
-	Actions       ComposeOutputActions    `json:"actions" gorm:"-"`
+	Aspect          media.Aspect            `json:"aspect" gorm:"-"`
+	CoverCandidates []CoverCandidate        `json:"cover_candidates" gorm:"-"`
+	Thumbnail       *ComposeOutputThumbnail `json:"thumbnail" gorm:"-"`
+	Name            string                  `json:"name" gorm:"column:name"`
+	FileName        string                  `json:"file_name" gorm:"column:file_name"`
+	MaterialTitle   string                  `json:"material_title" gorm:"-"`
+	AuthorName      string                  `json:"author_name" gorm:"-"`
+	StrategyName    string                  `json:"strategy_name" gorm:"-"`
+	BatchID         *int64                  `json:"batch_id" gorm:"-"`
+	SettingKey      string                  `json:"setting_key" gorm:"-"`
+	SettingName     string                  `json:"setting_name" gorm:"-"`
+	Platforms       []string                `json:"platforms" gorm:"-"`
+	Video           ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
+	Actions         ComposeOutputActions    `json:"actions" gorm:"-"`
 
 	ID              int64                     `json:"id"`
 	TeamID          int64                     `json:"team_id"`

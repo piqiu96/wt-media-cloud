@@ -137,7 +137,7 @@ func TestBaiduCoverSpecRejectsWrongRatioMissingMetadataAndOversize(t *testing.T)
 		size          int64
 		valid         bool
 	}{
-		{"horizontal", 1280, 720, 100, true}, {"portrait", 1080, 1440, 100, false},
+		{"landscape", 1280, 720, 100, true}, {"portrait", 1080, 1440, 100, false},
 		{"unknown", 0, 0, 100, false}, {"too-large", 1280, 720, 5*1024*1024 + 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

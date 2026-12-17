@@ -1,9 +1,10 @@
-package executor
+package adpip
 
 import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"github.com/wt-media/wt-media-cloud/internal/modules/production/executor/graph"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -26,7 +27,7 @@ func TestAdRealRender(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	dir := t.TempDir()
-	generate := func(name string, duration string, audio bool) MediaInput {
+	generate := func(name string, duration string, audio bool) graph.MediaInput {
 		path := filepath.Join(dir, name+".mp4")
 		dimensions := "320x180"
 		if name == "portrait" {
@@ -44,10 +45,10 @@ func TestAdRealRender(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		return MediaInput{Path: path, Duration: info.Duration, Width: info.Width, Height: info.Height, HasAudio: info.HasAudio}
+		return graph.MediaInput{Path: path, Duration: info.Duration, Width: info.Width, Height: info.Height, HasAudio: info.HasAudio}
 	}
 	landscape, portrait, tail := generate("source", "16", true), generate("portrait", "16", true), generate("tail", "6", true)
-	defaults := json.RawMessage(`{"width":320,"height":180,"fps":10,"crf":28,"preset":"ultrafast","blur":2,"brightness":-0.08,"shadow_blur":2,"shadow_opacity":0.35,"shadow_offset":2,"tail_seconds":6,"tail_fade":0.35,"ending_index_key":"ending/index.json","filter_threads":1}`)
+	defaults := json.RawMessage(`{"fps":10,"crf":28,"preset":"ultrafast","blur":2,"brightness":-0.08,"shadow_blur":2,"shadow_opacity":0.35,"shadow_offset":2,"tail_seconds":6,"tail_fade":0.35,"ending_index_key":"ending/index.json","filter_threads":1}`)
 	for _, audible := range []bool{true, false} {
 		source := landscape
 		if !audible {
@@ -58,12 +59,12 @@ func TestAdRealRender(t *testing.T) {
 			raw := strings.ReplaceAll(string(adParams()), "\"transition_seconds\":0.2", "\"transition_seconds\":"+transition)
 			raw = strings.ReplaceAll(raw, "\"ad_start_min_seconds\":10", "\"ad_start_min_seconds\":3")
 			raw = strings.ReplaceAll(raw, "\"ad_start_max_seconds\":10", "\"ad_start_max_seconds\":3")
-			plan, e := AdPIPEndingV2().Executor.ValidateParams(json.RawMessage(raw))
+			plan, e := (Executor{}).ValidateParams(json.RawMessage(raw))
 			if e != nil {
 				t.Fatal(e)
 			}
 			output := filepath.Join(dir, "output.mp4")
-			result, e := plan.Compile(RenderInput{Source: source, Resources: map[string]MediaInput{"ad": ad, "ending": tail}, Defaults: defaults, Seed: 42, OutputPath: output})
+			result, e := plan.Compile(graph.RenderInput{Source: source, Resources: map[string]graph.MediaInput{"ad": ad, "ending": tail}, Defaults: defaults, Seed: 42, OutputPath: output})
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -79,7 +80,7 @@ func TestAdRealRender(t *testing.T) {
 				t.Fatalf("output %+v expected %g", info, expected)
 			}
 			if !audible {
-				var timeline DynamicTimeline
+				var timeline Timeline
 				if e := json.Unmarshal(result.Timeline, &timeline); e != nil {
 					t.Fatal(e)
 				}

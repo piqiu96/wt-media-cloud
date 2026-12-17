@@ -123,7 +123,7 @@ func composeTaskFixture() (*ComposeTaskService, *taskMemoryStore, *strategyMemor
 	team := identity.TeamID(7)
 	definition := composefixture.Cut()
 	strategies := &strategyMemoryStore{
-		items:    []model.ComposeStrategy{{ID: 5, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "切段", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":0,"end_seconds":10}`)), Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 9}},
+		items:    []model.ComposeStrategy{{ID: 5, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "切段", OutputSettings: testSettings(json.RawMessage(`{"clip_from":0,"clip_to":10}`)), Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 9}},
 		template: model.ComposeTemplate{ID: 3, Code: definition.Code, Version: definition.Version, Schema: definition.Schema, ExecutorID: definition.ExecutorID, Status: "active"},
 	}
 	materials := &taskMaterialMemoryStore{items: []model.Material{

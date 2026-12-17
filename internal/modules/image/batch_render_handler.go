@@ -16,6 +16,7 @@ import (
 )
 
 type batchCoverSpec struct {
+	BackgroundFileID       int64  `json:"background_file_id,string"`
 	Specification          string `json:"specification"`
 	BackgroundOutputID     int64  `json:"background_output_id,string"`
 	TemplateID             uint64 `json:"template_id,string"`
@@ -135,7 +136,7 @@ func renderBatchCover(c *app.RequestContext, a identity.PublicUser) {
 					width, height, _ := batchCoverRatio(row.Platform, spec.Specification)
 					input := service.ArtworkInput{
 						RowKey: row.RowKey, InputRevision: row.InputRevision, TemplateID: spec.TemplateID, PublishedRevision: spec.PublishedRevision, Title: spec.Title,
-						BackgroundImageAssetID: spec.BackgroundImageAssetID, BackgroundOutputID: spec.BackgroundOutputID,
+						BackgroundImageAssetID: spec.BackgroundImageAssetID, BackgroundOutputID: spec.BackgroundOutputID, BackgroundFileID: spec.BackgroundFileID,
 						CategoryID: row.CategoryID, Platform: row.Platform, SpecWidth: width, SpecHeight: height,
 					}
 					if row.PublicationDraftKey != "" {

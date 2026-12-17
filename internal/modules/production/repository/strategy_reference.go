@@ -9,7 +9,7 @@ import (
 )
 
 func lockStrategyVideos(tx *gorm.DB, item model.ComposeStrategy) error {
-	err := files.LockTeamVideos(tx, item.TeamID, item.VideoFileIDs)
+	err := files.LockTeamVideos(tx, item.TeamID, item.VideoFileIDs, item.Aspect)
 	if errors.Is(err, files.ErrInvalid) || errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) {
 		return ErrComposeConfigInvalid
 	}

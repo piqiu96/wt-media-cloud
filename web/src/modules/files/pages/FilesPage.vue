@@ -1,4 +1,5 @@
 <script setup>
+import { aspectLabel, MEDIA_ASPECTS } from '../../../shared/utils/mediaAspect.js'
 import { onMounted, onUnmounted, ref, watch, computed } from 'vue'
 import {
   AppIcon, ChevronDownIcon, CloudUploadIcon, CopyIcon, FolderIcon, FolderOpenIcon, ImageIcon, VideoIcon,
@@ -36,7 +37,7 @@ const searchPlaceholder = computed(() => currentDirectory.value && selectedDirec
 const lockedType = computed(() => props.videoLibrary ? 'video' : currentDirectory.value?.type)
 const typeOptions = [{label:'图片',value:'image'},{label:'视频',value:'video'}]
 const originLabels = {
-  upload: '用户上传', output_material_cover: '素材封面', output_first_frame: '成片首帧',
+  upload: '用户上传', output_material_cover: '素材封面', output_auto_frame: '成片截帧',
   publication_crop: '发布裁剪', publication_template: '模板合成', template_preview: '模板预览',
 }
 const referenceReasons = ref({})
@@ -46,9 +47,9 @@ function sourceLabel(row) {
   return note ? `${title} · ${note}` : title
 }
 const items = ref([]), loading = ref(false), error = ref('')
-const filters = ref({ search: '', type: '' })
+const filters = ref({ search: '', type: '', aspect: '' })
 const appliedFilters = ref({ ...filters.value })
-const hasAppliedFilters = computed(() => !!(appliedFilters.value.search || appliedFilters.value.type))
+const hasAppliedFilters = computed(() => !!(appliedFilters.value.aspect || appliedFilters.value.search || appliedFilters.value.type))
 const page = ref(1), pageSize = ref(10), total = ref(0), uploadMaxBytes = ref(0)
 const uploadVisible = ref(false), uploadName = ref(''), uploadFile = ref(null)
 const busy = ref(false), formError = ref('')
@@ -57,7 +58,7 @@ const linkVisible = ref(false), linkValue = ref('')
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },
   { colKey: 'filename', title: '文件名', width: 260, ellipsis: true },
-  ...(props.videoLibrary ? [{ colKey: 'duration', title: '时长', width: 100 }, { colKey: 'resolution', title: '分辨率', width: 120 }] : []),
+  ...(props.videoLibrary ? [{ colKey: 'aspect', title: '画幅方向', width: 94 }, { colKey: 'duration', title: '时长', width: 100 }, { colKey: 'resolution', title: '分辨率', width: 120 }] : []),
   { colKey: 'type', title: '类型', width: 80 },
   { colKey: 'origin', title: '来源', width: 155, ellipsis: true },
   { colKey: 'size_bytes', title: '大小', width: 100 },
@@ -76,7 +77,7 @@ async function load() {
   loading.value = true; error.value = ''
   try {
     const params = { search: appliedFilters.value.search, page: page.value, page_size: pageSize.value }
-    const data = props.videoLibrary ? await client.listVideos(params) : await client.list({
+    const data = props.videoLibrary ? await client.listVideos({ ...params, aspect: appliedFilters.value.aspect }) : await client.list({
       ...params, type: lockedType.value || appliedFilters.value.type, directory: selectedDirectory.value,
     })
     if (current !== sequence) return
@@ -96,7 +97,7 @@ function selectDirectory(id) {
   load()
 }
 function changePageSize() { page.value = 1; load() }
-function reset() { filters.value = { search: '', type: '' }; query() }
+function reset() { filters.value = { search: '', type: '', aspect: '' }; query() }
 function clearSelection() {
   uploadFile.value = null
 }
@@ -229,6 +230,7 @@ onMounted(load)
         <FeedbackAlert v-if="error" theme="error" :message="error"><template #operation><t-button variant="text" :disabled="loading" @click="load">重试</t-button></template></FeedbackAlert>
         <ResourceFilterBar>
           <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">文件搜索</span><t-input v-model="filters.search" clearable :placeholder="searchPlaceholder" @enter="query" /></label>
+          <label v-if="videoLibrary" class="wt-filter-field"><span class="wt-filter-field__label">画幅方向</span><t-select v-model="filters.aspect" :options="MEDIA_ASPECTS" clearable placeholder="全部" /></label>
           <label v-if="!videoLibrary" class="wt-filter-field"><span class="wt-filter-field__label">文件类型</span>
             <t-select v-if="lockedType" :value="lockedType" :options="typeOptions" placeholder="全部" disabled />
             <t-select v-else v-model="filters.type" :options="typeOptions" clearable placeholder="全部" />
@@ -245,7 +247,8 @@ onMounted(load)
           <template #type="{row}"><t-tag variant="light">{{ row.type === 'video' ? '视频' : '图片' }}</t-tag></template>
           <template #origin="{row}"><span :title="sourceLabel(row)">{{ sourceLabel(row) }}</span></template>
           <template #duration="{row}">{{ row.metadata?.duration ? `${Number(row.metadata.duration.toFixed(2))} 秒` : '—' }}</template>
-          <template #resolution="{row}">{{ row.metadata?.width && row.metadata?.height ? `${row.metadata.width} × ${row.metadata.height}` : '—' }}</template>
+          <template #aspect="{ row }"><t-tag v-if="row.aspect" variant="light">{{ aspectLabel(row.aspect) }}</t-tag><span v-else>—</span></template>
+            <template #resolution="{row}">{{ row.metadata?.width && row.metadata?.height ? `${row.metadata.width} × ${row.metadata.height}` : '—' }}</template>
           <template #size_bytes="{row}">{{ sizeLabel(row.size_bytes) }}</template>
           <template #owner_name="{row}">{{ row.owner_name || `用户 ${row.owner_id}` }}</template>
           <template #team_name="{row}">{{ row.team_name || '—' }}</template>

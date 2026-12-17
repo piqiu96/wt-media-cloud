@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strconv"
 	"strings"
 	"time"
@@ -146,7 +147,11 @@ func ListContent(_ context.Context, c *hertzapp.RequestContext) {
 		teamValue := identityservice.TeamID(value)
 		team = &teamValue
 	}
-	filter := dto.Filter{TeamID: team, Platform: c.Query("platform"), Status: model.Status(c.Query("status")), SourceType: c.Query("source_type"), Search: c.Query("search"), PublishedFrom: c.Query("published_from"), PublishedTo: c.Query("published_to"), SortBy: c.Query("sort_by"), SortOrder: c.Query("sort_order")}
+	filter := dto.Filter{Aspect: media.Aspect(c.Query("aspect")), TeamID: team, Platform: c.Query("platform"), Status: model.Status(c.Query("status")), SourceType: c.Query("source_type"), Search: c.Query("search"), PublishedFrom: c.Query("published_from"), PublishedTo: c.Query("published_to"), SortBy: c.Query("sort_by"), SortOrder: c.Query("sort_order")}
+	if filter.Aspect != "" && !media.ValidAssetAspect(filter.Aspect) {
+		api.BadRequest(c, 10001, "画幅方向无效")
+		return
+	}
 	if raw := strings.TrimSpace(c.Query("category_ids")); raw != "" {
 		categoryIDs, valid := parseCategoryIDs(raw)
 		if !valid {

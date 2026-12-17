@@ -61,8 +61,8 @@ function coverStillCurrent(row, request, profile, template) {
 }
 
 const specificationFor = (platform, profile) => platform === 'bilibili'
-  ? (profile.key === 'horizontal' ? 'recommendation' : 'space')
-  : (profile.key === 'horizontal' ? 'landscape' : 'portrait');
+  ? (profile.key === 'landscape' ? 'recommendation' : 'space')
+  : (profile.key === 'landscape' ? 'landscape' : 'portrait');
 
 export async function prepareBatchCovers({ rows, platform, method, configs, overwrite, outputFor, draftKey, current, apply, report, image, signal }) {
   const profiles = platformCoverProfiles(platform);

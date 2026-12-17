@@ -3,14 +3,7 @@ import { schemaFields } from './schemaFields.js'
 export const OUTPUT_PLATFORMS = [
   { value: 'bilibili', label: 'B站' }, { value: 'baidu', label: '百度' }, { value: 'xiaohongshu', label: '小红书' },
 ]
-const HIDDEN_TRIM_FIELDS = new Set(['start_seconds', 'end_seconds'])
 const clone = (value) => JSON.parse(JSON.stringify(value))
-export function visibleFormFields(fields) {
-  return (fields || []).filter((field) => !HIDDEN_TRIM_FIELDS.has(field.key))
-}
-export function isHiddenDefaultParam(key, value) {
-  return HIDDEN_TRIM_FIELDS.has(key) && (value === 0 || value === '0' || value === null || value === undefined)
-}
 export function settingFields(schema, defaults = {}) {
   return schemaFields(schema).map((field) => ({ ...schema.properties[field.key], ...field, default: defaults[field.key] ?? schema.properties[field.key].default, label: schema.properties[field.key].title || field.label }))
 }

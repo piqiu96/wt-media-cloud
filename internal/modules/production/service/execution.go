@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"io"
 	"net/http"
 	"os"
@@ -126,7 +127,7 @@ type composeTaskMaterialSource interface {
 }
 type ComposeExecutorDeps struct {
 	RemoveThumbnail     func(context.Context, model.ComposeTask, int64) error
-	CreateThumbnail     func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error)
+	CreateThumbnail     coverWriter
 	ResolveFileResource func(context.Context, int64) (frozenResource, error)
 	InspectResource     func(context.Context, string) (executor.MediaInput, error)
 	Tasks               composeTaskLifecycle
@@ -204,6 +205,9 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if err != nil {
 		if cancelRequested(deps.Tasks, task.ID) {
 			return ComposeAttemptCancelled
+		}
+		if errors.Is(err, errAspectMismatch) {
+			return failTerminal(deps.Tasks, task, nodeID, fetchStep, "aspect_mismatch", err.Error())
 		}
 		if errors.Is(err, errManifestLeaseLost) || errors.Is(ctx.Err(), context.Canceled) {
 			return ComposeAttemptLeaseLost
@@ -302,19 +306,21 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if deps.CreateThumbnail == nil || deps.RemoveThumbnail == nil {
 		return failTerminal(deps.Tasks, task, nodeID, commitStep, composeErrStorageError, "output thumbnail writer is not configured")
 	}
-	thumbnailID, err := deps.CreateThumbnail(ctx, task, source, outputID, digest, output.Path)
-	if err != nil || thumbnailID <= 0 {
-		return transientFailureInContext(ctx, deps, task, nodeID, commitStep, composeErrStorageError, "output thumbnail could not be saved")
-	}
+	candidates, err := deps.CreateThumbnail(ctx, task, source, outputID, digest, output)
 	preserveThumbnail := false
 	defer func() {
 		if !preserveThumbnail {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
-			_ = deps.RemoveThumbnail(cleanupCtx, task, thumbnailID)
+			for _, candidate := range candidates {
+				_ = deps.RemoveThumbnail(cleanupCtx, task, candidate.FileID)
+			}
 		}
 	}()
-	mediaFacts := map[string]any{"duration_ms": output.DurationMS, "thumbnail_file_id": strconv.FormatInt(thumbnailID, 10)}
+	if err != nil || len(candidates) == 0 {
+		return transientFailureInContext(ctx, deps, task, nodeID, commitStep, composeErrStorageError, "output thumbnail could not be saved")
+	}
+	mediaFacts := map[string]any{"aspect": media.ClassifyAspect(output.Width, output.Height), "cover_candidates": candidates, "duration_ms": output.DurationMS, "thumbnail_file_id": strconv.FormatInt(candidates[0].FileID, 10)}
 	if output.Width > 0 {
 		mediaFacts["width"] = int64(output.Width)
 	}

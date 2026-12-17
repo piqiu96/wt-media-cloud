@@ -67,7 +67,7 @@ func TestLiveComposeScheduleReadsTheTeamPoolWithoutPersonalUsages(t *testing.T) 
 	rulesJSON, _ := json.Marshal(rules)
 	stored, err := createComposeStrategyAudited(tx, model.ComposeStrategy{
 		TeamID: teamID, CategoryID: categoryID, OperatorID: &operatorID, TemplateID: templateID, TemplateVersion: 1,
-		Name: "团队素材池验证", Config: json.RawMessage(`{"start_seconds":0,"end_seconds":10}`),
+		Name: "团队素材池验证", Config: json.RawMessage(`{"clip_from":0,"clip_to":10}`),
 		ExecutionMode: model.ComposeExecutionManual, PriorityRules: rules, RulesJSON: rulesJSON,
 		SingleLimit: 1, DailyLimit: 1, Status: model.ComposeStrategyEnabled,
 		CreatedBy: creatorID, UpdatedBy: creatorID,
@@ -173,7 +173,7 @@ func TestLiveComposeScheduleReadsTheTeamPoolWithoutPersonalUsages(t *testing.T) 
 	rulesJSON, _ = json.Marshal(rules)
 	disabledCreatorStrategy, err := createComposeStrategyAudited(tx, model.ComposeStrategy{
 		TeamID: teamID, CategoryID: categoryID, OperatorID: &operatorID, TemplateID: templateID, TemplateVersion: 1,
-		Name: "禁用创建者验证", Config: json.RawMessage(`{"start_seconds":0,"end_seconds":10}`),
+		Name: "禁用创建者验证", Config: json.RawMessage(`{"clip_from":0,"clip_to":10}`),
 		ExecutionMode: model.ComposeExecutionManual, PriorityRules: rules, RulesJSON: rulesJSON,
 		SingleLimit: 1, DailyLimit: 1, Status: model.ComposeStrategyEnabled,
 		CreatedBy: creatorID, UpdatedBy: creatorID,

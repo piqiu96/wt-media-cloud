@@ -379,6 +379,7 @@ components:
       - created_at
       - updated_at
       properties:
+        aspect: {type: string, enum: [landscape, portrait, square]}
         id:
           type: string
           pattern: ^[1-9][0-9]*$

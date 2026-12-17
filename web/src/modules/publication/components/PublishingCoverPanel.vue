@@ -36,6 +36,20 @@ const outputCover = computed(() => props.output?.thumbnail?.file_id ? {
   metadata: { width: props.output.thumbnail.width, height: props.output.thumbnail.height, format: 'png', ...props.output.thumbnail.metadata },
   origin: 'output', output_id: String(props.output.id), name: '成片封面',
 } : null);
+const candidates = computed(() => (props.output?.cover_candidates || []).map(candidate => {
+  const seconds = Math.floor(candidate.frame_ms / 1000);
+  const time = [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':');
+  return { ...candidate, id: String(candidate.file_id), origin: 'output', output_id: String(props.output.id),
+    name: candidate.origin === 'output_material_cover' ? '原素材封面' : `截帧 ${time}`,
+    metadata: { width: candidate.width, height: candidate.height, format: 'png' } };
+}));
+function outputBackground(config) {
+  return config.background_file_id ? candidates.value.find(file => file.id === config.background_file_id) : outputCover.value;
+}
+function selectCandidate(file) {
+  if (strategy.value === 'image') return prepareDirect(file, props.profiles, true);
+  patchAll({ background_source: 'output', background_file_id: file.id, background_image_asset_id: '', background_crop: undefined });
+}
 const sourceKey = file => JSON.stringify([file?.file_id || file?.id, file?.sha256]);
 const context = computed(() => JSON.stringify([props.platform, props.category, props.draftKey, props.output?.id, sourceKey(outputCover.value), props.profiles.map(profile => [profile.key, profile.aspect]), strategy.value]));
 const templateContext = computed(() => JSON.stringify([props.platform, props.category, props.profiles.map(profile => [profile.key, profile.aspect]), strategy.value]));
@@ -193,7 +207,7 @@ const backgroundThumb = computed(() => {
   if (!backgroundConfig.value) return null;
   return backgroundConfig.value.background_source === 'image'
     ? assetFiles.value[backgroundConfig.value.background_image_asset_id]
-    : outputCover.value;
+    : outputBackground(backgroundConfig.value);
 });
 function chooseImage(row) {
   const selection = library.value;
@@ -202,7 +216,7 @@ function chooseImage(row) {
   if (selection.kind === 'background') {
     const id = String(row.image_asset_id);
     assetFiles.value[id] = row;
-    patchAll({ background_source: 'image', background_image_asset_id: id, background_crop: undefined });
+    patchAll({ background_source: 'image', background_file_id: '', background_image_asset_id: id, background_crop: undefined });
     return;
   }
   const profiles = selection.profile ? [selection.profile] : props.profiles;
@@ -213,7 +227,7 @@ function templateSource(profile) {
   const config = activeRecipe(profile);
   if (config.background_mode === 'solid') return null;
   if (config.background_mode === 'fixed') return assetFiles.value[chosenTemplate(profile)?.published_config?.imageAssetId];
-  return config.background_source === 'image' ? assetFiles.value[config.background_image_asset_id] : outputCover.value;
+  return config.background_source === 'image' ? assetFiles.value[config.background_image_asset_id] : outputBackground(config);
 }
 function previewFile(profile) {
   const file = selectedCover(profile);
@@ -321,7 +335,7 @@ watch(() => [props.output?.id, props.output?.thumbnail?.file_id], ([id, fileID],
   if (!previousID || (id === previousID && fileID === previousFileID)) return;
   for (const profile of props.profiles) {
     const config = configs.value[profile.key];
-    if (config.background_source === 'output' && config.background_crop) update(profile, { background_crop: undefined });
+    if (config.background_source === 'output') update(profile, { background_file_id: '', background_crop: undefined });
   }
 });
 watch(templateContext, () => {
@@ -377,14 +391,22 @@ onBeforeUnmount(() => {
         </div>
         <div class="cover-background-info">
           <span class="cover-background-label">合成底图</span>
-          <span class="cover-background-name">{{ backgroundConfig?.background_source === 'image' ? (assetFiles[backgroundConfig.background_image_asset_id]?.name || '图片库底图') : (outputCover ? '成片自带图' : '未选择底图') }}</span>
+          <span class="cover-background-name">{{ backgroundConfig?.background_source === 'image' ? (assetFiles[backgroundConfig.background_image_asset_id]?.name || '图片库底图') : (backgroundThumb?.name || '未选择底图') }}</span>
         </div>
         <div class="cover-background-ops">
           <t-button v-if="outputCover && backgroundConfig?.background_source === 'image'" theme="default" variant="text" :disabled="locked"
-            @click="patchAll({ background_source: 'output', background_image_asset_id: '', background_crop: undefined })">恢复成片图</t-button>
+            @click="patchAll({ background_source: 'output', background_file_id: '', background_image_asset_id: '', background_crop: undefined })">恢复成片图</t-button>
           <t-button theme="primary" variant="text" :disabled="locked" @click="library = { kind: 'background' }">更换底图</t-button>
         </div>
       </div>
+    </template>
+    <div v-if="candidates.length && (strategy === 'image' || backgroundConfig)" class="cover-candidates">
+      <button v-for="file in candidates" :key="file.id" type="button" :disabled="locked" @click="selectCandidate(file)"
+        :aria-pressed="file.id === (strategy === 'image' ? (directSources[profiles[0].key] || selectedCover(profiles[0])) : backgroundThumb)?.id">
+        <img :src="src(file)" alt="" />{{ file.name }}
+      </button>
+    </div>
+    <template v-if="strategy === 'template'">
       <div class="cover-field cover-title">
         <label class="cover-title-input">
           <span>封面短标题</span>
@@ -448,6 +470,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.cover-candidates { display: flex; gap: 8px; overflow-x: auto; }
+.cover-candidates button { flex: 1; max-width: 144px; min-width: 92px; padding: 4px; color: var(--wt-text-primary); font-size: 12px; background: var(--wt-bg-card); border: 1px solid var(--wt-border); border-radius: 8px; cursor: pointer; }
+.cover-candidates button[aria-pressed=true] { border-color: var(--td-brand-color); color: var(--td-brand-color); }
+.cover-candidates img { width: 100%; height: 60px; object-fit: contain; display: block; margin-bottom: 4px; }
+
 .cover-strategy-actions { display: inline-flex; align-items: center; gap: 8px; }
 .cover-background-card { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--wt-border); border-radius: 8px; background: var(--wt-color-bg-subtle, #f6f8fb); }
 .cover-background-thumb { width: 56px; height: 36px; flex: none; border-radius: 4px; overflow: hidden; border: 1px solid var(--wt-border); background: var(--wt-bg-card); display: grid; place-items: center; font-size: 11px; }

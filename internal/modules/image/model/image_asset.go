@@ -2,10 +2,12 @@ package model
 
 import (
 	"encoding/json"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"time"
 )
 
 type ImageAsset struct {
+	Aspect            media.Aspect    `json:"aspect" gorm:"-"`
 	ID                uint64          `json:"id,string"`
 	TeamID            int64           `json:"team_id,string"`
 	FileID            int64           `json:"file_id,string"`

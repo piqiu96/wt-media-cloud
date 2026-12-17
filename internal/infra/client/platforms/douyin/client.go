@@ -130,7 +130,7 @@ func (c *Client) Search(ctx context.Context, request SearchRequest) (map[string]
 		"publish_time": strconv.Itoa(request.PublishDays),
 		"content_type": "1",
 		"sort_type":    "0",
-		"props":        "status_code,has_more,cursor,logid,log_pb,impr_id,extra,data,type,doc_type,aweme_info,aweme_id,desc,item_title,preview_title,create_time,author,uid,sec_uid,nickname,aweme_type,duration,images,image_list,image_post_info,video,origin_cover,cover,url_list,statistics,play_count,digg_count,collect_count,comment_count,share_count",
+		"props":        "status_code,has_more,cursor,logid,log_pb,impr_id,extra,data,type,doc_type,aweme_info,aweme_id,desc,item_title,preview_title,create_time,author,uid,sec_uid,nickname,aweme_type,duration,images,image_list,image_post_info,video,origin_cover,cover,url_list,statistics,play_count,digg_count,collect_count,comment_count,share_count,width,height",
 	}
 	if request.DurationBand != "" {
 		values["filter_duration"] = request.DurationBand

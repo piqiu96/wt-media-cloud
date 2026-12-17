@@ -22,9 +22,10 @@ func (mysqlContentStore) CreateSource(v model.SourceContent, raw json.RawMessage
 }
 func (mysqlContentStore) ListSources(v dto.Filter) ([]model.SourceContentView, error) {
 	return repository.ListSources(repository.Filter{
+		Aspect:        v.Aspect,
 		ID:            v.ID,
 		TeamID:        v.TeamID,
-		CategoryIDs:       v.CategoryIDs,
+		CategoryIDs:   v.CategoryIDs,
 		Platform:      v.Platform,
 		Status:        v.Status,
 		SourceType:    v.SourceType,

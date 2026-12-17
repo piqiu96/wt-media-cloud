@@ -13,10 +13,10 @@ import (
 const basicCutSchema = `{
 	"type": "object",
 	"properties": {
-		"start_seconds": {"type": "integer", "minimum": 0, "title": "开始秒数", "editable": true},
-		"end_seconds": {"type": "integer", "minimum": 1, "title": "结束秒数", "editable": true}
+		"clip_from": {"type": "integer", "minimum": 0, "title": "开始秒数", "editable": true},
+		"clip_to": {"type": "integer", "minimum": 1, "title": "结束秒数", "editable": true}
 	},
-	"required": ["start_seconds", "end_seconds"],
+	"required": ["clip_from", "clip_to"],
 	"additionalProperties": false
 }`
 
@@ -50,30 +50,30 @@ func (cutExecutor) ValidateParams(raw json.RawMessage) (executor.Plan, error) {
 		return nil, fmt.Errorf("fixture_cut v1 params are not a JSON object: %w", err)
 	}
 	for name := range fields {
-		if name != "start_seconds" && name != "end_seconds" {
+		if name != "clip_from" && name != "clip_to" {
 			return nil, fmt.Errorf("fixture_cut v1 has no parameter %q", name)
 		}
 	}
-	if _, ok := fields["start_seconds"]; !ok {
-		return nil, fmt.Errorf("fixture_cut v1 requires start_seconds")
+	if _, ok := fields["clip_from"]; !ok {
+		return nil, fmt.Errorf("fixture_cut v1 requires clip_from")
 	}
-	if _, ok := fields["end_seconds"]; !ok {
-		return nil, fmt.Errorf("fixture_cut v1 requires end_seconds")
+	if _, ok := fields["clip_to"]; !ok {
+		return nil, fmt.Errorf("fixture_cut v1 requires clip_to")
 	}
 
-	start, err := integerParam(fields["start_seconds"], "start_seconds")
+	start, err := integerParam(fields["clip_from"], "clip_from")
 	if err != nil {
 		return nil, err
 	}
-	end, err := integerParam(fields["end_seconds"], "end_seconds")
+	end, err := integerParam(fields["clip_to"], "clip_to")
 	if err != nil {
 		return nil, err
 	}
 	if start < 0 {
-		return nil, fmt.Errorf("fixture_cut v1 start_seconds must not be negative, got %d", start)
+		return nil, fmt.Errorf("fixture_cut v1 clip_from must not be negative, got %d", start)
 	}
 	if start >= end {
-		return nil, fmt.Errorf("fixture_cut v1 needs start_seconds (%d) strictly before end_seconds (%d)", start, end)
+		return nil, fmt.Errorf("fixture_cut v1 needs clip_from (%d) strictly before clip_to (%d)", start, end)
 	}
 	return cutPlan{startSeconds: start, endSeconds: end}, nil
 }

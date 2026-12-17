@@ -1,33 +1,19 @@
-package executor
+package adpip
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/modules/production/executor/graph"
 	"math"
 	"math/rand"
 	"strings"
 )
 
-const dynamicSchema = `{
+const Schema = `{
   "type": "object",
   "properties": {
-    "start_seconds": {
-      "type": "number",
-      "minimum": 0,
-      "title": "正片开始秒数",
-      "editable": true,
-      "description": "正片选段起点。广告结束后从其插入点继续正片。"
-    },
-    "end_seconds": {
-      "type": "number",
-      "minimum": 0,
-      "title": "正片结束秒数（0为自动）",
-      "auto_zero": true,
-      "editable": true,
-      "description": "正片选段终点，0表示自动选取。"
-    },
     "max_duration_seconds": {
       "type": "number",
       "minimum": 1,
@@ -77,8 +63,6 @@ const dynamicSchema = `{
   },
   "required": [
     "ad_video_file_id",
-    "start_seconds",
-    "end_seconds",
     "max_duration_seconds",
     "ad_start_min_seconds",
     "ad_start_max_seconds",
@@ -89,28 +73,18 @@ const dynamicSchema = `{
   "description": "正片按素材画幅播放 → 广告画中画 → 从插入点继续正片 → 配乐片尾。广告以插入点起等长正片作模糊背景，仅播放广告声音；广告无音轨时该段静音。"
 }`
 
-type DynamicExecutor struct{}
+type Executor struct{}
 
-func AdPIPEndingV2() Definition {
-	return Definition{Code: "ad_pip_ending", Version: 2, Schema: json.RawMessage(dynamicSchema), ExecutorID: "ad_pip_ending_v2", Executor: DynamicExecutor{}}
-}
-
-type DynamicParams struct {
+type Params struct {
 	AdFileID    int64   `json:"ad_video_file_id"`
-	Start       float64 `json:"start_seconds"`
-	End         float64 `json:"end_seconds"`
 	MaxDuration float64 `json:"max_duration_seconds"`
 	AdMin       float64 `json:"ad_start_min_seconds"`
 	AdMax       float64 `json:"ad_start_max_seconds"`
 	AdWidth     float64 `json:"ad_pip_width"`
 	Transition  float64 `json:"transition_seconds"`
 }
-type DynamicPlan interface {
-	Plan
-	Timeline(source, ad, tail float64, seed int64) (DynamicTimeline, error)
-}
-type dynamicPlan struct {
-	DynamicParams
+type Plan struct {
+	Params
 }
 type Segment struct {
 	Name        string  `json:"name"`
@@ -120,31 +94,22 @@ type Segment struct {
 	SourceStart float64 `json:"source_start"`
 	SourceEnd   float64 `json:"source_end"`
 }
-type DynamicTimeline struct {
+type Timeline struct {
 	Duration    float64   `json:"duration"`
 	AdStart     float64   `json:"ad_start"`
 	Insert      float64   `json:"source_insert"`
-	MainStart   float64   `json:"main_start"`
-	MainEnd     float64   `json:"main_end"`
 	Transitions int       `json:"transitions"`
 	Overlap     float64   `json:"overlap"`
 	Segments    []Segment `json:"segments"`
 }
-type DynamicDefaults struct {
-	Width          int     `json:"width"`
-	Height         int     `json:"height"`
-	FPS            int     `json:"fps"`
-	CRF            int     `json:"crf"`
-	Preset         string  `json:"preset"`
+type RenderConfig struct {
+	graph.EncodeProfile
+	graph.Shadow
 	Blur           int     `json:"blur"`
 	Brightness     float64 `json:"brightness"`
-	ShadowBlur     int     `json:"shadow_blur"`
-	ShadowOpacity  float64 `json:"shadow_opacity"`
-	ShadowOffset   int     `json:"shadow_offset"`
 	TailSeconds    float64 `json:"tail_seconds"`
 	TailFade       float64 `json:"tail_fade"`
 	EndingIndexKey string  `json:"ending_index_key"`
-	FilterThreads  int     `json:"filter_threads"`
 }
 
 func strictJSON(raw json.RawMessage, value any) error {
@@ -158,7 +123,7 @@ func strictJSON(raw json.RawMessage, value any) error {
 	}
 	return nil
 }
-func (e DynamicExecutor) ValidateParams(raw json.RawMessage) (Plan, error) {
+func (e Executor) ValidateParams(raw json.RawMessage) (graph.Plan, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return nil, errors.New("dynamic template parameters must be an object")
@@ -166,40 +131,37 @@ func (e DynamicExecutor) ValidateParams(raw json.RawMessage) (Plan, error) {
 	var schema struct {
 		Required []string `json:"required"`
 	}
-	schemaRaw := json.RawMessage(dynamicSchema)
+	schemaRaw := json.RawMessage(Schema)
 	_ = json.Unmarshal(schemaRaw, &schema)
 	for _, key := range schema.Required {
 		if len(fields[key]) == 0 || bytes.Equal(fields[key], []byte("null")) {
 			return nil, fmt.Errorf("missing parameter %s", key)
 		}
 	}
-	var p DynamicParams
+	var p Params
 	if err := strictJSON(raw, &p); err != nil {
 		return nil, err
 	}
-	for _, v := range []float64{p.Start, p.End, p.MaxDuration, p.AdMin, p.AdMax, p.AdWidth, p.Transition} {
+	for _, v := range []float64{p.MaxDuration, p.AdMin, p.AdMax, p.AdWidth, p.Transition} {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return nil, errors.New("non-finite template parameter")
 		}
 	}
-	if p.Start < 0 || p.End < 0 || (p.End > 0 && p.End <= p.Start) || p.MaxDuration < 1 || p.MaxDuration > 86400 || p.AdMin < 0 || p.AdMax < p.AdMin || p.AdMax >= p.MaxDuration || p.AdWidth < .1 || p.AdWidth > 1 || p.Transition < 0 || p.Transition > 1 {
+	if p.MaxDuration < 1 || p.MaxDuration > 86400 || p.AdMin < 0 || p.AdMax < p.AdMin || p.AdMax >= p.MaxDuration || p.AdWidth < .1 || p.AdWidth > 1 || p.Transition < 0 || p.Transition > 1 {
 		return nil, errors.New("invalid range in dynamic template parameters")
 	}
 	if p.AdFileID <= 0 {
 		return nil, errors.New("invalid ad_video_file_id")
 	}
-	return dynamicPlan{DynamicParams: p}, nil
+	return Plan{Params: p}, nil
 }
-func parseDynamicDefaults(raw json.RawMessage) (DynamicDefaults, error) {
-	var c DynamicDefaults
+func parseRenderConfig(raw json.RawMessage) (RenderConfig, error) {
+	var c RenderConfig
 	if err := strictJSON(raw, &c); err != nil {
 		return c, err
 	}
-	if c.Width < 2 || c.Height < 2 || c.Width%2 != 0 || c.Height%2 != 0 || c.FPS < 1 || c.FPS > 120 || c.CRF < 0 || c.CRF > 51 || c.Blur < 1 || c.ShadowBlur < 1 || c.ShadowOpacity < 0 || c.ShadowOpacity > 1 || c.ShadowOffset < 0 || c.Brightness > 0 || c.Brightness < -1 || c.TailSeconds <= 0 || c.TailFade <= 0 || c.TailFade >= c.TailSeconds || c.FilterThreads < 1 || c.EndingIndexKey == "" || strings.Contains(c.EndingIndexKey, "..") {
+	if c.FPS < 1 || c.FPS > 120 || c.CRF < 0 || c.CRF > 51 || c.Blur < 1 || c.ShadowBlur < 1 || c.ShadowOpacity < 0 || c.ShadowOpacity > 1 || c.ShadowOffset < 0 || c.Brightness > 0 || c.Brightness < -1 || c.TailSeconds <= 0 || c.TailFade <= 0 || c.TailFade >= c.TailSeconds || c.FilterThreads < 1 || c.EndingIndexKey == "" || strings.Contains(c.EndingIndexKey, "..") {
 		return c, errors.New("invalid dynamic template render defaults")
-	}
-	if c.Height-4*c.ShadowBlur-2*c.ShadowOffset < 2 {
-		return c, errors.New("shadow leaves no foreground height")
 	}
 	switch c.Preset {
 	case "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow":
@@ -208,48 +170,40 @@ func parseDynamicDefaults(raw json.RawMessage) (DynamicDefaults, error) {
 	}
 	return c, nil
 }
-func (DynamicExecutor) ValidateDefaults(raw json.RawMessage) error {
-	_, err := parseDynamicDefaults(raw)
+func (Executor) ValidateDefaults(raw json.RawMessage) error {
+	_, err := parseRenderConfig(raw)
 	return err
 }
-func (p dynamicPlan) Resources(raw json.RawMessage) ([]ResourceRequest, error) {
-	c, err := parseDynamicDefaults(raw)
+func (p Plan) Resources(raw json.RawMessage) ([]graph.ResourceRequest, error) {
+	c, err := parseRenderConfig(raw)
 	if err != nil {
 		return nil, err
 	}
-	resources := []ResourceRequest{{Name: "ad", FileID: p.AdFileID}, {Name: "ending", PoolIndexKey: c.EndingIndexKey}}
+	resources := []graph.ResourceRequest{{Name: "ad", FileID: p.AdFileID}, {Name: "ending", PoolIndexKey: c.EndingIndexKey}}
 	return resources, nil
 }
-func (p dynamicPlan) Timeline(source, ad, tail float64, seed int64) (DynamicTimeline, error) {
+func (p Plan) Timeline(source, ad, tail float64, seed int64) (Timeline, error) {
 	names := []string{"source_before_ad", "ad_pip", "source_after_ad", "ending"}
-	t := DynamicTimeline{MainStart: p.Start, Overlap: p.Transition, Transitions: len(names) - 1}
+	t := Timeline{Overlap: p.Transition, Transitions: len(names) - 1}
 	durations := []float64{source, ad, tail}
 	for _, d := range durations {
 		if d <= 0 || math.IsNaN(d) || math.IsInf(d, 0) {
 			return t, errors.New("all video resources must have positive duration")
 		}
 	}
-	availableEnd := source
-	if p.End > 0 {
-		if p.End > source+.001 {
-			return t, errors.New("selected source end exceeds video")
-		}
-		availableEnd = p.End
-	}
-	available := availableEnd - p.Start
 	budget := p.MaxDuration - ad - tail + float64(t.Transitions)*p.Transition
-	main := math.Min(available, budget)
+	main := math.Min(source, budget)
 	t.AdStart = p.AdMin + rand.New(rand.NewSource(seed)).Float64()*(p.AdMax-p.AdMin)
 	t.Insert = t.AdStart + p.Transition
 	preOverlap := p.Transition
 	if main <= 0 || t.Insert <= preOverlap || main-t.Insert <= 2*p.Transition {
 		return t, errors.New("ad placement leaves an invalid source segment")
 	}
-	if t.Insert+ad > available+.001 {
+	if t.Insert+ad > source+.001 {
 		return t, errors.New("source cannot supply an equal-length dynamic background")
 	}
 	lengths := []float64{t.Insert, ad, main - t.Insert, tail}
-	sourceStarts := []float64{p.Start, p.Start + t.Insert, p.Start + t.Insert, 0}
+	sourceStarts := []float64{0, t.Insert, t.Insert, 0}
 	cursor := 0.0
 	for i, d := range lengths {
 		connections := 2
@@ -267,7 +221,6 @@ func (p dynamicPlan) Timeline(source, ad, tail float64, seed int64) (DynamicTime
 		t.Segments = append(t.Segments, Segment{Name: names[i], Start: start, End: cursor, Duration: d, SourceStart: sourceStarts[i], SourceEnd: sourceStarts[i] + d})
 	}
 	t.Duration = cursor
-	t.MainEnd = p.Start + main
 	if t.Duration > p.MaxDuration+.001 {
 		return t, errors.New("timeline exceeds output limit")
 	}

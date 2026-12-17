@@ -523,7 +523,7 @@ it('refreshes reviewing results and pauses while the human supplementation dialo
  expect(state.needsExecutionRefresh.value).toBe(false);
 });
 
-it('keeps the horizontal artwork when only the portrait configuration changes',async()=>{
+it('keeps the landscape artwork when only the portrait configuration changes',async()=>{
  await state.openCreate();state.form.value.content.cover_file_id='11';
  state.cover.value={id:'11',origin:'template'};state.form.value.content.portrait_cover_file_id='12';
  state.form.value.content.confirmed=true;

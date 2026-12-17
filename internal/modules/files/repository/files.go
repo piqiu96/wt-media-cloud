@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
@@ -120,6 +121,10 @@ func (s Store) List(scope model.Scope, directory model.Directory, kind, search s
 	q := s.DB.Table("operations_files f").Where("f.uploaded_at IS NOT NULL AND f.object_key<>'' AND NOT f.original_removal_pending")
 	if directory.ID == "video-library" {
 		q = q.Joins("JOIN video_asset v ON v.file_id=f.id").Where("f.deleted_at IS NULL")
+		if directory.Aspect != "" {
+			op := map[media.Aspect]string{media.AspectLandscape: ">", media.AspectPortrait: "<", media.AspectSquare: "="}[directory.Aspect]
+			q = q.Where("f.metadata_json->'$.width' " + op + " f.metadata_json->'$.height'")
+		}
 		if directory.FilterTeam > 0 {
 			q = q.Where("f.team_id=?", directory.FilterTeam)
 		}

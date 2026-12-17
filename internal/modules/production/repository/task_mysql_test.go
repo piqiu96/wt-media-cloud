@@ -16,7 +16,7 @@ import (
 var composeTaskRowColumns = []string{"id", "display_name", "team_id", "category_id", "operator_id", "trigger_type", "material_id", "material_usage_id", "compose_strategy_id", "template_code", "template_version", "config_snapshot_json", "status", "cancel_requested", "request_key", "created_by", "claimed_node_id", "lease_expires_at", "heartbeat_at", "attempt_count", "max_attempts", "next_attempt_at", "started_at", "finished_at", "stage", "progress", "error_code", "error_message", "output_object_key", "composite_output_id", "created_at", "updated_at", "batch_id", "setting_key", "setting_name", "platforms_json", "copy_index", "random_seed", "technical_config_json", "execution_manifest_json"}
 
 func composeTaskRow(id int64, status string, now time.Time) []driverValue {
-	return []driverValue{int64(id), "", int64(7), 1, nil, "manual", int64(42), int64(9), int64(3), "basic_cut", uint32(1), []byte(`{"start_seconds":0,"end_seconds":1}`), status, false, "rk-123", int64(11), nil, nil, nil, 0, 3, nil, nil, nil, "", 0, "", "", "", nil, now, now, nil, "default", "默认", nil, 1, int64(0), nil, nil}
+	return []driverValue{int64(id), "", int64(7), 1, nil, "manual", int64(42), int64(9), int64(3), "basic_cut", uint32(1), []byte(`{"clip_from":0,"clip_to":1}`), status, false, "rk-123", int64(11), nil, nil, nil, 0, 3, nil, nil, nil, "", 0, "", "", "", nil, now, now, nil, "default", "默认", nil, 1, int64(0), nil, nil}
 }
 
 // driverValue keeps the row literals readable; sqlmock accepts any.
@@ -38,7 +38,7 @@ func expectMaterialGuardFree(mock sqlmock.Sqlmock, strategyID, materialID int64)
 func TestCreateComposeTaskPersistsAndReadsBack(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
-	task := model.ComposeTask{TeamID: 7, CategoryID: 1, TriggerType: "manual", MaterialID: 42, MaterialUsageID: int64Ptr(9), StrategyID: 3, TemplateCode: "basic_cut", TemplateVersion: 1, ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":1}`), Status: model.ComposeTaskPending, RequestKey: "rk-123", CreatedBy: 11}
+	task := model.ComposeTask{TeamID: 7, CategoryID: 1, TriggerType: "manual", MaterialID: 42, MaterialUsageID: int64Ptr(9), StrategyID: 3, TemplateCode: "basic_cut", TemplateVersion: 1, ConfigSnapshot: json.RawMessage(`{"clip_from":0,"clip_to":1}`), Status: model.ComposeTaskPending, RequestKey: "rk-123", CreatedBy: 11}
 	mock.ExpectBegin()
 	// GORM writes every column, including the nil claim/lease/heartbeat and
 	// empty execution projection — the full 31-arg list pins that shape.
@@ -50,7 +50,7 @@ func TestCreateComposeTaskPersistsAndReadsBack(t *testing.T) {
 	if err != nil || created.ID != 77 || created.Status != model.ComposeTaskPending || created.TemplateCode != "basic_cut" {
 		t.Fatalf("created=%+v err=%v", created, err)
 	}
-	if string(created.ConfigSnapshot) != `{"start_seconds":0,"end_seconds":1}` {
+	if string(created.ConfigSnapshot) != `{"clip_from":0,"clip_to":1}` {
 		t.Fatalf("snapshot drifted: %s", created.ConfigSnapshot)
 	}
 	assertExpectations(t, mock)
@@ -116,7 +116,7 @@ func TestFindActiveUsageForTaskCreation(t *testing.T) {
 func TestCreateForUsageChecksUsageInsideTransaction(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC)
-	item := model.ComposeTask{TeamID: 7, CategoryID: 1, TriggerType: "manual", MaterialID: 42, StrategyID: 3, TemplateCode: "basic_cut", TemplateVersion: 1, ConfigSnapshot: json.RawMessage(`{"start_seconds":0}`), Status: model.ComposeTaskPending, RequestKey: "rk-usage-1", CreatedBy: 11}
+	item := model.ComposeTask{TeamID: 7, CategoryID: 1, TriggerType: "manual", MaterialID: 42, StrategyID: 3, TemplateCode: "basic_cut", TemplateVersion: 1, ConfigSnapshot: json.RawMessage(`{"clip_from":0}`), Status: model.ComposeTaskPending, RequestKey: "rk-usage-1", CreatedBy: 11}
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT .* FROM material_usages WHERE user_id = \\? AND material_id = \\? AND status = 'active'").
 		WithArgs(int64(11), int64(42)).

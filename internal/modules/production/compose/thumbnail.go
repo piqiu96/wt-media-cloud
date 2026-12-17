@@ -3,13 +3,17 @@ package compose
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"os/exec"
+	"sync"
 	"time"
 
 	"github.com/HugoSmits86/nativewebp"
@@ -17,12 +21,55 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// ExtractThumbnail reads the first decoded frame of the verified final video.
-// It never substitutes a source-material image or a sample asset.
-func ExtractThumbnail(ctx context.Context, binary, video string) ([]byte, error) {
+type Frame struct {
+	MS  int64
+	PNG []byte
+}
+
+func frameTimes(raw json.RawMessage, durationMS int64) [3]int64 {
+	var timeline struct {
+		Segments []struct {
+			Name            string
+			Start, Duration float64
+		}
+	}
+	if len(raw) == 0 {
+		return [3]int64{durationMS / 10, durationMS * 45 / 100, durationMS * 8 / 10}
+	}
+	_ = json.Unmarshal(raw, &timeline)
+	var times [3]int64
+	for _, segment := range timeline.Segments {
+		at := func(fraction float64) int64 {
+			return int64(math.Round((segment.Start + segment.Duration*fraction) * 1000))
+		}
+		switch segment.Name {
+		case "source_before_ad":
+			times[0] = at(.25)
+		case "source_after_ad":
+			times[1], times[2] = at(.3), at(.7)
+		}
+	}
+	return times
+}
+func ExtractFrames(ctx context.Context, binary string, output Output) ([3]Frame, error) {
+	var frames [3]Frame
+	var failures [3]error
+	var wait sync.WaitGroup
+	for index, at := range frameTimes(output.Timeline, output.DurationMS) {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			frames[index].MS = at
+			frames[index].PNG, failures[index] = extractFrame(ctx, binary, output.Path, at)
+		}()
+	}
+	wait.Wait()
+	return frames, errors.Join(failures[:]...)
+}
+func extractFrame(ctx context.Context, binary, video string, at int64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	data, err := exec.CommandContext(ctx, binary, "-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file,pipe", "-i", video, "-frames:v", "1", "-an", "-threads", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1").Output()
+	data, err := exec.CommandContext(ctx, binary, "-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file,pipe", "-ss", fmt.Sprintf("%.3f", float64(at)/1000), "-i", video, "-frames:v", "1", "-an", "-compression_level", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1").Output()
 	if err != nil {
 		return nil, fmt.Errorf("extract output thumbnail: %w", err)
 	}

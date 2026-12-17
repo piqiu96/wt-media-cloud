@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 )
 
 // videoProbe is what the pipeline needs to know about one file: whether it has
@@ -46,9 +48,7 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 			Disposition struct {
 				AttachedPicture int `json:"attached_pic"`
 			} `json:"disposition"`
-			SideData []struct {
-				Rotation int `json:"rotation"`
-			} `json:"side_data_list"`
+			SideData []media.RotationData `json:"side_data_list"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
@@ -70,19 +70,7 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 			probe.width, probe.height = stream.Width, stream.Height
 			// Match the first non-cover video stream selected by FFmpeg in v2.
 			if probe.displayWidth == 0 && stream.Disposition.AttachedPicture == 0 {
-				probe.displayWidth, probe.displayHeight = float64(stream.Width), float64(stream.Height)
-				numerator, denominator, _ := strings.Cut(stream.SAR, ":")
-				n, _ := strconv.Atoi(numerator)
-				d, _ := strconv.Atoi(denominator)
-				if n > 0 && d > 0 {
-					probe.displayWidth *= float64(n) / float64(d)
-				}
-				for _, data := range stream.SideData {
-					if data.Rotation%180 == 90 || data.Rotation%180 == -90 {
-						probe.displayWidth, probe.displayHeight = probe.displayHeight, probe.displayWidth
-						break
-					}
-				}
+				probe.displayWidth, probe.displayHeight = media.DisplayDimensions(stream.Width, stream.Height, stream.SAR, stream.SideData)
 			}
 		} else if stream.CodecType == "audio" {
 			probe.hasAudio = true

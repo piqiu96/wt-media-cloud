@@ -45,12 +45,12 @@ func TestLiveFileLocationsAndVideoLibrary(t *testing.T) {
 		t.Fatalf("registered file can be deleted: %v", err)
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		return files.LockTeamVideos(tx, 20, []int64{103})
+		return files.LockTeamVideos(tx, 20, []int64{103}, "landscape")
 	}); !errors.Is(err, files.ErrForbidden) {
 		t.Fatalf("accepted video from another team: %v", err)
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		return files.LockTeamVideos(tx, 10, []int64{104})
+		return files.LockTeamVideos(tx, 10, []int64{104}, "landscape")
 	}); !errors.Is(err, files.ErrInvalid) {
 		t.Fatalf("accepted unregistered video: %v", err)
 	}

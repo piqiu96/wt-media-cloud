@@ -3,6 +3,7 @@ package dto
 
 import (
 	"encoding/json"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/contentpool/model"
@@ -10,34 +11,36 @@ import (
 )
 
 type SourceInput struct {
-	TeamID            *sharedidentity.TeamID
-	CategoryID        *sharedidentity.CategoryID
-	Platform          string
-	PlatformContentID string
-	Title             string
-	Description       string
-	CoverURL          string
-	SourceURL         string
-	AuthorID          string
-	AuthorSecUID      string
-	AuthorUID         string
-	AuthorHomeURL     string
-	AuthorName        string
-	SourceType        string
-	StrategyID        *int64
-	CrawlTaskID       *int64
-	LikeCount         int64
-	FavoriteCount     int64
-	ViewCount         int64
-	CommentCount      int64
-	ShareCount        int64
-	MetricsUpdatedAt  *time.Time
-	PublishedAt       *time.Time
-	AuditNote         string
-	RawJSON           json.RawMessage
+	VideoWidth, VideoHeight int
+	TeamID                  *sharedidentity.TeamID
+	CategoryID              *sharedidentity.CategoryID
+	Platform                string
+	PlatformContentID       string
+	Title                   string
+	Description             string
+	CoverURL                string
+	SourceURL               string
+	AuthorID                string
+	AuthorSecUID            string
+	AuthorUID               string
+	AuthorHomeURL           string
+	AuthorName              string
+	SourceType              string
+	StrategyID              *int64
+	CrawlTaskID             *int64
+	LikeCount               int64
+	FavoriteCount           int64
+	ViewCount               int64
+	CommentCount            int64
+	ShareCount              int64
+	MetricsUpdatedAt        *time.Time
+	PublishedAt             *time.Time
+	AuditNote               string
+	RawJSON                 json.RawMessage
 }
 
 type Filter struct {
+	Aspect        media.Aspect
 	ID            *int64
 	TeamID        *sharedidentity.TeamID
 	CategoryIDs   []sharedidentity.CategoryID
@@ -94,6 +97,8 @@ type AuthorSearchInput struct {
 }
 
 type SearchResult struct {
+	VideoWidth        int             `json:"video_width"`
+	VideoHeight       int             `json:"video_height"`
 	PlatformContentID string          `json:"platform_content_id"`
 	Title             string          `json:"title"`
 	Description       string          `json:"description"`

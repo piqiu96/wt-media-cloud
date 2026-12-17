@@ -26,16 +26,6 @@ export function effectiveConfig(fields, strategyConfig, overrides) {
   return effective
 }
 
-// 跨字段规则：名字成对出现时才有意义，所以按字段名判断，而不是按模板编码。
-// 错误挂到后一个字段上 —— 运营改的通常也是它。
-const CROSS_FIELD_RULES = [{
-  smaller: 'start_seconds',
-  larger: 'end_seconds',
-  message: '「结束秒数」必须大于「开始秒数」',
-}]
-
-// 返回 { 字段: 中文说明 }；空对象表示可以提交。校验的是**生效值**：策略里存着
-// start 0 / end 30，运营只把 end 改成 0 同样要被拦住（这正是线上那次报错的形状）。
 export function validateOverrides(fields, strategyConfig, overrides) {
   const errors = {}
   const effective = effectiveConfig(fields, strategyConfig, overrides)
@@ -60,14 +50,6 @@ export function validateOverrides(fields, strategyConfig, overrides) {
         continue
       }
     }
-  }
-  for (const rule of CROSS_FIELD_RULES) {
-    const smaller = Number(effective[rule.smaller])
-    const larger = Number(effective[rule.larger])
-    if (!Number.isFinite(smaller) || !Number.isFinite(larger)) continue
-    // 已经有一条更具体的说明（超下限、不是数字）时不再改写：那一条才是要动手改的。
-    if (larger === 0 && fields.some((field) => field.key === rule.larger && field.auto_zero)) continue
-    if (smaller >= larger && !errors[rule.larger]) errors[rule.larger] = rule.message
   }
   return errors
 }

@@ -59,7 +59,7 @@ func TestLiveManualSourceKeepsOriginalSnapshotAndReplaysBeforeCurrentChecks(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := model.ComposeTask{TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, MaterialID: materialID, MaterialUsageID: &usage.ID, StrategyID: strategy.ID, TemplateCode: "basic_cut", TemplateVersion: 1, ConfigSnapshot: json.RawMessage(`{"start_seconds":1,"end_seconds":3}`), PlatformsJSON: json.RawMessage(`["xiaohongshu"]`), SettingKey: "historic", SettingName: "原始版本", CopyIndex: 4, Status: model.ComposeTaskSuccess, TriggerType: "manual", CreatedBy: *strategy.OperatorID, RequestKey: key + "-original"}
+	original := model.ComposeTask{TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, MaterialID: materialID, MaterialUsageID: &usage.ID, StrategyID: strategy.ID, TemplateCode: "basic_cut", TemplateVersion: 1, ConfigSnapshot: json.RawMessage(`{"clip_from":1,"clip_to":3}`), PlatformsJSON: json.RawMessage(`["xiaohongshu"]`), SettingKey: "historic", SettingName: "原始版本", CopyIndex: 4, Status: model.ComposeTaskSuccess, TriggerType: "manual", CreatedBy: *strategy.OperatorID, RequestKey: key + "-original"}
 	if err = composeTaskInsertWithAudit(tx, &original, "compose_task.create", original.CreatedBy, now); err != nil {
 		t.Fatal(err)
 	}
@@ -69,9 +69,9 @@ func TestLiveManualSourceKeepsOriginalSnapshotAndReplaysBeforeCurrentChecks(t *t
 	}
 	// The current strategy no longer contains the original group and now requests
 	// 40 outputs with unrelated parameters. A source command must still make one.
-	current := []model.ComposeOutputSetting{{Key: "new-one", Name: "当前设置一", Copies: 20, Platforms: []string{"baidu"}, Params: map[string]any{"start_seconds": 0, "end_seconds": 99}}, {Key: "new-two", Name: "当前设置二", Copies: 20, Platforms: []string{"bilibili"}, Params: map[string]any{"start_seconds": 0, "end_seconds": 199}}}
+	current := []model.ComposeOutputSetting{{Key: "new-one", Name: "当前设置一", Copies: 20, Platforms: []string{"baidu"}, Params: map[string]any{"clip_from": 0, "clip_to": 99}}, {Key: "new-two", Name: "当前设置二", Copies: 20, Platforms: []string{"bilibili"}, Params: map[string]any{"clip_from": 0, "clip_to": 199}}}
 	raw, _ := json.Marshal(current)
-	if err = tx.Exec(`UPDATE compose_strategies SET output_settings_json=?,config_json=JSON_OBJECT('start_seconds',0,'end_seconds',999) WHERE id=?`, raw, strategy.ID).Error; err != nil {
+	if err = tx.Exec(`UPDATE compose_strategies SET output_settings_json=?,config_json=JSON_OBJECT('clip_from',0,'clip_to',999) WHERE id=?`, raw, strategy.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	inputChecks := 0
@@ -118,7 +118,7 @@ func TestLiveManualSourceKeepsOriginalSnapshotAndReplaysBeforeCurrentChecks(t *t
 	}
 	var params map[string]any
 	json.Unmarshal(created.ConfigSnapshot, &params)
-	if params["start_seconds"] != float64(1) || params["end_seconds"] != float64(3) {
+	if params["clip_from"] != float64(1) || params["clip_to"] != float64(3) {
 		t.Fatalf("original final parameters drifted: %s", created.ConfigSnapshot)
 	}
 	var snapshot manualBatchSnapshot

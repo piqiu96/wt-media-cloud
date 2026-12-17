@@ -63,11 +63,11 @@ watch([canvas, crop], () => {
   preview.height = Math.max(1, Math.round(source.height * scale));
   const context = preview.getContext('2d');
   context.drawImage(source, 0, 0, preview.width, preview.height);
-  const horizontal = preview.width / source.width;
+  const scaleX = preview.width / source.width;
   const vertical = preview.height / source.height;
   const { x, y, width, height } = crop.value;
-  const left = x * horizontal, top = y * vertical;
-  const right = (x + width) * horizontal, bottom = (y + height) * vertical;
+  const left = x * scaleX, top = y * vertical;
+  const right = (x + width) * scaleX, bottom = (y + height) * vertical;
   context.fillStyle = 'rgba(0, 0, 0, 0.58)';
   context.fillRect(0, 0, preview.width, top);
   context.fillRect(0, bottom, preview.width, preview.height - bottom);

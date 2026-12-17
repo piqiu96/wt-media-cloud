@@ -37,6 +37,7 @@ paths:
       security:
       - sessionCookie: []
       parameters:
+      - {in: query, name: aspect, schema: {type: string, enum: [landscape, portrait]}}
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
       - in: query
@@ -750,6 +751,7 @@ paths:
         cloud input. The viewer success facts remain the actor even while selecting for another owner.
       security: [{sessionCookie: []}]
       parameters:
+      - {in: query, name: aspect, schema: {type: string, enum: [landscape, portrait, square]}}
       - {in: query, name: search, required: false, description: 'Material ID, title, platform content ID or author name substring.', schema: {
           type: string, maxLength: 100}}
       - {in: query, name: team_id, required: false, description: Target team. Administrators may name any team; an ordinary or senior
@@ -853,6 +855,7 @@ paths:
                 required: [errcode, message, data, logid]
                 properties: {errcode: {type: integer}, message: {type: string}, logid: {type: string}, data: {$ref: '#/components/schemas/MaterialUsagePage'}}
       parameters:
+      - {in: query, name: aspect, schema: {type: string, enum: [landscape, portrait, square]}}
       - {in: query, name: search, required: false, description: 'Material ID, title, platform content ID or author name substring.', schema: {
           type: string, maxLength: 100}}
       - {in: query, name: team_id, required: false, description: Target team. Administrators may name any team; an ordinary or senior
@@ -1061,11 +1064,9 @@ components:
     AdPIPEndingV2Config:
       type: object
       additionalProperties: false
-      required: [ad_video_file_id, start_seconds, end_seconds, max_duration_seconds, ad_start_min_seconds, ad_start_max_seconds, ad_pip_width, transition_seconds]
+      required: [ad_video_file_id, max_duration_seconds, ad_start_min_seconds, ad_start_max_seconds, ad_pip_width, transition_seconds]
       properties:
         ad_video_file_id: {type: integer, minimum: 1, resource_type: video, title: 广告视频, editable: false, description: 从视频库选择广告视频，以前景画中画播放；无音轨时该段静音。}
-        start_seconds: {type: number, minimum: 0}
-        end_seconds: {type: number, minimum: 0, description: "Zero selects automatic source end."}
         max_duration_seconds: {type: number, minimum: 1, maximum: 86400}
         ad_start_min_seconds: {type: number, minimum: 0}
         ad_start_max_seconds: {type: number, minimum: 0}
@@ -1253,8 +1254,9 @@ components:
         display_name: {type: string, description: "Nickname when set, otherwise username."}
     ComposeStrategy:
       type: object
-      required: [id, team_id, category_id, operator_id, operator_name, name, compose_template_id, compose_template_version, config, output_settings, execution_mode, schedule, priority_rules, single_limit, daily_limit, next_run_at, status, created_at, updated_at]
+      required: [aspect, id, team_id, category_id, operator_id, operator_name, name, compose_template_id, compose_template_version, config, output_settings, execution_mode, schedule, priority_rules, single_limit, daily_limit, next_run_at, status, created_at, updated_at]
       properties:
+        aspect: {type: string, enum: [landscape, portrait]}
         video_assets:
           type: object
           readOnly: true
@@ -1374,11 +1376,12 @@ components:
     CreateComposeStrategy:
       type: object
       additionalProperties: false
-      required: [category_id, operator_id, name, compose_template_id, compose_template_version, execution_mode, schedule, priority_rules, single_limit, output_settings]
+      required: [aspect, category_id, operator_id, name, compose_template_id, compose_template_version, execution_mode, schedule, priority_rules, single_limit, output_settings]
       allOf:
         - if: {properties: {execution_mode: {const: scheduled}}}
           then: {required: [daily_limit], properties: {daily_limit: {minimum: 1}}}
       properties:
+        aspect: {type: string, enum: [landscape, portrait]}
         team_id: {type: integer, format: int64, description: Required for administrators; senior operators use their own team.}
         category_id: {type: integer, format: int64, minimum: 1}
         operator_id: {type: integer, format: int64, minimum: 1, description: An enabled operator or senior_operator on the team who is responsible for the category.}
@@ -1500,6 +1503,8 @@ components:
       type: object
       additionalProperties: false
       required:
+      - aspect
+      - cover_candidates
       - id
       - team_id
       - category_id
@@ -1531,6 +1536,19 @@ components:
       - actions
       - thumbnail
       properties:
+        aspect: {type: string, enum: [landscape, portrait, square]}
+        cover_candidates:
+          type: array
+          items:
+            type: object
+            required: [file_id, origin, frame_ms, resource_path, width, height]
+            properties:
+              file_id: {type: string}
+              origin: {type: string, enum: [output_material_cover, output_auto_frame]}
+              frame_ms: {type: integer}
+              resource_path: {type: string}
+              width: {type: integer}
+              height: {type: integer}
         id:
           type: integer
           format: int64
@@ -1952,6 +1970,7 @@ components:
       description: Material projection, successful-output use facts and optional authorized selection metadata. Unknown optional values
         are not fabricated.
       required:
+      - aspect
       - id
       - team_id
       - source_content_id
@@ -1969,6 +1988,7 @@ components:
       - updated_at
       - created_by
       properties:
+        aspect: {type: string, enum: ['', landscape, portrait, square]}
         id: {type: integer, format: int64}
         team_id: {type: integer, format: int64}
         source_content_id: {type: integer, format: int64}

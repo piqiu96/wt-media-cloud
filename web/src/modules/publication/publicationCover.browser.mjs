@@ -143,17 +143,17 @@ try {
   await page.waitForFunction(() => window.fixture.covers.portrait?.sha256 === '3'.repeat(64));
   assert.notEqual(await portrait.locator('img').getAttribute('src'), previousPreview);
   assert.deepEqual(uploadedCrops.at(-1), { width: 540, height: 720, leftBand: 'blue' });
-  await page.getByTestId('publication-cover-horizontal').getByRole('button', { name: '从图片库更换' }).click();
+  await page.getByTestId('publication-cover-landscape').getByRole('button', { name: '从图片库更换' }).click();
   const picker = page.getByRole('dialog', { name: '选择发布封面' });
   await picker.getByRole('button', { name: /图片库横版/ }).waitFor();
   assert.equal(Math.round((await picker.boundingBox()).width), 960);
   await auditPageUI(page, { name: 'publication-cover-shared-picker' });
   await picker.getByRole('button', { name: /图片库横版/ }).click();
-  await page.waitForFunction(() => window.fixture.covers.horizontal?.id === '106');
+  await page.waitForFunction(() => window.fixture.covers.landscape?.id === '106');
   await picker.waitFor({ state: 'hidden' });
   await page.getByText('模板合成', { exact: true }).click();
   await portrait.getByRole('button', { name: '调整裁切', exact: true }).waitFor();
-  await page.waitForFunction(() => window.fixture.configs.horizontal.template_id === '8' && window.fixture.configs.portrait.template_id === '9');
+  await page.waitForFunction(() => window.fixture.configs.landscape.template_id === '8' && window.fixture.configs.portrait.template_id === '9');
   assert.equal(await portrait.locator('img').evaluate(img => getComputedStyle(img).objectPosition), '50% 50%');
   await portrait.getByRole('button', { name: '调整裁切', exact: true }).click();
   await moveCropFrame(page.getByRole('dialog', { name: '调整裁切 · 3:4' }));
@@ -164,13 +164,13 @@ try {
   await title.fill('共同封面标题');
   await title.press('Tab');
   await page.getByRole('button', { name: '生成封面' }).click();
-  await page.waitForFunction(() => window.fixture.covers.horizontal?.id === '80' && window.fixture.covers.portrait?.id === '90');
+  await page.waitForFunction(() => window.fixture.covers.landscape?.id === '80' && window.fixture.covers.portrait?.id === '90');
   assert.deepEqual(calls.map(input => [input.publication_slot, input.preview_only, input.background_crop?.x]), [
     ['baidu-landscape', true, undefined], ['baidu-portrait', true, x], ['baidu-landscape', false, undefined], ['baidu-portrait', false, x],
   ]);
   await auditPageUI(page, { name: 'publication-cover-shared-template-generated' });
   await page.goto(`${base}/__cover-fixture?platform=bilibili`);
-  await page.waitForFunction(() => window.fixture.covers.horizontal?.id === '801' && window.fixture.covers.space?.id === '71000');
+  await page.waitForFunction(() => window.fixture.covers.landscape?.id === '801' && window.fixture.covers.space?.id === '71000');
   assert.equal(cropCalls.at(-1), 'bilibili-feed');
   assert.deepEqual(uploadedCrops.at(-1), { width: 960, height: 720, leftBand: 'red' });
   assert.deepEqual(errors, []);

@@ -248,12 +248,12 @@ try {
   await page.locator('[aria-label="发布文案"] textarea, textarea[aria-label="发布文案"]').fill("手动保留文案");
   const drawer = page.getByRole("dialog", { name: "编辑发布内容", exact: true });
   const coverPanel = drawer.getByTestId("publication-cover-panel");
-  const horizontal = coverPanel.getByTestId("publication-cover-horizontal");
-  await horizontal.getByRole("button", { name: "从图片库更换", exact: true }).click();
+  const landscape = coverPanel.getByTestId("publication-cover-landscape");
+  await landscape.getByRole("button", { name: "从图片库更换", exact: true }).click();
   const imagePicker = page.getByRole("dialog", { name: "选择发布封面", exact: true });
   await imagePicker.getByRole("button", { name: new RegExp(libraryCover.name) }).click();
   await imagePicker.waitFor({ state: "hidden" });
-  await horizontal.getByRole("img").waitFor();
+  await landscape.getByRole("img").waitFor();
   await auditPageUI(page, { name: "publication-batch-drawer-cover" });
   await drawer.getByRole("button", { name: "保存并下一条", exact: true }).click();
   await drawer.getByText(outputs[1].name, { exact: true }).waitFor();

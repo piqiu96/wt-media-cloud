@@ -486,9 +486,11 @@ func harnessFor(t *testing.T) *harness {
 		Details:   details,
 		Materials: materials,
 		Transfers: transfers,
-		Probe:     media.Probe,
-		Now:       func() time.Time { return testNow },
-		Log:       log,
+		Probe: func(_ context.Context, file *os.File, size int64) (media.Media, error) {
+			return media.Probe(file, size)
+		},
+		Now: func() time.Time { return testNow },
+		Log: log,
 	}
 	t.Cleanup(func() {
 		cancel()

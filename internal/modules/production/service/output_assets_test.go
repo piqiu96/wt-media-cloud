@@ -91,9 +91,9 @@ func TestOutputEmptyCategoriesShortCircuitBeforeRepository(t *testing.T) {
 }
 func TestOutputTraceUsesOriginalSnapshotAndSafeOriginalSchema(t *testing.T) {
 	o := outputFixture(1)
-	repo := &outputPagingFake{outputMemoryStore: outputMemoryStore{outputs: []model.CompositeOutput{o}}, template: model.ComposeTemplate{Code: "fixture_cut", Version: 1, Schema: json.RawMessage(`{"type":"object","properties":{"guide_video_url":{"type":"string","default":"https://secret.example/guide","editable":false},"end_seconds":{"type":"number","editable":true}}}`)}}
-	traces := &outputTraceFakes{strategy: model.ComposeStrategy{ID: 3, Name: "策略", Config: json.RawMessage(`{"end_seconds":999,"guide_video_url":"https://current.secret"}`)}}
-	task := &outputTaskFake{task: model.ComposeTask{ID: 55, Status: model.ComposeTaskSuccess, ConfigSnapshot: json.RawMessage(`{"end_seconds":2,"guide_video_url":"https://original.secret"}`), SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["baidu"]`)}}
+	repo := &outputPagingFake{outputMemoryStore: outputMemoryStore{outputs: []model.CompositeOutput{o}}, template: model.ComposeTemplate{Code: "fixture_cut", Version: 1, Schema: json.RawMessage(`{"type":"object","properties":{"guide_video_url":{"type":"string","default":"https://secret.example/guide","editable":false},"clip_to":{"type":"number","editable":true}}}`)}}
+	traces := &outputTraceFakes{strategy: model.ComposeStrategy{ID: 3, Name: "策略", Config: json.RawMessage(`{"clip_to":999,"guide_video_url":"https://current.secret"}`)}}
+	task := &outputTaskFake{task: model.ComposeTask{ID: 55, Status: model.ComposeTaskSuccess, ConfigSnapshot: json.RawMessage(`{"clip_to":2,"guide_video_url":"https://original.secret"}`), SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["baidu"]`)}}
 	s := NewComposeOutputService(repo, traces, traces, traces, task, &verifyingOutputLink{exists: true}, &stubTransfers{})
 	detail, err := s.Get(identity.PublicUser{ID: 1, Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}, 1)
 	if err != nil {
@@ -103,7 +103,7 @@ func TestOutputTraceUsesOriginalSnapshotAndSafeOriginalSchema(t *testing.T) {
 	if bytes.Contains(wire, []byte("secret")) || bytes.Contains(wire, []byte("999")) {
 		t.Fatalf("mutable or private data leaked: %s", wire)
 	}
-	if !bytes.Contains(wire, []byte(`"end_seconds":2`)) || detail.Trace.ComposeTask.SettingKey != "original" || detail.Trace.Publishing.Available {
+	if !bytes.Contains(wire, []byte(`"clip_to":2`)) || detail.Trace.ComposeTask.SettingKey != "original" || detail.Trace.Publishing.Available {
 		t.Fatalf("detail=%s", wire)
 	}
 }
@@ -157,7 +157,7 @@ func TestRemakeRequiresExecutableOriginalParamsAndIgnoresMissingOutputObject(t *
 	for _, tc := range []struct {
 		params string
 		remake bool
-	}{{`{"start_seconds":0,"end_seconds":2}`, true}, {`{}`, false}} {
+	}{{`{"clip_from":0,"clip_to":2}`, true}, {`{}`, false}} {
 		o := outputFixture(1)
 		o.Video.Status = "failed"
 		task := model.ComposeTask{ID: o.TaskID, TeamID: o.TeamID, CategoryID: o.CategoryID, OperatorID: o.OperatorID, MaterialID: o.MaterialID, StrategyID: o.StrategyID, TemplateCode: o.TemplateCode, TemplateVersion: o.TemplateVersion, SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["bilibili"]`), ConfigSnapshot: json.RawMessage(tc.params), Status: model.ComposeTaskSuccess}

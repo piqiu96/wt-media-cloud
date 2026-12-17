@@ -227,9 +227,9 @@ func createManualBatch(db *gorm.DB, command ManualBatchCommand, now time.Time) (
 		for _, materialID := range command.MaterialIDs {
 			var teamID int64
 			var category sql.NullInt64
-			var status, title, videoStatus string
+			var status, title, videoStatus, aspect string
 			var objectKey, sourceURL sql.NullString
-			err = tx.Raw(`SELECT m.team_id,sc.category_id,m.status,m.title,m.video_status,m.source_object_key,sc.source_url FROM materials m JOIN source_contents sc ON sc.id=m.source_content_id WHERE m.id=? FOR UPDATE`, materialID).Row().Scan(&teamID, &category, &status, &title, &videoStatus, &objectKey, &sourceURL)
+			err = tx.Raw(`SELECT m.team_id,sc.category_id,m.status,m.title,m.video_status,m.source_object_key,sc.source_url,sc.aspect FROM materials m JOIN source_contents sc ON sc.id=m.source_content_id WHERE m.id=? FOR UPDATE`, materialID).Row().Scan(&teamID, &category, &status, &title, &videoStatus, &objectKey, &sourceURL, &aspect)
 			if errors.Is(err, sql.ErrNoRows) {
 				reject(materialID, "invalid", "素材不存在")
 				continue
@@ -239,6 +239,10 @@ func createManualBatch(db *gorm.DB, command ManualBatchCommand, now time.Time) (
 			}
 			if teamID != strategy.TeamID || !category.Valid || category.Int64 != int64(strategy.CategoryID) {
 				reject(materialID, "forbidden", "素材不在策略的团队或类目范围内")
+				continue
+			}
+			if aspect != string(strategy.Aspect) {
+				reject(materialID, "invalid", "素材画幅与策略不一致")
 				continue
 			}
 			if status != "available" {

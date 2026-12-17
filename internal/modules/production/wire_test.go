@@ -89,34 +89,34 @@ func readyMaterial() model.Material {
 	prepared := time.Date(2026, 9, 27, 8, 0, 0, 0, time.UTC)
 	selectable := true
 	return model.Material{
-		Selectable:      &selectable,
-		SelectionReason: "source_unavailable",
-		StrategyHistory: &model.ComposeMaterialState{MaterialID: 7, SuccessCount: 2},
-		MetricPresence:  map[string]bool{"view_count": true, "like_count": true, "favorite_count": true},
-		SourceObjectKey: "private-material-object-key",
-		ID:              7,
-		TeamID:          3,
-		CategoryID:      &category,
-		SourceContentID: 42,
+		Selectable:        &selectable,
+		SelectionReason:   "source_unavailable",
+		StrategyHistory:   &model.ComposeMaterialState{MaterialID: 7, SuccessCount: 2},
+		MetricPresence:    map[string]bool{"view_count": true, "like_count": true, "favorite_count": true},
+		SourceObjectKey:   "private-material-object-key",
+		ID:                7,
+		TeamID:            3,
+		CategoryID:        &category,
+		SourceContentID:   42,
 		PlatformContentID: "7123456789012345678",
-		MetricsUpdatedAt: &published,
-		Title:           "一条素材",
-		SourceURL:       "https://example.invalid/video/42",
-		Platform:        "douyin",
-		AuthorName:      author,
-		CoverURL:        "https://example.invalid/cover/42.jpg",
-		AuthorHomeURL:   "https://example.invalid/author/42",
-		ViewCount:       12000,
-		LikeCount:       72313,
-		FavoriteCount:   882,
-		CommentCount:    4028,
-		ShareCount:      8323,
-		PublishedAt:     &published,
-		Status:          model.MaterialAvailable,
-		VideoStatus:     model.VideoReady,
-		UsageStatus:     model.MaterialUsageActive,
-		AddedAt:         &added,
-		MyUsage:         model.MaterialMyUsageUsed,
+		MetricsUpdatedAt:  &published,
+		Title:             "一条素材",
+		SourceURL:         "https://example.invalid/video/42",
+		Platform:          "douyin",
+		AuthorName:        author,
+		CoverURL:          "https://example.invalid/cover/42.jpg",
+		AuthorHomeURL:     "https://example.invalid/author/42",
+		ViewCount:         12000,
+		LikeCount:         72313,
+		FavoriteCount:     882,
+		CommentCount:      4028,
+		ShareCount:        8323,
+		PublishedAt:       &published,
+		Status:            model.MaterialAvailable,
+		VideoStatus:       model.VideoReady,
+		UsageStatus:       model.MaterialUsageActive,
+		AddedAt:           &added,
+		MyUsage:           model.MaterialMyUsageUsed,
 		Usage: &model.MaterialUsageSummary{
 			OutputCount:   2,
 			OperatorCount: 1,
@@ -144,9 +144,8 @@ func TestMaterialBodyMarshalsExactlyTheFrozenPropertySet(t *testing.T) {
 		t.Fatal("contract has no Material schema")
 	}
 	want := schemaPropertyNames(schema.Properties)
-	// Existing 31 properties plus the four optional authorized selector projections.
-	if len(want) != 37 {
-		t.Fatalf("Material declares %d properties, want 37: %v", len(want), want)
+	if len(want) != 38 {
+		t.Fatalf("Material declares %d properties, want 38: %v", len(want), want)
 	}
 
 	if got := marshalledKeys(t, readyMaterial()); !reflect.DeepEqual(got, want) {
@@ -286,7 +285,7 @@ func TestComposeTemplateBodyMatchesContract(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ComposeTemplate schema")
 	}
-	if got, want := marshalledKeys(t, model.ComposeTemplate{DefaultParams:map[string]any{"start_seconds":0}}), schemaPropertyNames(schema.Properties); !reflect.DeepEqual(got, want) {
+	if got, want := marshalledKeys(t, model.ComposeTemplate{DefaultParams: map[string]any{"clip_from": 0}}), schemaPropertyNames(schema.Properties); !reflect.DeepEqual(got, want) {
 		t.Errorf("ComposeTemplate keys = %v, contract = %v", got, want)
 	}
 }

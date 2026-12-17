@@ -88,7 +88,7 @@ func (r *Runner) Run(ctx context.Context, runDir *RunDir, request Request) (Outp
 		if math.Abs(float64(output.durationMS-requestedMS)) > float64(render.ToleranceMS) || output.videoDurationMS <= 0 || math.Abs(float64(output.videoDurationMS-requestedMS)) > float64(render.ToleranceMS) || render.RequireAudio && (output.audioDurationMS <= 0 || math.Abs(float64(output.audioDurationMS-requestedMS)) > float64(render.ToleranceMS)) {
 			return Output{}, fmt.Errorf("output audio/video duration does not match the timeline")
 		}
-		if err := runFFmpeg(ctx, r.FFmpegPath, []string{"-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file,pipe", "-i", outputPath, "-f", "null", "-"}); err != nil {
+		if err := runFFmpeg(ctx, r.FFmpegPath, []string{"-v", "error", "-nostdin", "-xerror", "-abort_on", "empty_output_stream", "-ss", "0", "-threads", "1", "-i", outputPath, "-sseof", "-1", "-i", outputPath, "-map", "0:V:0", "-frames:v", "1", "-f", "null", "-", "-map", "1:V:0", "-frames:v", "1", "-f", "null", "-"}); err != nil {
 			return Output{}, err
 		}
 	}

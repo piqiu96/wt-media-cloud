@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strconv"
 
 	hertzapp "github.com/cloudwego/hertz/pkg/app"
@@ -17,6 +18,7 @@ import (
 
 func RegisterRoutes(h *server.Hertz) {
 	h.GET("/api/v1/files", List)
+	h.GET("/api/v1/files/videos", ListVideos)
 	h.GET("/api/v1/video-library", ListVideos)
 	h.POST("/api/v1/video-library", UploadVideo)
 	h.DELETE("/api/v1/video-library/:file_id", DeleteVideo)
@@ -108,7 +110,7 @@ func list(c *hertzapp.RequestContext, videos bool) {
 				return
 			}
 		}
-		items, total, err = s.ListVideos(actor, team, c.Query("search"), page, size)
+		items, total, err = s.ListVideos(actor, team, media.Aspect(c.Query("aspect")), c.Query("search"), page, size)
 	} else {
 		items, total, err = s.ListDirectory(actor, c.Query("directory"), c.Query("type"), c.Query("search"), page, size)
 	}

@@ -74,18 +74,18 @@ func TestProductionCreateDispatchesToBatchCapability(t *testing.T) {
 	svc, tasks, strategies, _, actor := composeTaskFixture()
 	capable := &manualBatchCapableStore{taskMemoryStore: tasks, strategy: strategies.items[0], template: strategies.template}
 	svc.tasks = capable
-	input := CreateComposeTasksInput{StrategyID: 5, Name: "兼容批次", RequestKey: "batch-key", MaterialIDs: []int64{42}, SettingOverrides: []ComposeSettingOverride{{Key: "default", Params: map[string]any{"end_seconds": float64(9)}}}}
+	input := CreateComposeTasksInput{StrategyID: 5, Name: "兼容批次", RequestKey: "batch-key", MaterialIDs: []int64{42}, SettingOverrides: []ComposeSettingOverride{{Key: "default", Params: map[string]any{"clip_to": float64(9)}}}}
 	result, err := svc.Create(actor, input)
 	if err != nil || result.Batch == nil || result.Created[0].BatchID == nil || tasks.creates != 0 {
 		t.Fatalf("result=%+v err=%v legacywrites=%d", result, err, tasks.creates)
 	}
-	if capable.command.RequestKey == "" || capable.groups[0].Params["end_seconds"] != float64(9) {
+	if capable.command.RequestKey == "" || capable.groups[0].Params["clip_to"] != float64(9) {
 		t.Fatalf("command=%+v groups=%v", capable.command, capable.groups)
 	}
 }
 func TestManualOverridesRejectDuplicateGroupsAndLockedMetadata(t *testing.T) {
 	definition := composefixture.Cut()
-	strategy := model.ComposeStrategy{OutputSettings: testSettings(json.RawMessage(`{"start_seconds":0,"end_seconds":9}`))}
+	strategy := model.ComposeStrategy{OutputSettings: testSettings(json.RawMessage(`{"clip_from":0,"clip_to":9}`))}
 	_, err := mergeManualSettings(strategy, definition, []ComposeSettingOverride{{Key: "default", Params: map[string]any{}}, {Key: "default", Params: map[string]any{}}})
 	if !errors.Is(err, ErrComposeTaskInvalid) {
 		t.Fatal("duplicate group accepted")
@@ -98,20 +98,20 @@ func TestManualOverridesRejectDuplicateGroupsAndLockedMetadata(t *testing.T) {
 	// Omitted editable metadata defaults to locked even for a recognized executor parameter.
 	var schema map[string]any
 	json.Unmarshal(definition.Schema, &schema)
-	delete(schema["properties"].(map[string]any)["start_seconds"].(map[string]any), "editable")
+	delete(schema["properties"].(map[string]any)["clip_from"].(map[string]any), "editable")
 	definition.Schema, _ = json.Marshal(schema)
-	if _, err = mergeManualSettings(strategy, definition, []ComposeSettingOverride{{Key: "default", Params: map[string]any{"start_seconds": 1}}}); !errors.Is(err, ErrComposeTaskInvalid) {
+	if _, err = mergeManualSettings(strategy, definition, []ComposeSettingOverride{{Key: "default", Params: map[string]any{"clip_from": 1}}}); !errors.Is(err, ErrComposeTaskInvalid) {
 		t.Fatal("defaultlocked accepted")
 	}
 }
 
 func TestManualHashCanonicalizesJSONPropertyOrder(t *testing.T) {
-	input := CreateComposeTasksInput{StrategyID: 5, Name: "同次提交", RequestKey: "canonical-key", MaterialIDs: []int64{42}, SettingOverrides: []ComposeSettingOverride{{Key: "default", Params: map[string]any{"start_seconds": 1, "end_seconds": 9}}}}
+	input := CreateComposeTasksInput{StrategyID: 5, Name: "同次提交", RequestKey: "canonical-key", MaterialIDs: []int64{42}, SettingOverrides: []ComposeSettingOverride{{Key: "default", Params: map[string]any{"clip_from": 1, "clip_to": 9}}}}
 	a, err := normalizeManualInput(9, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.SettingOverrides[0].Params = map[string]any{"end_seconds": 9, "start_seconds": 1}
+	input.SettingOverrides[0].Params = map[string]any{"clip_to": 9, "clip_from": 1}
 	b, err := normalizeManualInput(9, input)
 	if err != nil {
 		t.Fatal(err)

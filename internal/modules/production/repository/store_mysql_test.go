@@ -133,7 +133,7 @@ func TestFindMaterialScopesTheSourceAndVideoProjectionByTeam(t *testing.T) {
 	now := time.Date(2026, 9, 26, 9, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(regexp.QuoteMeta("FROM materials m JOIN source_contents s ON s.id = m.source_content_id WHERE m.id = ? AND m.team_id = ?")).
 		WithArgs(int64(42), int64(7)).
-		WillReturnRows(sqlmock.NewRows(materialColumns()).AddRow(int64(42), int64(7), int64(1), int64(8), "7123456789012345678", "Demo material", "https://source", "douyin", "Author", "https://cover/42.jpg", "https://author/42", int64(12000), int64(72313), int64(882), int64(4028), int64(8323), now, "ready", "available", "materials/42.mp4", int64(100), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte(`{"duration_seconds":10}`), nil, now, now, now, int64(9), now, ""))
+		WillReturnRows(sqlmock.NewRows(materialColumns()).AddRow(int64(42), int64(7), int64(1), int64(8), "7123456789012345678", "Demo material", "https://source", "douyin", "landscape", "Author", "https://cover/42.jpg", "https://author/42", int64(12000), int64(72313), int64(882), int64(4028), int64(8323), now, "ready", "available", "materials/42.mp4", int64(100), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte(`{"duration_seconds":10}`), nil, now, now, now, int64(9), now, ""))
 
 	material, found, err := findMaterial(db, 42, identity.TeamID(7))
 	if err != nil {
@@ -611,7 +611,7 @@ func TestMarkVideoReadyWritesEveryFactOfAVerifiedSource(t *testing.T) {
 	now := time.Date(2026, 9, 26, 10, 0, 0, 0, time.UTC)
 	facts := verifiedFacts()
 	mock.ExpectExec(regexp.QuoteMeta(markVideoReadySQL)).
-		WithArgs(facts.ObjectKey, facts.SizeBytes, facts.SHA256, string(facts.Media), now, now, int64(42), int64(7)).
+		WithArgs(facts.ObjectKey, facts.SizeBytes, facts.SHA256, string(facts.Media), now, now, facts.Aspect, int64(42), int64(7)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	written, err := markVideoReady(db, 7, 42, facts, now)
@@ -643,7 +643,7 @@ func TestMarkVideoReadyWritesNoMediaSummaryWhenTheFileWasNotProbed(t *testing.T)
 			facts := verifiedFacts()
 			facts.Media = testCase.media
 			mock.ExpectExec(regexp.QuoteMeta(markVideoReadySQL)).
-				WithArgs(facts.ObjectKey, facts.SizeBytes, facts.SHA256, testCase.want, now, now, int64(42), int64(7)).
+				WithArgs(facts.ObjectKey, facts.SizeBytes, facts.SHA256, testCase.want, now, now, facts.Aspect, int64(42), int64(7)).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 
 			if _, err := markVideoReady(db, 7, 42, facts, now); err != nil {
@@ -720,7 +720,7 @@ func TestMarkVideoReadyWritesTheValueNotTheStringItArrivedIn(t *testing.T) {
 			facts := verifiedFacts()
 			testCase.amend(&facts)
 			mock.ExpectExec(regexp.QuoteMeta(markVideoReadySQL)).
-				WithArgs(testCase.wantKey, facts.SizeBytes, testCase.wantDigest, string(facts.Media), now, now, int64(42), int64(7)).
+				WithArgs(testCase.wantKey, facts.SizeBytes, testCase.wantDigest, string(facts.Media), now, now, facts.Aspect, int64(42), int64(7)).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 
 			if _, err := markVideoReady(db, 7, 42, facts, now); err != nil {
@@ -748,7 +748,7 @@ func TestMarkVideoReadyStatementWritesAllFourFactsAndGuardsOnNothing(t *testing.
 		"video_media_json = ?",
 		"video_error = ''",
 		"video_prepared_at = ?",
-		"id = ? AND team_id = ?",
+		"m.id = ? AND m.team_id = ?",
 		// Also what makes the row count readable. The connection does not set
 		// `CLIENT_FOUND_ROWS`, so MySQL reports rows changed rather than rows
 		// matched, and the caller reads a zero as "the scope named no material". A
@@ -1025,5 +1025,5 @@ func usageColumns() []string {
 }
 
 func materialColumns() []string {
-	return []string{"id", "team_id", "category_id", "source_content_id", "platform_content_id", "title", "source_url", "platform", "author_name", "cover_url", "author_home_url", "view_count", "like_count", "favorite_count", "comment_count", "share_count", "published_at", "video_status", "status", "source_object_key", "video_size_bytes", "video_sha256", "video_media_json", "video_error", "video_prepared_at", "created_at", "updated_at", "created_by", "metrics_updated_at", "cover_thumbnail_key"}
+	return []string{"id", "team_id", "category_id", "source_content_id", "platform_content_id", "title", "source_url", "platform", "aspect", "author_name", "cover_url", "author_home_url", "view_count", "like_count", "favorite_count", "comment_count", "share_count", "published_at", "video_status", "status", "source_object_key", "video_size_bytes", "video_sha256", "video_media_json", "video_error", "video_prepared_at", "created_at", "updated_at", "created_by", "metrics_updated_at", "cover_thumbnail_key"}
 }

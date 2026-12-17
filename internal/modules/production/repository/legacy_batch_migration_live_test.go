@@ -84,7 +84,7 @@ func TestLiveLegacyBatchMigrationRemovesOnlyProven087Artifacts(t *testing.T) {
 		exec(`ALTER TABLE composite_outputs ADD FOREIGN KEY(compose_task_id) REFERENCES compose_tasks(id)`)
 		const stamp = "2026-11-05 04:03:02.123789"
 		for id := 1; id <= 12; id++ {
-			exec(`INSERT INTO compose_tasks(id,team_id,category_id,operator_id,trigger_type,material_id,compose_strategy_id,template_code,template_version,config_snapshot_json,status,request_key,created_by,created_at,updated_at) VALUES(?,7,1,9,'manual',42,3,'basic_cut',1,'{"start_seconds":1,"end_seconds":4}','success',?,9,?,?)`, id, fmt.Sprintf("migration118-%d", id), stamp, stamp)
+			exec(`INSERT INTO compose_tasks(id,team_id,category_id,operator_id,trigger_type,material_id,compose_strategy_id,template_code,template_version,config_snapshot_json,status,request_key,created_by,created_at,updated_at) VALUES(?,7,1,9,'manual',42,3,'basic_cut',1,'{"clip_from":1,"clip_to":4}','success',?,9,?,?)`, id, fmt.Sprintf("migration118-%d", id), stamp, stamp)
 		}
 		exec(`UPDATE compose_tasks SET operator_id=NULL,status='failed' WHERE id=2`)
 		// Reproduce 087's actual generated values including DATETIME(6)->(3).

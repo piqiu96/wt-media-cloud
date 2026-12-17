@@ -107,7 +107,7 @@ func cutRequest(inputPath string) Request {
 	return Request{
 		TemplateCode:    "fixture_cut",
 		TemplateVersion: 1,
-		Params:          json.RawMessage(`{"start_seconds": 5, "end_seconds": 12}`),
+		Params:          json.RawMessage(`{"clip_from": 5, "clip_to": 12}`),
 		InputPath:       inputPath,
 	}
 }
@@ -211,7 +211,7 @@ func TestRunRejectsParamsOutsideTheSchemaBeforeTouchingTools(t *testing.T) {
 	defer runDir.Release()
 
 	request := cutRequest(input)
-	request.Params = json.RawMessage(`{"start_seconds": 5, "end_seconds": 12, "intro": "/tmp/intro.mp4"}`)
+	request.Params = json.RawMessage(`{"clip_from": 5, "clip_to": 12, "intro": "/tmp/intro.mp4"}`)
 	if _, err := runner.Run(context.Background(), runDir, request); err == nil {
 		t.Fatal("Run() = nil error, want a rejection for schema-external params")
 	}

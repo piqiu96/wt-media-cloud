@@ -12,7 +12,7 @@ const read = pageReader(import.meta.url)
 const FILES = ['ComposeStrategyPage.vue', 'ComposeTasksPage.vue', 'MyOutputsPage.vue']
 
 const TABLES = [
-  { file: 'ComposeStrategyPage.vue', name: 'columns', count: 9 },
+  { file: 'ComposeStrategyPage.vue', name: 'columns', count: 10 },
   { file: 'ComposeTasksPage.vue', name: 'taskColumns', count: 9 },
   { file: 'MyOutputsPage.vue', name: 'columns', count: 7 },
   { file: '../components/ComposeOutputTable.vue', name: 'columns', count: 9 },

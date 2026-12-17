@@ -318,8 +318,21 @@ components:
   schemas:
     OutputCandidate:
       type: object
-      required: [id, composite_output_id, occupied, occupancy_status]
+      required: [aspect, cover_candidates, id, composite_output_id, occupied, occupancy_status]
       properties:
+        aspect: {type: string, enum: [landscape, portrait, square]}
+        cover_candidates:
+          type: array
+          items:
+            type: object
+            required: [file_id, origin, frame_ms, resource_path, width, height]
+            properties:
+              file_id: {type: string}
+              origin: {type: string, enum: [output_material_cover, output_auto_frame]}
+              frame_ms: {type: integer}
+              resource_path: {type: string}
+              width: {type: integer}
+              height: {type: integer}
         id: {type: integer}
         composite_output_id: {$ref: '#/components/schemas/ID'}
         occupied: {type: boolean, description: True for either occupancy level.}

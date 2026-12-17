@@ -39,11 +39,20 @@ func TestArtworkBackgroundUsesAuthorizedOutputThumbnail(t *testing.T) {
 		if id != 71 || a.ID != 9 {
 			t.Fatal("wrong scope")
 		}
-		return production.ComposeOutputDetail{Output: productionmodel.CompositeOutput{ID: 71, Thumbnail: &productionmodel.ComposeOutputThumbnail{FileID: 81}}}, nil
+		return production.ComposeOutputDetail{Output: productionmodel.CompositeOutput{ID: 71, CoverCandidates: []productionmodel.CoverCandidate{{FileID: 82}}, Thumbnail: &productionmodel.ComposeOutputThumbnail{FileID: 81}}}, nil
 	}}
 	id, asset, output, err := svc.backgroundFile(identity.PublicUser{ID: 9}, render.Document{BackgroundMode: "business"}, ArtworkInput{BackgroundOutputID: 71})
 	if err != nil || id != 81 || asset != 0 || output != 71 || calls != 1 {
 		t.Fatalf("%d %d %d %v", id, asset, output, err)
+	}
+	input := ArtworkInput{BackgroundOutputID: 71, BackgroundFileID: 82}
+	id, _, _, err = svc.backgroundFile(identity.PublicUser{ID: 9}, render.Document{BackgroundMode: "business"}, input)
+	if err != nil || id != 82 {
+		t.Fatalf("candidate=%d err=%v", id, err)
+	}
+	input.BackgroundFileID = 83
+	if _, _, _, err = svc.backgroundFile(identity.PublicUser{ID: 9}, render.Document{BackgroundMode: "business"}, input); err == nil {
+		t.Fatal("unrelated file accepted as output background")
 	}
 	svc.Output = func(identity.PublicUser, int64) (production.ComposeOutputDetail, error) {
 		return production.ComposeOutputDetail{}, errors.New("not authorized")

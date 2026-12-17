@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"time"
 
 	sharedidentity "github.com/wt-media/wt-media-cloud/internal/shared/identity"
@@ -18,6 +19,7 @@ type VideoAsset struct {
 	ResourcePath string  `json:"resource_path"`
 }
 type ComposeStrategy struct {
+	Aspect             media.Aspect              `json:"aspect"`
 	VideoFileIDs       []int64                   `json:"-" gorm:"-"`
 	VideoAssets        map[int64]VideoAsset      `json:"video_assets" gorm:"-"`
 	ID                 int64                     `json:"id"`

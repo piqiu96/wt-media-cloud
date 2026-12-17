@@ -174,8 +174,8 @@ const portraitCover = ref(null), portraitCoverConfig = ref(emptyCoverConfig());
 const coverBusy = ref(false);
 const editedCoverDraftKey = ref('');
 const coverDraftKey = computed(() => editing.value ? editedCoverDraftKey.value : form.value?.request_key);
-const coverConfigs = computed(() => ({ horizontal: coverConfig.value, [secondaryPrefix.value]: portraitCoverConfig.value }));
-const coverFiles = computed(() => ({ horizontal: cover.value, [secondaryPrefix.value]: portraitCover.value }));
+const coverConfigs = computed(() => ({ landscape: coverConfig.value, [secondaryPrefix.value]: portraitCoverConfig.value }));
+const coverFiles = computed(() => ({ landscape: cover.value, [secondaryPrefix.value]: portraitCover.value }));
 const generationContext = computed(() => ({ rowKey: form.value?.request_key || String(editing.value?.id || ''), platform: form.value?.platform, categoryId: form.value?.category_id, outputId: form.value?.composite_output_id, identityKey: JSON.stringify([form.value?.media_account_id,coverConfig.value.method,coverConfig.value.template_id,coverConfig.value.published_revision]) }));
 const generationValues = computed(() => platformGenerationValues(form.value?.platform,form.value?.content,coverConfig.value.title || ''));
 function patchContent(patch) {
@@ -992,7 +992,7 @@ async function edit(row) {
   }
 }
 function coverState(profile) {
-  return profile.key === 'horizontal'
+  return profile.key === 'landscape'
     ? { file: cover, config: coverConfig, issue: 'cover' }
     : { file: portraitCover, config: portraitCoverConfig, issue: 'portrait_cover' };
 }

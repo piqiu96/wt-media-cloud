@@ -14,12 +14,12 @@ func TestManualBatchWithNoEligibleMaterialsDoesNotCreateEmptyBatch(t *testing.T)
 	db, mock := newMockGORM(t)
 	now := time.Now().UTC()
 	c := ManualBatchCommand{ActorID: 9, StrategyID: 3, Name: "人工批次", RequestKey: "request-key", IntentHash: "hash", MaterialIDs: []int64{42}, Authorize: func(model.ComposeStrategy) error { return nil }, ResolveSettings: func(model.ComposeStrategy, model.ComposeTemplate) ([]model.ComposeOutputSetting, error) {
-		return []model.ComposeOutputSetting{{Key: "main", Name: "主片", Copies: 2, Platforms: []string{"bilibili"}, Params: map[string]any{"start_seconds": 0, "end_seconds": 2}}}, nil
+		return []model.ComposeOutputSetting{{Key: "main", Name: "主片", Copies: 2, Platforms: []string{"bilibili"}, Params: map[string]any{"clip_from": 0, "clip_to": 2}}}, nil
 	}}
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT id FROM compose_strategies.*FOR UPDATE`).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(3))
 	mock.ExpectQuery(`SELECT id FROM compose_task_batches WHERE request_key`).WithArgs(c.RequestKey).WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(`SELECT .* FROM compose_strategies WHERE id`).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}).AddRow(3, 7, 1, 9, 1, 1, "策略", []byte(`{"start_seconds":0,"end_seconds":2}`), "manual", nil, []byte(`[]`), 1, 0, nil, "enabled", 9, 9, now, now, nil))
+	mock.ExpectQuery(`SELECT .* FROM compose_strategies WHERE id`).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "aspect", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}).AddRow(3, 7, 1, 9, 1, 1, "landscape", "策略", []byte(`{"clip_from":0,"clip_to":2}`), "manual", nil, []byte(`[]`), 1, 0, nil, "enabled", 9, 9, now, now, nil))
 	mock.ExpectQuery(`SELECT id, code, name, version, schema_json, executor, status FROM compose_templates`).WithArgs(int64(1), uint32(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "version", "schema_json", "executor", "status"}).AddRow(1, "basic_cut", "基础", 1, []byte(`{}`), "basic_cut_v1", "active"))
 	mock.ExpectQuery(`SELECT u.id FROM users`).WithArgs(int64(9), int64(7), 1).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
 	mock.ExpectQuery(`SELECT m.team_id`).WithArgs(int64(42)).WillReturnError(sql.ErrNoRows)
@@ -61,15 +61,15 @@ func TestManualBatchConcurrentCommandKeyCollisionIsConflict(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Now().UTC()
 	c := ManualBatchCommand{ActorID: 9, StrategyID: 3, Name: "人工批次", RequestKey: "request-key", IntentHash: "hash", MaterialIDs: []int64{42}, Authorize: func(model.ComposeStrategy) error { return nil }, ResolveSettings: func(model.ComposeStrategy, model.ComposeTemplate) ([]model.ComposeOutputSetting, error) {
-		return []model.ComposeOutputSetting{{Key: "main", Name: "主片", Copies: 2, Platforms: []string{"bilibili"}, Params: map[string]any{"start_seconds": 0, "end_seconds": 2}}}, nil
+		return []model.ComposeOutputSetting{{Key: "main", Name: "主片", Copies: 2, Platforms: []string{"bilibili"}, Params: map[string]any{"clip_from": 0, "clip_to": 2}}}, nil
 	}}
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT id FROM compose_strategies.*FOR UPDATE`).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(3))
 	mock.ExpectQuery(`SELECT id FROM compose_task_batches WHERE request_key`).WithArgs(c.RequestKey).WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(`SELECT .* FROM compose_strategies WHERE id`).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}).AddRow(3, 7, 1, 9, 1, 1, "策略", []byte(`{"start_seconds":0,"end_seconds":2}`), "manual", nil, []byte(`[]`), 1, 0, nil, "enabled", 9, 9, now, now, nil))
+	mock.ExpectQuery(`SELECT .* FROM compose_strategies WHERE id`).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "category_id", "operator_id", "compose_template_id", "compose_template_version", "aspect", "name", "config_json", "execution_mode", "schedule_json", "priority_rules_json", "single_limit", "daily_limit", "next_run_at", "status", "created_by", "updated_by", "created_at", "updated_at", "output_settings_json"}).AddRow(3, 7, 1, 9, 1, 1, "landscape", "策略", []byte(`{"clip_from":0,"clip_to":2}`), "manual", nil, []byte(`[]`), 1, 0, nil, "enabled", 9, 9, now, now, nil))
 	mock.ExpectQuery(`SELECT id, code, name, version, schema_json, executor, status FROM compose_templates`).WithArgs(int64(1), uint32(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "version", "schema_json", "executor", "status"}).AddRow(1, "basic_cut", "基础", 1, []byte(`{}`), "basic_cut_v1", "active"))
 	mock.ExpectQuery(`SELECT u.id FROM users`).WithArgs(int64(9), int64(7), 1).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
-	mock.ExpectQuery(`SELECT m.team_id`).WithArgs(int64(42)).WillReturnRows(sqlmock.NewRows([]string{"team", "category", "status", "title", "video", "object", "source"}).AddRow(7, 1, "available", "素材", "ready", "video-key", ""))
+	mock.ExpectQuery(`SELECT m.team_id`).WithArgs(int64(42)).WillReturnRows(sqlmock.NewRows([]string{"team", "category", "status", "title", "video", "object", "source", "aspect"}).AddRow(7, 1, "available", "素材", "ready", "video-key", "", "landscape"))
 	mock.ExpectQuery(`SELECT id, team_id, material_id, user_id, status, removed_at`).WithArgs(int64(9), int64(42)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "material_id", "user_id", "status", "removed_at", "created_at", "updated_at"}).AddRow(11, 7, 42, 9, "active", nil, now, now))
 	mock.ExpectQuery(`SELECT id FROM compose_tasks`).WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO `compose_task_batches`").WillReturnError(&mysql.MySQLError{Number: 1062, Message: "Duplicate entry for uq_compose_batch_request"})

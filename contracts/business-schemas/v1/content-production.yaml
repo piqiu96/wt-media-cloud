@@ -23,11 +23,9 @@ schemas:
   AdPIPEndingV2Config:
     type: object
     additionalProperties: false
-    required: [ad_video_file_id, start_seconds, end_seconds, max_duration_seconds, ad_start_min_seconds, ad_start_max_seconds, ad_pip_width, transition_seconds]
+    required: [ad_video_file_id, max_duration_seconds, ad_start_min_seconds, ad_start_max_seconds, ad_pip_width, transition_seconds]
     properties:
       ad_video_file_id: {type: integer, minimum: 1, resource_type: video, title: 广告视频, editable: false, description: 从视频库选择广告视频，以前景画中画播放；无音轨时该段静音。}
-      start_seconds: {type: number, minimum: 0}
-      end_seconds: {type: number, minimum: 0, description: "Zero selects automatic source end."}
       max_duration_seconds: {type: number, minimum: 1, maximum: 86400}
       ad_start_min_seconds: {type: number, minimum: 0}
       ad_start_max_seconds: {type: number, minimum: 0}
@@ -35,8 +33,9 @@ schemas:
       transition_seconds: {type: number, minimum: 0, maximum: 1}
   ComposeStrategy:
     type: object
-    required: [id, team_id, category_id, operator_id, operator_name, name, compose_template_id, compose_template_version, config, output_settings, execution_mode, schedule, priority_rules, single_limit, daily_limit, next_run_at, status, created_at, updated_at]
+    required: [aspect, id, team_id, category_id, operator_id, operator_name, name, compose_template_id, compose_template_version, config, output_settings, execution_mode, schedule, priority_rules, single_limit, daily_limit, next_run_at, status, created_at, updated_at]
     properties:
+      aspect: {type: string, enum: [landscape, portrait]}
       video_assets:
         type: object
         readOnly: true
@@ -329,6 +328,7 @@ schemas:
     description: Material projection, successful-output use facts and optional authorized selection metadata. Unknown optional values
       are not fabricated.
     required:
+    - aspect
     - id
     - team_id
     - source_content_id
@@ -346,6 +346,7 @@ schemas:
     - updated_at
     - created_by
     properties:
+      aspect: {type: string, enum: ['', landscape, portrait, square]}
       id: {type: integer, format: int64}
       team_id: {type: integer, format: int64}
       source_content_id: {type: integer, format: int64}
@@ -553,6 +554,8 @@ schemas:
     type: object
     additionalProperties: false
     required:
+    - aspect
+    - cover_candidates
     - id
     - team_id
     - category_id
@@ -584,6 +587,19 @@ schemas:
     - actions
     - thumbnail
     properties:
+      aspect: {type: string, enum: [landscape, portrait, square]}
+      cover_candidates:
+        type: array
+        items:
+          type: object
+          required: [file_id, origin, frame_ms, resource_path, width, height]
+          properties:
+            file_id: {type: string}
+            origin: {type: string, enum: [output_material_cover, output_auto_frame]}
+            frame_ms: {type: integer}
+            resource_path: {type: string}
+            width: {type: integer}
+            height: {type: integer}
       id:
         type: integer
         format: int64

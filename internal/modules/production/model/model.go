@@ -2,6 +2,7 @@
 package model
 
 import (
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/shared/identity"
@@ -73,6 +74,7 @@ type ComposeMaterialState struct {
 }
 
 type Material struct {
+	Aspect          media.Aspect          `json:"aspect"`
 	MetricPresence  map[string]bool       `json:"metric_presence,omitempty"`
 	Selectable      *bool                 `json:"selectable,omitempty"`
 	SelectionReason string                `json:"selection_reason,omitempty"`

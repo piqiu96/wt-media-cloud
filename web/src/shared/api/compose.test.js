@@ -127,14 +127,14 @@ describe('compose api client', () => {
       .mockResolvedValueOnce(ok({ id: 9, status: 'cancelled' }))
     const client = createComposeClient({ fetch })
 
-    await client.createComposeTasks({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{end_seconds:20}}], remake_confirmed:true })
+    await client.createComposeTasks({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{ad_start_max_seconds:20}}], remake_confirmed:true })
     await client.listComposeTasks({ status: 'pending', compose_strategy_id: '3' })
     await client.getComposeTask(9)
     await client.cancelComposeTask(9)
 
     expect(fetch.mock.calls[0][0]).toBe('/api/v1/compose-tasks')
     expect(fetch.mock.calls[0][1].method).toBe('POST')
-    expect(fetch.mock.calls[0][1].body).toBe(JSON.stringify({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{end_seconds:20}}], remake_confirmed:true }))
+    expect(fetch.mock.calls[0][1].body).toBe(JSON.stringify({ request_key:'batch-1', name:'新制作', strategy_id:5, operator_id:9, material_ids:[42], setting_overrides:[{key:'main',params:{ad_start_max_seconds:20}}], remake_confirmed:true }))
     expect(fetch.mock.calls[1][0]).toBe('/api/v1/compose-tasks?status=pending&compose_strategy_id=3')
     expect(fetch.mock.calls[1][1].method).toBe('GET')
     expect(fetch.mock.calls[2][0]).toBe('/api/v1/compose-tasks/9')

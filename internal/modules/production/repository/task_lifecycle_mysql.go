@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
@@ -68,7 +69,8 @@ func claimNextComposeTask(db *gorm.DB, nodeID int64, lease time.Duration, now ti
 			return errNoClaimableTask
 		}
 		var taskID int64
-		err := tx.Raw(`SELECT id FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`, now).Row().Scan(&taskID)
+		var aspect string
+		err := tx.Raw(`SELECT id,(SELECT aspect FROM compose_strategies WHERE id=compose_tasks.compose_strategy_id) FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`, now).Row().Scan(&taskID, &aspect)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errNoClaimableTask
 		}
@@ -92,6 +94,7 @@ func claimNextComposeTask(db *gorm.DB, nodeID int64, lease time.Duration, now ti
 		if err := tx.Exec(`INSERT INTO compose_task_attempts (task_id, attempt, source, outcome, started_at, created_at, updated_at) VALUES (?, ?, 'auto', 'running', ?, ?, ?) ON DUPLICATE KEY UPDATE started_at = VALUES(started_at), outcome = 'running', updated_at = VALUES(updated_at)`, item.ID, item.AttemptCount, now, now, now).Error; err != nil {
 			return err
 		}
+		item.Aspect = media.Aspect(aspect)
 		claimed, found = item, true
 		return nil
 	})
@@ -231,15 +234,18 @@ func (s ComposeTaskStore) CommitComposeOutput(out model.CompositeOutput, outputK
 
 func commitComposeOutput(db *gorm.DB, out model.CompositeOutput, outputKey string, nodeID int64, attempt int, step model.ComposeTaskAttemptStep, now time.Time, lockFiles func(*gorm.DB, []int64) error) (model.ComposeOutputCommit, error) {
 	err := db.Transaction(func(tx *gorm.DB) error {
-		thumbnailID, err := out.ThumbnailFileID()
-		if err != nil {
+		if err := out.ReadCovers(); err != nil {
 			return err
 		}
-		if thumbnailID > 0 {
+		if len(out.CoverCandidates) > 0 {
+			ids := make([]int64, len(out.CoverCandidates))
+			for index, candidate := range out.CoverCandidates {
+				ids[index] = candidate.FileID
+			}
 			if lockFiles == nil {
 				return errors.New("thumbnail file locking unavailable")
 			}
-			if err = lockFiles(tx, []int64{thumbnailID}); err != nil {
+			if err := lockFiles(tx, ids); err != nil {
 				return err
 			}
 		}

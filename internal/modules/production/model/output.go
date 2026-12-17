@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strconv"
 	"strings"
 	"time"
@@ -68,25 +69,23 @@ func ComposeOutputFileName(name string, id int64, extension string) string {
 // altering the execution snapshot retained in the database.
 func SafeComposeSnapshot(raw json.RawMessage) json.RawMessage { return safeComposeSnapshot(raw) }
 
-// ThumbnailFileID reads only the provider-owned reference stored with media facts.
-func (o CompositeOutput) ThumbnailFileID() (int64, error) {
-	if len(o.Media) == 0 {
-		return 0, nil
-	}
+func (output *CompositeOutput) ReadCovers() error {
 	var facts struct {
-		ThumbnailFileID string `json:"thumbnail_file_id"`
+		Aspect          media.Aspect     `json:"aspect"`
+		ThumbnailFileID string           `json:"thumbnail_file_id"`
+		Candidates      []CoverCandidate `json:"cover_candidates"`
 	}
-	if err := json.Unmarshal(o.Media, &facts); err != nil {
-		return 0, err
+	if len(output.Media) > 0 {
+		if err := json.Unmarshal(output.Media, &facts); err != nil {
+			return err
+		}
 	}
-	if facts.ThumbnailFileID == "" {
-		return 0, nil
+	if len(facts.Candidates) == 0 && facts.ThumbnailFileID != "" || len(facts.Candidates) > 0 && facts.ThumbnailFileID != strconv.FormatInt(facts.Candidates[0].FileID, 10) {
+		return fmt.Errorf("invalid output thumbnail reference")
 	}
-	id, err := strconv.ParseInt(facts.ThumbnailFileID, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != facts.ThumbnailFileID {
-		return 0, fmt.Errorf("invalid output thumbnail reference")
-	}
-	return id, nil
+	output.Aspect = facts.Aspect
+	output.CoverCandidates = facts.Candidates
+	return nil
 }
 
 type ComposeOutputThumbnail struct {

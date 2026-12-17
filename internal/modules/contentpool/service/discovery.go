@@ -459,7 +459,7 @@ func (s *discoveryService) projectDiscoveredItem(task *model.CrawlTask, item map
 	source, err := s.content.createSource(actorForTask(*task), dto.SourceInput{
 		TeamID: &team, Platform: task.Platform, PlatformContentID: fmt.Sprint(item["platform_content_id"]),
 		Title: fmt.Sprint(item["title"]), Description: fmt.Sprint(item["description"]),
-		CoverURL: fmt.Sprint(item["cover_url"]), SourceURL: fmt.Sprint(item["source_url"]),
+		VideoWidth: intValue(item["video_width"], 0), VideoHeight: intValue(item["video_height"], 0), CoverURL: fmt.Sprint(item["cover_url"]), SourceURL: fmt.Sprint(item["source_url"]),
 		AuthorID: fmt.Sprint(item["author_id"]), AuthorSecUID: fmt.Sprint(item["author_sec_uid"]), AuthorUID: fmt.Sprint(item["author_uid"]), AuthorHomeURL: fmt.Sprint(item["author_home_url"]), AuthorName: fmt.Sprint(item["author_name"]),
 		SourceType: sourceType, StrategyID: task.StrategyID, CrawlTaskID: &taskID,
 		LikeCount: int64Value(item["like_count"]), FavoriteCount: int64Value(item["favorite_count"]), ViewCount: int64Value(item["view_count"]), CommentCount: int64Value(item["comment_count"]), ShareCount: int64Value(item["share_count"]),
@@ -760,7 +760,7 @@ func (s *discoveryService) confirmResults(actor identityservice.PublicUser, id i
 		if promoted, _ := item["promoted"].(bool); promoted {
 			continue
 		}
-		_, createErr := s.content.createSource(actor, dto.SourceInput{TeamID: &team, Platform: task.Platform, PlatformContentID: contentID, Title: fmt.Sprint(item["title"]), Description: fmt.Sprint(item["description"]), CoverURL: fmt.Sprint(item["cover_url"]), SourceURL: fmt.Sprint(item["source_url"]), AuthorID: fmt.Sprint(item["author_id"]), AuthorSecUID: fmt.Sprint(item["author_sec_uid"]), AuthorUID: fmt.Sprint(item["author_uid"]), AuthorHomeURL: fmt.Sprint(item["author_home_url"]), AuthorName: fmt.Sprint(item["author_name"]), SourceType: sourceType, LikeCount: int64Value(item["like_count"]), FavoriteCount: int64Value(item["favorite_count"]), ViewCount: int64Value(item["view_count"]), CommentCount: int64Value(item["comment_count"]), ShareCount: int64Value(item["share_count"]), MetricsUpdatedAt: parseSearchTime(cleanString(item["metrics_updated_at"])), PublishedAt: parsePublishedAt(item["published_at"]), RawJSON: mustJSON(item), CategoryID: optionalCategoryID(task.Snapshot["category_id"])})
+		_, createErr := s.content.createSource(actor, dto.SourceInput{TeamID: &team, Platform: task.Platform, PlatformContentID: contentID, Title: fmt.Sprint(item["title"]), Description: fmt.Sprint(item["description"]), VideoWidth: intValue(item["video_width"], 0), VideoHeight: intValue(item["video_height"], 0), CoverURL: fmt.Sprint(item["cover_url"]), SourceURL: fmt.Sprint(item["source_url"]), AuthorID: fmt.Sprint(item["author_id"]), AuthorSecUID: fmt.Sprint(item["author_sec_uid"]), AuthorUID: fmt.Sprint(item["author_uid"]), AuthorHomeURL: fmt.Sprint(item["author_home_url"]), AuthorName: fmt.Sprint(item["author_name"]), SourceType: sourceType, LikeCount: int64Value(item["like_count"]), FavoriteCount: int64Value(item["favorite_count"]), ViewCount: int64Value(item["view_count"]), CommentCount: int64Value(item["comment_count"]), ShareCount: int64Value(item["share_count"]), MetricsUpdatedAt: parseSearchTime(cleanString(item["metrics_updated_at"])), PublishedAt: parsePublishedAt(item["published_at"]), RawJSON: mustJSON(item), CategoryID: optionalCategoryID(task.Snapshot["category_id"])})
 		if errors.Is(createErr, ErrDuplicate) {
 			task.Stats.Duplicate++
 			item["promoted"] = true

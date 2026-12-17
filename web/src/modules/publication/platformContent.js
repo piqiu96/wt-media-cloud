@@ -36,10 +36,10 @@ export function generationPatch(platform, content, field, value) {
 }
 export function platformCoverProfiles(platform) {
   return isBilibili(platform) ? [
-    { key: 'horizontal', label: '首页推荐封面 · 4:3', aspect: [4, 3], file: 'cover_file_id', render: 'cover_render' },
+    { key: 'landscape', label: '首页推荐封面 · 4:3', aspect: [4, 3], file: 'cover_file_id', render: 'cover_render' },
     { key: 'space', label: '个人空间封面 · 16:9', aspect: [16, 9], file: 'space_cover_file_id', render: 'space_cover_render' },
   ] : [
-    { key: 'horizontal', label: '横版封面 · 16:9', aspect: [16, 9], file: 'cover_file_id', render: 'cover_render' },
+    { key: 'landscape', label: '横版封面 · 16:9', aspect: [16, 9], file: 'cover_file_id', render: 'cover_render' },
     { key: 'portrait', label: '竖版封面 · 3:4', aspect: [3, 4], file: 'portrait_cover_file_id', render: 'portrait_cover_render' },
   ];
 }

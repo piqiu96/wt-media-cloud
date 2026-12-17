@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strings"
 	"time"
 
@@ -15,9 +16,10 @@ import (
 	"gorm.io/gorm"
 )
 
-const strategyColumns = `id, team_id, category_id, operator_id, compose_template_id, compose_template_version, name, config_json, execution_mode, schedule_json, priority_rules_json, single_limit, daily_limit, next_run_at, status, created_by, updated_by, created_at, updated_at, output_settings_json`
+const strategyColumns = `id, team_id, category_id, operator_id, compose_template_id, compose_template_version, aspect, name, config_json, execution_mode, schedule_json, priority_rules_json, single_limit, daily_limit, next_run_at, status, created_by, updated_by, created_at, updated_at, output_settings_json`
 
 type StrategyFilter struct {
+	Aspect      media.Aspect
 	TeamID      int64
 	OperatorID  int64
 	CategoryIDs []identity.CategoryID
@@ -149,13 +151,17 @@ func findComposeStrategy(db *gorm.DB, id int64) (model.ComposeStrategy, bool, er
 	return item, err == nil, err
 }
 
-const strategyListSelect = `SELECT s.id, s.team_id, s.category_id, s.operator_id, s.compose_template_id, s.compose_template_version, s.name, s.config_json, s.execution_mode, s.schedule_json, s.priority_rules_json, s.single_limit, s.daily_limit, s.next_run_at, s.status, s.created_by, s.updated_by, s.created_at, s.updated_at, s.output_settings_json`
+const strategyListSelect = `SELECT s.id, s.team_id, s.category_id, s.operator_id, s.compose_template_id, s.compose_template_version, s.aspect, s.name, s.config_json, s.execution_mode, s.schedule_json, s.priority_rules_json, s.single_limit, s.daily_limit, s.next_run_at, s.status, s.created_by, s.updated_by, s.created_at, s.updated_at, s.output_settings_json`
 const strategyListFrom = ` FROM compose_strategies s JOIN compose_templates t ON t.id = s.compose_template_id AND t.version = s.compose_template_version`
 
 func strategyListWhere(filter StrategyFilter) (string, []any) {
 	query := ` WHERE 1=1`
 
 	args := make([]any, 0, len(filter.CategoryIDs)+3)
+	if filter.Aspect != "" {
+		query += " AND s.aspect = ?"
+		args = append(args, filter.Aspect)
+	}
 	if filter.TeamID > 0 {
 		query += ` AND s.team_id = ?`
 		args = append(args, filter.TeamID)
@@ -203,7 +209,7 @@ func scanComposeStrategy(row strategyScanner) (model.ComposeStrategy, error) {
 	var rules []byte
 	var nextRun sql.NullTime
 	var operatorID sql.NullInt64
-	err := row.Scan(&item.ID, &item.TeamID, &item.CategoryID, &operatorID, &item.TemplateID, &item.TemplateVersion, &item.Name, &config, &item.ExecutionMode, &schedule, &rules, &item.SingleLimit, &item.DailyLimit, &nextRun, &item.Status, &item.CreatedBy, &item.UpdatedBy, &item.CreatedAt, &item.UpdatedAt, &outputSettings)
+	err := row.Scan(&item.ID, &item.TeamID, &item.CategoryID, &operatorID, &item.TemplateID, &item.TemplateVersion, &item.Aspect, &item.Name, &config, &item.ExecutionMode, &schedule, &rules, &item.SingleLimit, &item.DailyLimit, &nextRun, &item.Status, &item.CreatedBy, &item.UpdatedBy, &item.CreatedAt, &item.UpdatedAt, &outputSettings)
 	if err != nil {
 		return model.ComposeStrategy{}, err
 	}

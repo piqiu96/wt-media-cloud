@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os/exec"
 	"strconv"
+	"strings"
 )
 
 type Info struct {
+	DisplayWidth, DisplayHeight  float64
 	Duration                     float64
 	VideoDuration, AudioDuration float64
 	Width, Height                int
@@ -29,11 +31,13 @@ func ProbeFile(ctx context.Context, binary, filename string) (Info, error) {
 			Name     string `json:"format_name"`
 		} `json:"format"`
 		Streams []struct {
-			CodecType string `json:"codec_type"`
-			CodecName string `json:"codec_name"`
-			Width     int    `json:"width"`
-			Height    int    `json:"height"`
-			Duration  string `json:"duration"`
+			CodecType string         `json:"codec_type"`
+			SAR       string         `json:"sample_aspect_ratio"`
+			SideData  []RotationData `json:"side_data_list"`
+			CodecName string         `json:"codec_name"`
+			Width     int            `json:"width"`
+			Height    int            `json:"height"`
+			Duration  string         `json:"duration"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(data, &report); err != nil {
@@ -45,6 +49,7 @@ func ProbeFile(ctx context.Context, binary, filename string) (Info, error) {
 	for _, stream := range report.Streams {
 		if stream.CodecType == "video" && info.Width == 0 {
 			info.Width, info.Height, info.VideoCodec = stream.Width, stream.Height, stream.CodecName
+			info.DisplayWidth, info.DisplayHeight = DisplayDimensions(stream.Width, stream.Height, stream.SAR, stream.SideData)
 			info.VideoDuration, _ = strconv.ParseFloat(stream.Duration, 64)
 		}
 		if stream.CodecType == "audio" {
@@ -58,4 +63,24 @@ func ProbeFile(ctx context.Context, binary, filename string) (Info, error) {
 		return Info{}, fmt.Errorf("media has no usable image/video stream")
 	}
 	return info, nil
+}
+
+type RotationData struct {
+	Rotation int `json:"rotation"`
+}
+
+func DisplayDimensions(width, height int, sar string, sideData []RotationData) (float64, float64) {
+	displayWidth, displayHeight := float64(width), float64(height)
+	numerator, denominator, _ := strings.Cut(sar, ":")
+	num, _ := strconv.Atoi(numerator)
+	den, _ := strconv.Atoi(denominator)
+	if num > 0 && den > 0 {
+		displayWidth *= float64(num) / float64(den)
+	}
+	for _, data := range sideData {
+		if data.Rotation%180 == 90 || data.Rotation%180 == -90 {
+			return displayHeight, displayWidth
+		}
+	}
+	return displayWidth, displayHeight
 }

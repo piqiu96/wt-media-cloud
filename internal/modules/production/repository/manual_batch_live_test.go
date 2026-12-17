@@ -53,7 +53,7 @@ func TestLiveManualBatchExpansionOwnerUsageReplayAndRemake(t *testing.T) {
 	if err = tx.Raw(`SELECT id FROM compose_strategies WHERE name=?`, name).Row().Scan(&strategyID); err != nil {
 		t.Fatal(err)
 	}
-	groups := []model.ComposeOutputSetting{{Key: "one", Name: "短版", Platforms: []string{"bilibili", "baidu"}, Copies: 2, Params: map[string]any{"start_seconds": 0, "end_seconds": 2}}, {Key: "two", Name: "长版", Platforms: []string{"xiaohongshu"}, Copies: 3, Params: map[string]any{"start_seconds": 0, "end_seconds": 4}}}
+	groups := []model.ComposeOutputSetting{{Key: "one", Name: "短版", Platforms: []string{"bilibili", "baidu"}, Copies: 2, Params: map[string]any{"clip_from": 0, "clip_to": 2}}, {Key: "two", Name: "长版", Platforms: []string{"xiaohongshu"}, Copies: 3, Params: map[string]any{"clip_from": 0, "clip_to": 4}}}
 	raw, _ := json.Marshal(groups)
 	if err = tx.Exec(`UPDATE compose_strategies SET output_settings_json=? WHERE id=?`, raw, strategyID).Error; err != nil {
 		t.Fatal(err)

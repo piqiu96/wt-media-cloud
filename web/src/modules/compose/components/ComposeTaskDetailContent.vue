@@ -1,5 +1,5 @@
 <script setup>
-import { assetText, isHiddenDefaultParam, platformText } from '../strategySettings.js'
+import { assetText, platformText } from '../strategySettings.js'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
@@ -48,7 +48,7 @@ function stageText(row) {
 
 function snapshotFields(row) {
   const template = props.templates.find((item) => item.code === row.template_code && item.version === row.template_version)
-  return schemaFields(template?.schema).filter((field) => Object.hasOwn(row.config_snapshot || {}, field.key) && !isHiddenDefaultParam(field.key, row.config_snapshot?.[field.key]))
+  return schemaFields(template?.schema).filter((field) => Object.hasOwn(row.config_snapshot || {}, field.key))
 }
 function snapshotValue(row, field) {
   const value = row.config_snapshot?.[field.key]

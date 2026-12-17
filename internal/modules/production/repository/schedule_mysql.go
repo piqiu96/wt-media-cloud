@@ -320,7 +320,7 @@ func composeOperatorAvailable(tx *gorm.DB, strategy model.ComposeStrategy) (bool
 // materials" list is touched. The category is kept in the row for the other_category
 // skip reason, not as a WHERE clause, so candidate_count keeps its meaning.
 func listComposeScheduleCandidates(tx *gorm.DB, strategy model.ComposeStrategy) ([]scheduleCandidate, error) {
-	rows, err := tx.Raw(`SELECT m.id, sc.category_id, m.status, m.title, sc.published_at, sc.like_count, sc.favorite_count,sc.raw_json FROM materials m JOIN source_contents sc ON sc.id = m.source_content_id WHERE m.team_id = ? AND sc.category_id = ? ORDER BY sc.published_at DESC, m.id DESC`, strategy.TeamID, strategy.CategoryID).Rows()
+	rows, err := tx.Raw(`SELECT m.id, sc.category_id, m.status, m.title, sc.published_at, sc.like_count, sc.favorite_count,sc.raw_json FROM materials m JOIN source_contents sc ON sc.id = m.source_content_id WHERE m.team_id = ? AND sc.category_id = ? AND sc.aspect=? ORDER BY sc.published_at DESC, m.id DESC`, strategy.TeamID, strategy.CategoryID, strategy.Aspect).Rows()
 	if err != nil {
 		return nil, err
 	}

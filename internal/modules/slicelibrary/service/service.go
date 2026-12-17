@@ -309,7 +309,7 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 				if e != nil {
 					return e
 				}
-				clips = append(clips, model.Clip{SourceID: c.SourceID, Title: source.Basename, Location: ref, Start: start, Duration: info.Duration, Size: n, SHA256: digest})
+				clips = append(clips, model.Clip{Width: info.Width, Height: info.Height, Aspect: media.ClassifyDisplayAspect(info.DisplayWidth, info.DisplayHeight, info.Width, info.Height), SourceID: c.SourceID, Title: source.Basename, Location: ref, Start: start, Duration: info.Duration, Size: n, SHA256: digest})
 			}
 			if len(clips) == 0 {
 				return errors.New("source no longer has a complete clip")

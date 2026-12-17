@@ -36,8 +36,8 @@ func TestClaimNextComposeTaskFlipsPendingToRunning(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"max_running"}).AddRow(2))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM compose_tasks WHERE status = 'running'").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT id FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND \\(next_attempt_at IS NULL OR next_attempt_at <= \\?\\)").WithArgs(now).
-		WillReturnRows(sqlmockIDRows(77))
+	mock.ExpectQuery("SELECT id,.* FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND \\(next_attempt_at IS NULL OR next_attempt_at <= \\?\\)").WithArgs(now).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "aspect"}).AddRow(77, "landscape"))
 	mock.ExpectExec("UPDATE compose_tasks SET status = 'running'").
 		WithArgs(int64(9), now.Add(lease), now, now, now, int64(77), now).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -63,7 +63,7 @@ func TestClaimNextWritesNothingWhenQueueIsEmpty(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"max_running"}).AddRow(2))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM compose_tasks WHERE status = 'running'").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT id FROM compose_tasks").
+	mock.ExpectQuery("SELECT id,.* FROM compose_tasks").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectRollback()
 	_, found, err := claimNextComposeTask(db, 9, time.Minute, now)
@@ -109,7 +109,7 @@ func TestClaimNextAbortsWhenTheClaimUpdateMisses(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"max_running"}).AddRow(2))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM compose_tasks WHERE status = 'running'").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT id FROM compose_tasks").WillReturnRows(sqlmockIDRows(77))
+	mock.ExpectQuery("SELECT id,.* FROM compose_tasks").WillReturnRows(sqlmock.NewRows([]string{"id", "aspect"}).AddRow(77, "landscape"))
 	mock.ExpectExec("UPDATE compose_tasks SET status = 'running'").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 	_, found, err := claimNextComposeTask(db, 9, time.Minute, now)
@@ -538,13 +538,13 @@ func TestCommitComposeOutputLocksThumbnailBeforeWritingReference(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Now()
 	output := composeOutputFixture(77)
-	output.Media = json.RawMessage(`{"thumbnail_file_id":"9007199254740993"}`)
+	output.Media = json.RawMessage(`{"thumbnail_file_id":"9007199254740993","cover_candidates":[{"file_id":"9007199254740993"},{"file_id":"42"}]}`)
 	mock.ExpectBegin()
 	mock.ExpectRollback()
 	stopped := errors.New("file deletion already began")
 	locked := false
 	_, err := commitComposeOutput(db, output, "outputs/final", 9, 1, closingCommitStep(now), now, func(tx *gorm.DB, ids []int64) error {
-		locked = tx != nil && len(ids) == 1 && ids[0] == 9007199254740993
+		locked = tx != nil && len(ids) == 2 && ids[0] == 9007199254740993 && ids[1] == 42
 		return stopped
 	})
 	if !locked || !errors.Is(err, stopped) {

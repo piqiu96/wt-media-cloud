@@ -46,9 +46,9 @@ describe('compose strategy page', () => {
 
   it('shows the template with other basic strategy filters', () => {
     const bar = source.slice(source.indexOf('<ResourceFilterBar>'), source.indexOf('</ResourceFilterBar>'))
-    for (const field of ['策略名称', '类目', '合成模板', '状态']) expect(bar).toContain(field)
+    for (const field of ['策略名称', '类目', '合成模板', '画幅方向', '状态']) expect(bar).toContain(field)
     const labels = [...bar.matchAll(/wt-filter-field__label">([^<]+)</g)].map((match) => match[1])
-    expect(labels).toEqual(['综合搜索', '类目', '合成模板', '状态'])
+    expect(labels).toEqual(['综合搜索', '类目', '合成模板', '画幅方向', '状态'])
     expect(bar).not.toContain('wt-advanced-filters')
     expect(bar.indexOf('wt-filter-actions')).toBeGreaterThan(bar.lastIndexOf('wt-filter-field'))
   })

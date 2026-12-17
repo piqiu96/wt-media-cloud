@@ -8,7 +8,7 @@ import (
 )
 
 func TestDynamicTaskOverridesKeepStrategyBounds(t *testing.T) {
-	params := map[string]any{"ad_video_file_id": 42, "start_seconds": 0, "end_seconds": 0, "max_duration_seconds": 180, "ad_start_min_seconds": 10, "ad_start_max_seconds": 15, "ad_pip_width": .92, "transition_seconds": .2}
+	params := map[string]any{"ad_video_file_id": 42, "max_duration_seconds": 180, "ad_start_min_seconds": 10, "ad_start_max_seconds": 15, "ad_pip_width": .92, "transition_seconds": .2}
 	raw, _ := json.Marshal(params)
 	strategy := model.ComposeStrategy{OutputSettings: testSettings(raw)}
 	for _, tc := range []struct {
@@ -20,7 +20,6 @@ func TestDynamicTaskOverridesKeepStrategyBounds(t *testing.T) {
 		{"raise cap", map[string]any{"max_duration_seconds": 200}, false},
 		{"replace intro", map[string]any{"intro_video_url": "https://example.com/other.mp4"}, false},
 		{"move ad", map[string]any{"ad_start_min_seconds": 8}, false},
-		{"select source", map[string]any{"start_seconds": 5, "end_seconds": 80}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := mergeManualSettings(strategy, executor.AdPIPEndingV2(), []ComposeSettingOverride{{Key: "default", Params: tc.override}})

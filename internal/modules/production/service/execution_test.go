@@ -271,14 +271,16 @@ func attemptFixture(t *testing.T) (ComposeExecutorDeps, *lifecycleFake, *storeFa
 	t.Cleanup(func() { _ = runDir.Release() })
 	deps := ComposeExecutorDeps{
 		RemoveThumbnail: func(context.Context, model.ComposeTask, int64) error { return nil },
-		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) { return 123, nil },
-		Tasks:           lifecycle, Materials: materials, Registry: registry, Store: store,
+		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, compose.Output) ([]model.CoverCandidate, error) {
+			return []model.CoverCandidate{{FileID: 123, Origin: "output_material_cover"}}, nil
+		},
+		Tasks: lifecycle, Materials: materials, Registry: registry, Store: store,
 		Runner: runner, GrantTTL: time.Minute, Client: memClient(store),
 	}
 	task := model.ComposeTask{
 		ID: 77, TeamID: 7, CategoryID: 1, TriggerType: "manual", MaterialID: 42, MaterialUsageID: ptrInt64(9),
 		StrategyID: 3, TemplateCode: "fixture_cut", TemplateVersion: 1,
-		ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":1}`),
+		ConfigSnapshot: json.RawMessage(`{"clip_from":0,"clip_to":1}`),
 		Status:         model.ComposeTaskRunning, ClaimedNodeID: nodePtr(9),
 		AttemptCount: 1, MaxAttempts: 3, CreatedBy: 11,
 	}
@@ -293,7 +295,7 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if outcome != ComposeAttemptSuccess {
 		t.Fatalf("outcome=%s progress=%v failed=%v released=%v", outcome, lifecycle.progress, lifecycle.failed, lifecycle.released)
 	}
-	if len(runner.requests) != 1 || string(runner.requests[0].Params) != `{"start_seconds":0,"end_seconds":1}` {
+	if len(runner.requests) != 1 || string(runner.requests[0].Params) != `{"clip_from":0,"clip_to":1}` {
 		t.Fatalf("runner must execute the snapshot, got %+v", runner.requests)
 	}
 	staged, err := os.ReadFile(runner.requests[0].InputPath)
@@ -317,7 +319,7 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if out.SHA256 != hex.EncodeToString(sum[:]) || out.FileSizeBytes != int64(len("composed-output-bytes")) {
 		t.Fatalf("storage facts drifted: %+v", out)
 	}
-	if string(out.Media) != `{"duration_ms":900,"height":1920,"thumbnail_file_id":"123","width":1080}` {
+	if string(out.Media) != `{"aspect":"portrait","cover_candidates":[{"file_id":"123","origin":"output_material_cover","frame_ms":0}],"duration_ms":900,"height":1920,"thumbnail_file_id":"123","width":1080}` {
 		t.Fatalf("media=%s", out.Media)
 	}
 	if _, ok := store.objects["media-ku/finalVideo/55.mp4"]; !ok {
@@ -397,8 +399,10 @@ func TestGuideAttemptProducesVerifiedOutputFromFrozenAddress(t *testing.T) {
 	address := "https://media.example.com/guide.mp4"
 	deps := ComposeExecutorDeps{
 		RemoveThumbnail: func(context.Context, model.ComposeTask, int64) error { return nil },
-		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) { return 123, nil },
-		Tasks:           lifecycle, Materials: materialsFake{byID: map[int64]model.Material{42: {ID: 42, TeamID: 7, VideoStatus: model.VideoReady, SourceObjectKey: fakeSourceKey}}},
+		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, compose.Output) ([]model.CoverCandidate, error) {
+			return []model.CoverCandidate{{FileID: 123, Origin: "output_material_cover"}}, nil
+		},
+		Tasks: lifecycle, Materials: materialsFake{byID: map[int64]model.Material{42: {ID: 42, TeamID: 7, VideoStatus: model.VideoReady, SourceObjectKey: fakeSourceKey}}},
 		Registry: registry, Store: store, Runner: &compose.Runner{FFmpegPath: ffmpeg, FFprobePath: ffprobe, Registry: registry}, GrantTTL: time.Minute, Client: memClient(store),
 		FetchGuide: func(_ context.Context, got, path string) error {
 			if got != address {
@@ -749,7 +753,7 @@ func TestAttemptClassifiesGuideDownloadFailure(t *testing.T) {
 
 func TestAttemptFailsOnSnapshotRejectionBeforeAnyBytesMove(t *testing.T) {
 	deps, lifecycle, _, runner, task, runDir := attemptFixture(t)
-	task.ConfigSnapshot = json.RawMessage(`{"start_seconds":5}`)
+	task.ConfigSnapshot = json.RawMessage(`{"clip_from":5}`)
 	if outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); outcome != ComposeAttemptFailed {
 		t.Fatalf("outcome=%s", outcome)
 	}
@@ -888,4 +892,18 @@ func (s *storeFake) PutImmutable(ctx context.Context, key string, body io.Reader
 }
 func (s putFailingStore) PutImmutable(ctx context.Context, key string, body io.Reader, size int64, kind, digest string) error {
 	return s.Put(ctx, key, body, size, kind)
+}
+
+func TestRotatedSourceMismatchFailsBeforeRender(t *testing.T) {
+	deps, lifecycle, _, runner, task, runDir := attemptFixture(t)
+	task.Aspect = "landscape"
+	task.RandomSeed = 1
+	task.TechnicalConfig = json.RawMessage(`{}`)
+	deps.InspectResource = func(context.Context, string) (executor.MediaInput, error) {
+		return executor.MediaInput{Width: 1920, Height: 1080, DisplayWidth: 1080, DisplayHeight: 1920}, nil
+	}
+	outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil)
+	if outcome != ComposeAttemptFailed || len(lifecycle.failed) != 1 || !strings.HasPrefix(lifecycle.failed[0], "aspect_mismatch|") || len(lifecycle.released) != 0 || len(runner.requests) != 0 {
+		t.Fatalf("outcome=%s failed=%v released=%v renders=%d", outcome, lifecycle.failed, lifecycle.released, len(runner.requests))
+	}
 }
