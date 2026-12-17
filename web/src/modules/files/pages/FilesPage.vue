@@ -237,8 +237,8 @@ onMounted(load)
         </ResourceFilterBar>
         <div class="table-scroll-wrap resource-data-table"><t-table class="wt-resource-table" :data="items" :columns="columns" row-key="id" :loading="loading" :scroll="tableScroll" size="small" hover>
           <template #empty><t-empty :description="error ? '暂无法加载文件' : hasAppliedFilters ? '未找到符合条件的文件' : '暂无文件'">
-            <template v-if="!error && (hasAppliedFilters || videoLibrary)" #action>
-              <t-button v-if="videoLibrary || hasAppliedFilters" variant="outline" @click="hasAppliedFilters ? reset() : openUpload()">{{ hasAppliedFilters ? '重置' : createLabel }}</t-button>
+            <template v-if="!error && hasAppliedFilters" #action>
+              <t-button variant="outline" @click="reset()">重置</t-button>
             </template>
           </t-empty></template>
           <template #filename="{row}"><span class="file-name-cell"><FileThumbnail v-if="row.type === 'image' && !row.deleted_at" :thumbnail-url="row.thumbnail_url" :public-url="row.public_url" :src="row.resource_path" /><span class="file-name-cell__text" :title="row.filename">{{ row.filename }}</span><t-button v-if="!row.deleted_at && row.public_url" size="small" variant="text" class="file-copy" title="复制文件链接" :aria-label="`复制文件链接：${row.filename}`" @click="copy(row)"><CopyIcon /></t-button></span></template>
@@ -306,7 +306,6 @@ onMounted(load)
 .files-panel--tree {
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
-  min-block-size: 384px;
 }
 .files-directory {
   min-width: 0;
@@ -372,7 +371,9 @@ onMounted(load)
 .files-directory__item--child { color: var(--wt-text-secondary); }
 .files-list { min-width: 0; }
 .files-panel--tree .files-list { display: flex; flex-direction: column; }
-.files-panel--tree .resource-data-table { flex: 1 0 auto; }
+.files-panel--tree .resource-data-table { display: flex; flex-direction: column; flex: 1 0 auto; }
+.files-panel--tree .resource-data-table :deep(.t-table) { display: flex; flex-direction: column; flex: 1 0 auto; }
+.files-panel--tree .resource-data-table :deep(.t-table__content) { flex: 1 0 auto; }
 @media (max-width: 760px) {
   .files-panel--tree { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .files-directory { border-inline-end: 0; border-block-end: 1px solid var(--wt-border); }
