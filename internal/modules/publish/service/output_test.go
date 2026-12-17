@@ -14,11 +14,20 @@ import (
 
 type candidateTasks struct {
 	*memoryTasks
-	entries   []model.OutputOccupancy
-	err       error
-	called    bool
-	platform  string
-	requested []int64
+	entries        []model.OutputOccupancy
+	unavailableIDs []int64
+	unavailableErr error
+	excludeBatchID uint64
+	err            error
+	called         bool
+	platform       string
+	requested      []int64
+}
+
+func (r *candidateTasks) PlatformUnavailableOutputIDs(platform string, excludeBatchID uint64) ([]int64, error) {
+	r.platform = platform
+	r.excludeBatchID = excludeBatchID
+	return r.unavailableIDs, r.unavailableErr
 }
 
 func (r *candidateTasks) OutputOccupancies(platform string, ids []int64) ([]model.OutputOccupancy, error) {
@@ -115,5 +124,36 @@ func TestPublicationOutputNarrowsSeniorCategoryBeforeProductionPagination(t *tes
 	input.CategoryID = 2
 	if _, err = svc.OutputCandidates(context.Background(), actor, input); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("explicit unauthorized category: %v", err)
+	}
+}
+
+func TestOutputCandidatesOnlyAvailableFiltersBeforePagination(t *testing.T) {
+	svc, actor, _ := fixture()
+	repo := &candidateTasks{
+		memoryTasks:    svc.Repo.(*memoryTasks),
+		unavailableIDs: []int64{10, 20},
+	}
+	svc.Repo = repo
+	var captured production.ListComposeOutputsInput
+	svc.OutputPage = func(_ context.Context, _ identity.PublicUser, got production.ListComposeOutputsInput) (OutputPage, error) {
+		captured = got
+		return OutputPage{Items: []outputmodel.CompositeOutput{{ID: 30}}, Total: 1, Page: 1, PageSize: 10}, nil
+	}
+	page, err := svc.OutputCandidates(context.Background(), actor, production.ListComposeOutputsInput{
+		Page:           1,
+		PageSize:       10,
+		Platform:       "baidu",
+		OnlyAvailable:  true,
+		ExcludeBatchID: 42,
+	})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != 30 {
+		t.Fatalf("unexpected page: %+v err=%v", page, err)
+	}
+	if repo.excludeBatchID != 42 || captured.VideoStatus != "ready" || !captured.ExcludeArchived || !reflect.DeepEqual(captured.ExcludeOutputIDs, []int64{10, 20}) {
+		t.Fatalf("only_available filters not forwarded: repo=%+v captured=%+v", repo, captured)
+	}
+	repo.unavailableErr = errors.New("unavailable lookup failed")
+	if _, err := svc.OutputCandidates(context.Background(), actor, production.ListComposeOutputsInput{Page: 1, PageSize: 10, Platform: "baidu", OnlyAvailable: true}); !errors.Is(err, repo.unavailableErr) {
+		t.Fatalf("expected unavailable error to fail closed, got %v", err)
 	}
 }

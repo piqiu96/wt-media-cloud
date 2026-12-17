@@ -12,6 +12,13 @@ type FileOrigin struct {
 	OriginNote string `json:"origin_note,omitempty"`
 }
 
+type VideoMetadata struct {
+	FileOrigin
+	Duration float64 `json:"duration"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	Format   string  `json:"format"`
+}
 type ImageMetadata struct {
 	FileOrigin
 	ReferenceFileIDs []int64         `json:"-"` // Trusted in-process reference locks, never accepted from upload metadata.
@@ -26,6 +33,7 @@ type ImageMetadata struct {
 }
 
 type File struct {
+	VideoAsset       bool    `gorm:"-"`
 	ReferenceFileIDs []int64 `gorm:"-"`
 	// Ready writes metadata atomically with successful upload finalization.
 	MetadataJSON           json.RawMessage `gorm:"type:json;->"`
@@ -56,12 +64,14 @@ type File struct {
 // ObjectLocation preserves legacy references until the location backfill runs.
 func (f File) ObjectLocation() string {
 	if f.BucketKey == "" || f.ObjectKey == "" {
-		return f.ObjectKey
+		return ""
 	}
 	return (&url.URL{Scheme: "s3", Host: f.BucketKey, Path: "/" + f.ObjectKey}).String()
 }
 
-func (f File) ProtectedCover() bool {
+// IsGenerated reports whether the file was system-generated (cover crop,
+// rendered artwork, or output thumbnail) rather than directly uploaded by a user.
+func (f File) IsGenerated() bool {
 	if f.ReclaimedObjectKey != nil {
 		return strings.HasPrefix(*f.ReclaimedObjectKey, GeneratedPrefix)
 	}
@@ -90,6 +100,7 @@ type FileView struct {
 	TeamName          string          `json:"team_name"`
 	CreatedAt         time.Time       `json:"created_at"`
 	PublicURL         string          `json:"public_url"`
+	ThumbnailURL      string          `json:"thumbnail_url,omitempty"`
 	ResourcePath      string          `json:"resource_path"`
 	DeletedAt         *time.Time      `json:"deleted_at"`
 	OriginalReclaimed bool            `json:"original_reclaimed,omitempty"`

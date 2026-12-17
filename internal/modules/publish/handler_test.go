@@ -44,10 +44,10 @@ func TestPublicationRoutesAndContractRequireSession(t *testing.T) {
 			}
 		}
 	}
-	if count != 17 {
+	if count != 16 {
 		t.Fatalf("route/contract count=%d", count)
 	}
-	for _, action := range []string{"execute", "authorize"} {
+	for _, action := range []string{"execute", "authorize", "abandon"} {
 		if got := ut.PerformRequest(h.Engine, "POST", "/api/v1/publication/1/"+action, nil).Result().StatusCode(); got != 404 {
 			t.Fatalf("premature execution endpoint %s=%d", action, got)
 		}
@@ -111,7 +111,7 @@ func TestPublicationAgentRoutesRequireBearer(t *testing.T) {
 	if e = yaml.Unmarshal(raw, &doc); e != nil {
 		t.Fatal(e)
 	}
-	if len(doc.Paths) != 10 {
+	if len(doc.Paths) != 8 {
 		t.Fatalf("agent route count=%d", len(doc.Paths))
 	}
 	for path, methods := range doc.Paths {

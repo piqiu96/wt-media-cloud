@@ -26,7 +26,7 @@ func (s Store) query() *gorm.DB {
 	return s.DB.Table("image_asset AS a").Joins("JOIN operations_files AS f ON f.id=a.file_id").Where("f.uploaded_at IS NOT NULL AND f.deleted_at IS NULL")
 }
 
-const projection = "a.*, f.metadata_json, f.resource_token, f.size_bytes"
+const projection = "a.*, f.metadata_json, f.resource_token, f.bucket_key, f.object_key, f.thumbnail_key, f.size_bytes"
 
 func (s Store) Get(id uint64) (model.ImageAsset, error) {
 	var v model.ImageAsset
@@ -152,7 +152,8 @@ func FileReferenced(db *gorm.DB, id int64) (bool, error) {
 	return n > 0, e
 }
 
-// Delete removes a library registration; the independently managed source file remains.
+// Delete removes a library registration and marks the underlying file deleted
+// inside the same transaction so the caller can purge OSS outside the DB lock.
 // The file lock serializes this check with every business reference writer.
 func (s Store) Delete(id, revision uint64, check func(*gorm.DB, int64) error) error {
 	return s.DB.Transaction(func(tx *gorm.DB) error {
@@ -186,6 +187,6 @@ func (s Store) Delete(id, revision uint64, check func(*gorm.DB, int64) error) er
 		if r.RowsAffected != 1 {
 			return ErrConflict
 		}
-		return nil
+		return files.MarkImageDeleted(tx, v.FileID)
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }

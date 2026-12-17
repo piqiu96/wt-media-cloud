@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"database/sql"
 	"errors"
 	"time"
 
@@ -55,28 +54,4 @@ func resolveComposeUncertain(db *gorm.DB, taskID, actorID int64, evidence string
 		return model.ComposeUncertainReview{}, false, err
 	}
 	return review, changed, nil
-}
-
-func (ComposeTaskStore) ListUncertainReviews(taskID int64) ([]model.ComposeUncertainReview, error) {
-	return listComposeUncertainReviews(database.DB(), taskID)
-}
-
-func listComposeUncertainReviews(db *gorm.DB, taskID int64) ([]model.ComposeUncertainReview, error) {
-	rows, err := db.Raw(`SELECT id, task_id, attempt, uncertain_review_actor_id, uncertain_review_evidence, uncertain_reviewed_at FROM compose_task_attempts WHERE task_id = ? AND uncertain_reviewed_at IS NOT NULL ORDER BY attempt`, taskID).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := make([]model.ComposeUncertainReview, 0)
-	for rows.Next() {
-		var item model.ComposeUncertainReview
-		if err := rows.Scan(&item.ID, &item.TaskID, &item.Attempt, &item.ActorUserID, &item.Evidence, &item.CreatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil && err != sql.ErrNoRows {
-		return nil, err
-	}
-	return items, nil
 }

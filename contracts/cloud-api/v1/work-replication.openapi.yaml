@@ -214,7 +214,7 @@ components:
         composite_output_id: {$ref: '#/components/schemas/ID'}
         publication_task_id: {$ref: '#/components/schemas/ID'}
         work_id: {$ref: '#/components/schemas/ID'}
-        status: {type: string, enum: [pending, composing, composed, compose_failed, prepare_failed, publish_ready, queued, running, awaiting_human, uncertain, reviewing, scheduled, published, failed, cancelled, dropped, abandoned]}
+        status: {type: string, enum: [pending, composing, composed, compose_failed, prepare_failed, publish_ready, queued, running, uncertain, reviewing, scheduled, published, failed, cancelled, dropped]}
         title: {type: string}
         cover_url: {type: string}
         cover_version: {type: string, description: Checksum of the current cover bytes.}

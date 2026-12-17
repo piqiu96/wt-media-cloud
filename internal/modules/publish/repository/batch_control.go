@@ -40,7 +40,7 @@ func batchExceptionAttempts(tx *gorm.DB, rows []model.Task) (map[uint64]model.At
 	ids := []uint64{}
 	seen := map[uint64]bool{}
 	for _, row := range rows {
-		if row.CurrentAttemptID != nil && (row.Status == model.StatusFailed || row.Status == model.StatusAwaitingHuman || row.Status == model.StatusUncertain) && !seen[*row.CurrentAttemptID] {
+		if row.CurrentAttemptID != nil && (row.Status == model.StatusFailed || row.Status == model.StatusUncertain) && !seen[*row.CurrentAttemptID] {
 			ids = append(ids, *row.CurrentAttemptID)
 			seen[*row.CurrentAttemptID] = true
 		}
@@ -61,7 +61,7 @@ func batchExceptionsFromAttempts(rows []model.Task, attempts map[uint64]model.At
 	basis := map[string]string{}
 	for _, row := range rows {
 		switch row.Status {
-		case model.StatusFailed, model.StatusAwaitingHuman, model.StatusUncertain:
+		case model.StatusFailed, model.StatusUncertain:
 			code := ""
 			if row.FailureCode != nil {
 				code = *row.FailureCode
@@ -348,7 +348,7 @@ func (s ExecutionStore) ControlBatch(id uint64, actor int64, cmd BatchCommand, n
 					}
 					rows[i].Status = model.StatusCancelled
 					out.CancelledUnclaimedCount++
-				} else if row.CurrentAttemptID != nil && (row.Status == model.StatusRunning || row.Status == model.StatusAwaitingHuman) {
+				} else if row.CurrentAttemptID != nil && row.Status == model.StatusRunning {
 					// Stop is an instruction to close safely, never evidence of closure.
 					if row.CancelRequestedAt == nil {
 						if err = updateTask(tx, row, map[string]any{"cancel_requested_at": now, "updated_at": now}); err != nil {
@@ -424,20 +424,13 @@ func setBatchPause(v *model.Batch, patch map[string]any, kind, reason string, ex
 }
 
 func pendingSettlement(status model.Status) bool {
-	return status == model.StatusRunning || status == model.StatusAwaitingHuman || status == model.StatusUncertain
+	return status == model.StatusRunning || status == model.StatusUncertain
 }
 
-func groupRowFinished(tx *gorm.DB, t model.Task) (bool, error) {
+func groupRowFinished(_ *gorm.DB, t model.Task) (bool, error) {
 	switch t.Status {
 	case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain:
 		return false, nil
-	case model.StatusAwaitingHuman:
-		if t.CurrentAttemptID == nil {
-			return false, nil
-		}
-		var a model.Attempt
-		err := tx.First(&a, *t.CurrentAttemptID).Error
-		return a.ReliablyParkedAt != nil && a.AutomaticSlot == nil, err
 	default:
 		return true, nil
 	}

@@ -770,6 +770,9 @@ onBeforeUnmount(() => {
         >
         <template #empty
           ><ResourceEmptyState
+            :variant="
+              Object.values(applied).some(Boolean) ? 'filtered-empty' : 'empty'
+            "
             :title="
               Object.values(applied).some(Boolean)
                 ? '没有符合条件的模板'
@@ -780,14 +783,8 @@ onBeforeUnmount(() => {
                 ? '调整筛选条件后重试。'
                 : '新建模板，保存设计后从列表发布。'
             "
-            ><t-button
-              v-if="!Object.values(applied).some(Boolean)"
-              @click="openForm()"
-              >新建模板</t-button
-            ><t-button v-else theme="default" variant="outline" @click="reset"
-              >重置筛选</t-button
-            ></ResourceEmptyState
-          ></template
+            @action="reset"
+          /></template
         >
       </t-table>
     </ResourceCard>

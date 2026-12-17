@@ -109,5 +109,5 @@ func (s *ArtworkService) GetCover(ctx context.Context, a identity.PublicUser, id
 	if err != nil {
 		return Artwork{}, err
 	}
-	return Artwork{File: ArtworkFile{FileView: filemodel.FileView{ID: f.ID, Name: f.Name, Type: f.Type, ContentType: f.ContentType, SizeBytes: f.SizeBytes, SHA256: f.SHA256, Metadata: f.MetadataJSON, ResourcePath: files.AccessPath(f)}, ID: f.ID, OwnerID: f.OwnerID, TeamID: f.TeamID}, RenderInputHash: hash, Snapshot: snapshot}, nil
+	return Artwork{File: ArtworkFile{FileView: filemodel.FileView{ID: f.ID, Name: f.Name, Type: f.Type, ContentType: f.ContentType, SizeBytes: f.SizeBytes, SHA256: f.SHA256, Metadata: f.MetadataJSON, PublicURL: files.PublicURL(f), ThumbnailURL: files.ThumbnailURL(f), ResourcePath: files.AccessPath(f)}, ID: f.ID, OwnerID: f.OwnerID, TeamID: f.TeamID}, RenderInputHash: hash, Snapshot: snapshot}, nil
 }

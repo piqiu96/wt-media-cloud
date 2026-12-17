@@ -455,8 +455,8 @@ func TestLivePostSubmitFailureClaimsCannotReleaseOriginalOccupancy(t *testing.T)
 			if _, err = s.Retry(v, v.Revision, 9, now); !errors.Is(err, repo.ErrConflict) {
 				t.Fatalf("legacy failure allowed retry: %v", err)
 			}
-			if _, err = s.Abandon(v, 9, model.Abandonment{AttemptID: c.Attempt.ID, ExpectedRevision: v.Revision, Evidence: in.Evidence}, now); !errors.Is(err, repo.ErrConflict) {
-				t.Fatalf("legacy failure allowed abandonment: %v", err)
+			if _, err = s.Cancel(v, model.Cancellation{ExpectedRevision: v.Revision}, 9, now); !errors.Is(err, repo.ErrConflict) {
+				t.Fatalf("legacy failure allowed cancellation: %v", err)
 			}
 			if _, err = s.Create(task("duplicate-after-submit", v.CompositeOutputID, 1)); !errors.Is(err, repo.ErrOccupied) {
 				t.Fatalf("original output occupancy was lost: %v", err)
@@ -647,8 +647,7 @@ func TestLiveLegacyPreclaimedRetryCannotReceiveSubmissionPermission(t *testing.T
 			if _, err := s.Retry(failed, failed.Revision, 9, now); !errors.Is(err, repo.ErrConflict) {
 				t.Fatalf("safe close of latest attempt reopened earlier unsafe submission: %v", err)
 			}
-			in := resolution(*last, failed)
-			if _, err := s.Abandon(failed, 9, model.Abandonment{AttemptID: last.Attempt.ID, ExpectedRevision: failed.Revision, Evidence: in.Evidence}, now); !errors.Is(err, repo.ErrConflict) {
+			if _, err := s.Cancel(failed, model.Cancellation{ExpectedRevision: failed.Revision}, 9, now); !errors.Is(err, repo.ErrConflict) {
 				t.Fatalf("safe close of latest attempt released earlier unsafe submission: %v", err)
 			}
 			if _, err := s.Create(task("duplicate-preclaimed-retry", v.CompositeOutputID, 1)); !errors.Is(err, repo.ErrOccupied) {
@@ -903,9 +902,8 @@ func TestLiveScheduledFailureRequiresOwnerDeadlineAndStoredPlatformRejection(t *
 	if _, err = recovery.Copy(owner, failed.ID, failed.Revision); !errors.Is(err, service.ErrConflict) {
 		t.Errorf("accepted scheduled failure copy: got %v, want conflict", err)
 	}
-	abandon := model.Abandonment{AttemptID: c.Attempt.ID, ExpectedRevision: failed.Revision, Evidence: assertion.Evidence}
-	if _, err = s.Abandon(failed, 9, abandon, cutoff); !errors.Is(err, repo.ErrConflict) {
-		t.Fatalf("accepted receipt released output by abandonment: %v", err)
+	if _, err = s.Cancel(failed, model.Cancellation{ExpectedRevision: failed.Revision}, 9, cutoff); !errors.Is(err, repo.ErrConflict) {
+		t.Fatalf("accepted receipt released output by cancellation: %v", err)
 	}
 	if _, err = s.Retry(failed, failed.Revision, 9, cutoff); !errors.Is(err, repo.ErrConflict) {
 		t.Fatalf("accepted receipt allowed another automated submission: %v", err)

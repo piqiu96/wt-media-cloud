@@ -228,8 +228,12 @@ func validReason(reason string) bool {
 	return strings.TrimSpace(reason) != "" && utf8.RuneCountInString(reason) <= 200
 }
 
+func validOptionalReason(reason string) bool {
+	return utf8.RuneCountInString(reason) <= 200
+}
+
 func (s *Service) BatchReasonCommand(a identity.PublicUser, id uint64, action string, in BatchReasonInput) (model.BatchStopResult, error) {
-	if in.ExpectedRevision == 0 || !validReason(in.Reason) {
+	if in.ExpectedRevision == 0 || !validOptionalReason(in.Reason) {
 		return model.BatchStopResult{}, ErrInvalid
 	}
 	if _, err := s.batchOwner(a, id); err != nil {
@@ -289,51 +293,5 @@ func (s *Service) BatchTasks(a identity.PublicUser, id uint64, f BatchTaskFilter
 }
 
 func decorateBatchTask(a identity.PublicUser, b model.Batch, v *model.Task) {
-	actions := []string{}
-	v.AllowedActions = &actions
-	owner := ownsBatch(a, b)
-	stopped := b.PlanPermanentStopped || b.PlanPositionBlocked || b.HandedOffAt != nil || b.StoppedAt != nil || b.ExecutionStatus == model.BatchEnded || b.ExecutionStatus == model.BatchCancelled || b.ExecutionStatus == model.BatchStopping
-	if stopped {
-		v.CanCancel = false
-	}
-	if v.CanCancel && !stopped && (v.Status != model.StatusRunning || owner) {
-		*v.AllowedActions = append(*v.AllowedActions, "cancel")
-	}
-	if owner && !stopped && (b.ExecutionStatus == model.BatchRunning || b.ExecutionStatus == model.BatchPaused) && canManualPublish(a, *v) {
-		*v.AllowedActions = append(*v.AllowedActions, "manual_publish")
-	}
-	switch v.Status {
-	case model.StatusPending:
-		if v.AuthorizedAt == nil && v.CurrentAttemptID == nil && !stopped {
-			*v.AllowedActions = append(*v.AllowedActions, "edit")
-		}
-	case model.StatusFailed:
-		if v.CanEditFailed && !stopped {
-			*v.AllowedActions = append(*v.AllowedActions, "edit")
-		}
-		if owner && !stopped && !v.FailedAttemptUnsafe && b.ExecutionStatus == model.BatchRunning &&
-			(v.ExecutionGroupNo == nil || b.ExecutionGroupNo == nil || *v.ExecutionGroupNo != *b.ExecutionGroupNo || b.GroupEndedAt != nil) {
-			*v.AllowedActions = append(*v.AllowedActions, "retry")
-		}
-	case model.StatusAwaitingHuman:
-		if owner && !stopped && (b.ExecutionStatus == model.BatchRunning || v.ManualAttempt && b.ExecutionStatus == model.BatchPaused) {
-			*v.AllowedActions = append(*v.AllowedActions, "resume")
-		}
-	case model.StatusUncertain:
-		if owner && (!v.ManualAttempt || v.ManualResolveReady) {
-			*v.AllowedActions = append(*v.AllowedActions, "resolve")
-		}
-	case model.StatusReviewing, model.StatusScheduled:
-		*v.AllowedActions = append(*v.AllowedActions, "resolve")
-	}
-	if v.Status == model.StatusPending || v.Status == model.StatusQueued {
-		switch {
-		case stopped:
-			v.ExecutionBlock = &model.TaskExecutionBlock{Code: "batch_stopped", Message: "批次已停止派发"}
-		case b.ExecutionStatus == model.BatchPaused:
-			v.ExecutionBlock = &model.TaskExecutionBlock{Code: "batch_paused", Message: "批次已暂停"}
-		case v.ExecutionGroupNo == nil:
-			v.ExecutionBlock = &model.TaskExecutionBlock{Code: "waiting_group", Message: "等待安排执行组"}
-		}
-	}
+	evaluateTaskActions(a, &b, v, time.Now().UTC())
 }

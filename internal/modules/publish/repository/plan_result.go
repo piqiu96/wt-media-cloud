@@ -143,7 +143,7 @@ func (s ExecutionStore) ReconcileStoppedPlan(id uint64, event time.Time) error {
 			}
 			for _, t := range tasks {
 				switch t.Status {
-				case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain:
+				case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain:
 					return nil
 				}
 			}

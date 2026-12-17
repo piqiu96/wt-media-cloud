@@ -158,9 +158,9 @@ func TestLiveComposeUncertainReviewIsAtomicAndSingleUse(t *testing.T) {
 	if err := database.DB().Raw(`SELECT COUNT(*) FROM compose_task_attempts WHERE task_id = ? AND uncertain_reviewed_at IS NOT NULL`, eligibleID).Row().Scan(&count); err != nil || count != 1 {
 		t.Fatalf("review count=%d err=%v", count, err)
 	}
-	reviews, err := (ComposeTaskStore{}).ListUncertainReviews(eligibleID)
-	if err != nil || len(reviews) != 1 || reviews[0].ID != review.ID || reviews[0].Evidence != evidence {
-		t.Fatalf("review readback=%+v err=%v", reviews, err)
+	var storedEvidence string
+	if err := database.DB().Raw("SELECT uncertain_review_evidence FROM compose_task_attempts WHERE id=?", review.ID).Row().Scan(&storedEvidence); err != nil || storedEvidence != evidence {
+		t.Fatalf("review readback: %v", err)
 	}
 	candidates, err := (ComposeTaskStore{}).FindStagingCleanupCandidates(100)
 	if err != nil {

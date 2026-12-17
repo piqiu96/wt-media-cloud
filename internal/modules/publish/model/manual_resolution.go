@@ -95,3 +95,51 @@ func bilibiliAVID(bv string) string {
 	}
 	return strconv.FormatUint((number&(aidBit-1))^aidXOR, 10)
 }
+
+// BilibiliBVID 将十进制 aid 双向编码为标准 BV 号（与 bilibiliAVID 互逆）。
+func BilibiliBVID(aid string) string {
+	const alphabet = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
+	const aidBit = uint64(1 << 51)
+	const aidXOR = uint64(23442827791579)
+	if !decimalIdentity(aid) {
+		return ""
+	}
+	v, err := strconv.ParseUint(aid, 10, 64)
+	if err != nil || v >= aidBit {
+		return ""
+	}
+	number := (aidBit | v) ^ aidXOR
+	buf := []byte("BV1000000000")
+	base := uint64(len(alphabet))
+	for i := len(buf) - 1; i >= 3; i-- {
+		buf[i] = alphabet[number%base]
+		number /= base
+	}
+	buf[3], buf[9] = buf[9], buf[3]
+	buf[4], buf[7] = buf[7], buf[4]
+	return string(buf)
+}
+
+// SuggestedWorkURL 在已有投稿编号时推导默认公开链接（当前用于 B 站 BV 自动预填）。
+func SuggestedWorkURL(platform string, submissionID *string) string {
+	if submissionID == nil || *submissionID == "" {
+		return ""
+	}
+	if platform == "bilibili" {
+		if bv := BilibiliBVID(*submissionID); bv != "" {
+			return "https://www.bilibili.com/video/" + bv
+		}
+	}
+	return ""
+}
+
+// PreviewURL 在已有稿件编号时提供平台预览页快捷链接（百家号可 302 跳转至公开页）。
+func PreviewURL(platform string, submissionID *string) string {
+	if submissionID == nil || !decimalIdentity(*submissionID) {
+		return ""
+	}
+	if platform == "baidu" {
+		return "https://baijiahao.baidu.com/builder/preview/s?id=" + *submissionID
+	}
+	return ""
+}

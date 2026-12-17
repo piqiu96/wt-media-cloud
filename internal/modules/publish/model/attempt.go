@@ -42,13 +42,6 @@ func (i ExecutionInput) PublicationPlatform() string {
 	return i.Platform
 }
 
-type HumanContinuation struct {
-	AttemptID        uint64 `json:"attempt_id,string"`
-	ExpectedRevision uint64 `json:"expected_revision,string"`
-}
-
-func (v HumanContinuation) Valid() bool { return v.AttemptID > 0 && v.ExpectedRevision > 0 }
-
 type Attempt struct {
 	ManualClaimRevision *uint64        `json:"-" gorm:"default:null"`
 	ManualReceipt       *ManualReceipt `json:"-" gorm:"column:manual_receipt_json;serializer:json;default:null"`
@@ -91,6 +84,7 @@ func (Attempt) TableName() string { return "publication_attempt" }
 
 type Claim struct {
 	ReceiptBeforeClose bool               `json:"receipt_before_close,omitempty"`
+	PublishMethod      string             `json:"publish_method,omitempty"`
 	Task               Task               `json:"task"`
 	Attempt            Attempt            `json:"attempt"`
 	Replayed           bool               `json:"replayed"`

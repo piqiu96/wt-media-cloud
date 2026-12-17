@@ -58,13 +58,16 @@ type GrantedClaim struct {
 
 func ExecutionStore() repository.ExecutionStore {
 	store := NewExecutionStore(database.DB())
-	settings := config.Get().SConf.PublicationExecution.WithDefaults()
+	cfg := config.Get().SConf
+	settings := cfg.PublicationExecution.WithDefaults()
 	store.Capacity = model.ExecutionCapacity{AutomaticSlots: settings.AutomaticSlots, WindowSlots: settings.WindowSlots}
 	store.RequireAdmission = true
+	policy := cfg.PublishPolicy.WithDefaults()
+	store.PublishPolicy = &policy
 	return store
 }
 func NewExecutionStore(db *gorm.DB) repository.ExecutionStore {
-	return repository.ExecutionStore{Store: repository.Store{DB: db, LockFiles: files.LockAvailable}, ReadInput: readExecutionInput, RecordWork: func(tx *gorm.DB, v model.Task, a model.Attempt, in model.ResultResolution, now time.Time) (uint64, error) {
+	return repository.ExecutionStore{Store: repository.Store{DB: db, LockFiles: files.LockAvailable}, ReadInput: readExecutionInput, ReadRunningInput: readExecutionInputRunning, RecordWork: func(tx *gorm.DB, v model.Task, a model.Attempt, in model.ResultResolution, now time.Time) (uint64, error) {
 		var snapshot struct {
 			AccountName string `json:"account_name"`
 		}
@@ -82,6 +85,15 @@ func WiredExecution() *ExecutionService {
 	return &ExecutionService{Repo: ExecutionStore(), Grant: grantExecutionFiles}
 }
 func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error) {
+	return readExecutionInputMode(tx, v, true)
+}
+
+// readExecutionInputRunning 仅拦截执行中的致命变更；Cookie/代理维护锁只延迟 Claim，不中途误杀在途尝试。
+func readExecutionInputRunning(tx *gorm.DB, v model.Task) (model.ExecutionInput, error) {
+	return readExecutionInputMode(tx, v, false)
+}
+
+func readExecutionInputMode(tx *gorm.DB, v model.Task, checkProfileLocks bool) (model.ExecutionInput, error) {
 	var snap struct {
 		Profile          string `json:"browser_profile_id"`
 		VideoSHA         string `json:"video_sha256"`
@@ -99,7 +111,7 @@ func readExecutionInput(tx *gorm.DB, v model.Task) (model.ExecutionInput, error)
 		return out, repository.ErrInputChanged
 	}
 	p, found, e := profiles.GetProfileInScope(snap.Profile, tx)
-	if e == nil && (!found || int64(p.UserID) != v.OperatorID || !p.Enabled || p.LocalState != profilemodel.ProfileActive || p.ReservedProxyID != "" || p.CookieOperationID != "") {
+	if e == nil && (!found || int64(p.UserID) != v.OperatorID || !p.Enabled || p.LocalState != profilemodel.ProfileActive || (checkProfileLocks && (p.ReservedProxyID != "" || p.CookieOperationID != ""))) {
 		return out, repository.ErrInputChanged
 	}
 	if e != nil {

@@ -346,7 +346,7 @@ func (s *Service) planDetail(a identity.PublicUser, p model.Plan, b []model.Batc
 				v.VerificationRequiredCount++
 			}
 			switch task.Status {
-			case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain:
+			case model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain:
 				v.PendingCount++
 			}
 			if task.Status != model.StatusPublished || task.WorkID == nil || task.VerificationRequired || works[*task.WorkID] {

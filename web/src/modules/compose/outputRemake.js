@@ -10,7 +10,7 @@ export function outputRemakeSeed(detail, templates = []) {
   if (output.actions?.remake !== true) return { reason: output.actions?.remake_reason || '当前无法再次制作。' }
   return {
     template,
-    strategy: { output_settings: [{ key: task.setting_key, name: task.setting_name, platforms: [...(task.platforms || [])], copies: 1, params: { ...task.config_snapshot } }] },
+    strategy: { video_assets: task.video_assets, output_settings: [{ key: task.setting_key, name: task.setting_name, platforms: [...(task.platforms || [])], copies: 1, params: { ...task.config_snapshot } }] },
     material: { id: output.material_id, title: detail.trace?.material?.title || output.material_title || '' },
     reason: '',
   }

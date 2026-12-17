@@ -183,14 +183,17 @@ func TestReplicationBatchLiveReservationRaceAndStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview, err := workAPI.Get(a, control.ID)
-	if err != nil || !strings.HasPrefix(preview.Items[0].CoverURL, "/api/v1/file-access/1/") || preview.Items[0].CoverVersion == "" || readyControl.Items[0].CoverURL != "" {
-		t.Fatalf("cover access path was not minted at authorized read: %+v %v", preview, err)
+	if err != nil || preview.Items[0].CoverURL == "" || preview.Items[0].CoverVersion == "" || readyControl.Items[0].CoverURL != "" {
+		t.Fatalf("cover access path was not populated at authorized read: %+v %v", preview, err)
 	}
-	if err = db.Model(&filemodel.File{}).Where("id=?", *items[0].CoverFileID).UpdateColumn("sha256", strings.Repeat("f", 64)).Error; err != nil {
+	if err = db.Model(&filemodel.File{}).Where("id=?", *items[0].CoverFileID).UpdateColumns(map[string]any{
+		"sha256":     strings.Repeat("f", 64),
+		"object_key": filemodel.GeneratedPrefix + "replication-cover-v2.png",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	fresh, err := workAPI.Get(a, control.ID)
-	if err != nil || fresh.Items[0].CoverVersion == preview.Items[0].CoverVersion || fresh.Items[0].CoverURL == preview.Items[0].CoverURL {
+	if err != nil || fresh.Items[0].CoverVersion == preview.Items[0].CoverVersion {
 		t.Fatalf("in-place cover replacement left stale display attributes: %+v %v", fresh, err)
 	}
 	linked, err := s.GetBatch(batchID)

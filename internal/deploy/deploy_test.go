@@ -22,7 +22,6 @@ WT_MEDIA_AGENT_TOKEN_SECRET = "test-agent-token-secret-with-at-least-32-characte
 WT_MEDIA_DEEPSEEK_API_KEY = ""
 WT_DOUYIN_API_KEY = "douyin-key"
 WT_DOUYIN_COOKIE = "douyin-cookie"
-WT_OBJECT_STORAGE_PREFIX = "wt_media/online/"
 WT_OBJECT_STORAGE_ACCESS_KEY = "access-key"
 WT_OBJECT_STORAGE_SECRET_KEY = "secret-key"
 WT_FFMPEG_VERSION = "8.1.2"
@@ -91,8 +90,8 @@ func TestRenderConfig(t *testing.T) {
 		t.Fatalf("digest = %q", digest)
 	}
 	storage, err := os.ReadFile(filepath.Join(configDir, "storage", "object_storage.toml"))
-	if err != nil || !strings.Contains(string(storage), "files_private_prefixes_verified = false") {
-		t.Fatal("legacy deployment omitted the option and must keep it off", err)
+	if err != nil || !strings.Contains(string(storage), `bucket = "wt-media"`) || strings.Contains(string(storage), "legacy_bucket") {
+		t.Fatal("rendered storage config must target single bucket wt-media without legacy_bucket", err)
 	}
 	if _, err := os.Stat(filepath.Join(configDir, "database", "primary.toml")); err != nil {
 		t.Fatal(err)
@@ -122,7 +121,7 @@ func TestPullVariablesWithHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(digest) != 64 || count != 16 {
+	if len(digest) != 64 || count != 15 {
 		t.Fatalf("digest=%q count=%d", digest, count)
 	}
 	mode, err := os.Stat(target)
@@ -280,28 +279,5 @@ func TestResolveInstalledReleaseFallsBackToCurrent(t *testing.T) {
 	}
 	if got, want := resolved.Deploy.Release, "v0.1.0-rc.1"; got != want {
 		t.Fatalf("release = %q, want %q", got, want)
-	}
-}
-
-func TestRenderPrivateStorageOptIn(t *testing.T) {
-	root := t.TempDir()
-	configDir := filepath.Join(root, "config")
-	if err := copyTree(filepath.Join("..", "..", "config_online"), configDir); err != nil {
-		t.Fatal(err)
-	}
-	variables := filepath.Join(root, "online.toml")
-	if err := os.WriteFile(variables, []byte(sampleVariables+"WT_FILES_PRIVATE_PREFIXES_VERIFIED = true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := LoadVariableSchema(filepath.Join("..", "..", "deploy", "config-variable-schema.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RenderConfig(configDir, variables, "online", schema); err != nil {
-		t.Fatal(err)
-	}
-	storage, err := os.ReadFile(filepath.Join(configDir, "storage", "object_storage.toml"))
-	if err != nil || !strings.Contains(string(storage), "files_private_prefixes_verified = true") {
-		t.Fatal("deployment dropped explicit private-prefix opt-in", err)
 	}
 }

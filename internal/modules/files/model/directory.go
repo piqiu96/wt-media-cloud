@@ -10,11 +10,12 @@ const (
 )
 
 type Directory struct {
-	ID     string `json:"id"`
-	Label  string `json:"label"`
-	Type   string `json:"type,omitempty"`
-	Parent string `json:"parent,omitempty"`
-	Prefix string `json:"-"`
+	FilterTeam int64  `json:"-"`
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Type       string `json:"type,omitempty"`
+	Parent     string `json:"parent,omitempty"`
+	Prefix     string `json:"-"`
 }
 
 func Directories() []Directory {
@@ -26,6 +27,5 @@ func Directories() []Directory {
 		{ID: "generated", Label: "系统文件", Type: "image", Prefix: GeneratedPrefix},
 		{ID: "generated/output", Label: "成片封面", Type: "image", Parent: "generated", Prefix: OutputPrefix},
 		{ID: "generated/publication", Label: "发布封面", Type: "image", Parent: "generated", Prefix: PublicationPrefix},
-		{ID: "history", Label: "历史文件"},
 	}
 }

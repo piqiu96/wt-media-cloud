@@ -22,20 +22,28 @@ const workUrl = ref("");
 const publishedTime = ref("");
 const note = ref("");
 const fieldError = ref({});
-const supplement = computed(() => props.management && [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(props.task?.status));
-const conclusions = computed(() => [
-  { label: "已公开", value: PublicationStatus.Published },
-  ...supplement.value ? [] : [
+const isWaitingPublic = computed(() => [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(props.task?.status));
+const supplement = computed(() => props.management && isWaitingPublic.value);
+const conclusions = computed(() => {
+  if (supplement.value) return [{ label: "已公开", value: PublicationStatus.Published }];
+  if (isWaitingPublic.value) {
+    return [
+      { label: "已公开", value: PublicationStatus.Published },
+      { label: "未发布", value: PublicationStatus.Failed },
+    ];
+  }
+  return [
+    { label: "已公开", value: PublicationStatus.Published },
     { label: "仍在审核", value: PublicationStatus.Reviewing },
     { label: "未发布", value: PublicationStatus.Failed },
-  ],
-]);
+  ];
+});
 watch(() => [props.visible, props.task?.id], () => {
   if (!props.visible) return;
   const now = new Date();
   conclusion.value = PublicationStatus.Published;
   publishedTime.value = `${publicationScheduleInput(now)}:${now.toISOString().slice(17, 19)}`;
-  workUrl.value = "";
+  workUrl.value = props.task?.suggested_work_url || "";
   receipt.value = props.task?.platform_submission_id || "";
   note.value = "";
   fieldError.value = {};
@@ -81,8 +89,11 @@ function submit() {
       </t-form-item>
       <template v-if="conclusion === PublicationStatus.Published">
         <t-form-item label="作品链接" required-mark>
-          <t-input v-model="workUrl" aria-label="作品链接" :maxlength="2048" :disabled="busy"
-            :aria-describedby="fieldError.work ? 'recovery-work-error' : undefined" @change="delete fieldError.work" />
+          <div class="recovery-url-field">
+            <t-input v-model="workUrl" aria-label="作品链接" :maxlength="2048" :disabled="busy"
+              :aria-describedby="fieldError.work ? 'recovery-work-error' : undefined" @change="delete fieldError.work" />
+            <a v-if="task?.preview_url" class="recovery-preview-link" :href="task.preview_url" target="_blank" rel="noopener noreferrer">打开原预览页</a>
+          </div>
           <FormError id="recovery-work-error" :message="fieldError.work" />
         </t-form-item>
         <t-form-item label="发布时间" required-mark>
@@ -99,7 +110,7 @@ function submit() {
       </t-form-item>
       <t-form-item label="备注">
         <t-textarea v-model="note" aria-label="备注" :maxlength="2000" :autosize="{ minRows: 2, maxRows: 4 }"
-          :disabled="busy" :placeholder="conclusion === PublicationStatus.Failed ? '简述未发布原因' : ''" />
+          :disabled="busy" :placeholder="conclusion === PublicationStatus.Failed ? '选填：简述未发布原因' : '选填'" />
       </t-form-item>
     </ResourceForm>
     <template #footer>
@@ -108,3 +119,9 @@ function submit() {
     </template>
   </ResourceOverlay>
 </template>
+
+<style scoped>
+.recovery-url-field { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.recovery-preview-link { font-size: 13px; color: var(--wt-primary); text-decoration: none; align-self: flex-start; }
+.recovery-preview-link:hover { text-decoration: underline; }
+</style>

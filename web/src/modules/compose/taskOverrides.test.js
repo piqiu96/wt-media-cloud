@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildOverridePayload, effectiveConfig, prefillOverrides, validateOverrides } from './taskOverrides.js'
+import { effectiveConfig, validateOverrides } from './taskOverrides.js'
 
 // 执行器发布的 basic_cut v1 的样子：开始/结束必填且有下限，插入秒数可选。
 const FIELDS = [
@@ -9,26 +9,6 @@ const FIELDS = [
 ]
 const STRATEGY = { start_seconds: 0, end_seconds: 30 }
 
-describe('prefill overrides', () => {
-  it('fills what the strategy saved and leaves the rest blank', () => {
-    expect(prefillOverrides(FIELDS, STRATEGY)).toEqual({ start_seconds: 0, end_seconds: 30 })
-  })
-
-  // 0 是填了的：把它当空会让人以为策略里的 0 没生效。
-  it('keeps a saved zero and invents nothing for a key the strategy never set', () => {
-    const prefilled = prefillOverrides(FIELDS, STRATEGY)
-    expect(prefilled.start_seconds).toBe(0)
-    expect(Object.hasOwn(prefilled, 'insert_seconds')).toBe(false)
-  })
-
-  it('survives a strategy without config and coerces a numeric field', () => {
-    expect(prefillOverrides(FIELDS, null)).toEqual({})
-    expect(prefillOverrides([{ key: 'note', type: 'string' }], { note: '原文' })).toEqual({ note: '原文' })
-    // 策略里存成字符串的数字要变回数字：输入框要的是数字，字符串提交上去会被 schema 拒。
-    expect(prefillOverrides([{ key: 'end_seconds', type: 'integer' }], { end_seconds: '30' })).toEqual({ end_seconds: 30 })
-  })
-})
-
 describe('effective config', () => {
   it('lets a filled override win over the strategy value', () => {
     expect(effectiveConfig(FIELDS, STRATEGY, { end_seconds: 45 })).toEqual({ start_seconds: 0, end_seconds: 45 })
@@ -36,22 +16,6 @@ describe('effective config', () => {
 
   it('falls back to the strategy for a cleared field', () => {
     expect(effectiveConfig(FIELDS, STRATEGY, { end_seconds: '' })).toEqual({ start_seconds: 0, end_seconds: 30 })
-  })
-})
-
-describe('the payload carries only what actually differs', () => {
-  it('drops a value equal to the strategy value and keeps a real override', () => {
-    expect(buildOverridePayload(FIELDS, STRATEGY, { start_seconds: 0, end_seconds: 45 })).toEqual({ end_seconds: 45 })
-  })
-
-  it('treats clearing a field as falling back to the strategy, not as an empty override', () => {
-    expect(buildOverridePayload(FIELDS, STRATEGY, { start_seconds: '', end_seconds: null, insert_seconds: undefined })).toEqual({})
-    expect(buildOverridePayload(FIELDS, STRATEGY, { end_seconds: '   ' })).toEqual({})
-  })
-
-  it('sends a numeric string as a number and a strategy-less field as-is', () => {
-    expect(buildOverridePayload(FIELDS, STRATEGY, { end_seconds: '45' })).toEqual({ end_seconds: 45 })
-    expect(buildOverridePayload(FIELDS, {}, { insert_seconds: 12 })).toEqual({ insert_seconds: 12 })
   })
 })
 

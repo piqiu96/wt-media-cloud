@@ -29,7 +29,7 @@ func outputDownloadTitle(o model.CompositeOutput) string {
 	return fmt.Sprintf("成片-%d", o.ID)
 }
 func (s *ComposeOutputService) outputFilter(actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputFilter, bool, error) {
-	f := repository.ComposeOutputFilter{Source: strings.TrimSpace(input.Source), Search: strings.TrimSpace(input.Search), CreatedFrom: input.CreatedFrom, CreatedBefore: input.CreatedBefore, MaterialID: input.MaterialID, BatchID: input.BatchID, Platform: input.Platform, TriggerType: input.TriggerType, PublishStatus: input.PublishStatus, VideoStatus: input.VideoStatus}
+	f := repository.ComposeOutputFilter{Source: strings.TrimSpace(input.Source), Search: strings.TrimSpace(input.Search), CreatedFrom: input.CreatedFrom, CreatedBefore: input.CreatedBefore, MaterialID: input.MaterialID, BatchID: input.BatchID, Platform: input.Platform, TriggerType: input.TriggerType, PublishStatus: input.PublishStatus, VideoStatus: input.VideoStatus, ExcludeOutputIDs: input.ExcludeOutputIDs, ExcludeArchived: input.ExcludeArchived}
 	invalid := func() (repository.ComposeOutputFilter, bool, error) { return f, false, ErrComposeOutputInvalid }
 	if actor.Status != identity.UserStatusEnabled {
 		return f, false, ErrComposeOutputForbidden

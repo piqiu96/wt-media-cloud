@@ -407,8 +407,8 @@ describe('compose tasks page', () => {
     expect(source).toContain('client.getStrategy(id)')
     expect(source).toContain('client.getComposeOutput(id)')
     expect(source).toContain('client.getComposeOutputVideoUrl(id)')
-    // 每次打开都从原接口取准确对象地址，再转换为可播放地址。
+    // 每次打开都从原接口取准确预签名地址。
     expect(source).toContain('client.getComposeOutputVideoUrl(id).catch(() => null)')
-    expect(source.match(/publicObjectReadUrl\(link\?\.url\)/g)).toHaveLength(2)
+    expect(source.match(/outputDrawer\.value\.previewUrl = link\?\.url \|\| ''/g)).toHaveLength(2)
   })
 })

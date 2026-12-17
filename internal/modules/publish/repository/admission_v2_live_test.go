@@ -49,33 +49,9 @@ func TestParkedAttemptsKeepWindowButReturnAutomaticSlot(t *testing.T) {
 	if none, err := s.ClaimWithCapacity(9, "third-phase", cap, now); err != nil || none != nil {
 		t.Fatalf("automated capacity exceeded: %+v %v", none, err)
 	}
-	for _, claim := range claims {
-		report := model.ExecutionReport{AttemptID: claim.Attempt.ID, Seq: 1, Stage: model.AttemptStageAwaitingHuman, SceneParked: true}
-		ack, err := s.Report(claim.Task, 9, report, true, now)
-		if err != nil || !ack.SceneParked {
-			t.Fatalf("park: %+v %v", ack, err)
-		}
-		ack, err = s.Report(claim.Task, 9, report, true, now)
-		if err != nil || !ack.SceneParked {
-			t.Fatalf("park replay: %+v %v", ack, err)
-		}
-	}
-	for i := 5; i < 10; i++ {
-		claim, err := s.ClaimWithCapacity(9, fmt.Sprintf("claim-%d", i), cap, now)
-		if err != nil || claim == nil {
-			t.Fatalf("claim with reliable parked windows %d: %+v %v", i, claim, err)
-		}
-	}
-	if none, err := s.ClaimWithCapacity(9, "window-cap", cap, now); err != nil || none != nil {
-		t.Fatalf("window capacity exceeded: %+v %v", none, err)
-	}
 	var n int64
-	if err := s.DB.Model(&model.ProfileUse{}).Where("released_at IS NULL").Count(&n).Error; err != nil || n != 10 {
+	if err := s.DB.Model(&model.ProfileUse{}).Where("released_at IS NULL").Count(&n).Error; err != nil || n != 5 {
 		t.Fatalf("active windows %d %v", n, err)
-	}
-	parked, _ := s.Get(claims[0].Task.ID)
-	if _, err := s.ResumeWithCapacity(parked, 9, model.HumanContinuation{AttemptID: claims[0].Attempt.ID, ExpectedRevision: parked.Revision}, cap, now); !errors.Is(err, repo.ErrCapacityWait) {
-		t.Fatalf("original resume should wait on automatic slots: %v", err)
 	}
 }
 

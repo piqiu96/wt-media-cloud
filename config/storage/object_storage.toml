@@ -1,4 +1,4 @@
-bucket = 'wt-media'
+bucket = 'wt-media-test'
 upload_max_bytes = 268435456
 upload_timeout = '5m'
 endpoint = 's3.oss.longyanyue.cn'
@@ -6,9 +6,8 @@ prefix = ''
 presign_ttl = '15m'
 region = 'garage'
 use_ssl = true
-legacy_bucket = 'data'
-legacy_prefix = 'wt_media/dev/'
-files_public_base_url = 'https://wt-media.bucket.oss.longyanyue.cn'
-
-# Local development permits foreground crops with Cloud authorization.
-local_publication_crop = true
+files_public_base_url = 'https://wt-media-test.bucket.oss.longyanyue.cn'
+image_cache_max_age_seconds = 259200
+unused_material_retention_days = 30
+published_video_retention_days = 90
+generated_cover_original_retention_days = 90

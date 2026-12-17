@@ -1,5 +1,5 @@
 <script setup>
-import { platformText, settingFields, strategySettings } from '../strategySettings.js'
+import { assetText, isHiddenDefaultParam, platformText, settingFields, strategySettings } from '../strategySettings.js'
 import { scheduleLabel } from '../scheduleForm.js'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
@@ -40,10 +40,11 @@ function parameters(setting) {
   const fields = settingFields(template?.schema)
   const params = setting.params || {}
   const keys = [...fields.map((field) => field.key).filter((key) => key in params), ...Object.keys(params).filter((key) => !fields.some((field) => field.key === key))]
-  return keys.map((key) => ({ key, label: fields.find((field) => field.key === key)?.label || key, value: parameterValue(key, params[key]) }))
+    .filter((key) => !isHiddenDefaultParam(key, params[key]))
+  return keys.map((key) => ({ key, label: fields.find((field) => field.key === key)?.label || key, value: parameterValue(fields.find(field => field.key === key), params[key]) }))
 }
-function parameterValue(key, value) {
-  if (key === 'guide_video_url') return value ? '已配置' : '未记录'
+function parameterValue(field, value) {
+  if (field?.resource_type) return assetText(field, value, props.strategy)
   if (typeof value === 'boolean') return value ? '开启' : '关闭'
   return value ?? '—'
 }
@@ -71,7 +72,7 @@ function parameterValue(key, value) {
           <ResourceDescriptions>
             <t-descriptions-item label="适用平台">{{ platformText(setting.platforms) }}</t-descriptions-item>
             <t-descriptions-item label="每条生成份数">{{ setting.copies }} 份</t-descriptions-item>
-            <t-descriptions-item v-for="parameter in parameters(setting)" :key="parameter.key" :label="parameter.label" :full="parameter.key === 'guide_video_url'">{{ parameter.value }}</t-descriptions-item>
+            <t-descriptions-item v-for="parameter in parameters(setting)" :key="parameter.key" :label="parameter.label">{{ parameter.value }}</t-descriptions-item>
           </ResourceDescriptions>
         </section>
       </div>

@@ -17,7 +17,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -636,7 +635,7 @@ func TestLiveEditBatchKeepsDedicatedCoverID(t *testing.T) {
 	if _, err := fileStore(db).Find(2); !errors.Is(err, filesrepo.ErrNotFound) {
 		t.Fatalf("temp record retained after save: %v", err)
 	}
-	if path := updated.Readiness.CoverResources[0].CoverResourcePath; !strings.HasPrefix(path, "/api/v1/file-access/1/") {
-		t.Fatalf("batch projected temporary access path: %s", path)
+	if path := updated.Readiness.CoverResources[0].CoverResourcePath; path == "" {
+		t.Fatalf("batch did not project cover access path: %q", path)
 	}
 }

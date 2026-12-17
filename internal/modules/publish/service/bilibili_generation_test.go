@@ -11,7 +11,7 @@ func TestBilibiliGenerationSeparatesTitleDescriptionAndTagsWithoutAdopting(t *te
 	s, a, _ := fixture()
 	in := GenerationInput{RowKey: "bili", InputRevision: "1", Platform: "bilibili", CategoryID: 1, CompositeOutputID: 42, Fields: []string{"title", "description", "cover_title", "tags"}, FieldRevisions: map[string]string{"title": "1", "description": "2", "cover_title": "0", "tags": "3"}, Content: map[string]string{"title": "人工标题", "description": "人工简介", "tags": "游戏"}}
 	s.GenerateJSON = func(_ context.Context, system, user string) (string, error) {
-		if !strings.Contains(system, "B站") || !strings.Contains(system, "不得生成声明") || !strings.Contains(user, "人工标题") {
+		if !strings.Contains(system, "B站") || !strings.Contains(system, "权利授权") || !strings.Contains(user, "人工标题") {
 			t.Fatal("wrong generation basis")
 		}
 		return `{"title":"独立标题","description":"独立简介","cover_title":"封面短题","tags":"游戏\n实战"}`, nil
@@ -56,7 +56,7 @@ func TestBilibiliGenerationAcceptsEmptyOptionalDescriptionAndRequiresTitle(t *te
 	in := GenerationInput{RowKey: "empty-intro", InputRevision: "1", Platform: "bilibili", CategoryID: 1, CompositeOutputID: 42, Fields: []string{"title", "description"}, FieldRevisions: map[string]string{"title": "0", "description": "0"}, Content: map[string]string{}}
 	raw := `{"title":"三角洲行动跳拉操作","description":""}`
 	s.GenerateJSON = func(_ context.Context, system, user string) (string, error) {
-		if !strings.Contains(system, "没有有效补充") || !strings.Contains(system, "空字符串") || !strings.Contains(system, "素材来源") {
+		if !strings.Contains(system, "有效补充") || !strings.Contains(system, "空字符串") || !strings.Contains(system, "素材来源") {
 			t.Error("missing optional-description policy")
 		}
 		return raw, nil

@@ -28,7 +28,7 @@ func MetricsSource(p string) string {
 	case PlatformBaidu:
 		return "baidu_creator_backend"
 	case PlatformBilibili:
-		return "bilibili_public_api"
+		return "bilibili_creator_backend"
 	default:
 		return ""
 	}
@@ -98,8 +98,48 @@ type TrendPoint struct {
 }
 
 type RefreshResult struct {
-	QueuedWorkIDs  []string `json:"queued_work_ids"`
-	SkippedWorkIDs []string `json:"skipped_work_ids"`
+	QueuedWorkIDs      []string `json:"queued_work_ids"`
+	SkippedWorkIDs     []string `json:"skipped_work_ids"`
+	QueuedAccountIDs   []string `json:"queued_account_ids,omitempty"`
+	CooldownAccountIDs []string `json:"cooldown_account_ids,omitempty"`
+	PausedAccountIDs   []string `json:"paused_account_ids,omitempty"`
+}
+
+type AccountWorkRef struct {
+	WorkID               uint64 `json:"work_id,string"`
+	PlatformWorkID       string `json:"platform_work_id"`
+	PlatformSubmissionID string `json:"platform_submission_id,omitempty"`
+	Title                string `json:"title,omitempty"`
+}
+
+type AccountMetricsClaim struct {
+	Mode                 string           `json:"mode"` // "account_page" | "direct_work"
+	MediaAccountID       uint64           `json:"media_account_id,string"`
+	Platform             string           `json:"platform"`
+	PlatformAccountUID   string           `json:"platform_account_uid"`
+	ProfileID            string           `json:"profile_id,omitempty"`
+	BitProfileID         string           `json:"bit_profile_id"`
+	BitMainUserID        string           `json:"bit_main_user_id"`
+	LeaseToken           string           `json:"lease_token"`
+	WorkID               uint64           `json:"work_id,string,omitempty"`
+	PlatformWorkID       string           `json:"platform_work_id,omitempty"`
+	PlatformSubmissionID string           `json:"platform_submission_id,omitempty"`
+	Works                []AccountWorkRef `json:"works,omitempty"`
+	RequestedWorkIDs     []string         `json:"requested_work_ids,omitempty"`
+}
+
+type AccountMetricItem struct {
+	WorkID         uint64  `json:"work_id,string"`
+	PlatformWorkID string  `json:"platform_work_id"`
+	Counts         *Counts `json:"counts,omitempty"`
+	Error          string  `json:"error,omitempty"`
+}
+
+type AccountMetricsReport struct {
+	LeaseToken   string              `json:"lease_token"`
+	Items        []AccountMetricItem `json:"items"`
+	Error        string              `json:"error,omitempty"`
+	ErrorMessage string              `json:"error_message,omitempty"`
 }
 
 type MetricsClaim struct {

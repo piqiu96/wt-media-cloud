@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/wt-media/wt-media-cloud/internal/testutil/composefixture"
@@ -18,9 +19,20 @@ type strategyMemoryStore struct {
 	writes     int
 }
 
-func (s *strategyMemoryStore) List(filter repository.StrategyFilter) ([]model.ComposeStrategy, error) {
+func testSettings(raw json.RawMessage) []model.ComposeOutputSetting {
+	var params map[string]any
+	if err := json.Unmarshal(raw, &params); err != nil {
+		panic(err)
+	}
+	return []model.ComposeOutputSetting{{Name: "设置", Key: "default", Platforms: []string{"bilibili"}, Copies: 1, Params: params}}
+}
+func (s *StrategyService) listForTest(actor identity.PublicUser, query ComposeStrategyListQuery) ([]model.ComposeStrategy, error) {
+	page, err := s.Page(context.Background(), actor, query)
+	return page.Items, err
+}
+func (s *strategyMemoryStore) Page(_ context.Context, filter repository.StrategyFilter, page, size int) (repository.ComposeStrategyPage, error) {
 	s.lastFilter = filter
-	return s.items, nil
+	return repository.ComposeStrategyPage{Items: s.items}, nil
 }
 func (s *strategyMemoryStore) Find(id int64) (model.ComposeStrategy, bool, error) {
 	for _, item := range s.items {
@@ -70,11 +82,11 @@ func strategyRulesFixture() []model.ComposePriorityRule {
 
 func TestStrategyCreateRejectsUnknownConfigAndInactiveTemplate(t *testing.T) {
 	svc, store, actor := strategyFixture()
-	input := CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "切段", TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12,"bgm":"x"}`)}
+	input := CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "切段", TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12,"bgm":"x"}`))}
 	if _, err := svc.Create(actor, input); !errors.Is(err, ErrStrategyInvalid) {
 		t.Fatalf("unknown config error = %v", err)
 	}
-	input.Config = json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)
+	input.OutputSettings = testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`))
 	store.template.Status = "inactive"
 	if _, err := svc.Create(actor, input); !errors.Is(err, ErrStrategyTemplateUnavailable) {
 		t.Fatalf("inactive template error = %v", err)
@@ -91,7 +103,7 @@ func TestStrategyCreateRejectsDisabledCategory(t *testing.T) {
 	svc.resolveCategory = func(identity.CategoryID) (identity.Category, bool, error) {
 		return identity.Category{ID: 1, Type: identity.CategoryTypeGame, Enabled: false}, true, nil
 	}
-	input := CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "切段", TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2}
+	input := CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "切段", TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2}
 	if _, err := svc.Create(actor, input); !errors.Is(err, ErrStrategyInvalid) {
 		t.Fatalf("disabled category error = %v", err)
 	}
@@ -104,7 +116,7 @@ func TestStrategyOperatorReadsAvailableTeamStrategyButCannotWrite(t *testing.T) 
 	svc, store, actor := strategyFixture()
 	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 99}}
 	actor.Role = identity.RoleOperator
-	items, err := svc.List(actor, ComposeStrategyListQuery{})
+	items, err := svc.listForTest(actor, ComposeStrategyListQuery{})
 	if err != nil || len(items) != 1 || store.lastFilter.TeamID != 7 || !store.lastFilter.ActiveOnly || len(store.lastFilter.CategoryIDs) != 1 || store.lastFilter.CategoryIDs[0] != 1 || store.lastFilter.OperatorID != 9 {
 		t.Fatalf("items=%v filter=%+v err=%v", items, store.lastFilter, err)
 	}
@@ -118,13 +130,13 @@ func TestStrategySeniorManagesEveryCategoryOfTheirTeam(t *testing.T) {
 	svc, store, actor := strategyFixture()
 	other := identity.PublicUser{ID: 10, Username: "operator10", Nickname: "十号", Role: identity.RoleOperator, Status: identity.UserStatusEnabled, TeamID: actor.TeamID, CategoryIDs: []identity.CategoryID{4}}
 	svc.operators = func() ([]identity.PublicUser, error) { return []identity.PublicUser{actor, other}, nil }
-	created, err := svc.Create(actor, CreateStrategyInput{CategoryID: 4, OperatorID: 10, Name: "跨类目", TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
+	created, err := svc.Create(actor, CreateStrategyInput{CategoryID: 4, OperatorID: 10, Name: "跨类目", TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
 	if err != nil || created.CategoryID != 4 || created.TeamID != 7 {
 		t.Fatalf("created=%+v err=%v", created, err)
 	}
 	otherTeam := identity.TeamID(8)
 	actor.TeamID = &otherTeam
-	_, err = svc.Create(actor, CreateStrategyInput{TeamID: 7, CategoryID: 4, OperatorID: 10, Name: "x", TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
+	_, err = svc.Create(actor, CreateStrategyInput{TeamID: 7, CategoryID: 4, OperatorID: 10, Name: "x", TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
 	if !errors.Is(err, ErrStrategyForbidden) || store.writes != 1 {
 		t.Fatalf("error=%v writes=%d", err, store.writes)
 	}
@@ -133,7 +145,7 @@ func TestStrategySeniorManagesEveryCategoryOfTheirTeam(t *testing.T) {
 func TestStrategySeniorScopeIsTheTeamNotTheirOwnCategories(t *testing.T) {
 	svc, store, actor := strategyFixture()
 	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 4, Status: "enabled", OperatorID: operatorIDPtr(9)}}
-	items, err := svc.List(actor, ComposeStrategyListQuery{})
+	items, err := svc.listForTest(actor, ComposeStrategyListQuery{})
 	if err != nil || len(items) != 1 || store.lastFilter.TeamID != 7 || len(store.lastFilter.CategoryIDs) != 0 {
 		t.Fatalf("items=%v filter=%+v err=%v", items, store.lastFilter, err)
 	}
@@ -141,7 +153,7 @@ func TestStrategySeniorScopeIsTheTeamNotTheirOwnCategories(t *testing.T) {
 		t.Fatalf("senior reads another category of the team: %v", err)
 	}
 	actor.CategoryIDs = nil
-	if _, err := svc.List(actor, ComposeStrategyListQuery{}); err != nil || len(items) != 1 {
+	if _, err := svc.listForTest(actor, ComposeStrategyListQuery{}); err != nil || len(items) != 1 {
 		t.Fatalf("senior without category assignments still lists the team: items=%v err=%v", items, err)
 	}
 	if _, err := svc.Get(actor, 4); err != nil {
@@ -161,15 +173,15 @@ func TestStrategySeniorScopeIsTheTeamNotTheirOwnCategories(t *testing.T) {
 	if _, err := svc.Get(actor, 4); !errors.Is(err, ErrStrategyNotFound) {
 		t.Fatalf("senior must not read another team's strategy: %v", err)
 	}
-	if _, err = svc.List(actor, ComposeStrategyListQuery{}); err != nil || store.lastFilter.TeamID != 8 {
+	if _, err = svc.listForTest(actor, ComposeStrategyListQuery{}); err != nil || store.lastFilter.TeamID != 8 {
 		t.Fatalf("cross-team list filter=%+v err=%v", store.lastFilter, err)
 	}
 }
 
 func TestStrategyUpdateKeepsBindingAndCopyRequiresActiveTemplate(t *testing.T) {
 	svc, store, actor := strategyFixture()
-	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "原策略", Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2, Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 99}}
-	updated, err := svc.Update(actor, 4, UpdateStrategyInput{Name: "新策略", Config: json.RawMessage(`{"start_seconds":6,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
+	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "原策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2, Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 99}}
+	updated, err := svc.Update(actor, 4, UpdateStrategyInput{Name: "新策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":6,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
 	if err != nil || updated.TemplateID != 3 || updated.TemplateVersion != 1 || updated.CreatedBy != 99 || updated.Name != "新策略" {
 		t.Fatalf("updated=%+v err=%v", updated, err)
 	}
@@ -188,7 +200,7 @@ func TestStrategyUpdateKeepsBindingAndCopyRequiresActiveTemplate(t *testing.T) {
 
 func TestStrategyOperatorCannotReadInactiveTemplate(t *testing.T) {
 	svc, store, actor := strategyFixture()
-	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), Status: "enabled", OperatorID: operatorIDPtr(9)}}
+	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), Status: "enabled", OperatorID: operatorIDPtr(9)}}
 	actor.Role = identity.RoleOperator
 	store.template.Status = "inactive"
 	_, err := svc.Get(actor, 4)
@@ -202,11 +214,11 @@ func TestGuideStrategyStoresDownloadAddress(t *testing.T) {
 	definition := composefixture.Resource()
 	store.template = model.ComposeTemplate{ID: 4, Code: definition.Code, Version: definition.Version, Schema: definition.Schema, ExecutorID: definition.ExecutorID, Status: "active"}
 	config := json.RawMessage(`{"guide_video_url":"https://media.example.com/guide.mp4","insert_seconds":2,"guide_duration_seconds":0,"max_duration_seconds":0}`)
-	created, err := svc.Create(actor, CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "引导插入", TemplateID: 4, TemplateVersion: 1, Config: config, ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
-	if err != nil || string(created.Config) != string(config) {
+	created, err := svc.Create(actor, CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "引导插入", TemplateID: 4, TemplateVersion: 1, OutputSettings: testSettings(config), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2})
+	if err != nil || !sameJSON(created.Config, config) {
 		t.Fatalf("created=%+v err=%v", created, err)
 	}
-	if _, err := svc.Create(actor, CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "无效链接", TemplateID: 4, TemplateVersion: 1, Config: json.RawMessage(`{"guide_video_url":"file:///tmp/guide.mp4","insert_seconds":2,"guide_duration_seconds":0,"max_duration_seconds":0}`)}); !errors.Is(err, ErrStrategyInvalid) {
+	if _, err := svc.Create(actor, CreateStrategyInput{CategoryID: 1, OperatorID: 9, Name: "无效链接", TemplateID: 4, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"guide_video_url":"file:///tmp/guide.mp4","insert_seconds":2,"guide_duration_seconds":0,"max_duration_seconds":0}`))}); !errors.Is(err, ErrStrategyInvalid) {
 		t.Fatalf("file URL error = %v", err)
 	}
 }
@@ -214,9 +226,9 @@ func TestGuideStrategyStoresDownloadAddress(t *testing.T) {
 func strategyCreateInput() CreateStrategyInput {
 	return CreateStrategyInput{
 		CategoryID: 1, Name: "切段", TemplateID: 3, TemplateVersion: 1,
-		Config:        json.RawMessage(`{"start_seconds":5,"end_seconds":12}`),
-		ExecutionMode: model.ComposeExecutionManual,
-		PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2,
+		OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)),
+		ExecutionMode:  model.ComposeExecutionManual,
+		PriorityRules:  strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2,
 	}
 }
 
@@ -241,12 +253,12 @@ func TestStrategyOperatorSeesOnlyAssignedEnabledStrategies(t *testing.T) {
 	svc, store, actor := strategyFixture()
 	other := int64(10)
 	store.items = []model.ComposeStrategy{
-		{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), Status: "enabled", OperatorID: operatorIDPtr(9)},
-		{ID: 5, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), Status: "enabled", OperatorID: &other},
-		{ID: 6, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), Status: "enabled"},
+		{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), Status: "enabled", OperatorID: operatorIDPtr(9)},
+		{ID: 5, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), Status: "enabled", OperatorID: &other},
+		{ID: 6, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), Status: "enabled"},
 	}
 	actor.Role = identity.RoleOperator
-	if _, err := svc.List(actor, ComposeStrategyListQuery{}); err != nil {
+	if _, err := svc.listForTest(actor, ComposeStrategyListQuery{}); err != nil {
 		t.Fatal(err)
 	}
 	if store.lastFilter.OperatorID != 9 {
@@ -264,7 +276,7 @@ func TestStrategyOperatorSeesOnlyAssignedEnabledStrategies(t *testing.T) {
 
 func TestStrategyCopyAndEnableRequireTheAssignedOperator(t *testing.T) {
 	svc, store, actor := strategyFixture()
-	base := model.ComposeStrategy{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "原策略", Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2, Status: "disabled"}
+	base := model.ComposeStrategy{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "原策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2, Status: "disabled"}
 	store.items = []model.ComposeStrategy{base}
 	if _, err := svc.Copy(actor, 4, "副本"); !errors.Is(err, ErrStrategyInvalid) || store.writes != 0 {
 		t.Fatalf("unassigned copy err=%v writes=%d", err, store.writes)
@@ -285,8 +297,8 @@ func TestStrategyCopyAndEnableRequireTheAssignedOperator(t *testing.T) {
 
 func TestStrategyUpdateRejectsLeavingAnEnabledStrategyUnassigned(t *testing.T) {
 	svc, store, actor := strategyFixture()
-	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "原策略", Config: json.RawMessage(`{"start_seconds":5,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2, Status: "enabled"}}
-	input := UpdateStrategyInput{Name: "新策略", Config: json.RawMessage(`{"start_seconds":6,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2}
+	store.items = []model.ComposeStrategy{{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "原策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":5,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2, Status: "enabled"}}
+	input := UpdateStrategyInput{Name: "新策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":6,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1, DailyLimit: 2}
 	if _, err := svc.Update(actor, 4, input); !errors.Is(err, ErrStrategyInvalid) || store.writes != 0 {
 		t.Fatalf("unassigned enabled update err=%v writes=%d", err, store.writes)
 	}
@@ -318,12 +330,11 @@ func TestStrategyCreateIndependentOutputSettingsAndValidatesEveryGroup(t *testin
 	}
 }
 
-func TestStrategyUpdateLegacyReadBackUsesSubmittedConfig(t *testing.T) {
+func TestStrategyUpdateUsesSubmittedGroups(t *testing.T) {
 	svc, store, actor := strategyFixture()
-	old := model.ComposeStrategy{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "旧策略", Config: json.RawMessage(`{"start_seconds":0,"end_seconds":9}`), Status: "enabled", OperatorID: operatorIDPtr(9)}
-	old.OutputSettings = old.EffectiveOutputSettings() // Repository hydration of nullable legacy row.
+	old := model.ComposeStrategy{ID: 4, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "旧策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":0,"end_seconds":9}`)), Status: "enabled", OperatorID: operatorIDPtr(9)}
 	store.items = []model.ComposeStrategy{old}
-	updated, err := svc.Update(actor, 4, UpdateStrategyInput{Name: "新策略", Config: json.RawMessage(`{"start_seconds":1,"end_seconds":12}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1})
+	updated, err := svc.Update(actor, 4, UpdateStrategyInput{Name: "新策略", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":1,"end_seconds":12}`)), ExecutionMode: model.ComposeExecutionManual, PriorityRules: strategyRulesFixture(), SingleLimit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

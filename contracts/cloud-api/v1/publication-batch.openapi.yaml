@@ -839,7 +839,7 @@ components:
             properties:
               task_id: {$ref: '#/components/schemas/ID'}
               revision: {$ref: '#/components/schemas/ID'}
-              status: {type: string, enum: [failed, awaiting_human, uncertain]}
+              status: {type: string, enum: [failed, uncertain]}
               code: {type: string}
     BatchExecution:
       type: object

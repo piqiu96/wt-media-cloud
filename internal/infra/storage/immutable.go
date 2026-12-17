@@ -103,7 +103,7 @@ func (s *minioStore) PutImmutable(ctx context.Context, key string, body io.Reade
 	// Bound each request so large videos fit through the storage gateway. Shared
 	// claims still admit only identical bytes; completion retains If-None-Match,
 	// and the full read-back below verifies the assembled payload.
-	options := minio.PutObjectOptions{ContentType: contentType, SendContentMd5: true, PartSize: 8 * 1024 * 1024, UserMetadata: map[string]string{"sha256": digest}}
+	options := minio.PutObjectOptions{ContentType: contentType, CacheControl: s.cacheControlFor(contentType), SendContentMd5: true, PartSize: 8 * 1024 * 1024, UserMetadata: map[string]string{"sha256": digest}}
 	options.SetMatchETagExcept("*")
 	if size > int64(options.PartSize) {
 		err = s.putImmutableMultipart(ctx, bucket, object, body, size, options)

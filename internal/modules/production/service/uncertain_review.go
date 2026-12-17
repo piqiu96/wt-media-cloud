@@ -24,7 +24,6 @@ type ComposeUncertainResolution struct {
 type composeUncertainReviewStore interface {
 	Find(int64) (model.ComposeTask, bool, error)
 	ResolveUncertain(taskID, actorID int64, evidence string) (model.ComposeUncertainReview, bool, error)
-	ListUncertainReviews(taskID int64) ([]model.ComposeUncertainReview, error)
 }
 
 type ComposeUncertainReviewService struct{ store composeUncertainReviewStore }
@@ -39,10 +38,6 @@ func wiredComposeUncertainReviewService() *ComposeUncertainReviewService {
 
 func ResolveComposeUncertain(actor identity.PublicUser, taskID int64, input ResolveComposeUncertainInput) (ComposeUncertainResolution, error) {
 	return wiredComposeUncertainReviewService().Resolve(actor, taskID, input)
-}
-
-func ListComposeUncertainReviews(actor identity.PublicUser, taskID int64) ([]model.ComposeUncertainReview, error) {
-	return wiredComposeUncertainReviewService().List(actor, taskID)
 }
 
 // visibleReviewTask applies the read scope first (a task the actor cannot read
@@ -87,11 +82,4 @@ func (s *ComposeUncertainReviewService) Resolve(actor identity.PublicUser, taskI
 		return ComposeUncertainResolution{}, ErrComposeTaskNotFound
 	}
 	return ComposeUncertainResolution{Task: item, Review: review}, nil
-}
-
-func (s *ComposeUncertainReviewService) List(actor identity.PublicUser, taskID int64) ([]model.ComposeUncertainReview, error) {
-	if _, err := s.visibleReviewTask(actor, taskID); err != nil {
-		return nil, err
-	}
-	return s.store.ListUncertainReviews(taskID)
 }

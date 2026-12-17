@@ -18,31 +18,40 @@ describe('operations files', () => {
       expect(await options.body.get('file').text()).toBe('png bytes')
     } finally { setSessionToken('') }
   })
-  it('copies the permanent bucket URL without using the Cloud capability path', () => {
+
+  it('validates permanent bucket URLs strictly', () => {
     const client = createFilesClient({ base: 'https://cloud.example/api/v1' })
-    const public_url = 'https://wt-media.bucket.example/file-ku/files/1_%E5%BC%80%20%25%23.png'
+    const public_url = 'https://wt-media.bucket.example/file-ku/files/upload/image/1_abcdef123456.png'
     expect(client.publicURL({ public_url, name: 'renamed' })).toBe(public_url)
     for (const invalid of [undefined, '', 'http://bucket.example/a', 'javascript:alert(1)', 'https://u:p@bucket.example/a', 'https://bucket.example/a?signature=x', 'https://bucket.example/a#fragment']) {
       expect(() => client.publicURL({ public_url: invalid, resource_path: '/api/v1/file-resources/' + 'a'.repeat(64) })).toThrow('文件链接无效')
     }
   })
-  it('reads editable image bytes through Cloud with the Desktop session and cancellation signal', async () => {
+
+  it('reads editable image bytes directly via simple CORS GET without custom headers', async () => {
     const fetch = vi.fn(async () => new Response('image bytes'))
     const client = createFilesClient({ base: 'https://cloud.example/api/v1', fetch })
-    const resource_path = '/api/v1/file-resources/' + 'a'.repeat(64)
+    const resource_path = 'https://wt-media.bucket.example/file-ku/files/generated/publication/1/abc123.png'
     const { signal } = new AbortController()
     setSessionToken('desktop-test-session')
     try {
       expect(new TextDecoder().decode(await client.readImage({ resource_path }, { signal }))).toBe('image bytes')
-      expect(fetch).toHaveBeenCalledWith(`https://cloud.example${resource_path}/image`, {
-        method: 'GET', credentials: 'include', headers: { 'X-Session-Token': 'desktop-test-session' }, signal,
+      expect(fetch).toHaveBeenCalledWith(resource_path, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        signal,
       })
     } finally { setSessionToken('') }
   })
-  it('builds persistent Cloud resource URLs and refuses unknown paths', () => {
+
+  it('supports direct HTTPS URLs for images and Cloud resource paths for videos', () => {
     const client = createFilesClient({ base: 'https://cloud.example/api/v1' })
-    const resource_path = '/api/v1/file-resources/' + 'a'.repeat(64)
-    expect(client.resourceURL({ resource_path })).toBe('https://cloud.example' + resource_path)
-    expect(() => client.resourceURL({ resource_path: 'https://other.example/path' })).toThrow()
+    const videoPath = '/api/v1/file-resources/' + 'a'.repeat(64)
+    expect(client.resourceURL({ resource_path: videoPath })).toBe('https://cloud.example' + videoPath)
+    const imageURL = 'https://wt-media.bucket.example/file-ku/files/upload/image/1_abcdef123456.png'
+    expect(client.resourceURL({ resource_path: imageURL })).toBe(imageURL)
+    expect(() => client.resourceURL({ resource_path: 'http://insecure.example/path' })).toThrow()
+    expect(() => client.resourceURL({ resource_path: '/api/v1/file-access/1/2/' + 'a'.repeat(64) })).toThrow()
   })
 })

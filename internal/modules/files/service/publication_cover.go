@@ -30,7 +30,6 @@ const (
 )
 
 var coverDraftKey = regexp.MustCompile(`^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
-var ErrPrivateStorageUnavailable = errors.New("private file storage is not configured")
 
 type CoverDimensionsError struct {
 	MinWidth, MinHeight int
@@ -85,9 +84,6 @@ func (s *Service) SavePublicationCrop(ctx context.Context, actor identity.Public
 	if _, ok := PublicationCoverSlot(slot); !ok {
 		return model.FileView{}, ErrInvalid
 	}
-	if !s.LocalPublicationCrop && !s.PrivatePrefixesVerified {
-		return model.FileView{}, ErrPrivateStorageUnavailable
-	}
 	data, err := io.ReadAll(io.LimitReader(body, PublicationCoverMaxBytes+1))
 	if err != nil {
 		return model.FileView{}, err
@@ -99,9 +95,6 @@ func (s *Service) SavePublicationCrop(ctx context.Context, actor identity.Public
 func (s *Service) SavePublicationArtwork(ctx context.Context, actor identity.PublicUser, draftKey, slot string, data []byte, metadata model.ImageMetadata) (model.FileView, error) {
 	if metadata.RenderInputHash == "" || metadata.RenderVersion == "" || !json.Valid(metadata.RenderInput) || metadata.Preview {
 		return model.FileView{}, ErrInvalid
-	}
-	if !s.PrivatePrefixesVerified {
-		return model.FileView{}, ErrPrivateStorageUnavailable
 	}
 	metadata.Format, metadata.Source, metadata.OriginType = "png", "render", "publication_template"
 	return s.savePublicationCover(ctx, actor, draftKey, slot, data, metadata)
@@ -172,7 +165,7 @@ func (s *Service) savePublicationCover(ctx context.Context, actor identity.Publi
 		}
 		bucket, key, err := storage.ObjectLocationParts(location)
 		if err != nil || bucket != s.Bucket || key != expectedKey {
-			return current, ErrPrivateStorageUnavailable
+			return current, errors.New("publication cover storage bucket mismatch")
 		}
 		if err := s.Objects.PutImmutable(ctx, location, bytes.NewReader(data), int64(len(data)), seed.ContentType, expected); err != nil {
 			return current, err

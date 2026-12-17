@@ -4,22 +4,20 @@ package model
 type Status string
 
 const (
-	StatusPending       Status = "pending"
-	StatusQueued        Status = "queued"
-	StatusRunning       Status = "running"
-	StatusAwaitingHuman Status = "awaiting_human"
-	StatusUncertain     Status = "uncertain"
-	StatusReviewing     Status = "reviewing"
-	StatusScheduled     Status = "scheduled"
-	StatusFailed        Status = "failed"
-	StatusPublished     Status = "published"
-	StatusCancelled     Status = "cancelled"
-	StatusAbandoned     Status = "abandoned"
+	StatusPending   Status = "pending"
+	StatusQueued    Status = "queued"
+	StatusRunning   Status = "running"
+	StatusUncertain Status = "uncertain"
+	StatusReviewing Status = "reviewing"
+	StatusScheduled Status = "scheduled"
+	StatusFailed    Status = "failed"
+	StatusPublished Status = "published"
+	StatusCancelled Status = "cancelled"
 )
 
 func (s Status) Valid() bool {
 	switch s {
-	case StatusPending, StatusQueued, StatusRunning, StatusAwaitingHuman, StatusUncertain, StatusReviewing, StatusScheduled, StatusFailed, StatusPublished, StatusCancelled, StatusAbandoned:
+	case StatusPending, StatusQueued, StatusRunning, StatusUncertain, StatusReviewing, StatusScheduled, StatusFailed, StatusPublished, StatusCancelled:
 		return true
 	}
 	return false
@@ -29,10 +27,9 @@ func (s Status) Valid() bool {
 type AttemptStatus string
 
 const (
-	AttemptStatusRunning       AttemptStatus = "running"
-	AttemptStatusAwaitingHuman AttemptStatus = "awaiting_human"
-	AttemptStatusCompleted     AttemptStatus = "completed"
-	AttemptStatusInterrupted   AttemptStatus = "interrupted"
+	AttemptStatusRunning     AttemptStatus = "running"
+	AttemptStatusCompleted   AttemptStatus = "completed"
+	AttemptStatusInterrupted AttemptStatus = "interrupted"
 )
 
 // AttemptStage records progress within an execution attempt.
@@ -43,7 +40,6 @@ const (
 	AttemptStagePreparing      AttemptStage = "preparing"
 	AttemptStageReady          AttemptStage = "ready"
 	AttemptStageSubmitting     AttemptStage = "submitting"
-	AttemptStageAwaitingHuman  AttemptStage = "awaiting_human"
 	AttemptStageConnectionLost AttemptStage = "connection_lost"
 	AttemptStageFinished       AttemptStage = "finished"
 )

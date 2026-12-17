@@ -46,3 +46,8 @@ describe('schema fields', () => {
     expect(schemaFields({ properties: null })).toEqual([])
   })
 })
+
+it('keeps URL, video and image controls distinct', () => {
+ const fields = schemaFields({properties:{website:{type:'string', format:'uri'}, clip:{type:'integer',resource_type:'video'}, cover:{type:'integer',resource_type:'image'}}})
+ expect(fields.map(field => field.resource_type)).toEqual([undefined,'video','image'])
+})

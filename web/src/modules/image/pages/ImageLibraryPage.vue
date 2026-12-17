@@ -186,7 +186,7 @@ async function remove(row) {
   if (
     !(await feedback.confirmWarning({
       title: "删除图片",
-      message: `从图片库删除「${row.name}」？被模板或正式任务引用时无法删除。原始文件保留在文件管理中。`,
+      message: `从图片库删除「${row.name}」？被模板或正式任务引用时无法删除。删除后将同步删除原文件及缩略图，无法恢复。`,
       confirmText: "删除",
       danger: true,
     }))
@@ -200,6 +200,7 @@ async function remove(row) {
     await load();
   } catch (e) {
     feedback.toast.error(e.message);
+    await load();
   } finally {
     rowBusy.value = "";
   }
@@ -394,7 +395,7 @@ onMounted(() => {
                   :aria-label="`查看图片 ${row.name}`"
                   @click="openDetail(row)"
                 >
-                  <FileThumbnail :id="row.id" asset /></button
+                  <FileThumbnail :thumbnail-url="row.thumbnail_url" :src="row.resource_path" /></button
                 >
                 <ResourceNameLink
                   v-if="row.resource_path"

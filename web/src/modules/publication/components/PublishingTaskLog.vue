@@ -2,8 +2,6 @@
 import { onUnmounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, Tooltip } from 'tdesign-vue-next';
-import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue';
-import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue';
 import { feedback } from '../../../shared/ui/feedback/index.js';
 
 const props = defineProps({ taskId: { type: String, required: true }, userId: { type: String, required: true } });
@@ -50,21 +48,16 @@ onUnmounted(() => { generation++; clearTimeout(timer); });
 </script>
 
 <template>
-  <ResourceCard class="detail-card"><ResourceSection title="发布日志">
-    <div class="task-log-file">
-      <template v-if="metadata?.exists">
-        <span>{{ metadata.name }}</span>
-        <span class="modified">最后写入 {{ clock.format(new Date(metadata.modified_at)) }}</span>
-        <Button size="small" variant="text" :loading="opening" @click="openLog">查看发布日志</Button>
-      </template>
-      <Tooltip v-else :content="hint">
-        <span tabindex="0" :aria-label="hint"><Button size="small" variant="text" disabled>查看发布日志</Button></span>
-      </Tooltip>
-    </div>
-  </ResourceSection></ResourceCard>
+  <span class="task-log-trigger">
+    <Tooltip v-if="metadata?.exists" :content="metadata.modified_at ? `最后写入 ${clock.format(new Date(metadata.modified_at))}` : metadata.name">
+      <Button size="small" variant="text" :loading="opening" @click="openLog">查看发布日志</Button>
+    </Tooltip>
+    <Tooltip v-else :content="hint">
+      <span tabindex="0" :aria-label="hint"><Button size="small" variant="text" disabled>查看发布日志</Button></span>
+    </Tooltip>
+  </span>
 </template>
 
 <style scoped>
-.task-log-file { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.modified { color: var(--wt-text-tertiary); font-size: 13px; }
+.task-log-trigger { display: inline-flex; align-items: center; }
 </style>

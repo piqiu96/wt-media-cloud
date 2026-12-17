@@ -190,9 +190,16 @@ func withImageMetadata(v model.ImageAsset) (model.ImageAsset, error) {
 		return v, ErrInvalid
 	}
 	v.Width, v.Height, v.Format = metadata.Width, metadata.Height, metadata.Format
-	if v.ResourceToken != "" {
-		v.ResourcePath = files.ResourcePath(v.ResourceToken)
+	file := filemodel.File{
+		ID:            v.FileID,
+		Type:          "image",
+		BucketKey:     v.BucketKey,
+		ObjectKey:     v.ObjectKey,
+		ThumbnailKey:  v.ThumbnailKey,
+		ResourceToken: v.ResourceToken,
 	}
+	v.ResourcePath = files.AccessPath(file)
+	v.ThumbnailURL = files.ThumbnailURL(file)
 	return v, nil
 }
 func (s *Service) RegisterImageAsset(ctx context.Context, a identity.PublicUser, in RegisterInput) (model.ImageAsset, error) {
@@ -218,7 +225,7 @@ func (s *Service) RegisterImageAsset(ctx context.Context, a identity.PublicUser,
 	if !a.CanAccessOwnedResource(identity.UserID(f.OwnerID), team) {
 		return model.ImageAsset{}, ErrNotFound
 	}
-	if f.ID != in.FileID || f.ProtectedCover() || f.Type != "image" || f.UploadedAt == nil || f.DeletedAt != nil || f.SizeBytes <= 0 {
+	if f.ID != in.FileID || f.IsGenerated() || f.Type != "image" || f.UploadedAt == nil || f.DeletedAt != nil || f.SizeBytes <= 0 {
 		return model.ImageAsset{}, ErrInvalid
 	}
 	teamID := int64(0)
@@ -239,7 +246,7 @@ func (s *Service) RegisterImageAsset(ctx context.Context, a identity.PublicUser,
 		return model.ImageAsset{}, ErrInvalid
 	}
 	now := time.Now().UTC()
-	v := model.ImageAsset{FileID: f.ID, TeamID: teamID, Name: name, AllowAsCover: in.AllowAsCover, AllowAsBackground: in.AllowAsBackground, CategoryIDs: categories, Enabled: true, Revision: 1, CreatedBy: int64(a.ID), UpdatedBy: int64(a.ID), CreatedAt: now, UpdatedAt: now, MetadataJSON: f.MetadataJSON, ResourceToken: f.ResourceToken, SizeBytes: f.SizeBytes}
+	v := model.ImageAsset{FileID: f.ID, TeamID: teamID, Name: name, AllowAsCover: in.AllowAsCover, AllowAsBackground: in.AllowAsBackground, CategoryIDs: categories, Enabled: true, Revision: 1, CreatedBy: int64(a.ID), UpdatedBy: int64(a.ID), CreatedAt: now, UpdatedAt: now, MetadataJSON: f.MetadataJSON, ResourceToken: f.ResourceToken, BucketKey: f.BucketKey, ObjectKey: f.ObjectKey, ThumbnailKey: f.ThumbnailKey, SizeBytes: f.SizeBytes}
 	if v, e = withImageMetadata(v); e != nil {
 		return v, e
 	}

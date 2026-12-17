@@ -22,7 +22,6 @@ const uploaded = computed(() => ["published", "reviewing", "scheduled"].reduce((
 const uploadRate = computed(() => counts.value?.created > 0 ? Math.round(uploaded.value * 10000 / counts.value.created) / 100 : 0);
 const checkedCounts = computed(() => [
   { status: "failed", label: "发布失败", count: execution.value?.task_counts?.failed || 0 },
-  { status: "awaiting_human", label: "等待人工", count: execution.value?.task_counts?.awaiting_human || 0 },
   { status: "uncertain", label: "结果待确认", count: execution.value?.task_counts?.uncertain || 0 },
 ]);
 </script>

@@ -27,13 +27,6 @@ func (f *scheduleFake) Run(options repository.ScheduleRunOptions) (model.Compose
 	}
 	return model.ComposeScheduleRun{StrategyID: options.StrategyID, TriggerType: "manual"}, true, nil
 }
-func (f *scheduleFake) ListRuns(strategyID int64, limit int) ([]model.ComposeScheduleRun, error) {
-	f.listID = strategyID
-	if limit != 20 {
-		return nil, errors.New("unexpected run history limit")
-	}
-	return f.runs, nil
-}
 func (f *scheduleFake) ListRunHistory(options repository.ScheduleRunHistoryOptions) (model.ComposeScheduleRunHistoryPage, error) {
 	f.historyOptions = options
 	items := make([]model.ComposeScheduleRunHistoryItem, len(f.runs))
@@ -41,95 +34,6 @@ func (f *scheduleFake) ListRunHistory(options repository.ScheduleRunHistoryOptio
 		items[i].ComposeScheduleRun = run
 	}
 	return model.ComposeScheduleRunHistoryPage{Items: items, Total: len(items), Page: options.Page, PageSize: options.PageSize}, nil
-}
-
-func (f *scheduleFake) BatchTasks(int64, time.Time) ([]model.ComposeTask, model.ComposeBatchCounts, error) {
-	return nil, model.ComposeBatchCounts{}, nil
-}
-
-func (f *scheduleFake) FindRun(int64, time.Time) (model.ComposeScheduleRun, bool, error) {
-	return model.ComposeScheduleRun{}, false, nil
-}
-
-type scheduleBatchFake struct {
-	scheduleFake
-	tasks   []model.ComposeTask
-	counts  model.ComposeBatchCounts
-	slot    time.Time
-	findRun model.ComposeScheduleRun
-}
-
-func (f *scheduleBatchFake) BatchTasks(strategyID int64, slot time.Time) ([]model.ComposeTask, model.ComposeBatchCounts, error) {
-	f.slot = slot
-	return f.tasks, f.counts, nil
-}
-
-func (f *scheduleBatchFake) FindRun(int64, time.Time) (model.ComposeScheduleRun, bool, error) {
-	return f.findRun, f.findRun.RunKey != "", nil
-}
-
-func TestComposeBatchViewScopesReadbackAndCarriesCounts(t *testing.T) {
-	_, strategies, actor := strategyFixture()
-	strategies.items = []model.ComposeStrategy{{ID: 11, TeamID: 7, CategoryID: 1, Status: "enabled"}}
-	slot := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
-	store := &scheduleBatchFake{
-		tasks:   []model.ComposeTask{{ID: 1, Status: "success"}, {ID: 2, Status: "failed", ErrorCode: "execution_failed"}},
-		counts:  model.ComposeBatchCounts{Success: 1, Failed: 1},
-		findRun: model.ComposeScheduleRun{RunKey: "run-1", Skipped: []model.ComposeScheduleSkip{{MaterialID: 9, Reason: "already_produced"}}},
-	}
-	svc := NewComposeSchedulerService(store, strategies)
-	view, err := svc.Batch(actor, 11, slot)
-	if err != nil || !store.slot.Equal(slot) || len(view.Tasks) != 2 || view.Counts.Failed != 1 || view.Run.RunKey != "run-1" || view.Run.Skipped[0].Reason != "already_produced" {
-		t.Fatalf("batch=%+v slot=%v err=%v", view, store.slot, err)
-	}
-	if _, err := svc.Batch(actor, 12, slot); !errors.Is(err, ErrStrategyNotFound) {
-		t.Fatalf("missing strategy error=%v", err)
-	}
-	actor.CategoryIDs = []identity.CategoryID{4}
-	if _, err := svc.Batch(actor, 11, slot); err != nil {
-		t.Fatalf("senior manages every category of the team: %v", err)
-	}
-	otherTeam := identity.TeamID(8)
-	actor.TeamID = &otherTeam
-	if _, err := svc.Batch(actor, 11, slot); !errors.Is(err, ErrStrategyNotFound) {
-		t.Fatalf("cross-team error=%v", err)
-	}
-	if _, err := svc.Batch(actor, 11, time.Time{}); !errors.Is(err, ErrStrategyNotFound) {
-		t.Fatalf("empty slot error=%v", err)
-	}
-	noRun := &scheduleBatchFake{tasks: []model.ComposeTask{{ID: 1}}}
-	svc = NewComposeSchedulerService(noRun, strategies)
-	strategyTeam := identity.TeamID(7)
-	actor.TeamID = &strategyTeam
-	if _, err := svc.Batch(actor, 11, slot); !errors.Is(err, ErrStrategyNotFound) {
-		t.Fatalf("slot without a run must be not found: %v", err)
-	}
-	if !noRun.slot.IsZero() {
-		t.Fatalf("a slot without a run must not read its tasks: %v", noRun.slot)
-	}
-}
-
-func TestComposeScheduleRunsScopedReadback(t *testing.T) {
-	_, strategies, actor := strategyFixture()
-	strategies.items = []model.ComposeStrategy{{ID: 11, TeamID: 7, CategoryID: 1, Status: "enabled"}}
-	store := &scheduleFake{runs: []model.ComposeScheduleRun{{StrategyID: 11, Skipped: []model.ComposeScheduleSkip{{MaterialID: 4, Reason: "already_produced"}}}}}
-	svc := NewComposeSchedulerService(store, strategies)
-	runs, err := svc.ListRuns(actor, 11)
-	if err != nil || len(runs) != 1 || store.listID != 11 || runs[0].Skipped[0].Reason != "already_produced" {
-		t.Fatalf("runs=%+v read id=%d err=%v", runs, store.listID, err)
-	}
-	if _, err := svc.ListRuns(actor, 12); !errors.Is(err, ErrStrategyNotFound) {
-		t.Fatalf("missing strategy error=%v", err)
-	}
-	actor.CategoryIDs = []identity.CategoryID{4}
-	if _, err := svc.ListRuns(actor, 11); err != nil {
-		t.Fatalf("senior manages every category of the team: %v", err)
-	}
-	otherTeam := identity.TeamID(8)
-	actor.TeamID = &otherTeam
-	if _, err := svc.ListRuns(actor, 11); !errors.Is(err, ErrStrategyNotFound) {
-		t.Fatalf("cross-team error=%v", err)
-	}
 }
 
 func TestComposeScheduleRunHistoryScopesAndPassesFilters(t *testing.T) {

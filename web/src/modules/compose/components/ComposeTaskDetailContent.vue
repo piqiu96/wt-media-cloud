@@ -1,18 +1,18 @@
 <script setup>
+import { assetText, isHiddenDefaultParam, platformText } from '../strategySettings.js'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatDurationMs } from '../../../shared/utils/units.js'
 import { attemptSteps, stepMetricsText } from '../attemptSteps.js'
-import { platformText } from '../strategySettings.js'
 import { schemaFields } from '../schemaFields.js'
 import { triggerLabel } from '../labels.js'
 import { UNCERTAIN_CODE, retryHint } from '../retryPolicy.js'
 import { safeComposeError } from '../uncertainReview.js'
 const props=defineProps({detail:Object,templates:{type:Array,default:()=>[]},attempts:{type:Array,default:()=>[]},attemptsError:String,outputSummary:Object,canRetry:Boolean,tab:{type:String,default:'overview'}})
 const emit=defineEmits(['update:tab','material','strategy','output','batch'])
-const segmentLabels = {opening_pip:'开头引导',source_before_ad:'正片前段',ad_pip:'广告引导',source_after_ad:'正片后段',ending:'配乐片尾'}
+const segmentLabels = {source_before_ad:'正片前段',ad_pip:'广告引导',source_after_ad:'正片后段',ending:'配乐片尾'}
 const seconds = value => `${Number(value).toFixed(2)} 秒`
 const taskName = row => row.display_name?.trim() || `合成任务 ${row.id}`
 const outputID = row => row.status === 'success' ? row.composite_output_id : null
@@ -48,10 +48,11 @@ function stageText(row) {
 
 function snapshotFields(row) {
   const template = props.templates.find((item) => item.code === row.template_code && item.version === row.template_version)
-  return schemaFields(template?.schema).filter((field) => Object.hasOwn(row.config_snapshot || {}, field.key) && field.format !== 'uri' && field.key !== 'guide_video_url')
+  return schemaFields(template?.schema).filter((field) => Object.hasOwn(row.config_snapshot || {}, field.key) && !isHiddenDefaultParam(field.key, row.config_snapshot?.[field.key]))
 }
 function snapshotValue(row, field) {
   const value = row.config_snapshot?.[field.key]
+  if (field.resource_type) return assetText(field, value, row)
   if (typeof value === 'boolean') return value ? '开启' : '关闭'
   if (typeof value === 'number' && field.key.endsWith('_seconds')) return `${value} 秒`
   return typeof value === 'number' ? String(value) : typeof value === 'string' && !value.includes('://') ? value : '—'

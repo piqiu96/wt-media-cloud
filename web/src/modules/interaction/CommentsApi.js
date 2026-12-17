@@ -4,7 +4,9 @@ export function createCommentsClient({ base = '/api/v1', fetch = globalThis.fetc
   const api = createApiClient({ base, fetchImpl: fetch })
   return {
     list: (params) => api.get('/comment', params),
+    listWorks: (params) => api.get('/comment/works', params),
     sync: (scope) => api.post('/comment/sync', scope),
+    syncWorkDirect: (workId) => api.post(`/comment/works/${workId}/sync-now`, {}),
     batchAction: (input) => api.post('/comment/batch-action', input),
     aiDraft: (id) => api.post(`/comment/${id}/ai-draft`, {}),
   }

@@ -17,7 +17,6 @@ import BatchCandidateEditor from "./BatchCandidateEditor.vue";
 import BatchContentActions from "./BatchContentActions.vue";
 import { createPublicationBatchClient } from "../../../shared/api/publication.js";
 import { createComposeClient } from "../../../shared/api/compose.js";
-import { publicObjectReadUrl } from "../../../shared/utils/objectReadUrl.js";
 import { createFilesClient } from "../../../shared/api/files.js";
 import { feedback } from "../../../shared/ui/feedback/index.js";
 import { batchAccountName, batchOutputID, batchOutputName, batchOutputProblem } from "../useBatchResourceCatalog.js";
@@ -130,7 +129,7 @@ async function showVideo(row) {
   preview.value = { label: outputName(row), url: "", loading: true, error: "" };
   try {
     const data = await compose.getComposeOutputVideoUrl(row.composite_output_id);
-    if (run === previewSequence) preview.value.url = publicObjectReadUrl(data.url);
+    if (run === previewSequence) preview.value.url = data?.url || "";
   } catch (error) {
     if (run === previewSequence) preview.value.error = error.message || "成片暂时无法预览";
   } finally {
@@ -239,10 +238,8 @@ function acceptPair() {
   pairing.value = null;
 }
 
-async function remove(row) {
+function remove(row) {
   if (props.resourcesLocked || props.disabled) return;
-  const accepted = await feedback.confirmWarning({ title: "移除候选", message: `确定移除「${outputName(row)}」？`, confirmText: "移除", danger: true });
-  if (!accepted || props.disabled) return;
   const index = rows.value.findIndex(item => item.row_key === row.row_key);
   if (index < 0) return;
   rows.value.splice(index, 1);

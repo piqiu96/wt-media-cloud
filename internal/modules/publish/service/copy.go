@@ -22,22 +22,37 @@ func (s *RecoveryService) Copy(actor identity.PublicUser, id, revision uint64) (
 	if v.Revision != revision {
 		return model.PublicationCopy{}, &ConflictError{TaskID: v.ID, Revision: v.Revision}
 	}
+	c := copyCandidateContent(v.Content)
+	content := model.CopyContent{
+		Title:       c.Title,
+		Bilibili:    c.Bilibili,
+		Description: c.Description,
+		Topics:      c.Topics,
+		Declaration: c.Declaration,
+	}
 	switch v.Status {
-	case model.StatusPublished, model.StatusCancelled, model.StatusAbandoned:
-	case model.StatusFailed:
-		if v.CurrentAttemptID == nil {
-			return model.PublicationCopy{}, ErrConflict
-		}
-		original, err := s.Repo.OriginalAttempt(v.ID, *v.CurrentAttemptID, v.OperatorID)
-		if err != nil {
-			return model.PublicationCopy{}, err
-		}
-		if original.AttemptID != *v.CurrentAttemptID || !original.SceneResolved || original.ResolvedStatus != model.StatusFailed {
-			return model.PublicationCopy{}, ErrConflict
-		}
+	case model.StatusCancelled:
+		// 已终止任务已释放成片硬占用，复用带入原成片与原封面。
+		content.CoverFileID = v.Content.CoverFileID
+		content.PortraitCoverFileID = v.Content.PortraitCoverFileID
+		content.SpaceCoverFileID = v.Content.SpaceCoverFileID
+		content.CoverRender = v.Content.CoverRender
+		content.PortraitCoverRender = v.Content.PortraitCoverRender
+		content.SpaceCoverRender = v.Content.SpaceCoverRender
+		return model.PublicationCopy{
+			Platform:          v.Platform,
+			CategoryID:        v.CategoryID,
+			CompositeOutputID: v.CompositeOutputID,
+			Content:           content,
+		}, nil
+	case model.StatusPublished:
+		// 已发布任务复用仅带入文案/标签/分区配置，置空原成片与封面。
+		return model.PublicationCopy{
+			Platform:   v.Platform,
+			CategoryID: v.CategoryID,
+			Content:    content,
+		}, nil
 	default:
 		return model.PublicationCopy{}, ErrConflict
 	}
-	c := copyCandidateContent(v.Content)
-	return model.PublicationCopy{Platform: v.Platform, CategoryID: v.CategoryID, CompositeOutputID: v.CompositeOutputID, Content: model.CopyContent{Title: c.Title, Bilibili: c.Bilibili, Description: c.Description, Topics: c.Topics, Declaration: c.Declaration}}, nil
 }

@@ -1,5 +1,3 @@
-import { publicObjectReadUrl } from '../../shared/utils/objectReadUrl.js'
-
 // 拿到云端对象地址之后，这一步交给谁。
 //
 // 两个宿主的规矩不一样，而且不能互相顶替：
@@ -14,10 +12,10 @@ import { publicObjectReadUrl } from '../../shared/utils/objectReadUrl.js'
 //
 // 每次点击现取对象路径，不预先拿也不留：`getVideoUrl` 只在这一刻调用一次。
 
-/** 取一次对象地址并转换为浏览器读地址。空地址不交给窗口 API。 */
+/** 取一次云端预签名播放地址。空地址不交给窗口 API。 */
 async function cloudVideoAddress(client, materialId) {
   const data = await client.getVideoUrl(materialId)
-  const url = publicObjectReadUrl(data?.url)
+  const url = typeof data?.url === 'string' ? data.url.trim() : ''
   if (!url) throw new Error('云端视频地址为空')
   return url
 }

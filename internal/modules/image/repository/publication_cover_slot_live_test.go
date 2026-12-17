@@ -72,7 +72,7 @@ func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
 		}
 		return nil
 	}}
-	svc := files.Service{Repo: repo, Objects: objects, Bucket: "wt-media"}
+	svc := files.Service{Repo: repo, Objects: objects, Bucket: "wt-media", PublicBaseURL: "https://wt-media.bucket.example"}
 	ctx := context.Background()
 	actor := identity.PublicUser{ID: 1, Role: identity.RoleOperator, Status: identity.UserStatusEnabled}
 	const draft = "2bcd98a5-45e4-451a-90e5-8d2d03764c5c"
@@ -81,13 +81,9 @@ func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
 	}
 	firstJPEG := cropJPEG(t, color.Black)
 	secondJPEG := cropJPEG(t, color.White)
-	if _, err := save(firstJPEG); !errors.Is(err, files.ErrPrivateStorageUnavailable) || len(objects.objects) != 0 {
-		t.Fatalf("unverified storage accepted a cover: %v", err)
-	}
-	svc.LocalPublicationCrop = true
 	first, err := save(firstJPEG)
-	if err != nil || first.ID == 0 || first.PublicURL != "" {
-		t.Fatalf("save returned an invalid private file: %+v %v", first, err)
+	if err != nil || first.ID == 0 || !strings.HasPrefix(first.PublicURL, "https://wt-media.bucket.example/"+filemodel.PublicationPrefix) {
+		t.Fatalf("save returned an invalid cover file: %+v %v", first, err)
 	}
 	if dup, err := save(firstJPEG); err != nil || dup.ID != first.ID || len(objects.objects) != 1 {
 		t.Fatalf("same crop is not idempotent: %+v %v", dup, err)

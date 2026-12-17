@@ -103,3 +103,21 @@ sudo "$INSTALL_ROOT/current/bin/wtmctl" release rollback \
 ```
 
 若数据库迁移不向后兼容，禁止仅切换软链，须先恢复 MySQL 与对象存储的一致性快照。回退后按第 6、7 节重启进程并重新验收。
+
+## 9. OSS 公开域网关加固（TODO · 按需启用）
+
+当前 `wt-media.bucket.oss.longyanyue.cn` 公开域已对简单 `GET` 返回 `access-control-allow-origin: *`，满足全站图片直连展示与 `<canvas>` 裁剪/模板编辑。后续对外放量或出现异常刷流时，可在 Nginx 公开域 `server` 块追加以下规则（不影响大视频通过 `s3.oss.longyanyue.cn` 预签名正常播放与下载）：
+
+```nginx
+# 1. 屏蔽大视频前缀匿名读（大视频统一经 Cloud 15 分钟预签名直连 s3.oss.longyanyue.cn）
+location ^~ /media-ku/material/          { return 403; }
+location ^~ /media-ku/finalVideo/        { return 403; }
+location ^~ /file-ku/files/upload/video/ { return 403; }
+location ^~ /file-ku/video-slices/       { return 403; }
+
+# 2. 按需启用单 IP 限速（http 块声明 zone，server/location 块启用）
+# limit_req_zone $binary_remote_addr zone=oss_img:10m rate=30r/s;
+# limit_req zone=oss_img burst=60 nodelay;
+```
+
+如需一次性清理旧 `data` 桶历史遗留库记录，请核对备份后执行 `scripts/cleanup_legacy_data_bucket.sql`。

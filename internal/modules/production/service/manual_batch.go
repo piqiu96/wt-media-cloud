@@ -24,8 +24,7 @@ type manualBatchRepository interface {
 }
 type normalizedManualInput struct {
 	repository.ManualBatchCommand
-	Overrides      []ComposeSettingOverride
-	LegacyOverride json.RawMessage
+	Overrides []ComposeSettingOverride
 }
 
 func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normalizedManualInput, error) {
@@ -42,7 +41,7 @@ func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normali
 	if input.SourceOutputID < 0 || input.StrategyID < 0 || (out.SourceOutputID == 0 && out.StrategyID == 0) || input.OperatorID < 0 {
 		return invalid("strategy_id/operator_id is invalid")
 	}
-	if out.SourceOutputID > 0 && (len(input.MaterialIDs) > 0 || len(input.Items) > 0 || len(input.ConfigOverride) > 0) {
+	if out.SourceOutputID > 0 && (len(input.MaterialIDs) > 0) {
 		return invalid("source_output_id cannot be combined with material_ids, items or config_override")
 	}
 	if out.SourceOutputID > 0 && !input.RemakeConfirmed {
@@ -52,28 +51,7 @@ func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normali
 		return invalid("name must contain 1-60 characters")
 	}
 	key := strings.TrimSpace(input.RequestKey)
-	if len(input.MaterialIDs) > 0 && len(input.Items) > 0 {
-		return invalid("material_ids and legacy items cannot be mixed")
-	}
 	out.MaterialIDs = append([]int64(nil), input.MaterialIDs...)
-	if len(input.Items) > 0 {
-		keys := []string{}
-		seen := map[string]bool{}
-		for _, item := range input.Items {
-			k := strings.TrimSpace(item.RequestKey)
-			if len(k) < 8 || len(k) > 64 || seen[k] {
-				return invalid("legacy request_key is invalid or duplicated")
-			}
-			seen[k] = true
-			keys = append(keys, k)
-			out.MaterialIDs = append(out.MaterialIDs, item.MaterialID)
-		}
-		if key == "" {
-			raw, _ := json.Marshal(keys)
-			sum := sha256.Sum256(raw)
-			key = hex.EncodeToString(sum[:])
-		}
-	}
 	if len(key) < 8 || len(key) > 64 {
 		return invalid("request_key must contain 8-64 characters")
 	}
@@ -87,18 +65,7 @@ func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normali
 		}
 		seen[id] = true
 	}
-	if len(input.SettingOverrides) > 0 && len(input.ConfigOverride) > 0 {
-		return invalid("setting_overrides and config_override cannot be mixed")
-	}
 	out.Overrides = input.SettingOverrides
-	out.LegacyOverride = input.ConfigOverride
-	if len(input.ConfigOverride) > 0 {
-		var params map[string]any
-		if json.Unmarshal(input.ConfigOverride, &params) != nil || params == nil {
-			return invalid("config_override must be an object")
-		}
-		out.LegacyOverride, _ = json.Marshal(params)
-	}
 	intent := struct {
 		ActorID                int64
 		SourceOutputID         int64 `json:"source_output_id,omitempty"`
@@ -106,9 +73,8 @@ func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normali
 		Name                   string
 		MaterialIDs            []int64
 		Overrides              []ComposeSettingOverride
-		LegacyOverride         json.RawMessage
 		RemakeConfirmed        bool
-	}{actorID, input.SourceOutputID, input.StrategyID, input.OperatorID, out.Name, out.MaterialIDs, out.Overrides, out.LegacyOverride, out.RemakeConfirmed}
+	}{actorID, input.SourceOutputID, input.StrategyID, input.OperatorID, out.Name, out.MaterialIDs, out.Overrides, out.RemakeConfirmed}
 	raw, err := json.Marshal(intent)
 	if err != nil {
 		return invalid("parameters cannot be encoded")
@@ -199,17 +165,6 @@ func (s *ComposeTaskService) createManualBatch(actor identity.PublicUser, input 
 			return nil, ErrStrategyTemplateUnavailable
 		}
 		overrides := normalized.Overrides
-		if len(normalized.LegacyOverride) > 0 {
-			groups := strategy.EffectiveOutputSettings()
-			if len(groups) != 1 {
-				return nil, fmt.Errorf("%w: config_override requires a single setting", ErrComposeTaskInvalid)
-			}
-			var params map[string]any
-			if json.Unmarshal(normalized.LegacyOverride, &params) != nil || params == nil {
-				return nil, ErrComposeTaskInvalid
-			}
-			overrides = []ComposeSettingOverride{{Key: groups[0].Key, Params: params}}
-		}
 		return mergeManualSettings(strategy, definition, overrides)
 	}
 	result, err := store.CreateManualBatch(command)

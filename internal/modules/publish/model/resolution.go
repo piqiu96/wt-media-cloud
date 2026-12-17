@@ -39,7 +39,7 @@ func (r ResultResolution) ValidFor(platform string) bool {
 }
 
 func (r ResultResolution) ValidManualFor(platform string) bool {
-	// 简版结论由仓储核对原尝试与已存证据；待确认仍记录核实依据。
+	// 简版人工补录：不再强卡 10 字依据与多条勾选，由仓储校验归属与状态边界。
 	return (r.Conclusion != StatusUncertain || r.HasVerificationEvidence()) && r.validFor(platform, true)
 }
 

@@ -1,11 +1,11 @@
 <script setup>
+import { assetText, isHiddenDefaultParam, settingFields, platformText } from '../strategySettings.js'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
 import { computed, ref, watch } from 'vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatBytes,formatDurationMs } from '../../../shared/utils/units.js'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
-import { settingFields,platformText } from '../strategySettings.js'
 import { outputTitle,outputVideoState } from '../outputManagement.js'
 const props=defineProps({detail:Object,previewUrl:{type:String,default:''},previewLoading:Boolean,inlineVideo:Boolean,templates:{type:Array,default:()=>[]},linkable:Boolean,management:Boolean,title:String,triggerType:String,taskName:String,downloadState:{type:Object,default:()=>({})},tabs:Array,tab:String})
 const emit=defineEmits(['update:tab','retry-preview','open-material','open-strategy','open-task','open-batch','open-folder','open-file'])
@@ -17,7 +17,7 @@ const fields=computed(()=>{
  const trace=props.detail?.trace
  const template=props.templates.find(row=>row.code===task.value.template_code&&row.version===task.value.template_version)
  const schema=trace?.strategy?.template_schema||template?.schema
- return settingFields(schema).map(field=>{const value=task.value.config_snapshot?.[field.key];let text='—';if(field.key==='guide_video_url')text=value?'已配置（固定）':'—';else if(typeof value==='boolean')text=value?'开启':'关闭';else if(typeof value==='number')text=field.key.endsWith('_seconds')?`${value} 秒`:String(value);else if(typeof value==='string'&&!value.includes('://'))text=value;return {...field,text}})
+ return settingFields(schema).filter(field=>!isHiddenDefaultParam(field.key,task.value.config_snapshot?.[field.key])).map(field=>{const value=task.value.config_snapshot?.[field.key];let text='—';if(field.resource_type)text=assetText(field,value,task.value);else if(typeof value==='boolean')text=value?'开启':'关闭';else if(typeof value==='number')text=field.key.endsWith('_seconds')?`${value} 秒`:String(value);else if(typeof value==='string'&&!value.includes('://'))text=value;return {...field,text}})
 })
 const metadata=computed(()=>{const output=props.detail?.output,media=output?.media||{};return [formatDurationMs(media.duration_ms),media.width&&media.height?`${media.width} × ${media.height}`:'—',output?.file_size_bytes>0?formatBytes(output.file_size_bytes):'—']})
 const publishing=computed(()=>props.detail?.trace?.publishing)

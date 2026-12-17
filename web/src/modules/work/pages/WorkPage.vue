@@ -262,18 +262,47 @@ function metricValue(row, key) {
     ? value.toLocaleString("zh-CN")
     : "—";
 }
+function formatRetryHint(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()) || d.getTime() <= Date.now()) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `（预计 ${hh}:${mm} 后重试）`;
+}
+const SYNC_ERROR_LABELS = {
+  profile_busy: "浏览器窗口占用中",
+  profile_unavailable: "浏览器窗口暂不可用",
+  page_not_ready: "平台页面未就绪",
+  auth_expired: "账号登录已失效，请打开窗口重新登录",
+  rate_limited: "平台请求受限，已暂停同步",
+  identity_mismatch: "账号身份不匹配",
+  unavailable: "平台接口暂时不可用",
+};
 function metricStatus(row) {
   if (!metricsSupported(row)) return "暂不支持";
+  const sync = row.metrics_sync;
+  if (sync?.status === "paused") {
+    return sync.last_error_message || "账号触发风控或登录校验，已暂停同步，请人工打开窗口恢复";
+  }
+  if (sync?.status === "running" || sync?.status === "queued") {
+    return "同步中…";
+  }
+  if (sync?.last_error_code && sync?.status === "idle") {
+    const base = sync.last_error_message || SYNC_ERROR_LABELS[sync.last_error_code] || "账号同步异常，请稍后重试";
+    return `${base}${formatRetryHint(sync.next_due_at)}`;
+  }
   const m = row.metrics;
-  if (!m || m.status === "queued") return "等待更新（负责人需登录桌面端）";
+  if (!m || m.status === "queued") return "同步中…";
   if (m.status === "refreshing")
     return Date.now() - new Date(m.last_attempt_at).getTime() > 120000
       ? "等待重试（负责人需登录桌面端）"
-      : "更新中";
+      : "同步中…";
   if (m.status === "failed")
     return (
       {
-        rate_limited: "平台请求受限，稍后自动重试",
+        rate_limited: "平台请求受限，已暂停同步",
+        auth_expired: "账号登录已失效，请打开窗口重新登录",
         identity_mismatch: "作品或账号不匹配，更新失败",
         unavailable: "平台暂时无法提供指标",
         work_deleted: "平台作品已下架或不可访问",
@@ -284,6 +313,22 @@ function metricStatus(row) {
     );
   return m.auto_collect_stopped ? "已停止自动采集" : "";
 }
+function metricStatusIsError(row) {
+  const sync = row.metrics_sync;
+  if (sync?.status === "paused" || (sync?.status === "idle" && Boolean(sync?.last_error_code))) {
+    return true;
+  }
+  return row.metrics?.status === "failed";
+}
+const selectedAccountCount = computed(() => {
+  const idSet = new Set(selectedRows.value.map(String));
+  const accs = new Set(
+    rows.value
+      .filter((r) => idSet.has(String(r.id)) && r.media_account_id)
+      .map((r) => String(r.media_account_id)),
+  );
+  return accs.size || (selectedRows.value.length ? 1 : 0);
+});
 async function refreshMetrics(row) {
   const id = String(row.id);
   if (refreshing.value.includes(id)) return;
@@ -292,12 +337,14 @@ async function refreshMetrics(row) {
   try {
     const metrics = await client.refreshMetrics(id);
     if (disposed) return;
-    feedback.toast.info("任务已提交");
+    feedback.toast.info("作品指标已更新");
     rows.value = rows.value.map((r) =>
       String(r.id) === id ? { ...r, metrics } : r,
     );
-    if (String(detail.value?.id) === id)
+    if (String(detail.value?.id) === id) {
       detail.value = { ...detail.value, metrics };
+      await loadTrend(id);
+    }
   } catch (e) {
     if (!disposed) error.value = e.message;
   } finally {
@@ -310,12 +357,30 @@ async function refreshSelection() {
   refreshingSelection.value = true;
   error.value = "";
   try {
-    const { queued_work_ids: queued, skipped_work_ids: skipped } = await client.refreshSelectedMetrics(ids);
+    const {
+      queued_work_ids: queued = [],
+      skipped_work_ids: skipped = [],
+      queued_account_ids: queuedAccs = [],
+      cooldown_account_ids: cooldownAccs = [],
+      paused_account_ids: pausedAccs = [],
+    } = await client.refreshSelectedMetrics(ids);
     if (disposed) return;
     selectedRows.value = selectedRows.value.filter((id) => !ids.includes(String(id)));
-    const message = queued.length === 0
-      ? `未提交刷新，已跳过 ${skipped.length} 条`
-      : skipped.length ? `已提交 ${queued.length} 条，跳过 ${skipped.length} 条` : "任务已提交";
+    let message;
+    if (queuedAccs.length > 0) {
+      const parts = [`已触发 ${queuedAccs.length} 个账号同步`];
+      if (cooldownAccs.length) parts.push(`${cooldownAccs.length} 个账号冷却中`);
+      if (pausedAccs.length) parts.push(`${pausedAccs.length} 个账号风控暂停`);
+      message = parts.join("，");
+    } else if (pausedAccs.length > 0 && cooldownAccs.length === 0) {
+      message = "所选账号均处于风控/登录暂停状态，请先打开窗口恢复";
+    } else if (cooldownAccs.length > 0) {
+      message = "所选账号刚刚刷新过，请 5 分钟后再试";
+    } else {
+      message = queued.length === 0
+        ? `未提交刷新，已跳过 ${skipped.length} 条`
+        : skipped.length ? `已提交 ${queued.length} 条，跳过 ${skipped.length} 条` : "任务已提交";
+    }
     feedback.toast.info(message);
     await load();
   } catch (e) {
@@ -632,7 +697,14 @@ onMounted(() => {
           </div>
         </ResourceFilterBar>
         <ResourceSelectionToolbar :count="selectedRows.length" unit="条" @clear="selectedRows = []">
-          <t-button size="small" :loading="refreshingSelection" @click="refreshSelection">批量刷新指标</t-button>
+          <t-popconfirm
+            :content="`所选 ${selectedRows.length} 条作品归属 ${selectedAccountCount} 个账号，确认后同账号下近期作品指标将一并更新。`"
+            confirm-btn="确认同步"
+            cancel-btn="取消"
+            @confirm="refreshSelection"
+          >
+            <t-button size="small" :disabled="refreshingSelection">批量刷新指标</t-button>
+          </t-popconfirm>
         </ResourceSelectionToolbar>
         <t-table
           v-model:selected-row-keys="selectedRows"
@@ -669,7 +741,7 @@ onMounted(() => {
                 :aria-label="`预览作品封面 ${row.title}`"
                 @click="previewCover(row)"
               >
-                <FileThumbnail :id="row.id" :load-thumbnail="client.readThumbnail" :preferred-src="row.platform_cover_url" /></button
+                <FileThumbnail :preferred-src="row.platform_cover_url" :thumbnail-url="row.cover_thumbnail_url" :src="row.cover_resource_path" /></button
               >
               <ResourceNameLink
                 v-if="publicURL(row)"
@@ -722,7 +794,7 @@ onMounted(() => {
                 v-if="metricStatus(row)"
                 class="work-metrics-status"
                 :class="{
-                  'work-field-error': row.metrics?.status === 'failed',
+                  'work-field-error': metricStatusIsError(row),
                 }"
               >
                 {{ metricStatus(row) }}

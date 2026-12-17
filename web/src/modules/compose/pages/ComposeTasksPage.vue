@@ -38,7 +38,6 @@ import ComposeTaskBatchDetail from '../components/ComposeTaskBatchDetail.vue'
 import { platformText } from '../strategySettings.js'
 import { batchProgress } from '../batchActions.js'
 import ComposeTaskCreateDialog from '../components/ComposeTaskCreateDialog.vue'
-import { publicObjectReadUrl } from '../../../shared/utils/objectReadUrl.js'
 
 const client = createComposeClient()
 const materialsClient = createMaterialsClient()
@@ -362,7 +361,7 @@ async function openOutput(id) {
       client.getComposeOutputVideoUrl(id).catch(() => null),
     ])
     outputDrawer.value.detail = data
-    outputDrawer.value.previewUrl = publicObjectReadUrl(link?.url)
+    outputDrawer.value.previewUrl = link?.url || ''
   } catch (e) {
     feedback.toast.error(e?.message || '打开成片失败')
     outputDrawer.value.visible = false
@@ -377,7 +376,7 @@ async function retryOutputPreview() {
   outputDrawer.value.previewLoading = true
   try {
     const link = await client.getComposeOutputVideoUrl(id)
-    outputDrawer.value.previewUrl = publicObjectReadUrl(link?.url)
+    outputDrawer.value.previewUrl = link?.url || ''
     if (!outputDrawer.value.previewUrl) feedback.toast.error('预览地址获取失败，请稍后重试')
   } catch (e) {
     feedback.toast.error(e?.message || '预览地址获取失败，请稍后重试')

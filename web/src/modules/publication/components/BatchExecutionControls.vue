@@ -31,7 +31,6 @@ const source = ref(null);
 const originalPreview = ref(null);
 const preview = ref(null);
 const included = ref([]);
-const accepted = ref(false);
 const failedTasks = ref([]);
 const failuresLoaded = ref(false);
 const pending = ref(null);
@@ -39,11 +38,11 @@ const refreshRequired = ref(false);
 let journal;
 let sequence = 0;
 
-const hasShortfall = computed(() => preview.value?.shortfalls?.some(item => item.shortfall > 0));
+const totalShortfall = computed(() => (preview.value?.shortfalls || []).reduce((sum, item) => sum + Math.max(0, Number(item.shortfall) || 0), 0));
+const hasShortfall = computed(() => totalShortfall.value > 0);
 const canStart = computed(() => !!preview.value?.can_start && included.value.length > 0 &&
   preview.value.rows?.length === included.value.length &&
-  preview.value.rows.every(row => included.value.includes(row.row_key) && row.ready) &&
-  (!hasShortfall.value || accepted.value));
+  preview.value.rows.every(row => included.value.includes(row.row_key) && row.ready));
 const pendingLabel = computed(() => pending.value?.action === "start" ? "核对原启动请求" : "核对原继续请求");
 const options = computed(() => (originalPreview.value?.rows || []).filter(row => row.ready).map(({ row_key }) => ({
   value: row_key, label: candidateLabel(row_key),
@@ -89,7 +88,6 @@ async function readPreview(keys, initial = false) {
   const current = source.value;
   const run = ++sequence;
   preview.value = null;
-  accepted.value = false;
   if (!keys.length) return;
   setBusy(true);
   error.value = "";
@@ -122,7 +120,6 @@ async function open(mode) {
   preview.value = null;
   originalPreview.value = null;
   included.value = [];
-  accepted.value = false;
   if (mode === "start") {
     const keys = source.value.config?.candidates?.map(row => row.row_key) || [];
     if (!keys.length) {
@@ -132,7 +129,7 @@ async function open(mode) {
     }
     included.value = keys;
     await readPreview(keys, true);
-    if (preview.value && canStart.value) {
+    if (preview.value && canStart.value && !hasShortfall.value) {
       await submit();
       return;
     }
@@ -167,7 +164,8 @@ async function loadFailures() {
 const disabled = computed(() => waiting.value || refreshRequired.value ||
   (action.value === "start" ? !canStart.value :
     action.value === "resume" ? !source.value?.execution?.pause :
-      !reason.value.trim() || (action.value === "finish" && !failuresLoaded.value)));
+      action.value === "pause" || action.value === "stop" ? false :
+        !reason.value.trim() || (action.value === "finish" && !failuresLoaded.value)));
 
 async function remember(operation) {
   if (!journal || storageError.value) throw new Error("当前客户端无法保留待核对的批次请求");
@@ -214,7 +212,6 @@ async function send(operation, retry = false) {
       error.value = "批次已保存，启动结果待确认。\n" + error.value;
     if (operation.action === "start" && failure.batchRejection) {
       preview.value = null;
-      accepted.value = false;
     }
     visible.value = true;
   } finally {
@@ -238,7 +235,7 @@ async function submit() {
   let input;
   try {
     input = action.value === "start"
-      ? buildBatchStart(source.value, preview.value, crypto.randomUUID(), !!hasShortfall.value && accepted.value)
+      ? buildBatchStart(source.value, preview.value, crypto.randomUUID(), !!hasShortfall.value)
       : buildBatchControl(source.value, action.value, { reason: reason.value, failures: failedTasks.value, requestKey: crypto.randomUUID() });
   } catch (failure) {
     error.value = previewProblem(failure, "请求内容已变化");
@@ -301,7 +298,6 @@ function refreshStart() {
               <span>目标 {{ item.target_count }} · 本次发布 {{ item.created_count }} · 缺口 {{ item.shortfall }}</span>
             </li>
           </ul>
-          <t-checkbox v-if="hasShortfall" v-model="accepted" :disabled="waiting">确认按所选范围发布并保留目标缺口</t-checkbox>
         </template>
       </template>
       <template v-else-if="action === 'resume'">
@@ -331,7 +327,7 @@ function refreshStart() {
       <t-button v-else-if="refreshRequired || (action === 'start' && !preview && error)" theme="default" variant="outline"
         :disabled="waiting" @click="refreshStart">刷新批次</t-button>
       <t-button v-else :loading="waiting" :disabled="disabled"
-        :theme="action === 'stop' ? 'danger' : 'primary'" @click="submit">{{ batchActionLabel(action,source || batch) }}</t-button>
+        :theme="action === 'stop' ? 'danger' : 'primary'" @click="submit">{{ action === 'start' && hasShortfall ? `仍要发布（缺口 ${totalShortfall} 条）` : batchActionLabel(action,source || batch) }}</t-button>
     </template>
   </ResourceOverlay>
 </template>

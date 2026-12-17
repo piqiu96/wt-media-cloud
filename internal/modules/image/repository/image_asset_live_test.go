@@ -284,8 +284,8 @@ func TestLiveImageDeleteProtectsReferenceAndRevision(t *testing.T) {
 		t.Fatalf("deleted image still visible: %v", e)
 	}
 	var n int64
-	if e = db.Table("operations_files").Where("id=31 AND deleted_at IS NULL").Count(&n).Error; e != nil || n != 1 {
-		t.Fatalf("library removal changed independent file: %d %v", n, e)
+	if e = db.Table("operations_files").Where("id=31 AND deleted_at IS NOT NULL").Count(&n).Error; e != nil || n != 1 {
+		t.Fatalf("missing deletion fence: %d %v", n, e)
 	}
 }
 

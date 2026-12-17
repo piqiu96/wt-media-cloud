@@ -8,16 +8,16 @@ import (
 )
 
 func TestRegistryLookupReturnsTheDefinitionItWasBuiltWith(t *testing.T) {
-	registry, err := NewRegistry(DynamicPIPEndingV1())
+	registry, err := NewRegistry(AdPIPEndingV2())
 	if err != nil {
 		t.Fatalf("NewRegistry() error = %v", err)
 	}
 
-	definition, err := registry.Lookup("dynamic_pip_ending", 1)
+	definition, err := registry.Lookup("ad_pip_ending", 2)
 	if err != nil {
 		t.Fatalf("Lookup() error = %v", err)
 	}
-	if definition.Code != "dynamic_pip_ending" || definition.Version != 1 {
+	if definition.Code != "ad_pip_ending" || definition.Version != 2 {
 		t.Fatalf("Lookup() = (%q, %d), want (basic_cut, 1)", definition.Code, definition.Version)
 	}
 	if definition.Executor == nil {
@@ -26,17 +26,17 @@ func TestRegistryLookupReturnsTheDefinitionItWasBuiltWith(t *testing.T) {
 	if len(definition.Schema) == 0 {
 		t.Fatal("Lookup().Schema is empty, want the schema published with the version")
 	}
-	if definition.ExecutorID != "dynamic_pip_ending_v1" {
-		t.Fatalf("Lookup().ExecutorID = %q, want dynamic_pip_ending_v1", definition.ExecutorID)
+	if definition.ExecutorID != "ad_pip_ending_v2" {
+		t.Fatalf("Lookup().ExecutorID = %q, want ad_pip_ending_v2", definition.ExecutorID)
 	}
 }
 
 func TestRegistryRejectsDuplicateTemplateVersions(t *testing.T) {
-	_, err := NewRegistry(DynamicPIPEndingV1(), DynamicPIPEndingV1())
+	_, err := NewRegistry(AdPIPEndingV2(), AdPIPEndingV2())
 	if err == nil {
 		t.Fatal("NewRegistry() = nil error, want a rejection when one (code, version) is registered twice")
 	}
-	if !strings.Contains(err.Error(), "dynamic_pip_ending") || !strings.Contains(err.Error(), "duplicate") {
+	if !strings.Contains(err.Error(), "ad_pip_ending") || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatalf("NewRegistry() error = %v, want it to name the duplicated version", err)
 	}
 }
@@ -45,7 +45,7 @@ func TestRegistryRejectsDuplicateTemplateVersions(t *testing.T) {
 // impossible to paper over: no database record can claim an executable
 // capability that no shipped code provides.
 func TestRegistryRejectsAnUnknownTemplateVersion(t *testing.T) {
-	registry, err := NewRegistry(DynamicPIPEndingV1())
+	registry, err := NewRegistry(AdPIPEndingV2())
 	if err != nil {
 		t.Fatalf("NewRegistry() error = %v", err)
 	}
@@ -54,7 +54,7 @@ func TestRegistryRejectsAnUnknownTemplateVersion(t *testing.T) {
 		code    string
 		version uint32
 	}{
-		{"dynamic_pip_ending", 2},
+		{"ad_pip_ending", 1},
 		{"other_cut", 1},
 		{"", 0},
 	} {
@@ -74,7 +74,7 @@ func TestRegistryRejectsEmptyRegistrations(t *testing.T) {
 	}
 }
 
-func TestDeployedTemplateTaskEditabilityIsExplicitAndGuideURLLocked(t *testing.T) {
+func TestDeployedTemplateTaskEditabilityIsExplicitAndResourceLocked(t *testing.T) {
 	for _, definition := range DeployedDefinitions() {
 		var schema struct {
 			Properties map[string]struct {
@@ -85,7 +85,7 @@ func TestDeployedTemplateTaskEditabilityIsExplicitAndGuideURLLocked(t *testing.T
 			t.Fatal(err)
 		}
 		for name, property := range schema.Properties {
-			want := name == "start_seconds" || name == "end_seconds" || name == "insert_seconds" || name == "max_duration_seconds" || name == "guide_duration_seconds"
+			want := name == "start_seconds" || name == "end_seconds" || name == "max_duration_seconds" || name == "guide_duration_seconds"
 			if property.Editable == nil || *property.Editable != want {
 				t.Errorf("%s.%s editable=%v want %v", definition.Code, name, property.Editable, want)
 			}
@@ -95,7 +95,7 @@ func TestDeployedTemplateTaskEditabilityIsExplicitAndGuideURLLocked(t *testing.T
 
 func TestOnlyCurrentCompositionTemplateIsDeployed(t *testing.T) {
 	definitions := DeployedDefinitions()
-	if len(definitions) != 3 || definitions[0].Code != "dynamic_pip_ending" || definitions[1].Code != "ad_pip_ending" || definitions[2].Code != "ad_pip_ending" || definitions[2].Version != 2 {
+	if len(definitions) != 1 || definitions[0].Code != "ad_pip_ending" || definitions[0].Version != 2 {
 		t.Fatalf("retired templates are still executable: %+v", definitions)
 	}
 	for _, retired := range []string{"basic_cut", "guide_insert", "guide_pip"} {

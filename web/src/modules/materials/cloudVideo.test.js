@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handOverCloudVideo } from './cloudVideo.js'
 
-// 地址在这里是**假造**的：只验证对象路径转成公开读取路径，不使用真实素材。
+// 地址在这里是假造的：验证直接使用云端返回的预签名播放地址。
 const SIGNED =
-  'https://s3.oss.longyanyue.cn/data/wt_media/dev/materials/30/a.mp4?X-Amz-Signature=stub'
-const PUBLIC = 'https://data.bucket.oss.longyanyue.cn/wt_media/dev/materials/30/a.mp4'
+  'https://s3.oss.longyanyue.cn/wt-media/materials/30/a.mp4?X-Amz-Signature=stub'
 
 /**
  * 装一个假的 `window`（`environment: 'node'` 下没有它）并把每次调用按顺序记进一条
@@ -58,7 +57,7 @@ describe('cloud video hand-over', () => {
       desktop: true,
       reportError: () => {},
     })
-    expect(calls).toEqual([['fetch'], ['open', PUBLIC, '_blank', 'noopener']])
+    expect(calls).toEqual([['fetch'], ['open', SIGNED, '_blank', 'noopener']])
     expect(client.getVideoUrl).toHaveBeenCalledWith(30)
   })
 
@@ -92,7 +91,7 @@ describe('cloud video hand-over', () => {
       desktop: false,
       reportError: () => {},
     })
-    expect(calls).toEqual([['open', '', '_blank'], ['fetch'], ['replace', PUBLIC]])
+    expect(calls).toEqual([['open', '', '_blank'], ['fetch'], ['replace', SIGNED]])
     expect(tab.opener).toBe(null)
   })
 

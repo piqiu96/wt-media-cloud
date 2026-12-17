@@ -66,6 +66,7 @@ const (
 // only the snapshot. Claim/lease/heartbeat columns exist from day one but only
 // the worker lifecycle (M4-C5) writes them.
 type ComposeTask struct {
+	VideoAssets       map[int64]VideoAsset      `json:"video_assets" gorm:"-"`
 	ID                int64                     `json:"id"`
 	BatchID           *int64                    `json:"batch_id"`
 	SettingKey        string                    `json:"setting_key"`

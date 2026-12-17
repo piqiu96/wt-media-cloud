@@ -24,10 +24,9 @@ type minioStore struct {
 	// prefix is already normalised to either "" or a value with a trailing
 	// slash, so that joining it to a key is concatenation and cannot produce an
 	// empty segment.
-	prefix       string
-	legacyBucket string
-	legacyPrefix string
-	claims       ContentClaims
+	prefix            string
+	imageCacheControl string
+	claims            ContentClaims
 	// now is injectable so that a grant's expiry is asserted against a fixed
 	// clock rather than against whatever the test's own sleep produced.
 	now func() time.Time
@@ -52,12 +51,11 @@ func newMinioStore(cfg config.ObjectStorageConfig, credential config.ObjectStora
 		return nil, fmt.Errorf("object storage client: %w", err)
 	}
 	return &minioStore{
-		client:       client,
-		bucket:       strings.TrimSpace(cfg.Bucket),
-		prefix:       normalisePrefix(cfg.Prefix),
-		legacyBucket: strings.TrimSpace(cfg.LegacyBucket),
-		legacyPrefix: normalisePrefix(cfg.LegacyPrefix),
-		now:          time.Now,
+		client:            client,
+		bucket:            strings.TrimSpace(cfg.Bucket),
+		prefix:            normalisePrefix(cfg.Prefix),
+		imageCacheControl: fmt.Sprintf("public, max-age=%d", cfg.EffectiveImageCacheMaxAge()),
+		now:               time.Now,
 	}, nil
 }
 
@@ -96,12 +94,12 @@ func (s *minioStore) Reference(key string) (string, error) {
 	return (&url.URL{Scheme: "s3", Host: s.bucket, Path: "/" + s.prefix + key}).String(), nil
 }
 
-// Unqualified references are the old logical keys. They retain the explicit
-// legacy home until the migration switches each reference after verification.
+// resolve maps an explicit s3://<bucket>/<key> or logical key into the single
+// authoritative bucket. Foreign buckets (such as retired `data`) are rejected.
 func (s *minioStore) resolve(key string) (string, string, error) {
 	if strings.Contains(key, "://") {
 		u, err := url.Parse(key)
-		if err != nil || u.Scheme != "s3" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Host != s.bucket && (s.legacyBucket == "" || u.Host != s.legacyBucket)) {
+		if err != nil || u.Scheme != "s3" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Host != s.bucket {
 			return "", "", errors.New("unsupported stored object location")
 		}
 		object := strings.TrimPrefix(u.Path, "/")
@@ -113,10 +111,14 @@ func (s *minioStore) resolve(key string) (string, string, error) {
 	if err := validateKey(key); err != nil {
 		return "", "", err
 	}
-	if s.legacyBucket != "" {
-		return s.legacyBucket, s.legacyPrefix + key, nil
-	}
 	return s.bucket, s.prefix + key, nil
+}
+
+func (s *minioStore) cacheControlFor(contentType string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(contentType)), "image/") {
+		return s.imageCacheControl
+	}
+	return ""
 }
 
 func (s *minioStore) object(key string) (string, error) {
@@ -189,7 +191,7 @@ func (s *minioStore) Put(ctx context.Context, key string, body io.Reader, size i
 	if size < 0 {
 		return fmt.Errorf("put %s: size must be known and non-negative, got %d", key, size)
 	}
-	options := minio.PutObjectOptions{ContentType: contentType, SendContentMd5: true}
+	options := minio.PutObjectOptions{ContentType: contentType, CacheControl: s.cacheControlFor(contentType), SendContentMd5: true}
 	if _, err := s.client.PutObject(ctx, bucket, object, body, size, options); err != nil {
 		return fmt.Errorf("put %s: %w", key, err)
 	}

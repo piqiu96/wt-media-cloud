@@ -87,8 +87,8 @@ func TestPreparedRetryKeepsPoolChoiceAndRejectsChangedObject(t *testing.T) {
 	objects := &resourceStore{storeFake: store}
 	deps.Tasks = ms
 	deps.Store = objects
-	raw := json.RawMessage(`{"intro_video_url":"https://example.com/i.mp4","ad_video_url":"https://example.com/a.mp4","start_seconds":0,"end_seconds":0,"max_duration_seconds":180,"ad_start_min_seconds":10,"ad_start_max_seconds":15,"intro_pip_width":0.9,"ad_pip_width":0.92,"transition_seconds":0.2}`)
-	plan, err := executor.DynamicPIPEndingV1().Executor.ValidateParams(raw)
+	raw := json.RawMessage(`{"ad_video_file_id":42,"start_seconds":0,"end_seconds":0,"max_duration_seconds":180,"ad_start_min_seconds":10,"ad_start_max_seconds":15,"ad_pip_width":0.92,"transition_seconds":0.2}`)
+	plan, err := executor.AdPIPEndingV2().Executor.ValidateParams(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +109,19 @@ func TestPreparedRetryKeepsPoolChoiceAndRejectsChangedObject(t *testing.T) {
 		}
 		return executor.MediaInput{Path: p, Duration: d, Width: 1280, Height: 720, HasAudio: true}, nil
 	}
-	deps.FetchGuide = func(_ context.Context, _ string, p string) error { return os.WriteFile(p, []byte("guide video"), 0600) }
+	deps.ResolveFileResource = func(_ context.Context, id int64) (frozenResource, error) {
+		if id != 42 {
+			t.Fatal(id)
+		}
+		data := []byte("ad video")
+		digest := sha256.Sum256(data)
+		key := "s3://fixture-bucket/file-ku/files/upload/video/ad.mp4"
+		store.objects[key] = data
+		return frozenResource{Location: key, SHA256: hex.EncodeToString(digest[:]), Size: int64(len(data))}, nil
+	}
 	tail := []byte("tail video")
 	sum := sha256.Sum256(tail)
-	location := "s3://wt-media/file-ku/随机视频切片/tail_1.mp4"
+	location := "s3://wt-media/file-ku/video-slices/tail_1.mp4"
 	store.objects[location] = tail
 	index, _ := json.Marshal(slices.Index{Version: 1, Clips: []slices.Clip{{Location: location, Size: int64(len(tail)), SHA256: hex.EncodeToString(sum[:])}}})
 	store.objects["s3://wt-media/pool/index.json"] = index

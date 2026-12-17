@@ -37,7 +37,7 @@ type PlanReasonInput struct {
 }
 
 func (s *Service) CancelPlan(a identity.PublicUser, id uint64, in PlanReasonInput) (any, error) {
-	if in.ExpectedRevision == 0 || !validReason(in.Reason) {
+	if in.ExpectedRevision == 0 || !validOptionalReason(in.Reason) {
 		return nil, ErrInvalid
 	}
 	if _, _, err := s.planOwner(a, id); err != nil {

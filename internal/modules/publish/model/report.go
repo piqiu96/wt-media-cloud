@@ -105,8 +105,8 @@ func ParseResult(raw json.RawMessage) (ExecutionResult, error) {
 	return v, nil
 }
 
-const ExecutionInputChanged = "PUBLICATION_INPUT_CHANGED"
-const ManualSubmissionPending = "MANUAL_SUBMISSION_PENDING"
+const ExecutionInputChanged = CodeContentInputChanged
+const ManualSubmissionPending = CodeSubmitManualPending
 
 type ExecutionFeedback struct {
 	AllowManualHandoff bool   `json:"allow_manual_handoff,omitempty"`

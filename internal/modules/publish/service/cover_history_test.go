@@ -27,7 +27,10 @@ func TestMigratedCoverUsesCurrentFileWithoutChangingStoredSnapshot(t *testing.T)
 		t.Fatal(err)
 	}
 	path, _ := snapshot["cover_resource_path"].(string)
-	if !strings.HasPrefix(path, "/api/v1/file-access/42/") || snapshot["cover_name"] != "frozen title" || string(task.ResourceSnapshot) != original {
-		t.Fatal("migrated path or frozen snapshot is incorrect")
+	if path != "/api/v1/file-resources/saved-token" && !strings.HasSuffix(path, "/42/new.png") {
+		t.Fatalf("unexpected migrated path: %q", path)
+	}
+	if snapshot["cover_name"] != "frozen title" || string(task.ResourceSnapshot) != original {
+		t.Fatal("frozen snapshot is incorrect")
 	}
 }

@@ -15,11 +15,12 @@ it('uses the publish-owned page and rejects occupied rows without scanning publi
  const occupied={...base,id:129,occupied:true},available={...base,id:131,occupied:false};
  clients.publication.outputs.mockResolvedValue({items:[occupied,available],total:41});
  await state.load();
- expect(clients.publication.outputs).toHaveBeenCalledWith(expect.objectContaining({platform:'baidu',page:1,page_size:10}));
+ expect(clients.publication.outputs).toHaveBeenCalledWith(expect.objectContaining({platform:'baidu',category_id:'1',only_available:true,page:1,page_size:10}));
  expect(clients.compose.listComposeOutputs).not.toHaveBeenCalled();
  expect(state.total.value).toBe(41);
  state.select(occupied);expect(emit).not.toHaveBeenCalled();
  state.select(available);expect(emit).toHaveBeenCalledWith('selected',available);
+ expect(state.outputSpecParts({media:{duration_ms:125400,width:1080,height:1920},file_size_bytes:10485760})).toEqual(['02:05', '1080×1920', '10.0 MB']);
 });
 it('clears previously available candidates if occupancy cannot be refreshed',async()=>{
  clients.publication.outputs.mockResolvedValueOnce({items:[{id:131,occupied:false}],total:1}).mockRejectedValueOnce(new Error('无法读取成片占用'));

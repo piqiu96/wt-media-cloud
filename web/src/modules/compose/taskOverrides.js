@@ -1,9 +1,3 @@
-// 「可覆盖参数」的四件事，全部是纯函数：预填、生效值、提交载荷、提交前校验。
-// 四者共用同一份「什么算填了」的判断，所以页面上看到的、发出去的、被拦下的永远是同一口径。
-//
-// 口径：留空 = 用策略里保存的值；填了 = 覆盖它。因此清空某一项就是回落到策略值，而不是
-// 发一个空值上去（schema 的 additionalProperties:false 与类型检查都会拒绝空值）。
-
 function isFilled(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
 }
@@ -15,19 +9,6 @@ function coerce(field, raw) {
     return Number.isFinite(value) ? value : raw
   }
   return raw
-}
-
-// 打开抽屉/换策略时把策略里已保存的值填进输入框：这些值本来就会生效，空着反而让运营以为
-// 「没设置」。策略里没有的键留空，仍由 schema 的必填规则兜底。
-export function prefillOverrides(fields, strategyConfig) {
-  const prefilled = {}
-  const config = strategyConfig && typeof strategyConfig === 'object' ? strategyConfig : {}
-  for (const field of fields || []) {
-    const value = config[field.key]
-    if (value === undefined || value === null) continue
-    prefilled[field.key] = coerce(field, value)
-  }
-  return prefilled
 }
 
 // 生效值 = 策略值被填了的覆盖值顶掉。这是提交前校验与确认区共同依据的配置。
@@ -43,21 +24,6 @@ export function effectiveConfig(fields, strategyConfig, overrides) {
     }
   }
   return effective
-}
-
-// 只发与策略值不同的键：填了等于策略值的那些没有必要发，发了也只是把同一个值再写一遍，
-// 还会让确认区的「覆盖参数」列出一堆其实没改的参数。
-export function buildOverridePayload(fields, strategyConfig, overrides) {
-  const payload = {}
-  const config = strategyConfig && typeof strategyConfig === 'object' ? strategyConfig : {}
-  const filled = overrides && typeof overrides === 'object' ? overrides : {}
-  for (const field of fields || []) {
-    if (!isFilled(filled[field.key])) continue
-    const value = coerce(field, filled[field.key])
-    if (value === config[field.key]) continue
-    payload[field.key] = value
-  }
-  return payload
 }
 
 // 跨字段规则：名字成对出现时才有意义，所以按字段名判断，而不是按模板编码。

@@ -32,10 +32,6 @@ func (f *uncertainReviewMemory) ResolveUncertain(taskID, actorID int64, evidence
 	return review, true, nil
 }
 
-func (f *uncertainReviewMemory) ListUncertainReviews(int64) ([]model.ComposeUncertainReview, error) {
-	return f.reviews, nil
-}
-
 func uncertainTask() model.ComposeTask {
 	operatorID := int64(10)
 	return model.ComposeTask{
@@ -60,10 +56,6 @@ func TestSameTeamSeniorResolvesUncertainExecution(t *testing.T) {
 	if err != nil || resolved.Task.Status != model.ComposeTaskPending || resolved.Review.ActorUserID != 10 || store.called != 1 {
 		t.Fatalf("senior resolve=%+v called=%d err=%v", resolved, store.called, err)
 	}
-	reviews, err := svc.List(senior, 77)
-	if err != nil || len(reviews) != 1 || reviews[0].Evidence != input.Evidence {
-		t.Fatalf("senior history=%+v err=%v", reviews, err)
-	}
 	if _, err := svc.Resolve(senior, 77, input); !errors.Is(err, ErrComposeTaskNotRetryable) || store.called != 2 {
 		t.Fatalf("duplicate review: called=%d err=%v", store.called, err)
 	}
@@ -82,17 +74,11 @@ func TestUncertainReviewRefusesOperatorsAndOtherTeams(t *testing.T) {
 	if _, err := svc.Resolve(operator, 77, uncertainInput()); !errors.Is(err, ErrComposeTaskForbidden) {
 		t.Fatalf("operator review: %v", err)
 	}
-	if _, err := svc.List(operator, 77); !errors.Is(err, ErrComposeTaskForbidden) {
-		t.Fatalf("operator review history: %v", err)
-	}
 	if store.called != 0 {
 		t.Fatalf("refused reviews wrote %d times", store.called)
 	}
 	if _, err := svc.Resolve(seniorElsewhere, 77, uncertainInput()); !errors.Is(err, ErrComposeTaskNotFound) {
 		t.Fatalf("other-team senior review: %v", err)
-	}
-	if _, err := svc.List(seniorElsewhere, 77); !errors.Is(err, ErrComposeTaskNotFound) {
-		t.Fatalf("other-team senior history: %v", err)
 	}
 }
 

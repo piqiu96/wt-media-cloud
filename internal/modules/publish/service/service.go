@@ -326,7 +326,7 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	if v.Revision != in.ExpectedRevision || !pending && !v.CanEditFailed {
 		return model.Task{}, &ConflictError{TaskID: v.ID, Revision: v.Revision}
 	}
-	if !contentValidFor(v.Platform, in.Content) || pending && !validScheduleTime(in.ScheduledPublishAt.value) {
+	if !contentValidFor(v.Platform, in.Content) || (in.ScheduledPublishAt.present && !validScheduleTime(in.ScheduledPublishAt.value)) {
 		return model.Task{}, ErrInvalid
 	}
 	var cover filemodel.File
@@ -369,10 +369,10 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	v.ResourceSnapshot, _ = json.Marshal(snapshot)
 	v.Content = in.Content
 	v.CoverFileID = cover.ID
-	if pending && in.NotBefore.present {
+	if in.NotBefore.present {
 		v.NotBefore = in.NotBefore.value
 	}
-	if pending && in.ScheduledPublishAt.present {
+	if in.ScheduledPublishAt.present {
 		v.ScheduledPublishAt = normalizeScheduleTime(in.ScheduledPublishAt.value)
 	}
 	v.AuditActor = int64(a.ID)

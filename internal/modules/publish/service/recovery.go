@@ -3,17 +3,13 @@ package service
 import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
-	"github.com/wt-media/wt-media-cloud/internal/modules/publish/repository"
 	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
 	"time"
 )
 
 type RecoveryRepository interface {
-	GetHumanScene(model.Task, int64, model.HumanContinuation) (model.ExecutionFeedback, error)
-	Resume(model.Task, int64, model.HumanContinuation, time.Time) (model.ExecutionFeedback, error)
 	Get(uint64) (model.Task, error)
 	Cancel(model.Task, model.Cancellation, int64, time.Time) (model.Task, error)
-	Abandon(model.Task, int64, model.Abandonment, time.Time) (model.Task, error)
 	ResolveResult(model.Task, int64, model.ResultResolution, time.Time) (model.Task, error)
 	Retry(model.Task, uint64, int64, time.Time) (model.Task, error)
 	OriginalAttempt(uint64, uint64, int64) (model.OriginalAttemptState, error)
@@ -43,7 +39,9 @@ func (s *RecoveryService) Resolve(actor identity.PublicUser, id uint64, in model
 	if !ownsPublication(actor, v) && (!v.Status.AwaitingPublicVerification() || in.Conclusion != model.StatusPublished) {
 		return model.Task{}, ErrNotFound
 	}
-
+	if in.Evidence.PlatformUID == "" {
+		in.Evidence.PlatformUID = v.PlatformAccountUID
+	}
 	in, valid := in.NormalizeManual(v.Platform, v.PlatformSubmissionID)
 	if !valid {
 		return model.Task{}, ErrInvalid
@@ -84,69 +82,11 @@ func (s *RecoveryService) Cancel(actor identity.PublicUser, id uint64, in model.
 	if err != nil {
 		return v, err
 	}
-	if v.CurrentAttemptID != nil && !ownsPublication(actor, v) {
+	if v.Status == model.StatusRunning && !ownsPublication(actor, v) {
 		return model.Task{}, ErrNotFound
 	}
-
 	if !in.Valid() {
 		return model.Task{}, ErrInvalid
 	}
 	return s.Repo.Cancel(v, in, int64(actor.ID), time.Now().UTC())
-}
-func (s *RecoveryService) Abandon(actor identity.PublicUser, id uint64, in model.Abandonment) (model.Task, error) {
-	v, err := s.readable(actor, id)
-	if err != nil {
-		return v, err
-	}
-	if !in.Valid() {
-		return model.Task{}, ErrInvalid
-	}
-	return s.Repo.Abandon(v, int64(actor.ID), in, time.Now().UTC())
-}
-
-func (s *RecoveryService) GetHumanScene(user int64, id uint64, in model.HumanContinuation) (model.ExecutionFeedback, error) {
-	if user <= 0 || id == 0 || !in.Valid() {
-		return model.ExecutionFeedback{}, ErrInvalid
-	}
-	v, err := s.Repo.Get(id)
-	if err != nil {
-		return model.ExecutionFeedback{}, err
-	}
-	if v.OperatorID != user {
-		return model.ExecutionFeedback{}, ErrNotFound
-	}
-	return s.Repo.GetHumanScene(v, user, in)
-}
-func (s *RecoveryService) Resume(user int64, id uint64, in model.HumanContinuation) (model.ExecutionFeedback, error) {
-	if user <= 0 || id == 0 || !in.Valid() {
-		return model.ExecutionFeedback{}, ErrInvalid
-	}
-	v, err := s.Repo.Get(id)
-	if err != nil {
-		return model.ExecutionFeedback{}, err
-	}
-	if v.OperatorID != user {
-		return model.ExecutionFeedback{}, ErrNotFound
-	}
-	return s.Repo.Resume(v, user, in, time.Now().UTC())
-}
-
-func (s *RecoveryService) ResumeWithCapacity(user int64, id uint64, in model.HumanContinuation, capacity model.ExecutionCapacity) (model.ExecutionFeedback, error) {
-	if user <= 0 || id == 0 || !in.Valid() {
-		return model.ExecutionFeedback{}, ErrInvalid
-	}
-	v, err := s.Repo.Get(id)
-	if err != nil {
-		return model.ExecutionFeedback{}, err
-	}
-	if v.OperatorID != user {
-		return model.ExecutionFeedback{}, ErrNotFound
-	}
-	repo, ok := s.Repo.(interface {
-		ResumeWithCapacity(model.Task, int64, model.HumanContinuation, model.ExecutionCapacity, time.Time) (model.ExecutionFeedback, error)
-	})
-	if !ok {
-		return model.ExecutionFeedback{}, repository.ErrAgentUpgrade
-	}
-	return repo.ResumeWithCapacity(v, user, in, capacity, time.Now().UTC())
 }

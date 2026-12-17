@@ -58,7 +58,7 @@ func TestAdRealRender(t *testing.T) {
 			raw := strings.ReplaceAll(string(adParams()), "\"transition_seconds\":0.2", "\"transition_seconds\":"+transition)
 			raw = strings.ReplaceAll(raw, "\"ad_start_min_seconds\":10", "\"ad_start_min_seconds\":3")
 			raw = strings.ReplaceAll(raw, "\"ad_start_max_seconds\":10", "\"ad_start_max_seconds\":3")
-			plan, e := AdPIPEndingV1().Executor.ValidateParams(json.RawMessage(raw))
+			plan, e := AdPIPEndingV2().Executor.ValidateParams(json.RawMessage(raw))
 			if e != nil {
 				t.Fatal(e)
 			}

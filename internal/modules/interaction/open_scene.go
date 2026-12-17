@@ -49,11 +49,7 @@ func authorizeScene(db *gorm.DB, actor identity.PublicUser, session string, id, 
 		var boundSession, boundLease *string
 		workID := id
 		if itemID == 0 {
-			var sync syncRecord
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sync, "work_id=?", id).Error; err != nil {
-				return wrapState(err)
-			}
-			use, boundSession, boundLease = sync.ProfileUseID, sync.AgentSessionID, sync.LeaseToken
+			return ErrInteractionNotFound
 		} else {
 			var task Task
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&task, "id=? AND operator_id=?", id, actor.ID).Error; err != nil {
@@ -119,15 +115,7 @@ func reconcileUnopened(db *gorm.DB, now time.Time) error {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
-			var record syncRecord
-			err = tx.Where("profile_use_id=?", id).Take(&record).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			return settleUnreceived(tx, claimReceipt{Kind: claimSyncKind, SubjectID: &record.WorkID, LeaseToken: record.LeaseToken}, now)
+			return publish.CloseInteractionProfile(tx, id, now)
 		}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil && !errors.Is(err, ErrInteractionConflict) {
 			hlog.Warnf("module=interaction action=reconcile_unopened profile_use_id=%d error=%v", id, err)

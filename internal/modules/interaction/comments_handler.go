@@ -17,6 +17,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/shared/api"
 	"github.com/wt-media/wt-media-cloud/internal/shared/errcode"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
 )
 
@@ -30,6 +31,8 @@ func RegisterCommentRoutes(h *server.Hertz, db *gorm.DB) {
 		},
 	}
 	h.GET(commentPath, s.route(commentService.listHTTP))
+	h.GET(commentPath+"/works", s.route(commentService.listWorksHTTP))
+	h.POST(commentPath+"/works/:id/sync-now", s.route(commentService.syncWorkDirectHTTP))
 	h.POST(commentPath+"/sync", s.route(commentService.syncHTTP))
 	h.POST(commentPath+"/batch-action", s.route(commentService.batchHTTP))
 	h.POST(commentPath+"/:id/ai-draft", s.route(commentService.draftHTTP))
@@ -114,11 +117,28 @@ func (s commentService) listHTTP(ctx context.Context, c *app.RequestContext, a i
 	return s.list(ctx, a, f)
 }
 
+func (s commentService) listWorksHTTP(ctx context.Context, c *app.RequestContext, a identity.PublicUser) (any, error) {
+	f, err := commentQuery(c)
+	if err != nil {
+		return nil, err
+	}
+	return s.listWorks(ctx, a, f, commentNow())
+}
+
+func (s commentService) syncWorkDirectHTTP(ctx context.Context, c *app.RequestContext, a identity.PublicUser) (any, error) {
+	id, err := parseInteractionID(c.Param("id"))
+	if err != nil {
+		return nil, err
+	}
+	return s.syncWorkDirect(ctx, a, id, commentNow())
+}
+
 func (s commentService) syncHTTP(ctx context.Context, c *app.RequestContext, a identity.PublicUser) (any, error) {
 	var in struct {
-		WorkID         *string `json:"work_id"`
-		Platform       *string `json:"platform"`
-		MediaAccountID *string `json:"media_account_id"`
+		WorkID         *string  `json:"work_id"`
+		WorkIDs        []string `json:"work_ids"`
+		Platform       *string  `json:"platform"`
+		MediaAccountID *string  `json:"media_account_id"`
 	}
 	if err := decodeCommentBody(c.Request.Body(), &in); err != nil {
 		return nil, err
@@ -136,14 +156,27 @@ func (s commentService) syncHTTP(ctx context.Context, c *app.RequestContext, a i
 			*p.dest = n
 		}
 	}
+	var workIDs []uint64
+	if len(in.WorkIDs) > 0 {
+		if len(in.WorkIDs) > 200 {
+			return nil, ErrInteractionInvalid
+		}
+		workIDs = make([]uint64, 0, len(in.WorkIDs))
+		for _, raw := range in.WorkIDs {
+			n, err := parseInteractionID(raw)
+			if err != nil {
+				return nil, err
+			}
+			workIDs = append(workIDs, n)
+		}
+	}
 	if in.Platform != nil {
 		if !commentPlatformSupported(*in.Platform) {
 			return nil, ErrInteractionInvalid
 		}
 		f.Platform = *in.Platform
 	}
-	count, err := s.enqueueSync(ctx, a, f, commentNow())
-	return map[string]int{"queued_count": count}, err
+	return s.enqueueSync(ctx, a, f, workIDs, commentNow())
 }
 
 func (s commentService) batchHTTP(ctx context.Context, c *app.RequestContext, a identity.PublicUser) (any, error) {
@@ -203,6 +236,10 @@ func writeCommentError(ctx context.Context, c *app.RequestContext, err error) {
 		api.ForbiddenNamed(c, errcode.Forbidden, "没有权限执行此操作", "comment_forbidden")
 	case errors.Is(err, ErrInteractionNotFound):
 		api.FailureNamed(c, 404, errcode.InteractionNotFound, "评论或作品不存在或不可访问", "comment_not_found")
+	case errors.Is(err, errCommentAccountPaused):
+		api.FailureNamed(c, 429, errcode.InteractionConflict, "该账号已触发风控或登录暂停，请先打开窗口恢复后再同步评论", "account_sync_paused")
+	case errors.Is(err, syncstate.ErrDirectTimeout):
+		api.FailureCode(c, 503, errcode.InteractionUnavailable, "本地 Agent 暂未响应，请确认桌面端在线后重试", "local_agent_timeout", nil, true, "retry")
 	case errors.Is(err, ErrInteractionConflict):
 		api.ConflictNamed(c, errcode.InteractionConflict, "评论操作请求冲突，请刷新后重试", "comment_conflict")
 	default:

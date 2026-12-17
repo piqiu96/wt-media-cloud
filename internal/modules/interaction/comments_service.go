@@ -15,6 +15,7 @@ import (
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
 	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
 )
 
@@ -26,20 +27,56 @@ const (
 	commentContentLimit = 1000
 )
 
-var errCommentForbidden = errors.New("comment operation forbidden")
+var (
+	errCommentForbidden     = errors.New("comment operation forbidden")
+	errCommentAccountPaused = errors.New("comment account paused by risk control")
+)
 
 type Comment struct {
-	ID             uint64    `json:"id,string"`
-	WorkID         uint64    `json:"work_id,string"`
-	WorkTitle      string    `json:"work_title"`
-	Platform       string    `json:"platform"`
-	MediaAccountID uint64    `json:"media_account_id,string"`
-	AccountName    string    `json:"account_name"`
-	AuthorName     string    `json:"author_name"`
-	Content        string    `json:"content"`
-	CommentedAt    time.Time `json:"commented_at"`
-	ReplyStatus    string    `json:"reply_status"`
-	IsPinned       bool      `json:"is_pinned"`
+	ID                uint64    `json:"id,string"`
+	WorkID            uint64    `json:"work_id,string"`
+	WorkTitle         string    `json:"work_title"`
+	Platform          string    `json:"platform"`
+	MediaAccountID    uint64    `json:"media_account_id,string"`
+	AccountName       string    `json:"account_name"`
+	AuthorName        string    `json:"author_name"`
+	Content           string    `json:"content"`
+	CommentedAt       time.Time `json:"commented_at"`
+	ReplyStatus       string    `json:"reply_status"`
+	IsPinned          bool      `json:"is_pinned"`
+	PlatformCommentID string    `json:"platform_comment_id,omitempty"`
+	ParentCommentID   string    `json:"parent_comment_id,omitempty" gorm:"-"`
+}
+
+type CommentWorkRow struct {
+	WorkID               uint64                `json:"work_id,string"`
+	Title                string                `json:"title"`
+	Platform             string                `json:"platform"`
+	MediaAccountID       uint64                `json:"media_account_id,string"`
+	AccountName          string                `json:"account_name"`
+	WorkURL              string                `json:"work_url"`
+	CoverResourcePath    string                `json:"cover_resource_path"`
+	CoverThumbnailURL    string                `json:"cover_thumbnail_url,omitempty" gorm:"-"`
+	PlatformCoverURL     string                `json:"platform_cover_url,omitempty"`
+	PublishedAt          time.Time             `json:"published_at"`
+	CommentCount         uint32                `json:"comment_count"`
+	UnreadCommentCount   uint32                `json:"unread_comment_count"`
+	HasPinnedComment     bool                  `json:"has_pinned_comment"`
+	PinnedCommentSummary string                `json:"pinned_comment_summary"`
+	LastCommentedAt      *time.Time            `json:"last_commented_at,omitempty"`
+	SyncState            *syncstate.StatusView `json:"sync_state,omitempty" gorm:"-"`
+}
+
+type commentWorkPage struct {
+	Items []CommentWorkRow `json:"items"`
+	Total int64            `json:"total"`
+}
+
+type commentSyncResult struct {
+	QueuedCount        int      `json:"queued_count"`
+	QueuedAccountIDs   []string `json:"queued_account_ids"`
+	CooldownAccountIDs []string `json:"cooldown_account_ids"`
+	PausedAccountIDs   []string `json:"paused_account_ids"`
 }
 
 type commentScope struct {
@@ -104,26 +141,53 @@ func (s commentService) list(ctx context.Context, a identity.PublicUser, f comme
 	return s.repo.list(ctx, a, f)
 }
 
-func (s commentService) enqueueSync(ctx context.Context, a identity.PublicUser, f commentScope, now time.Time) (int, error) {
+func (s commentService) listWorks(ctx context.Context, a identity.PublicUser, f commentFilter, now time.Time) (commentWorkPage, error) {
+	if !validCommentReader(a) {
+		return commentWorkPage{}, errCommentForbidden
+	}
+	f.keyword = strings.TrimSpace(f.keyword)
+	if f.page < 1 || f.pageSize < 1 || f.pageSize > commentMaxPageSize || f.page-1 > math.MaxInt/f.pageSize ||
+		f.Platform != "" && !commentPlatformSupported(f.Platform) ||
+		!slices.Contains([]string{"", "unreplied", "replied", "ignored"}, f.replyStatus) ||
+		!utf8.ValidString(f.keyword) || utf8.RuneCountInString(f.keyword) > 100 ||
+		f.commentedFrom != nil && f.commentedTo != nil && f.commentedFrom.After(*f.commentedTo) {
+		return commentWorkPage{}, ErrInteractionInvalid
+	}
+	return s.repo.listWorks(ctx, a, f, now)
+}
+
+func (s commentService) enqueueSync(ctx context.Context, a identity.PublicUser, f commentScope, workIDs []uint64, now time.Time) (commentSyncResult, error) {
 	if !canExecute(a) {
-		return 0, errCommentForbidden
+		return commentSyncResult{}, errCommentForbidden
 	}
 	if f.Platform != "" && !commentPlatformSupported(f.Platform) {
-		return 0, ErrInteractionInvalid
+		return commentSyncResult{}, ErrInteractionInvalid
 	}
 	if f.WorkID != 0 {
 		w, err := work.ReadInteractionWork(s.repo.db.WithContext(ctx), a, f.WorkID, false)
 		if err != nil {
-			return 0, wrapState(err)
+			return commentSyncResult{}, wrapState(err)
 		}
 		if !ownerWork(a, w) {
-			return 0, ErrInteractionNotFound
+			return commentSyncResult{}, ErrInteractionNotFound
 		}
 		if !commentPlatformSupported(w.Platform) {
-			return 0, ErrInteractionInvalid
+			return commentSyncResult{}, ErrInteractionInvalid
 		}
 	}
-	return s.repo.enqueueSync(ctx, a, f, now)
+	return s.repo.enqueueSync(ctx, a, f, workIDs, now)
+}
+
+// syncWorkDirect 单作品评论抽屉手动点击立即抓取：同步直拉不落异步任务。
+func (s commentService) syncWorkDirect(ctx context.Context, a identity.PublicUser, workID uint64, now time.Time) (commentPage, error) {
+	req, err := resolveDirectCommentTarget(s.repo.db.WithContext(ctx), a, workID, now)
+	if err != nil {
+		return commentPage{}, err
+	}
+	if _, err := syncstate.DefaultDirectBroker().EnqueueAndWait(ctx, req, 18*time.Second); err != nil {
+		return commentPage{}, err
+	}
+	return s.repo.list(ctx, a, commentFilter{commentScope: commentScope{WorkID: workID}, page: 1, pageSize: commentMaxPageSize})
 }
 
 func (s commentService) preview(ctx context.Context, a identity.PublicUser, id uint64) (commentPreview, error) {

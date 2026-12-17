@@ -1,8 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { createComposeClient } from '../../../shared/api/compose.js';
-import { createFilesClient } from '../../../shared/api/files.js';
-import { publicObjectReadUrl } from '../../../shared/utils/objectReadUrl.js';
 import { platformLabel } from '../../../shared/utils/platforms.js';
 import { formatPublicationTime } from '../../publication/dateTime.js';
 import FileThumbnail from '../../../shared/ui/resource/FileThumbnail.vue';
@@ -28,8 +26,7 @@ import {
 const props = defineProps({ task: Object, actor: Object, categoryName: String, strategyName: String, accountNames: Object, busy: Boolean,
   pending: Boolean, waitingForPublish: Boolean, dependencyError: String });
 const emit = defineEmits(['back', 'action', 'edit-item', 'replay', 'overlay', 'navigate', 'retry-dependencies']);
-const compose = createComposeClient(), files = createFilesClient();
-const loadCover = (resourcePath, options) => files.readImage({ resource_path: resourcePath }, options);
+const compose = createComposeClient();
 const links = computed(() => replicationLinks(props.task));
 const rows = computed(() => [...(props.task.items || [])].sort((a, b) => a.item_order - b.item_order)
   .map(item => ({ ...item, links: replicationLinks(props.task, item) })));
@@ -87,7 +84,7 @@ async function openPreview(item) {
   try {
     const result = await compose.getComposeOutputVideoUrl(item.composite_output_id);
     if (current !== previewSequence) return;
-    previewURL.value = replicationHttpURL(publicObjectReadUrl(result?.url));
+    previewURL.value = replicationHttpURL(result?.url);
     if (!previewURL.value) throw new Error('当前成片缺少可播放地址');
   } catch (error) {
     if (current === previewSequence) previewError.value = error.message || '成片加载失败';
@@ -149,8 +146,7 @@ function closePreview() {
         <t-table class="resource-data-table resource-embedded-table" :data="rows" :columns="columns" row-key="id" size="small">
           <template #account="{ row }">{{ accountNames[row.media_account_id] || `账号 ${row.media_account_id}` }}</template>
           <template #cover="{ row }">
-            <FileThumbnail v-if="row.cover_url" class="replication-cover" :id="row.id" :sha256="row.cover_version || row.cover_url" :retry-key="row.cover_url"
-              :preferred-src="replicationHttpURL(row.cover_url)" :load-thumbnail="(_, options) => loadCover(row.cover_url, options)" />
+            <FileThumbnail v-if="row.cover_url" class="replication-cover" :src="replicationHttpURL(row.cover_url)" />
             <span v-else>—</span>
           </template>
           <template #content="{ row }">

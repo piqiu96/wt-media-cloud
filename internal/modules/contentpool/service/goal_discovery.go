@@ -33,14 +33,14 @@ type discoveryPlan struct {
 }
 
 const discoveryPlanSchema = `严格按下列 JSON 对象结构返回，字段类型与示例一致：
-{"target":30,"keywords":["示例搜索词"],"publish_days":0,"duration_band":"","min_likes":0,"min_favorites":0,"min_comments":0,"min_shares":0,"author":"","exclude_terms":[],"preference":""}
-target 是 1 到 300 的整数，未指定则为 30。keywords 是最多 8 个字符串。
+{"target":30,"keywords":["类目名版本更新","类目名白嫖福利"],"publish_days":0,"duration_band":"","min_likes":0,"min_favorites":0,"min_comments":0,"min_shares":0,"author":"","exclude_terms":[],"preference":""}
+target 是 1 到 300 的整数，未指定则为 30。keywords 是 6 到 8 个 4-9 字抖音真实高频搜索短词（严禁书面长句或把“适合做短素材/高点赞/视频”等内部需求词拼进搜索词，不编造输入未提及的具体赛季号）。
 publish_days 是整数，只能是 0、1、7 或 182。duration_band 只能是空字符串、"0-1"、"1-5" 或 "5-10000"。
 min_likes、min_favorites、min_comments、min_shares 仅在目标明确要求数值时填写非负整数。
 author 是一个字符串，填写明确指定的作者昵称或 ID。exclude_terms 是字符串数组，仅包括明确可在标题中匹配的排除词。preference 是一个概括内容偏好的字符串。
-用搜索词表达题材和偏好。未提到的筛选条件按示例留空或填 0。`
+用短搜索词表达题材和偏好。未提到的筛选条件按示例留空或填 0。`
 
-const discoverySupplementSchema = `只返回 JSON 对象 {"keywords":["具体搜索词"]}，最多返回 8 个字符串。结合新增缺口选择新方向，避免重复已搜词。`
+const discoverySupplementSchema = `只返回 JSON 对象 {"keywords":["4-9字抖音高频短词"]}，返回 6-8 个不同切入维度的词（最多 8 个）。结合新增缺口切换到尚未搜过的新方向，避免重复已搜词，严禁书面长句。`
 
 func (s *discoveryService) executeGoal(ctx context.Context, task model.CrawlTask) error {
 	searcher, ok := s.crawler.(interface {

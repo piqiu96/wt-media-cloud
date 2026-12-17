@@ -92,7 +92,7 @@ export function batchPendingCount(batch) {
   const verification = execution.verification_required_count;
   if (!Number.isSafeInteger(verification) || verification < 0) return null;
   // Ended or handed-off failures are historical; unresolved observations still need handling.
-  const pendingStatuses = ["awaiting_human", "uncertain", ...(["ended", "cancelled"].includes(batch.execution_status) || batch.handed_off_at ? [] : ["failed"])];
+  const pendingStatuses = ["uncertain", ...(["ended", "cancelled"].includes(batch.execution_status) || batch.handed_off_at ? [] : ["failed"])];
   return pendingStatuses.reduce(
     (sum, status) => sum + (execution.task_counts?.[status] || 0), verification,
   );
@@ -106,7 +106,7 @@ export function batchProgress(execution) {
     target, published, created, creationShortfall, targetShortfall,
     rate: target > 0 ? Math.round(published * 10000 / target) / 100 : 0,
     reviewing: counts?.reviewing || 0,
-    exceptions: (counts?.failed || 0) + (counts?.awaiting_human || 0) + (counts?.uncertain || 0),
+    exceptions: (counts?.failed || 0) + (counts?.uncertain || 0),
   };
 }
 

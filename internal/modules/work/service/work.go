@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
@@ -32,7 +33,9 @@ type Repository interface {
 }
 type Service struct{ Repo Repository }
 
-func Wired() *Service { return &Service{Repo: repository.Store{DB: database.DB()}} }
+func Wired() *Service {
+	return &Service{Repo: repository.Store{DB: database.DB(), SyncPolicy: config.Get().SConf.SyncPolicy}}
+}
 func CanRead(a identity.PublicUser, v model.Work) bool {
 	t := identity.TeamID(v.TeamID)
 	return a.ID > 0 && a.Status == identity.UserStatusEnabled && a.CanAccess(identity.UserID(v.OperatorID), &t, identity.CategoryID(v.CategoryID))
@@ -55,12 +58,14 @@ func refreshCoverPath(v *model.Work) error {
 	f, err := files.ReadSavedReference(database.DB(), v.CoverFileID)
 	if errors.Is(err, files.ErrNotFound) {
 		v.CoverResourcePath = ""
+		v.CoverThumbnailURL = ""
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	v.CoverResourcePath = files.AccessPath(f)
+	v.CoverThumbnailURL = files.ThumbnailURL(f)
 	return nil
 }
 func validateActor(a identity.PublicUser) error {

@@ -13,7 +13,7 @@ import (
 func TestLiveOutputOccupancyAcrossHistoryOwnersStatesAndPlatforms(t *testing.T) {
 	db := isolated(t)
 	s := store(db)
-	statuses := []model.Status{model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain, model.StatusReviewing, model.StatusFailed, model.StatusPublished, model.StatusCancelled, model.StatusAbandoned}
+	statuses := []model.Status{model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain, model.StatusReviewing, model.StatusScheduled, model.StatusFailed, model.StatusPublished, model.StatusCancelled}
 	ids := []int64{}
 	for id := int64(120); id <= 131; id++ {
 		if err := db.Exec("INSERT INTO composite_outputs(id) VALUES(?)", id).Error; err != nil {

@@ -70,7 +70,8 @@ func TestLiveComposeScheduleDueAndRepeatScan(t *testing.T) {
 	if err != nil || !processed || first.TriggerType != "scheduled" || first.CreatedCount > 2 {
 		t.Fatalf("first=%+v processed=%v err=%v", first, processed, err)
 	}
-	runs, err := listComposeScheduleRuns(tx, strategyID, 20)
+	history, err := listComposeScheduleRunHistory(tx, ScheduleRunHistoryOptions{StrategyID: strategyID, Page: 1, PageSize: 20})
+	runs := history.Items
 	if err != nil || len(runs) != 1 || runs[0].RunKey != first.RunKey || runs[0].CandidateCount != first.CandidateCount || len(runs[0].Skipped) != len(first.Skipped) {
 		t.Fatalf("schedule run readback=%+v err=%v", runs, err)
 	}

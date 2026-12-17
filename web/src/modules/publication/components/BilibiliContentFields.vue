@@ -62,10 +62,9 @@ function partition(id) {
       <t-textarea :value="tagsText" aria-label="B站标签" placeholder="每行一个，最多10个，每个不超过20字" :disabled="disabled"
         :autosize="{ minRows: 2, maxRows: 5 }" @change="tags" />
     </label>
-    <label>创作声明
-      <t-input :value="options.statement || '内容无需标注'" aria-label="B站创作声明" readonly />
-      <small v-if="!options.statement || options.statement === '内容无需标注'">普通发布固定使用“内容无需标注”。</small>
-      <small v-else>保留已保存内容的原声明。</small>
+    <label v-if="options.statement && options.statement !== '内容无需标注'">创作声明
+      <t-input :value="options.statement" aria-label="B站创作声明" readonly />
+      <small>保留已保存内容的原声明。</small>
     </label>
     <label class="batch-form-wide" v-if="options.statement === '内容为转载'">转载来源说明
       <t-textarea :value="options.source || ''" aria-label="B站转载来源" :maxlength="200" :disabled="disabled"

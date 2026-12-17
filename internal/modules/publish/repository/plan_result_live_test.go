@@ -84,7 +84,7 @@ func TestPlanFinishRefusesReviewingAndRequiresExactGoalShortfall(t *testing.T) {
 }
 
 func TestPlanFinishRejectsEveryUnresolvedStateAndKeepsEndExplanation(t *testing.T) {
-	for _, status := range []model.Status{model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusAwaitingHuman, model.StatusUncertain, model.StatusReviewing, model.StatusPublished} {
+	for _, status := range []model.Status{model.StatusPending, model.StatusQueued, model.StatusRunning, model.StatusUncertain, model.StatusReviewing, model.StatusPublished} {
 		t.Run(string(status), func(t *testing.T) {
 			s, p, bs, _, now := settledPlan(t, 0, 1)
 			s.DB.Model(&model.Batch{}).Where("id=?", bs[1].ID).Updates(map[string]any{"execution_status": model.BatchCancelled, "ended_at": now})

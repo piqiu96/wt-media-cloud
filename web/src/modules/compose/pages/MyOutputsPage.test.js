@@ -47,7 +47,7 @@ describe('output asset workspace',()=>{
  })
  it('opens fresh verified video URLs and passes original source context to the shared creation dialog',()=>{
   expect(source).toContain('client.getComposeOutputVideoUrl(id)')
-  expect(source).toContain('publicObjectReadUrl(link?.url)')
+  expect(source).toContain("previewUrl.value=link?.url||''")
   expect(source).toContain(':source-output="createSource"')
   expect(source).toContain('createSource.value=data')
   expect(source).toContain('<ComposeRelatedDetail')

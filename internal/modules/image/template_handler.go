@@ -322,9 +322,6 @@ func generationError(e error) error {
 	if errors.As(e, &dimensions) {
 		return &api.StreamError{Code: "image_invalid", Message: dimensions.Error()}
 	}
-	if errors.Is(e, fileservice.ErrPrivateStorageUnavailable) {
-		return &api.StreamError{Code: "file_unavailable", Message: "发布封面存储暂不可用，请稍后重试"}
-	}
 	if errors.Is(e, service.ErrInvalid) {
 		return &api.StreamError{Code: "image_invalid", Message: strings.TrimPrefix(e.Error(), service.ErrInvalid.Error()+": ")}
 	}

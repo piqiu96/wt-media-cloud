@@ -15,7 +15,6 @@ import ResourceFieldHelp from "../../../shared/ui/resource/ResourceFieldHelp.vue
 import ResourceSection from "../../../shared/ui/resource/ResourceSection.vue";
 import ResourceDescriptions from "../../../shared/ui/resource/ResourceDescriptions.vue";
 import ResourceOverlay from "../../../shared/ui/resource/ResourceOverlay.vue";
-import { publicObjectReadUrl } from "../../../shared/utils/objectReadUrl.js";
 import MediaPreview from "../../../shared/ui/media/MediaPreview.vue";
 import { platformLabel } from "../../../shared/utils/platforms.js";
 import ResourceEditorPage from "../../../shared/ui/resource/ResourceEditorPage.vue";
@@ -35,10 +34,9 @@ import { createMediaAccountClient } from "../../../shared/api/mediaAccounts.js";
 import { createSessionClient } from "../../../shared/api/session.js";
 import { canRunLocalAgent } from "../../../utils.js";
 import { createImageClient } from "../../../shared/api/image.js";
-import { nativePublicationDesktop, handlePublicationHuman, prepareManualPublication } from "../../../shared/api/publicationRun.js";
+import { nativePublicationDesktop, prepareManualPublication } from "../../../shared/api/publicationRun.js";
 import { createPublicationDraftClient } from "../../../shared/api/publicationDraft.js";
 import { choosePublicationDraft, capturePublicationDraft } from "../draftRecovery.js";
-import { recordedPublicationEvidence } from "../recordedEvidence.js";
 import { accountUnavailable } from "../eligibility.js";
 import { createFilesClient } from "../../../shared/api/files.js";
 import {
@@ -47,7 +45,7 @@ import {
   publicationTextLength,
   outputUnavailable,
 } from "../eligibility.js";
-import { PublicationStatus, publicationStatuses } from "../status.js";
+import { PublicationStatus, publicationStatuses, blockCodeLabels } from "../status.js";
 import { publicationTitleForOutput } from "../title.js";
 import BilibiliContentFields from '../components/BilibiliContentFields.vue';
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
@@ -86,15 +84,13 @@ async function publicationUser() {
   return user;
 }
 const ownsTask = task => canPublish.value && String(task?.operator_id) === String(currentUser.value?.id);
-const ownerReason = task => ownsTask(task) ? "" : "仅任务所属运营可操作，不能使用成员的浏览器现场";
-const humanReason = task => ownerReason(task) || (nativePublicationDesktop() ? "" : "请在原任务所属电脑的安装版中处理人工验证");
-const pendingManualResult = task => task.failure_code === "MANUAL_SUBMISSION_PENDING";
+const ownerReason = task => ownsTask(task) ? "" : "仅任务所属运营可操作";
+const pendingManualResult = task => task?.failure_code === "submit_manual_pending" || task?.failure_code === "MANUAL_SUBMISSION_PENDING";
 const verificationReason = task => task.status === PublicationStatus.Uncertain ? ownerReason(task) : "";
 const cancelReason = task => task.current_attempt_id ? ownerReason(task) : "";
 function requireOwner(task) { if (!ownsTask(task)) throw new Error(ownerReason(task)); }
 async function refreshActor() { currentUser.value = await createSessionClient().me(); return currentUser.value; }
 const recoveryManagement = ref(false);
-const terminationManagement = ref(false), terminationEvidence = ref(null);
 const attempts = ref([]);
 const executionHistoryError = ref("");
 const refreshInFlight = ref(false);
@@ -114,25 +110,24 @@ function viewAccount(id) {
   accountSummaryId.value = String(id);
   accountSummaryVisible.value = true;
 }
-const humanVisible=ref(false),humanTask=ref(null),humanUserId=ref(""),humanError=ref("");
 const recoveryVisible=ref(false),recoveryTask=ref(null),recoveryError=ref("");
-const terminationVisible = ref(false), terminationTask = ref(null), terminationAction = ref(""), terminationError = ref(""), terminationSubmitted = ref(false);
+const terminationVisible = ref(false), terminationTask = ref(null);
 const summary = ref(null),
   advanced = ref(false);
 const metricItems = computed(() => [
   { key: "", label: "全部任务", value: summary.value?.all ?? "—" },
-  {
-    key: PublicationStatus.AwaitingHuman,
-    label: "等待人工",
-    value: summary.value?.awaiting_human ?? "—",
-    tone: "warning",
-  },
   { key: PublicationStatus.Running, label: "执行中", value: summary.value?.running ?? "—" },
   {
     key: PublicationStatus.Uncertain,
     label: "结果待确认",
     value: summary.value?.uncertain ?? "—",
     tone: "warning",
+  },
+  {
+    key: PublicationStatus.Failed,
+    label: "发布失败",
+    value: summary.value?.failed ?? "—",
+    tone: "danger",
   },
 ]);
 function selectMetric(status) {
@@ -190,13 +185,18 @@ function patchContent(patch) {
 }
 async function changePlatform(platform) {
   if (editing.value || frozen.value || platform === form.value.platform) return;
-  if (form.value.media_account_id || publicationTitle(form.value.platform,form.value.content)) {
-    const accepted = await feedback.confirmWarning({ title: '切换发布平台？', message: '账号和发布内容需要按新平台重新配置。', confirmText: '切换平台' });
+  if (form.value.media_account_id) {
+    const accepted = await feedback.confirmWarning({ title: '切换发布平台？', message: '已选账号与平台专属配置将重置，通用文案会保留。', confirmText: '切换平台' });
     if (!accepted || frozen.value) return;
   }
-  const category = form.value.category_id, previousOutput = output.value;
+  const category = form.value.category_id;
+  const previousOutput = output.value;
+  const preservedTitle = publicationTitle(form.value.platform, form.value.content);
+  const preservedDesc = form.value.platform === 'bilibili' ? (form.value.content.description || '') : '';
   form.value = emptyForm(platform);
   form.value.category_id = category;
+  if (preservedTitle) form.value.content[titleField(platform)] = preservedTitle;
+  if (platform === 'bilibili' && preservedDesc) form.value.content.description = preservedDesc;
   account.value = null; output.value = null; cover.value = null; portraitCover.value = null;
   coverConfig.value = emptyCoverConfig(); portraitCoverConfig.value = emptyCoverConfig();
   draftResourceIssue.value = {}; formError.value = ''; validationField.value = '';
@@ -222,7 +222,7 @@ async function previewOutput() {
   videoVisible.value = true;
   try {
     const link = await compose.getComposeOutputVideoUrl(output.value.id);
-    if (sequence === videoSequence && videoVisible.value) videoURL.value = publicObjectReadUrl(link?.url);
+    if (sequence === videoSequence && videoVisible.value) videoURL.value = link?.url || "";
   } catch (error) {
     if (sequence === videoSequence && videoVisible.value) videoError.value = error.message || "暂时无法预览，请重试";
   } finally { if (sequence === videoSequence) videoLoading.value = false; }
@@ -299,7 +299,7 @@ const emptyForm = (platform = 'baidu') => ({
     cover_file_id: "",
     portrait_cover_file_id: "",
     topics: "",
-    declaration: "",
+    declaration: "无需声明",
     confirmed: false,
     ...(platform === 'bilibili' ? initialPlatformContent(platform,platforms.ruleFor(platform)) : {}),
   },
@@ -446,9 +446,25 @@ async function openCreate(sourceOutput = null, copyInput = null, copyUserId = nu
       form.value.category_id = String(copyInput.category_id);
       if (copiedOutput) setOutput(copiedOutput);
       form.value.composite_output_id = String(copyInput.composite_output_id || "");
-      form.value.content = { ...form.value.content, ...initialPlatformContent(copyInput.platform,platforms.ruleFor(copyInput.platform)), ...JSON.parse(JSON.stringify(copyInput.content)), confirmed: false };
-      updateOutputIssue();
-      feedback.toast.info("已带入原成片和发布内容，请选择账号并核对内容。");
+      const copiedContent = JSON.parse(JSON.stringify(copyInput.content || {}));
+      form.value.content = {
+        ...form.value.content,
+        ...initialPlatformContent(copyInput.platform, platforms.ruleFor(copyInput.platform)),
+        ...copiedContent,
+        confirmed: false,
+      };
+      if (copyInput.composite_output_id) {
+        await restoreCopiedCovers(copyInput.platform, form.value.content);
+        updateOutputIssue();
+        feedback.toast.info("已复用原成片、封面和文案，请选择账号。");
+      } else {
+        cover.value = null;
+        portraitCover.value = null;
+        coverConfig.value = emptyCoverConfig();
+        portraitCoverConfig.value = emptyCoverConfig();
+        updateOutputIssue();
+        feedback.toast.info("已复用文案配置，请选择成片与账号。");
+      }
     } else if (sourceOutput?.id) {
       source.value = true;
       setOutput(sourceOutput);
@@ -459,10 +475,33 @@ async function openCreate(sourceOutput = null, copyInput = null, copyUserId = nu
     return true;
   } catch (e) {
     if (disposed) return false;
-    error.value = e.message || "无法读取续编，原输入已保留，请重试";
-    if (view.value === "form") formError.value = error.value;
+    const message = e.message || "无法读取续编，原输入已保留，请重试";
+    if (view.value === "form") formError.value = message;
+    else feedback.toast.error(message);
     return false;
   } finally { busy.value = false; }
+}
+async function restoreCopiedCovers(platform, content) {
+  const [primary, secondary] = platformCoverProfiles(platform);
+  const loadCover = async (fileId, renderRef) => {
+    if (!fileId || fileId === '0') return { file: null, config: emptyCoverConfig() };
+    try {
+      if (renderRef) {
+        const item = await createImageClient().getCover(fileId);
+        return { file: { ...item.file, id: String(fileId), origin: 'template' }, config: coverConfigFromReference(renderRef, item.snapshot) };
+      }
+      const item = await files.get(fileId);
+      return { file: { ...item, id: String(fileId) }, config: emptyCoverConfig() };
+    } catch {
+      return { file: { id: String(fileId), name: `封面 ${fileId}` }, config: emptyCoverConfig() };
+    }
+  };
+  const [first, second] = await Promise.all([
+    loadCover(content[primary.file], content[primary.render]),
+    loadCover(content[secondary.file], content[secondary.render]),
+  ]);
+  if (first.file) { cover.value = first.file; coverConfig.value = first.config; }
+  if (second.file) { portraitCover.value = second.file; portraitCoverConfig.value = second.config; }
 }
 async function readPublicationOutput(platform, category, id) {
   const page = await client.outputs({ platform, category_id: category, output_ids: String(id), page: 1, page_size: 1 });
@@ -653,17 +692,18 @@ function applyExecutionHistory(history) {
   attempts.value = history.value;
   executionHistoryError.value = "";
 }
-const startable = (task) => task.status === PublicationStatus.Pending && !task.current_attempt_id && !task.authorized_at && !task.cancel_requested_at;
-const editable = (task) => startable(task) || task.status === PublicationStatus.Failed && task.can_edit_failed === true;
-const retryable = (task) => task.status === PublicationStatus.Failed && !task.cancel_requested_at;
-const cancellable = (task) => task.can_cancel === true && !task.cancel_requested_at;
-const abandonable = (task) => task.status === PublicationStatus.Failed && !!task.current_attempt_id;
-const copyable = (task) => [PublicationStatus.Failed, PublicationStatus.Published, PublicationStatus.Cancelled, PublicationStatus.Abandoned].includes(task.status);
-function taskCan(task, action, legacy) {
-  return Array.isArray(task.allowed_actions) ? task.allowed_actions.includes(action) : legacy;
+function taskHasAction(task, action) {
+  return Array.isArray(task?.allowed_actions) && task.allowed_actions.includes(action);
 }
-const manualCheckRunning = task => task?.status === PublicationStatus.Reviewing && !!task.manual_check_requested_at;
-const checkRetryAvailable = task => task?.status === PublicationStatus.Reviewing && task.check_retry_available === true;
+function taskDisabledReason(task, action) {
+  return task?.disabled_reasons?.[action] || "";
+}
+function blockHint(task) {
+  if (![PublicationStatus.Pending, PublicationStatus.Queued].includes(task?.status)) return "";
+  return task.execution_block?.message || blockCodeLabels[task.block_code] || "";
+}
+const manualCheckRunning = task => [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task?.status) && !!task.manual_check_requested_at;
+const checkRetryAvailable = task => [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task?.status) && task.check_retry_available === true;
 const displayStatus = task => manualCheckRunning(task) ? PublicationStatus.Running : task.status;
 const publicationProgress = computed(() => currentPublicationProgress(detail.value,
   attempts.value.find(attempt => attempt.id === detail.value?.current_attempt_id)));
@@ -672,32 +712,40 @@ function taskActions(task, linkedDetail = false) {
   function add(key, label, show, { reason = "", primary = false, danger = false } = {}) {
     if (show) actions.push({ key, label, reason, primary, danger, disabled: busy.value || !!reason });
   }
-  add("start", "执行", canPublish.value && taskCan(task, "start", startable(task)), { reason: ownerReason(task), primary: true });
-  add("resume", "去处理", canPublish.value && taskCan(task, "resume", task.status === PublicationStatus.AwaitingHuman), {
-    reason: humanReason(task), primary: true,
+  const hasOrDisabled = key => taskHasAction(task, key) || !!taskDisabledReason(task, key);
+  add("start", "执行", canPublish.value && hasOrDisabled("start"), {
+    reason: taskDisabledReason(task, "start") || ownerReason(task), primary: true,
   });
   const rechecking = manualCheckRunning(task);
-  add("recheck", rechecking ? "检验中" : "人工检验",
-    nativePublicationDesktop() && ownsTask(task) && (rechecking || checkRetryAvailable(task)),
-    { reason: rechecking ? "正在核验原稿" : "", primary: true });
-  add("resolve", "补录结果",
-    taskCan(task, "resolve", [PublicationStatus.Uncertain, PublicationStatus.Reviewing].includes(task.status)),
-    { reason: verificationReason(task), primary: true });
-  add("manual_publish", "手动发布", nativePublicationDesktop() && ownsTask(task) && taskCan(task, "manual_publish", false));
-  const retryReason = ownerReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
-  add("retry", "重试", canPublish.value && taskCan(task, "retry", retryable(task)), { reason: retryReason, primary: true });
-  add("edit", "编辑", taskCan(task, "edit", editable(task)));
-  add("cancel", "终止", taskCan(task, "cancel", cancellable(task)), { reason: cancelReason(task), danger: true });
-  add("abandon", "放弃", taskCan(task, "abandon", abandonable(task)), { danger: true });
+  const waitingPublic = [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task?.status);
+  const checkDisabled = taskDisabledReason(task, "check");
+  const canCheck = taskHasAction(task, "check");
+  add("recheck", rechecking ? "核验中" : "重新核验",
+    nativePublicationDesktop() && waitingPublic && (rechecking || (ownsTask(task) && canCheck) || !!checkDisabled),
+    { reason: rechecking ? "正在核验原稿" : checkDisabled, primary: true });
+  add("resolve", "补录结果", hasOrDisabled("resolve"), {
+    reason: taskDisabledReason(task, "resolve") || verificationReason(task), primary: true,
+  });
+  add("manual_publish", "手动发布", nativePublicationDesktop() && hasOrDisabled("manual_publish"), {
+    reason: taskDisabledReason(task, "manual_publish") || ownerReason(task),
+  });
+  const retryReason = taskDisabledReason(task, "retry") || ownerReason(task) || (platforms.ruleFor(task.platform)?.enabled === false ? "当前平台尚未开放发布" : "");
+  add("retry", "重试", canPublish.value && hasOrDisabled("retry"), { reason: retryReason, primary: true });
+  add("edit", "编辑", hasOrDisabled("edit"), { reason: taskDisabledReason(task, "edit") });
+  add("cancel", "终止", hasOrDisabled("cancel"), {
+    reason: taskDisabledReason(task, "cancel") || cancelReason(task), danger: true,
+  });
   if (!linkedDetail) {
     add("work", "查看作品", !!task.work_id);
-    add("copy", "复制", canPublish.value && taskCan(task, "copy", copyable(task)), { reason: ownerReason(task) });
+    add("copy", "复用", canPublish.value && hasOrDisabled("copy"), {
+      reason: taskDisabledReason(task, "copy") || ownerReason(task),
+    });
     add("detail", "详情", true);
   }
   return actions;
 }
 const taskOperationWidth = computed(() => {
-  const failedWidth = opColumnWidth(["重试", "编辑", "放弃", "复制", "详情"], { variant: "text", primary: true });
+  const failedWidth = opColumnWidth(["重试", "编辑", "终止", "详情"], { variant: "text", primary: true });
   return rows.value.reduce((width, row) => {
     const actions = taskActions(row);
     const primaryCount = actions.filter(action => action.primary).length;
@@ -714,22 +762,21 @@ function detailTaskActions(task) {
   const actions = taskActions(task, true);
   const footerActions = detailReturn.value === "batch"
     ? actions
-    : actions.filter(action => ["manual_publish", "resume"].includes(action.key) || (action.key === "resolve" && pendingManualResult(task)) ||
-      (task.status === PublicationStatus.Failed && editable(task) && ["edit", "retry"].includes(action.key)));
+    : actions.filter(action => ["manual_publish", "recheck"].includes(action.key) ||
+      (action.key === "resolve" && (pendingManualResult(task) || [PublicationStatus.Uncertain, PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task.status))) ||
+      (task.status === PublicationStatus.Failed && ["edit", "retry"].includes(action.key)));
   return footerActions.sort((left, right) => Number(left.primary) - Number(right.primary));
 }
 
 function runTaskAction(key, task) {
   switch (key) {
     case "start": return startExecution(task);
-    case "resume": return openHumanScene(task);
     case "manual_publish": return startManualPublication(task);
     case "resolve": return openVerification(task);
     case "recheck": return requestManualCheck(task);
     case "retry": return retryExecution(task);
     case "edit": return edit(task);
-    case "cancel": return openTermination(task, "cancel");
-    case "abandon": return openTermination(task, "abandon");
+    case "cancel": return openTermination(task);
     case "work": return viewWork(task.work_id);
     case "copy": return copyTask(task);
     case "detail": detailReturn.value = "list"; return openDetail(task);
@@ -740,21 +787,23 @@ async function refreshActionResult() {
   return load();
 }
 async function requestManualCheck(task) {
-  if (busy.value || !nativePublicationDesktop() || !ownsTask(task) || !checkRetryAvailable(task)) return;
+  if (busy.value || !nativePublicationDesktop() || !ownsTask(task) || !taskHasAction(task, "check")) return;
   busy.value = true;
-  error.value = "";
   try {
     await client.recheck(task.id, { expected_revision: task.revision });
-    if (!disposed) await refreshActionResult();
+    if (!disposed) {
+      await refreshActionResult();
+      feedback.toast.info("已发起重新核验");
+    }
   } catch (e) {
-    if (!disposed) feedback.toast.error(e.message || "人工检验未能发起，请核对任务状态后再试");
+    if (!disposed) feedback.toast.error(e.message || "重新核验未能发起，请稍后再试");
   } finally {
     busy.value = false;
   }
 }
 async function copyTask(row) {
   if (busy.value) return;
-  busy.value = true; error.value = '';
+  busy.value = true;
   let input, userId;
   try {
     userId = String((await publicationUser()).id);
@@ -762,54 +811,47 @@ async function copyTask(row) {
     requireOwner(await client.get(row.id));
     input = await client.copy(row.id, row.revision);
   }
-  catch (e) { if (!disposed) { await load(); error.value = e.message; } }
+  catch (e) { if (!disposed) { await load(); feedback.toast.error(e.message || "复用任务失败"); } }
   finally { busy.value = false; }
   if (input && !disposed) await openCreate(null, input, userId);
 }
 
-async function openTermination(row, action) {
+async function openTermination(row) {
   if (busy.value) return;
-  busy.value = true; error.value = '';
+  busy.value = true;
   try {
     await refreshActor();
     const task = await client.get(row.id);
-    if (action === 'cancel' && cancelReason(task)) throw new Error(cancelReason(task));
-    terminationManagement.value = !ownsTask(task);
-    terminationEvidence.value = null;
-    if (action === 'abandon' && terminationManagement.value) {
-      terminationEvidence.value = recordedPublicationEvidence(task, await client.attempt(task.id));
-      if (!terminationEvidence.value?.no_publishable_work) throw new Error('原尝试缺少安全结束且未投稿的记录，请由任务所属运营先核实');
-    }
-    if (task.revision !== row.revision || !(action === 'cancel' ? taskCan(task, 'cancel', cancellable(task)) : action === 'abandon' && taskCan(task, 'abandon', abandonable(task)))) throw new Error('任务内容或状态已变化，请核对更新后的列表再操作');
+    if (cancelReason(task)) throw new Error(cancelReason(task));
+    if (task.revision !== row.revision || !taskHasAction(task, "cancel")) throw new Error('任务内容或状态已变化，请刷新后再操作');
     terminationTask.value = JSON.parse(JSON.stringify(task));
-    terminationAction.value = action; terminationError.value = ''; terminationSubmitted.value = false; terminationVisible.value = true;
-  } catch (e) { await load(); feedback.toast.error(e.message); }
+    terminationVisible.value = true;
+  } catch (e) { await load(); feedback.toast.error(e.message || "无法终止任务"); }
   finally { busy.value = false; }
 }
 async function saveTermination(input) {
-  if (busy.value || terminationSubmitted.value || !terminationTask.value) return;
-  busy.value = true; terminationError.value = ''; terminationSubmitted.value = true;
+  if (busy.value || !terminationTask.value) return;
+  busy.value = true;
   try {
-    const action = terminationAction.value;
-    const result = await client[action](terminationTask.value.id, input);
+    const result = await client.cancel(terminationTask.value.id, input);
     terminationVisible.value = false;
     await refreshActionResult();
-    feedback.toast.success(action === 'abandon' ? '已安全放弃，成片占用已释放' : result.status === PublicationStatus.Cancelled ? '已终止任务，保留成片占用' : '已请求安全停止，等待执行端确认；请查看任务结果');
+    feedback.toast.success(result.status === PublicationStatus.Cancelled ? '已终止任务，成片占用已释放' : '已请求停止，等待确认');
   } catch (e) {
-    await load();
-    terminationError.value = e.message + '；请保留依据，返回任务列表查询核对结果。';
+    terminationVisible.value = false;
+    await refreshActionResult();
+    feedback.toast.error(e.message || '终止失败，请刷新确认');
   } finally { busy.value = false; }
 }
 async function startExecution(row, { confirmed = false } = {}) {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
   try {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
-    if (!taskCan(task, "start", startable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
-    if (!confirmed && !(await feedback.confirmWarning({ title: "确认执行发布", message: `将使用账号「${task.resources.account_name}」发布。`, confirmText: "执行" }))) return;
+    if (!taskHasAction(task, "start") || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请刷新后再操作");
+    if (!confirmed && !(await feedback.confirmWarning({ title: "执行发布", message: `确认使用账号「${task.resources.account_name}」开始发布？`, confirmText: "执行" }))) return;
     await client.start(task.id, {expected_revision: task.revision});
     await refreshActionResult();
     feedback.toast.info("任务已提交");
@@ -817,88 +859,54 @@ async function startExecution(row, { confirmed = false } = {}) {
     const message = e.message;
     // Read back state after an uncertain response; never resend authorization.
     await load();
-    error.value = message;
+    if (!disposed) feedback.toast.error(message || "执行任务失败");
   } finally { busy.value = false; }
 }
 async function startManualPublication(row) {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
   try {
     const [task, user] = await Promise.all([client.get(row.id), publicationUser()]);
     if (disposed) return;
     requireOwner(task);
-    if (task.revision !== row.revision || !taskCan(task, "manual_publish", false)) {
+    if (task.revision !== row.revision || !taskHasAction(task, "manual_publish")) {
       throw new Error("任务内容或状态已变化，请刷新后核对");
     }
     if (!(await feedback.confirmWarning({
       title: "手动发布",
-      message: "桌面端将打开对应账号的浏览器窗口并上传、填表。请在平台窗口核对内容后手动提交，再回到任务补录结果。",
+      message: "将打开账号窗口并自动上传填表，请在窗口核对后手动点击发布。",
       confirmText: "手动发布",
     }))) return;
     if (disposed) return;
     await prepareManualPublication({ task, userId: String(user.id) });
     if (disposed) return;
     await refreshActionResult();
-    feedback.toast.success("已请求准备手动发布，请留意平台窗口和任务进度");
+    feedback.toast.success("已发起手动发布，请留意平台窗口");
   } catch (e) {
     if (!disposed) {
       await refreshActionResult();
-      error.value = e.message || "无法准备手动发布，请核对当前任务状态";
+      feedback.toast.error(e.message || "无法发起手动发布");
     }
   } finally {
     busy.value = false;
   }
 }
-async function openHumanScene(row) {
-  if (busy.value) return;
-  busy.value=true;error.value='';
-  try {
-    const [task,user]=await Promise.all([client.get(row.id),publicationUser()]);
-    if (disposed) return;
-    requireOwner(task);
-    if (humanReason(task)) throw new Error(humanReason(task));
-    if (!taskCan(task, "resume", task.status===PublicationStatus.AwaitingHuman) || !task.current_attempt_id) throw new Error('任务状态已变化，请刷新后核对');
-    await handlePublicationHuman({task,userId:String(user.id)});
-    if (disposed) return;
-    humanTask.value=task;humanUserId.value=String(user.id);humanError.value='';humanVisible.value=true;
-  } catch(e) {if (!disposed) error.value=e.message || '原发布现场不可用，请刷新后核实原任务';}
-  finally {busy.value=false;}
-}
-async function continueHumanScene() {
-  if (busy.value || !humanTask.value) return;
-  busy.value=true;humanError.value='';
-  try {
-    const user=await publicationUser();
-    if (disposed) return;
-    if (String(user.id)!==humanUserId.value) throw new Error('登录身份已变化，请关闭后重新打开原任务');
-    requireOwner(humanTask.value);
-    await handlePublicationHuman({task:humanTask.value,userId:humanUserId.value,resume:true});
-    if (disposed) return;
-    humanVisible.value=false;
-    feedback.toast.success('已继续原发布尝试，请在任务中查看后续结果');
-    await load();
-    if (view.value==='detail' && detail.value?.id===humanTask.value.id) detail.value=await client.get(humanTask.value.id);
-  } catch(e) {if (!disposed) humanError.value=e.message || '未收到继续确认，请保留原现场后重试';}
-  finally {busy.value=false;}
-}
 async function openVerification(row) {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
   try {
     await refreshActor();
     const task = await client.get(row.id);
     if (verificationReason(task)) throw new Error(verificationReason(task));
     recoveryManagement.value = !ownsTask(task);
-    if (!taskCan(task, "resolve", [PublicationStatus.Uncertain,PublicationStatus.Reviewing].includes(task.status))) throw new Error("任务状态已变化，请核对列表后操作");
+    if (!taskHasAction(task, "resolve")) throw new Error("任务状态已变化，请刷新后操作");
     recoveryTask.value = JSON.parse(JSON.stringify(task));
     recoveryError.value = "";
     recoveryVisible.value = true;
   } catch (e) {
     const message = e.message;
     await load();
-    error.value = message;
+    if (!disposed) feedback.toast.error(message || "无法打开补录结果");
   } finally { busy.value = false; }
 }
 async function saveVerification(input) {
@@ -918,16 +926,14 @@ async function saveVerification(input) {
 async function retryExecution(row) {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
   try {
     await publicationUser();
     const task = await client.get(row.id);
     requireOwner(task);
-    if (!taskCan(task, "retry", retryable(task)) || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请核对更新后的列表再操作");
-    if (!(await feedback.confirmWarning({title:"重试任务",message:"确认原尝试无可发布稿件、执行现场已结束。将复查原账号、成片、封面与内容，沿用本任务重新执行；历史尝试与占用保留。",confirmText:"确认重试"}))) return;
+    if (!taskHasAction(task, "retry") || task.revision !== row.revision) throw new Error("任务内容或状态已变化，请刷新后再操作");
     await client.retry(task.id, {expected_revision: task.revision});
     await refreshActionResult();
-    feedback.toast.success("原任务已重新排队，等待所属用户的 Agent 领取");
+    feedback.toast.success("任务已重新排队");
   } catch (e) {
     await refreshActionResult();
     if (!disposed) feedback.toast.error(e.message || "重试未完成，请核对任务状态");
@@ -935,10 +941,9 @@ async function retryExecution(row) {
 }
 async function edit(row) {
   busy.value = true;
-  error.value = "";
   try {
     const v = await client.get(row.id);
-    if (!taskCan(v, "edit", editable(v)))
+    if (!taskHasAction(v, "edit"))
       throw Error("当前任务已不能编辑，请刷新列表");
     const [a, o] = await Promise.all([
       accounts.get(v.media_account_id),
@@ -981,7 +986,7 @@ async function edit(row) {
     pendingRequest.value = null;
     view.value = "form";
   } catch (e) {
-    error.value = e.message;
+    feedback.toast.error(e.message || "无法编辑任务");
   } finally {
     busy.value = false;
   }
@@ -1082,10 +1087,10 @@ async function completeCreation(task) {
     delete query.output_id;
     await router.replace({ query });
   }
-  if (taskCan(task, "start", startable(task))) readyTask.value = task;
+  if (taskHasAction(task, "start")) readyTask.value = task;
   else feedback.toast.success("任务已保存");
   await load();
-  if (cleanupWarning) error.value = cleanupWarning;
+  if (cleanupWarning) feedback.toast.info(cleanupWarning);
 }
 function closeReady() {
   if (!busy.value) readyTask.value = null;
@@ -1130,7 +1135,7 @@ async function submit() {
         ? {
             expected_revision: editing.value.revision,
             content: publicationContentInput(form.value.platform, confirmedForm.content),
-            ...(editing.value.status !== PublicationStatus.Failed && { scheduled_publish_at }),
+            scheduled_publish_at,
           }
         : { ...form.value, content: publicationContentInput(form.value.platform, confirmedForm.content), scheduled_publish_at });
     pendingRequest.value = payload;
@@ -1219,13 +1224,13 @@ const isExecuting = task => manualCheckRunning(task) || [PublicationStatus.Queue
 const observedTasks = computed(() => view.value === "list" ? rows.value : view.value === "detail" && detail.value ? [detail.value] : []);
 const needsExecutionRefresh = computed(() => observedTasks.value.some(task =>
   isExecuting(task) ||
-  [PublicationStatus.AwaitingHuman, PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task.status) ||
-  (pendingManualResult(task) && !taskCan(task, "resolve", false)),
+  [PublicationStatus.Reviewing, PublicationStatus.Scheduled].includes(task.status) ||
+  (pendingManualResult(task) && !taskHasAction(task, "resolve")),
 ));
 const executionRefreshInterval = computed(() => !needsExecutionRefresh.value ? 0 : observedTasks.value.some(isExecuting) ? 5000 : 30000);
 let executionTimer = null, disposed = false;
 async function refreshExecution({ manual = false } = {}) {
-  if (disposed || (!needsExecutionRefresh.value && !manual) || busy.value || loading.value || recoveryVisible.value || humanVisible.value || terminationVisible.value || refreshInFlight.value
+  if (disposed || (!needsExecutionRefresh.value && !manual) || busy.value || loading.value || recoveryVisible.value || terminationVisible.value || refreshInFlight.value
       || (typeof document !== "undefined" && document.hidden)) return;
   refreshInFlight.value = true;
   const originalDetail = detail.value;
@@ -1236,7 +1241,7 @@ async function refreshExecution({ manual = false } = {}) {
         client.get(originalDetail.id),
         client.attempt(originalDetail.id).then(value => ({ value }), error => ({ error })),
       ]);
-      if (!disposed && view.value === "detail" && detail.value === originalDetail && !busy.value && !loading.value && !recoveryVisible.value && !humanVisible.value && !terminationVisible.value) {
+      if (!disposed && view.value === "detail" && detail.value === originalDetail && !busy.value && !loading.value && !recoveryVisible.value && !terminationVisible.value) {
         detail.value = task;
         applyExecutionHistory(history);
         error.value = "";
@@ -1337,8 +1342,7 @@ onMounted(async () => {
               ><span class="wt-filter-field__label">创建时间</span><ResourceDateRange v-model="filters.created_range"
             /></label></div
         ></ResourceFilterBar>
-        <ResourceEmptyState v-if="!loading && (listError || !rows.length)" :variant="listEmptyState"
-          :title="listEmptyState === 'empty' ? '暂无发布任务' : ''" @action="recoverList" />
+        <ResourceEmptyState v-if="!loading && listError" :variant="listEmptyState" @action="recoverList" />
         <template v-else>
           <t-table
             class="wt-resource-table resource-data-table publication-task-table"
@@ -1349,6 +1353,10 @@ onMounted(async () => {
             :loading="loading"
             :scroll="{ x: columns.reduce((sum, column) => sum + column.width, 0) + 'px' }"
           >
+            <template #empty>
+              <ResourceEmptyState v-if="!loading" :variant="listEmptyState"
+                :title="listEmptyState === 'empty' ? '暂无发布任务' : ''" @action="recoverList" />
+            </template>
             <template #content="{ row }"
               ><div class="publication-content-cell">
                 <img
@@ -1375,15 +1383,17 @@ onMounted(async () => {
             <template #status="{ row }"
               ><BusinessStatus
                  :status="displayStatus(row)" :label="statusLabel(displayStatus(row))" />
-                <small v-if="manualCheckRunning(row)" class="publication-sub">原稿核验</small>
+                <small v-if="manualCheckRunning(row)" class="publication-sub">原稿核验中</small>
                 <small v-else-if="checkRetryAvailable(row)" class="publication-sub">原稿核验未完成</small>
-                <small v-else-if="row.verification_required" class="publication-sub">公开结果需人工核实</small><small v-if="row.cancel_requested_at && row.status === PublicationStatus.Running" class="publication-sub">已请求安全停止，等待确认</small></template
+                <small v-else-if="row.verification_required" class="publication-sub">公开结果需人工核实</small>
+                <small v-else-if="blockHint(row)" class="publication-sub">{{ blockHint(row) }}</small>
+                <small v-if="row.cancel_requested_at && row.status === PublicationStatus.Running" class="publication-sub">正在停止，等待确认</small></template
             ><template #created_at="{ row }"><span class="publication-created-time">{{ formatDateTime(row.created_at) }}</span></template>
             <template #op="{ row }">
               <PublicationTaskActions :actions="taskActions(row)" @action="runTaskAction($event, row)" />
             </template>
           </t-table>
-        <div class="pagination-bar">
+        <div v-if="rows.length" class="pagination-bar">
           <t-pagination
             :current="page"
             :page-size="pageSize"
@@ -1489,22 +1499,11 @@ onMounted(async () => {
               :disabled="frozen"
               @change="invalidate"
           /><small>标题与话题 {{ publicationTextLength(form.content.description, form.content.topics) }}/50 字</small></label>
-          <label v-if="form.platform === 'baidu'"
-            ><ResourceRequiredLabel>创作声明</ResourceRequiredLabel><t-select
-              v-model="form.content.declaration"
-              aria-label="创作声明"
-              :aria-describedby="validationField === 'declaration' && formError ? 'publication-declaration-error' : undefined"
-              :options="[{ label: '无需声明', value: '无需声明' }]"
-              placeholder="按内容事实选择"
-              :disabled="frozen"
-              @change="invalidate"
-          /></label>
-          <FormError id="publication-declaration-error" v-if="validationField === 'declaration'" :message="formError" />
           </div>
         </ResourceSection>
         <ResourceSection v-if="output || form.composite_output_id" title="发布设置" variant="form" class="resource-editor-section quick-block">
           <div class="quick-resource-grid two">
-             <label><span class="quick-field-heading">预约公开时间<ResourceFieldHelp label="预约公开时间" content="确认执行后即开始上传。留空时按平台流程尽快公开，填写时间时由平台按北京时间预约公开。" /></span><ResourceDateTime v-model:value="schedule" aria-label="预约公开时间" :disabled="frozen || editing?.status === PublicationStatus.Failed" /></label>
+             <label><span class="quick-field-heading">预约公开时间<ResourceFieldHelp label="预约公开时间" content="确认执行后即开始上传。留空时按平台流程尽快公开，填写时间时由平台按北京时间预约公开。" /></span><ResourceDateTime v-model:value="schedule" aria-label="预约公开时间" :disabled="frozen" /></label>
           </div>
         </ResourceSection>
       </div>
@@ -1523,17 +1522,17 @@ onMounted(async () => {
       @back="back"
     >
       <template #alert>
-        <FeedbackAlert v-if="error || executionHistoryError || detail.execution_block?.message"
-          :theme="error ? 'error' : executionHistoryError ? 'warning' : 'info'"
-          :message="[error, detail.execution_block?.message, executionHistoryError && ('执行记录更新失败：' + executionHistoryError)].filter(Boolean).join('；')" />
+        <FeedbackAlert v-if="error" theme="error" :message="error" />
       </template>
       <ResourceCard class="detail-card"><ResourceSection title="任务信息">
         <ResourceDescriptions>
           <t-descriptions-item label="任务 ID">{{ detail.id }}</t-descriptions-item>
           <t-descriptions-item label="任务状态"><BusinessStatus :status="displayStatus(detail)" :label="statusLabel(displayStatus(detail))" />
-            <small v-if="manualCheckRunning(detail)" class="publication-sub">原稿核验</small>
+            <small v-if="manualCheckRunning(detail)" class="publication-sub">原稿核验中</small>
             <small v-else-if="checkRetryAvailable(detail)" class="publication-sub">原稿核验未完成</small>
-            <small v-else-if="detail.verification_required" class="publication-sub">公开结果需人工核实</small><small v-if="detail.cancel_requested_at && detail.status === PublicationStatus.Running" class="publication-sub">已请求安全停止，等待确认</small></t-descriptions-item>
+            <small v-else-if="detail.verification_required" class="publication-sub">公开结果需人工核实</small>
+            <small v-else-if="blockHint(detail)" class="publication-sub">{{ blockHint(detail) }}</small>
+            <small v-if="detail.cancel_requested_at && detail.status === PublicationStatus.Running" class="publication-sub">正在停止，等待确认</small></t-descriptions-item>
           <t-descriptions-item label="发布平台">{{ platformLabel(detail.platform) }}</t-descriptions-item>
           <t-descriptions-item v-if="detail.execution_group_no" label="执行组">第 {{ detail.execution_group_no }} 组</t-descriptions-item>
           <t-descriptions-item label="内容类目">{{ categoryName(detail.category_id) }}</t-descriptions-item>
@@ -1580,13 +1579,19 @@ onMounted(async () => {
         </ResourceDescriptions>
       </ResourceSection></ResourceCard>
       <ResourceCard class="detail-card"><ResourceSection title="发布进度">
+        <template #actions>
+          <PublishingTaskLog v-if="nativePublicationDesktop() && ownsTask(detail)" :task-id="String(detail.id)" :user-id="String(currentUser.id)" />
+        </template>
         <dl v-if="publicationProgress" class="publication-progress">
           <div><dt>当前阶段</dt><dd>{{ publicationProgress.label }}</dd></div>
           <div v-if="publicationProgress.at"><dt>{{ publicationProgress.timeLabel }}</dt><dd>{{ formatDateTime(publicationProgress.at) }}</dd></div>
         </dl>
+        <div v-if="executionHistoryError" class="publication-history-error">
+          <span>执行记录读取失败：{{ executionHistoryError }}</span>
+          <t-button size="small" variant="text" @click="refreshExecution({ manual: true })">重试</t-button>
+        </div>
         <PublishingExecutionHistory v-if="!executionHistoryError || attempts.length" :task="detail" :attempts="attempts" />
       </ResourceSection></ResourceCard>
-      <PublishingTaskLog v-if="nativePublicationDesktop() && ownsTask(detail)" :task-id="String(detail.id)" :user-id="String(currentUser.id)" />
       <ComposeRelatedDetail v-if="outputDetailVisible" v-model:visible="outputDetailVisible"
         kind="output" :entity-id="detail.composite_output_id" output-dialog />
       <template #footer>
@@ -1604,15 +1609,7 @@ onMounted(async () => {
       <template #footer><t-button v-if="videoError" theme="default" variant="outline" @click="previewOutput">重试预览</t-button></template>
     </ResourceOverlay>
     <MediaPreview form-actions v-model:visible="preview" :images="previewImages" title="发布封面预览" />
-    <PublishingTerminationDialog v-model:visible="terminationVisible" :task="terminationTask" :action="terminationAction" :busy="busy" :error="terminationError" :submitted="terminationSubmitted" :management="terminationManagement" :saved-evidence="terminationEvidence" @submit="saveTermination" />
-    <ResourceOverlay :visible="humanVisible" title="处理发布现场" :width="560" :busy="busy" form-actions @update:visible="humanVisible=$event">
-      <template #alert><FeedbackAlert v-if="humanError" theme="error" :message="humanError" /></template>
-      <p>请在已打开的原账号页面完成登录或安全验证。</p>
-      <p v-if="humanTask?.platform === 'baidu'">如果百家号恢复了旧草稿，请先保存需要保留的内容或放弃旧草稿，回到空白的视频投稿页，再点「已经处理，继续原尝试」。</p>
-      <p v-if="humanTask">任务 {{humanTask.id}} · 账号 {{humanTask.resources?.account_name || humanTask.platform_account_uid}} · 原尝试 {{humanTask.current_attempt_id}}</p>
-      <p>请保留原窗口，并等系统继续填表。处理期间请勿点击平台的发布按钮。</p>
-      <template #footer><t-button theme="default" variant="outline" :disabled="busy" @click="humanVisible=false">暂不处理</t-button><t-button :loading="busy" @click="continueHumanScene">已经处理，继续原尝试</t-button></template>
-    </ResourceOverlay>
+    <PublishingTerminationDialog v-model:visible="terminationVisible" :task="terminationTask" :busy="busy" @submit="saveTermination" />
     <ResourceOverlay :visible="!!readyTask" title="任务已保存" :busy="busy" @close="closeReady">
       <p class="publication-ready-message">现在发布这条任务？</p>
       <template #footer>
@@ -1641,6 +1638,7 @@ onMounted(async () => {
 .publication-progress > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .publication-progress dt { color: var(--wt-text-tertiary); font-size: 13px; }
 .publication-progress dd { margin: 0; color: var(--wt-text-primary); font-size: 14px; overflow-wrap: anywhere; }
+.publication-history-error { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--wt-color-warning-text); font-size: 13px; }
 .publication-content-cell {
   display: flex;
   align-items: center;

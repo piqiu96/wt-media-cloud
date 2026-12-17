@@ -10,6 +10,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/work/model"
+	"github.com/wt-media/wt-media-cloud/internal/shared/syncstate"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -32,9 +33,11 @@ type Summary struct {
 	Today int64 `json:"today"`
 }
 type Store struct {
-	DB             *gorm.DB
-	ResolveProfile func(*gorm.DB, identity.PublicUser, model.Work, *model.MetricsClaim) (bool, error)
-	Thresholds     config.WorkConfig
+	DB                    *gorm.DB
+	ResolveProfile        func(*gorm.DB, identity.PublicUser, model.Work, *model.MetricsClaim) (bool, error)
+	ResolveAccountProfile func(*gorm.DB, identity.PublicUser, uint64, string) (profileID, bitProfileID, bitMainUserID, platformAccountUID string, ready bool, err error)
+	Thresholds            config.WorkConfig
+	SyncPolicy            config.SyncPolicyConfig
 }
 
 // Insert once, then read under the same caller transaction. A duplicate cannot
@@ -145,7 +148,51 @@ func (s Store) List(f Filter) ([]model.Work, int64, error) {
 		q = q.Joins("LEFT JOIN work_metric m ON m.work_id=work.id").Select("work.*").Order("m.delta_view_24h DESC")
 	}
 	err := q.Order("work.published_at DESC,work.id DESC").Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Preload("Metrics").Find(&out).Error
-	return out, total, err
+	if err != nil || len(out) == 0 {
+		return out, total, err
+	}
+	s.attachMetricsSync(f.Actor, out, time.Now().UTC())
+	return out, total, nil
+}
+
+func (s Store) attachMetricsSync(a identity.PublicUser, rows []model.Work, now time.Time) {
+	if s.DB == nil || len(rows) == 0 {
+		return
+	}
+	policy := s.SyncPolicy.WithDefaults()
+	ownedTargets := make([]syncstate.AccountTarget, 0, len(rows))
+	allAccountIDs := make([]uint64, 0, len(rows))
+	seenAcc := make(map[uint64]bool, len(rows))
+	for _, w := range rows {
+		if w.MediaAccountID == 0 {
+			continue
+		}
+		if !seenAcc[w.MediaAccountID] {
+			seenAcc[w.MediaAccountID] = true
+			allAccountIDs = append(allAccountIDs, w.MediaAccountID)
+		}
+		if w.OperatorID == int64(a.ID) && model.SupportsMetrics(w.Platform) {
+			ownedTargets = append(ownedTargets, syncstate.AccountTarget{
+				MediaAccountID: w.MediaAccountID,
+				OperatorID:     w.OperatorID,
+				TeamID:         w.TeamID,
+				Platform:       w.Platform,
+			})
+		}
+	}
+	if len(ownedTargets) > 0 {
+		_, _ = syncstate.TriggerPageEnter(s.DB, ownedTargets, syncstate.KindMetrics, policy.MetricsPageTTL.Duration, now)
+	}
+	states, err := syncstate.ListByAccountIDs(s.DB, allAccountIDs, syncstate.KindMetrics)
+	if err != nil {
+		return
+	}
+	for i := range rows {
+		if st, ok := states[rows[i].MediaAccountID]; ok {
+			v := st.View()
+			rows[i].MetricsSync = &v
+		}
+	}
 }
 func (s Store) Summary(f Filter, from, before time.Time) (Summary, error) {
 	var v Summary
