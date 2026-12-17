@@ -13,8 +13,8 @@ func safeComposeErrorMessage(code, message string) string {
 		return ""
 	}
 	switch code {
-	case "execution_uncertain":
-		return "结果不明确"
+	case "worker_interrupted":
+		return "云端执行中断，可重试"
 	case "storage_error":
 		return "存储暂时失败"
 	case "task_timeout":
@@ -203,6 +203,9 @@ func projectComposeAttemptSteps(steps []ComposeTaskAttemptStep) []ComposeTaskAtt
 func (attempt ComposeTaskAttempt) MarshalJSON() ([]byte, error) {
 	type projection ComposeTaskAttempt
 	attempt.ErrorMessage = safeComposeErrorMessage(attempt.ErrorCode, attempt.ErrorMessage)
+	if attempt.Logs == nil {
+		attempt.Logs = []ComposeLog{}
+	}
 	attempt.Steps = projectComposeAttemptSteps(attempt.Steps)
 	return json.Marshal(projection(attempt))
 }

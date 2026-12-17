@@ -60,7 +60,7 @@ for a in "$@"; do
 done
 spec=$(cat "$input" 2>/dev/null)
 case "$spec" in
-	*ENCODEFAIL*) echo "encode error" >&2; exit 1;;
+	*ENCODEFAIL*) echo "Invalid argument https://secret.example/?token=secret /tmp/video" >&2; exit 1;;
 	*NOWRITE*) exit 0;;
 	*OUTNOVIDEO*) echo "hasvideo=0" > "$output"; exit 0;;
 	*OUTSHORT*) echo "duration=1" > "$output"; exit 0;;
@@ -248,7 +248,7 @@ func TestRunRejectsAFailingOrDefectiveEncode(t *testing.T) {
 		spec      string
 		wantInErr string
 	}{
-		{"encode-exits-nonzero", "duration=30 ENCODEFAIL", "encode error"},
+		{"encode-exits-nonzero", "duration=30 ENCODEFAIL", "Invalid argument"},
 		{"no-output-written", "duration=30 NOWRITE", "output file"},
 		{"output-has-no-video", "duration=30 OUTNOVIDEO", "video"},
 		{"output-too-short", "duration=30 OUTSHORT", "duration"},

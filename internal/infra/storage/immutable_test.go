@@ -17,13 +17,14 @@ import (
 
 func TestImmutableUploadSplitsLargeVideoAndVerifiesReadback(t *testing.T) {
 	// Leave room for signed streaming framing around an 8 MiB payload part.
-	for _, scenario := range []string{"success", "part-failure", "corrupt-readback"} {
+	for _, scenario := range []string{"success", "part-failure", "size-mismatch"} {
 		t.Run(scenario, func(t *testing.T) {
 			const gatewayLimit = 10 * 1024 * 1024
 			body := bytes.Repeat([]byte("v"), gatewayLimit+1024)
 			digest := DigestOf(body)
 			var mu sync.Mutex
 			var stored []byte
+			heads := 0
 			parts := map[int][]byte{}
 			var completed, aborted bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,16 +35,18 @@ func TestImmutableUploadSplitsLargeVideoAndVerifiesReadback(t *testing.T) {
 				switch {
 				case r.Method == "HEAD":
 					if stored == nil {
+						t.Error("unexpected HEAD before upload")
 						w.WriteHeader(http.StatusNotFound)
 						return
 					}
-					w.Header().Set("Content-Length", fmt.Sprint(len(stored)))
-				case r.Method == "GET":
-					if scenario == "corrupt-readback" {
-						_, _ = w.Write(bytes.Repeat([]byte("x"), len(stored)))
-						return
+					heads++
+					length := len(stored)
+					if scenario == "size-mismatch" {
+						length++
 					}
-					_, _ = w.Write(stored)
+					w.Header().Set("Content-Length", fmt.Sprint(length))
+				case r.Method == "GET":
+					t.Error("unexpected GET")
 				case r.Method == "POST" && r.URL.Query().Has("uploads"):
 					if r.Header.Get("X-Amz-Meta-Sha256") != digest {
 						t.Error("multipart initiation lost content digest metadata")
@@ -121,9 +124,12 @@ func TestImmutableUploadSplitsLargeVideoAndVerifiesReadback(t *testing.T) {
 				}
 				return
 			}
-			if scenario == "corrupt-readback" {
-				if err != ErrObjectConflict || !completed {
-					t.Fatalf("corrupt readback: err=%v completed=%v", err, completed)
+			if heads != 1 {
+				t.Fatalf("HEAD count %d", heads)
+			}
+			if scenario == "size-mismatch" {
+				if err != ErrObjectSizeMismatch || !completed {
+					t.Fatalf("size mismatch: err=%v completed=%v", err, completed)
 				}
 				return
 			}
@@ -143,13 +149,15 @@ func TestImmutableUploadSplitsLargeVideoAndVerifiesReadback(t *testing.T) {
 func TestImmutableUploadIsIdempotentAndRejectsConflictingBytes(t *testing.T) {
 	var mu sync.Mutex
 	var stored []byte
-	puts := 0
+	heads := 0
+	puts, gets := 0, 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
 		switch r.Method {
 		case "HEAD":
+			heads++
 			if stored == nil {
 				w.WriteHeader(404)
 				return
@@ -157,6 +165,7 @@ func TestImmutableUploadIsIdempotentAndRejectsConflictingBytes(t *testing.T) {
 			w.Header().Set("Content-Length", fmt.Sprint(len(stored)))
 			w.Header().Set("ETag", `"test-etag"`)
 		case "GET":
+			gets++
 			if stored == nil {
 				w.WriteHeader(404)
 				return
@@ -193,8 +202,11 @@ func TestImmutableUploadIsIdempotentAndRejectsConflictingBytes(t *testing.T) {
 	}
 	s.claims = &testClaims{values: map[string]string{}}
 	key, _ := s.Reference("media-ku/material/42.mp4")
-	for _, body := range []string{"video-A", "video-A", "video-B"} {
+	for index, body := range []string{"video-A", "video-A", "video-B"} {
 		err = s.PutImmutable(context.Background(), key, strings.NewReader(body), int64(len(body)), "video/mp4", DigestOf([]byte(body)))
+		if index == 0 && (heads != 1 || gets != 0) {
+			t.Fatalf("heads=%d gets=%d", heads, gets)
+		}
 		if body == "video-B" {
 			if err == nil {
 				t.Fatal("overwrote immutable object")
@@ -203,7 +215,11 @@ func TestImmutableUploadIsIdempotentAndRejectsConflictingBytes(t *testing.T) {
 			t.Fatalf("upload %q: %v stored=%q", body, err, stored)
 		}
 	}
-	if string(stored) != "video-A" || puts != 1 {
+	s.claims = &testClaims{values: map[string]string{}}
+	if err := s.PutImmutable(context.Background(), key, strings.NewReader("video-B"), 7, "video/mp4", DigestOf([]byte("video-B"))); err != ErrObjectConflict {
+		t.Fatalf("412 conflict: %v", err)
+	}
+	if string(stored) != "video-A" || puts != 2 {
 		t.Fatalf("stored=%q puts=%d", stored, puts)
 	}
 }
@@ -213,15 +229,15 @@ type testClaims struct {
 	values map[string]string
 }
 
-func (c *testClaims) Claim(_ context.Context, key, digest string, size int64) (bool, error) {
+func (c *testClaims) Claim(_ context.Context, key, digest string, size int64) (bool, bool, error) {
 	c.Lock()
 	defer c.Unlock()
 	identity := fmt.Sprintf("%s:%d", digest, size)
 	if prior, ok := c.values[key]; ok {
-		return prior == identity, nil
+		return prior == identity, false, nil
 	}
 	c.values[key] = identity
-	return true, nil
+	return true, true, nil
 }
 
 func TestImmutableUploadFailsClosedWithoutSharedClaims(t *testing.T) {

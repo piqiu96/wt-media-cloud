@@ -88,14 +88,14 @@ func TestLiveManualBatchExpansionOwnerUsageReplayAndRemake(t *testing.T) {
 	if err != nil || secondPage.Total != 10 || len(secondPage.Items) != 3 || secondPage.Items[0].ID >= firstPage.Items[2].ID {
 		t.Fatalf("secondpage=%+v err=%v", secondPage, err)
 	}
-	if err = tx.Exec(`UPDATE compose_tasks SET status='failed',error_code='execution_uncertain' WHERE id IN (?,?)`, result.Created[0].ID, result.Created[1].ID).Error; err != nil {
+	if err = tx.Exec(`UPDATE compose_tasks SET status='failed',error_code='input_missing' WHERE id IN (?,?)`, result.Created[0].ID, result.Created[1].ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	failedPage, err := listComposeTaskPage(tx, ComposeTaskFilter{BatchID: batchID, Status: model.ComposeTaskFailed}, 1, 1)
 	if err != nil || failedPage.Total != 2 || len(failedPage.Items) != 1 {
 		t.Fatalf("failedpage=%+v err=%v", failedPage, err)
 	}
-	batchPage, err := listComposeBatchPage(tx, ComposeTaskFilter{StrategyID: strategyID, Status: model.ComposeTaskFailed}, 1, 1)
+	batchPage, err := listComposeBatchPage(tx, ComposeTaskFilter{StrategyID: strategyID, Status: model.ComposeTaskRunning}, 1, 1)
 	if err != nil || batchPage.Total != 1 || len(batchPage.Items) != 1 || batchPage.Items[0].Counts.Total() != 10 || batchPage.Items[0].Counts.Failed != 2 {
 		t.Fatalf("batchpage=%+v err=%v", batchPage, err)
 	}
@@ -139,7 +139,6 @@ func TestLiveManualBatchExpansionOwnerUsageReplayAndRemake(t *testing.T) {
 	if err != nil || denied.Batch != nil || len(denied.Failures) != 2 {
 		t.Fatalf("unconfirmed=%+v err=%v", denied, err)
 	}
-	command.RemakeConfirmed = true
 	remake, err := createManualBatch(tx, command, now)
 	if err != nil || remake.Batch == nil || remake.Batch.ID == batchID || len(remake.Created) != 10 {
 		t.Fatalf("remake=%+v err=%v", remake, err)

@@ -331,7 +331,7 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 			}
 			index.Clips = append(index.Clips, clips...)
 		}
-		// Ready rows already passed full immutable-upload read-back. Rebuilding
+		// Ready rows already passed immutable upload size verification. Rebuilding
 		// this projection must not download the growing library on every append.
 		// The explicit verify operation audits all object bytes; composition also
 		// checks the selected resource against its frozen digest before use.

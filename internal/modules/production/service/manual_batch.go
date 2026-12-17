@@ -37,18 +37,15 @@ func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normali
 	out.StrategyID = input.StrategyID
 	out.OperatorID = input.OperatorID
 	out.Name = strings.TrimSpace(input.Name)
-	out.RemakeConfirmed = input.RemakeConfirmed
 	if input.SourceOutputID < 0 || input.StrategyID < 0 || (out.SourceOutputID == 0 && out.StrategyID == 0) || input.OperatorID < 0 {
 		return invalid("strategy_id/operator_id is invalid")
 	}
 	if out.SourceOutputID > 0 && (len(input.MaterialIDs) > 0) {
 		return invalid("source_output_id cannot be combined with material_ids, items or config_override")
 	}
-	if out.SourceOutputID > 0 && !input.RemakeConfirmed {
-		return invalid("source_output_id requires explicit remake_confirmed:true")
-	}
-	if n := utf8.RuneCountInString(out.Name); n < 1 || n > 60 {
-		return invalid("name must contain 1-60 characters")
+
+	if n := utf8.RuneCountInString(out.Name); n > 60 {
+		return invalid("name must contain at most 60 characters")
 	}
 	key := strings.TrimSpace(input.RequestKey)
 	out.MaterialIDs = append([]int64(nil), input.MaterialIDs...)
@@ -73,8 +70,7 @@ func normalizeManualInput(actorID int64, input CreateComposeTasksInput) (normali
 		Name                   string
 		MaterialIDs            []int64
 		Overrides              []ComposeSettingOverride
-		RemakeConfirmed        bool
-	}{actorID, input.SourceOutputID, input.StrategyID, input.OperatorID, out.Name, out.MaterialIDs, out.Overrides, out.RemakeConfirmed}
+	}{actorID, input.SourceOutputID, input.StrategyID, input.OperatorID, out.Name, out.MaterialIDs, out.Overrides}
 	raw, err := json.Marshal(intent)
 	if err != nil {
 		return invalid("parameters cannot be encoded")
@@ -180,9 +176,6 @@ func (s *ComposeTaskService) createManualBatch(actor identity.PublicUser, input 
 	response := CreateComposeTasksResult{Batch: result.Batch, Created: result.Created, Failed: []CreateComposeTaskFailure{}, Replayed: result.Replayed}
 	for _, failure := range result.Failures {
 		cause := ErrComposeTaskInvalid
-		if failure.Code == "remake_required" {
-			cause = ErrComposeTaskConflict
-		}
 		if failure.Code == "forbidden" {
 			cause = ErrComposeTaskForbidden
 		}

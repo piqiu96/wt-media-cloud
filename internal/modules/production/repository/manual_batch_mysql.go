@@ -37,7 +37,6 @@ type ManualBatchCommand struct {
 	ActorID, StrategyID, OperatorID int64
 	Name, RequestKey, IntentHash    string
 	MaterialIDs                     []int64
-	RemakeConfirmed                 bool
 	Authorize                       func(model.ComposeStrategy) error
 	AuthorizeSource                 func(model.CompositeOutput) error
 	ValidateSourceInput             func(model.Material) error
@@ -107,7 +106,6 @@ func createManualBatch(db *gorm.DB, command ManualBatchCommand, now time.Time) (
 			command.StrategyID = sourceOutput.StrategyID
 			command.OperatorID = *sourceOutput.OperatorID
 			command.MaterialIDs = []int64{sourceOutput.MaterialID}
-			command.RemakeConfirmed = true
 		}
 		// All creation sources lock strategy first. Resolve replays before mutable
 		// template/assignment/usage state; the immutable batch supplies its own scope.
@@ -271,17 +269,7 @@ func createManualBatch(db *gorm.DB, command ManualBatchCommand, now time.Time) (
 				reject(materialID, "forbidden", "个人素材关系与策略团队不匹配")
 				continue
 			}
-			if !command.RemakeConfirmed {
-				var previous int64
-				err = tx.Raw(`SELECT id FROM compose_tasks WHERE compose_strategy_id=? AND material_id=? LIMIT 1 FOR UPDATE`, strategy.ID, materialID).Row().Scan(&previous)
-				if err == nil {
-					reject(materialID, "remake_required", "该素材已有任务记录，请明确确认再次制作")
-					continue
-				}
-				if !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
-			}
+
 			accepted = append(accepted, acceptedMaterial{ID: materialID, UsageID: usage.ID, Title: title})
 		}
 		if len(accepted) == 0 {
@@ -290,6 +278,9 @@ func createManualBatch(db *gorm.DB, command ManualBatchCommand, now time.Time) (
 		snapshot, err := json.Marshal(manualBatchSnapshot{SourceOutputID: command.SourceOutputID, SourceTaskID: sourceTask.ID, Settings: groups, Acceptance: result.Failures})
 		if err != nil {
 			return err
+		}
+		if command.Name == "" {
+			command.Name = model.ComposeBatchName(strategy.Name, now)
 		}
 		batch := model.ComposeTaskBatch{Name: command.Name, TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, StrategyID: strategy.ID, TriggerType: "manual", CreatedBy: command.ActorID, RequestKey: command.RequestKey, RequestHash: command.IntentHash, ConfigSnapshot: snapshot}
 		if err = insertComposeTaskBatch(tx, &batch, now); err != nil {
@@ -316,7 +307,7 @@ func createManualBatch(db *gorm.DB, command ManualBatchCommand, now time.Time) (
 							return e
 						}
 					}
-					task := model.ComposeTask{BatchID: &batch.ID, SettingKey: group.Key, SettingName: group.Name, PlatformsJSON: platforms, CopyIndex: copyIndex, DisplayName: manualTaskName(command.Name, material.Title, group.Name, copyIndex), TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, TriggerType: "manual", MaterialID: material.ID, MaterialUsageID: &material.UsageID, StrategyID: strategy.ID, TemplateCode: template.Code, TemplateVersion: template.Version, TechnicalConfig: technical, ConfigSnapshot: params, Status: model.ComposeTaskPending, RequestKey: hex.EncodeToString(digest[:]), CreatedBy: command.ActorID}
+					task := model.ComposeTask{BatchID: &batch.ID, SettingKey: group.Key, SettingName: group.Name, PlatformsJSON: platforms, CopyIndex: copyIndex, DisplayName: model.ComposeTaskDisplayName(material.Title, material.ID), TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, TriggerType: "manual", MaterialID: material.ID, MaterialUsageID: &material.UsageID, StrategyID: strategy.ID, TemplateCode: template.Code, TemplateVersion: template.Version, TechnicalConfig: technical, ConfigSnapshot: params, Status: model.ComposeTaskPending, RequestKey: hex.EncodeToString(digest[:]), CreatedBy: command.ActorID}
 					if err = composeTaskInsertWithAudit(tx, &task, "compose_task.create", command.ActorID, now); err != nil {
 						return err
 					}
@@ -349,15 +340,4 @@ func manualBatchTasks(db *gorm.DB, batchID int64) ([]model.ComposeTask, error) {
 		tasks = append(tasks, task)
 	}
 	return tasks, rows.Err()
-}
-
-func manualTaskName(name, title, setting string, copyIndex int) string {
-	short := func(value string) string {
-		runes := []rune(value)
-		if len(runes) > 80 {
-			return string(runes[:80]) + "…"
-		}
-		return value
-	}
-	return fmt.Sprintf("%s · %s · %s · %d", name, short(title), short(setting), copyIndex)
 }

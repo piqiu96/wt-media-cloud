@@ -18,6 +18,10 @@ type Runner struct {
 }
 
 type Request struct {
+	Progress        func(int)
+	Started         func(int64)
+	Probed          func(executor.MediaInput)
+	Failure         func([]string)
 	TemplateCode    string
 	TemplateVersion uint32
 	Params          json.RawMessage
@@ -50,6 +54,9 @@ func (r *Runner) Run(ctx context.Context, runDir *RunDir, request Request) (Outp
 	if err != nil {
 		return Output{}, err
 	}
+	if request.Probed != nil {
+		request.Probed(input)
+	}
 	resources := map[string]executor.MediaInput{}
 	for name, filename := range request.Resources {
 		if filename == "" {
@@ -67,7 +74,10 @@ func (r *Runner) Run(ctx context.Context, runDir *RunDir, request Request) (Outp
 		return Output{}, err
 	}
 	arguments, requestedMS := render.Arguments, render.DurationMS
-	if err := runFFmpeg(ctx, r.FFmpegPath, arguments); err != nil {
+	if request.Started != nil {
+		request.Started(requestedMS)
+	}
+	if err := runRender(ctx, r.FFmpegPath, arguments, requestedMS, request); err != nil {
 		return Output{}, err
 	}
 	if _, err := os.Stat(outputPath); err != nil {

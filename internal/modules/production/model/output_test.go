@@ -9,7 +9,7 @@ import (
 
 func TestOutputNamesAreStableSafeAndBounded(t *testing.T) {
 	name := ComposeOutputName("素材标题", "短版")
-	if name != "素材标题 · 短版" {
+	if name != "素材标题（短版）" {
 		t.Fatal(name)
 	}
 	file := ComposeOutputFileName("../CON\\secret:\x00片", 42, ".mp4")

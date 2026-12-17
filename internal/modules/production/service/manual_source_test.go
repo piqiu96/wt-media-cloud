@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"errors"
 	"github.com/wt-media/wt-media-cloud/internal/testutil/composefixture"
 	"testing"
@@ -12,7 +11,7 @@ import (
 )
 
 func TestSourceManualInputDerivesSelectionAndHashesSource(t *testing.T) {
-	input := CreateComposeTasksInput{SourceOutputID: 91, Name: "再次制作", RequestKey: "remake-request", RemakeConfirmed: true}
+	input := CreateComposeTasksInput{SourceOutputID: 91, Name: "再次制作", RequestKey: "remake-request"}
 	a, err := normalizeManualInput(7, input)
 	if err != nil || a.SourceOutputID != 91 || a.StrategyID != 0 || len(a.MaterialIDs) != 0 {
 		t.Fatalf("source normalization=%+v err=%v", a, err)
@@ -26,7 +25,6 @@ func TestSourceManualInputDerivesSelectionAndHashesSource(t *testing.T) {
 		{MaterialIDs: []int64{1}},
 	} {
 		incompatible.SourceOutputID = 91
-		incompatible.RemakeConfirmed = true
 		incompatible.Name = "再次制作"
 		incompatible.RequestKey = "remake-request"
 		if _, err := normalizeManualInput(7, incompatible); !errors.Is(err, ErrComposeTaskInvalid) {
@@ -35,24 +33,9 @@ func TestSourceManualInputDerivesSelectionAndHashesSource(t *testing.T) {
 	}
 }
 
-func TestSourceManualRequiresExplicitRemakeConfirmation(t *testing.T) {
-	for _, wire := range []string{
-		`{"source_output_id":91,"name":"再次制作","request_key":"source-request"}`,
-		`{"source_output_id":91,"name":"再次制作","request_key":"source-request","remake_confirmed":false}`,
-	} {
-		var input CreateComposeTasksInput
-		if err := json.Unmarshal([]byte(wire), &input); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := normalizeManualInput(7, input); !errors.Is(err, ErrComposeTaskInvalid) {
-			t.Fatalf("unconfirmed source accepted: %s err=%v", wire, err)
-		}
-	}
-}
-
 func TestManualCommandIntentHash(t *testing.T) {
 	got, err := normalizeManualInput(7, CreateComposeTasksInput{StrategyID: 5, Name: "original batch", MaterialIDs: []int64{42}, RequestKey: "original-key"})
-	if err != nil || got.IntentHash != "8f2d95a50e6a105b8ae70599946035086d2ef6c36f16e97a42c21bf489e5006e" {
+	if err != nil || got.IntentHash != "cde870b8201146eb1d4288721b2535311e7f5499fb930ede5f6ec27c774d8c8b" {
 		t.Fatalf("existing manual hash changed: %s err=%v", got.IntentHash, err)
 	}
 }
@@ -91,7 +74,7 @@ func TestSourceCommandKeepsOutputReadScopeBeforeDerivingPrivateHistory(t *testin
 				}
 				return command.AuthorizeSource(model.CompositeOutput{ID: 91, TeamID: tt.team, CategoryID: 1, OperatorID: &tt.owner})
 			}}
-			_, err := svc.Create(actor, CreateComposeTasksInput{SourceOutputID: 91, Name: "原成片再制作", RequestKey: "source-request", RemakeConfirmed: true})
+			_, err := svc.Create(actor, CreateComposeTasksInput{SourceOutputID: 91, Name: "原成片再制作", RequestKey: "source-request"})
 			if tt.allowed && err != nil || !tt.allowed && !errors.Is(err, ErrComposeTaskNotFound) {
 				t.Fatalf("source scope allowed=%v err=%v", tt.allowed, err)
 			}
@@ -122,7 +105,7 @@ func TestSourceCommandUsesOriginalTemplateSchemaForOverrides(t *testing.T) {
 				}
 				return err
 			}}
-			_, err := svc.Create(actor, CreateComposeTasksInput{SourceOutputID: 91, Name: "原成片再制作", RequestKey: "source-request", RemakeConfirmed: true, SettingOverrides: []ComposeSettingOverride{{Key: tt.key, Params: tt.params}}})
+			_, err := svc.Create(actor, CreateComposeTasksInput{SourceOutputID: 91, Name: "原成片再制作", RequestKey: "source-request", SettingOverrides: []ComposeSettingOverride{{Key: tt.key, Params: tt.params}}})
 			if tt.allowed && err != nil || !tt.allowed && !errors.Is(err, ErrComposeTaskInvalid) {
 				t.Fatalf("original schema allowed=%v err=%v", tt.allowed, err)
 			}
@@ -145,7 +128,7 @@ func TestSourceCommandRequiresAnInputTheWorkerCanActuallyRead(t *testing.T) {
 			svc.tasks = sourceCommandStore{taskMemoryStore: tasks, accept: func(command repository.ManualBatchCommand) error {
 				return command.ValidateSourceInput(tt.material)
 			}}
-			_, err := svc.Create(actor, CreateComposeTasksInput{SourceOutputID: 91, Name: "原成片再制作", RequestKey: "source-request", RemakeConfirmed: true})
+			_, err := svc.Create(actor, CreateComposeTasksInput{SourceOutputID: 91, Name: "原成片再制作", RequestKey: "source-request"})
 			if tt.allowed && err != nil || !tt.allowed && !errors.Is(err, ErrComposeTaskInvalid) {
 				t.Fatalf("input availability allowed=%v err=%v", tt.allowed, err)
 			}

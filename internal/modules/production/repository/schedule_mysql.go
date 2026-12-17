@@ -213,7 +213,7 @@ func runComposeSchedule(db *gorm.DB, options ScheduleRunOptions) (model.ComposeS
 		var batch *model.ComposeTaskBatch
 		if preview.SelectedCount > 0 {
 			snapshot, _ := json.Marshal(preview.Settings)
-			b := model.ComposeTaskBatch{Name: strategy.Name + " · " + now.Format("2006-01-02 15:04"), TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, StrategyID: strategy.ID, TriggerType: trigger, CreatedBy: strategy.CreatedBy, RequestKey: runKey, RequestHash: preview.PreviewToken, ConfigSnapshot: snapshot}
+			b := model.ComposeTaskBatch{Name: model.ComposeBatchName(strategy.Name, now), TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, StrategyID: strategy.ID, TriggerType: trigger, CreatedBy: strategy.CreatedBy, RequestKey: runKey, RequestHash: preview.PreviewToken, ConfigSnapshot: snapshot}
 			if err := insertComposeTaskBatch(tx, &b, now); err != nil {
 				return err
 			}
@@ -238,7 +238,7 @@ func runComposeSchedule(db *gorm.DB, options ScheduleRunOptions) (model.ComposeS
 						}
 					}
 					task := model.ComposeTask{BatchID: &batch.ID, SettingKey: setting.Key, SettingName: setting.Name, PlatformsJSON: platforms, CopyIndex: copyIndex,
-						TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, TriggerType: trigger, DisplayName: model.ComposeTaskDisplayName(candidate.Title, candidate.MaterialID, setting.Name),
+						TeamID: strategy.TeamID, CategoryID: strategy.CategoryID, OperatorID: strategy.OperatorID, TriggerType: trigger, DisplayName: model.ComposeTaskDisplayName(candidate.Title, candidate.MaterialID),
 						MaterialID: candidate.MaterialID, StrategyID: strategy.ID, TemplateCode: templateCode, TemplateVersion: strategy.TemplateVersion, TechnicalConfig: technical, ConfigSnapshot: params,
 						Status: model.ComposeTaskPending, RequestKey: scheduledSettingTaskKey(runKey, candidate.MaterialID, setting.Key, copyIndex), CreatedBy: strategy.CreatedBy}
 					if err := composeTaskInsertWithAudit(tx, &task, "compose_task.schedule", strategy.CreatedBy, now); err != nil {

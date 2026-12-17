@@ -35,10 +35,13 @@ func ComposeOutputName(title, setting string) string {
 	}
 	title = strings.TrimSpace(title)
 	setting = strings.TrimSpace(setting)
-	if title == "" || setting == "" {
+	if setting == "" {
+		return shorten(title, 120)
+	}
+	if title == "" {
 		return ""
 	}
-	return shorten(title, 120) + " · " + shorten(setting, 120)
+	return shorten(title, 120) + "（" + shorten(setting, 120) + "）"
 }
 func ComposeOutputFileName(name string, id int64, extension string) string {
 	clean := strings.Map(func(r rune) rune {

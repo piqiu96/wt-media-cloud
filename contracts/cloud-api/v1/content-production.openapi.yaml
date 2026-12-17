@@ -345,52 +345,28 @@ paths:
   /api/v1/compose-tasks/{task_id}/retry:
     post:
       operationId: retryComposeTask
-      summary: Requeue one failed or cancelled compose task for another execution attempt.
+      summary: Requeue one recoverable failed compose task for another execution attempt.
       description: >-
-        Senior operators and admins only. The task keeps its creation-time
+        The owner, team senior operators and admins may retry. The task keeps its creation-time
         snapshot and its attempt history: status returns to pending, attempt
         numbering stays monotonic, and max_attempts is rebased to attempt_count
         plus the full automatic retry quota, so the authorized run again
         tolerates the same number of transient failures. The stale failure code
         and message are cleared (they stay on the closed attempt rows), an audit
-        record is written, and a source=manual attempt row is opened. Accepted:
-        a cancelled task, or a failed task other than execution_uncertain — an
-        uncertain outcome has its own human verification path and must not be
-        re-run around it. Anything else answers 409 (PRD §5.8.4/§5.8.5).
+        record is written, and a manual attempt is opened only for recoverable failures.
       security: [{sessionCookie: []}]
       parameters: [{$ref: '#/components/parameters/TaskID'}]
       responses:
         '200': {description: ComposeTask — status pending again.}
-        '403': {description: "Task outside the actor's scope, or the actor is not a senior operator (named compose_task_forbidden)."}
+        '403': {description: Outside authorized scope.}
         '404': {description: Task absent or outside the actor's scope.}
-        '409': {description: Task is neither cancelled nor a failed task other than execution_uncertain (named compose_task_not_retryable).}
-  /api/v1/compose-tasks/{task_id}/uncertain-review:
-    post:
-      operationId: resolveComposeUncertain
-      summary: Verify an uncertain execution and retry the same task.
-      description: Admins and same-team senior operators only. The reviewer must independently verify that the old FFmpeg process has
-        stopped and no output has been committed, then provide a reviewable evidence note. A guarded transaction records the declaration,
-        audit event and manual next attempt, and requeues only a currently failed/execution_uncertain task with no composite output. This
-        endpoint does not claim to verify the external process automatically. An unverified task remains failed/execution_uncertain and
-        cannot use ordinary retry.
-      security: [{sessionCookie: []}]
-      parameters: [{$ref: '#/components/parameters/TaskID'}]
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: '#/components/schemas/ResolveComposeUncertainInput'}}}
-      responses:
-        '200': {description: ComposeUncertainResolution with the current task projection and persisted review; a Worker may already have
-            claimed the requeued task.}
-        '400': {description: Missing verification declarations or invalid evidence note (named compose_task_invalid).}
-        '403': {description: Actor is neither an admin nor a same-team senior operator (named compose_task_forbidden).}
-        '404': {description: Task absent or outside the actor's scope.}
-        '409': {description: 'Task changed, was already resolved, or has a committed output (named compose_task_not_retryable).'}
+        '409': {description: Cancelled and non-recoverable tasks cannot be retried.}
   /api/v1/compose-tasks/{task_id}/cancel:
     post:
       operationId: cancelComposeTask
       summary: Cancel a queued task now, or request cancellation of a running one.
       description: >-
-        A pending task flips to cancelled in one write — no worker has claimed
+        The owner, team senior operators and admins may cancel. A pending task flips to cancelled in one write — no worker has claimed
         it, so there is no process to stop. A running task answers 200 with
         cancel_requested set: the worker terminates FFmpeg in a controlled
         stop and disposes temp files before the row becomes cancelled
@@ -404,146 +380,6 @@ paths:
         '403': {description: Task is outside the actor's scope.}
         '404': {description: Task absent or outside the actor's scope.}
         '409': {description: "Task is terminal (success, failed or cancelled; named compose_task_not_cancellable)."}
-  /api/v1/compose-output-materials:
-    get:
-      operationId: listComposeOutputMaterials
-      summary: Group visible successful outputs by material ID across task batches.
-      description: Authorization is applied before counts and pagination. Unknown-owner historical rows are visible only to authorized managers. Configuration
-        and target platforms come from frozen task facts; storage keys are never returned.
-      security:
-      - sessionCookie: []
-      parameters:
-      - $ref: '#/components/parameters/Page'
-      - $ref: '#/components/parameters/PageSize'
-      - in: query
-        name: material_id
-        required: false
-        description: Exact source material ID.
-        schema:
-          type: integer
-          format: int64
-          minimum: 1
-      - in: query
-        name: batch_id
-        required: false
-        description: Exact original task batch ID.
-        schema:
-          type: integer
-          format: int64
-          minimum: 1
-      - in: query
-        name: search
-        required: false
-        description: Stable output name, material title or exact output/material/batch ID.
-        schema:
-          type: string
-      - in: query
-        name: category_id
-        required: false
-        description: Exact category narrowing, never an authorization grant.
-        schema:
-          type: integer
-          format: int64
-          minimum: 1
-      - in: query
-        name: category_ids
-        required: false
-        description: Comma-separated category IDs; intersected with category_id and authorized scope.
-        schema:
-          type: string
-      - in: query
-        name: team_id
-        required: false
-        description: Administrator target team; other roles remain within their team.
-        schema:
-          type: integer
-          format: int64
-          minimum: 1
-      - in: query
-        name: operator_id
-        required: false
-        description: Responsible operator; ordinary operators remain pinned to themselves.
-        schema:
-          type: integer
-          format: int64
-          minimum: 1
-      - in: query
-        name: operator_scope
-        required: false
-        description: mine, team or administrator-only all; unknown owners are manager-only.
-        schema:
-          type: string
-      - in: query
-        name: trigger_type
-        required: false
-        description: manual, immediate or scheduled.
-        schema:
-          type: string
-          enum:
-          - manual
-          - immediate
-          - scheduled
-      - in: query
-        name: platform
-        required: false
-        description: Frozen target platform; bilibili, baidu or xiaohongshu.
-        schema:
-          type: string
-          enum:
-          - bilibili
-          - baidu
-          - xiaohongshu
-      - in: query
-        name: video_status
-        required: false
-        description: Last recorded object availability, ready, failed or unknown. Device download facts are never Cloud filters.
-        schema:
-          type: string
-          enum:
-          - ready
-          - failed
-          - unknown
-      - in: query
-        name: created_from
-        required: false
-        description: Inclusive generation timestamp.
-        schema:
-          type: string
-          format: date-time
-      - in: query
-        name: created_before
-        required: false
-        description: Exclusive generation timestamp.
-        schema:
-          type: string
-          format: date-time
-      responses:
-        '200':
-          description: Authorized server page.
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - errcode
-                - message
-                - data
-                - logid
-                properties:
-                  errcode:
-                    type: integer
-                  message:
-                    type: string
-                  logid:
-                    type: string
-                  data:
-                    $ref: '#/components/schemas/ComposeOutputMaterialPage'
-        '400':
-          description: Invalid filter.
-        '403':
-          description: Requested scope is not authorized.
-        '503':
-          description: Storage verification could not complete; no guessed availability or total is returned.
   /api/v1/compose-outputs:
     get:
       operationId: listComposeOutputs
@@ -972,7 +808,7 @@ paths:
     post:
       operationId: batchCancelComposeTasks
       summary: Cancel authorized tasks from a whole batch or explicit IDs.
-      description: Exactly one scope is required. The server enumerates the complete batch independently of loaded pages, fixes the operation
+      description: Owners, team senior operators and admins only. Retry skips cancelled and hard failures and reports skipped counts. The server enumerates the complete batch independently of loaded pages, fixes the operation
         set and rechecks permission/state per task. Running cancellation is only a request until the worker confirms termination; retry
         retains task/batch identity and snapshots.
       security: [{sessionCookie: []}]
@@ -1010,7 +846,7 @@ paths:
     post:
       operationId: batchRetryComposeTasks
       summary: Retry authorized tasks from a whole batch or explicit IDs.
-      description: Exactly one scope is required. The server enumerates the complete batch independently of loaded pages, fixes the operation
+      description: Owners, team senior operators and admins only. Retry skips cancelled and hard failures and reports skipped counts. The server enumerates the complete batch independently of loaded pages, fixes the operation
         set and rechecks permission/state per task. Running cancellation is only a request until the worker confirms termination; retry
         retains task/batch identity and snapshots.
       security: [{sessionCookie: []}]
@@ -1425,8 +1261,6 @@ components:
     CreateComposeTasks:
       type: object
       additionalProperties: false
-      required:
-      - name
       oneOf:
       - required:
         - strategy_id
@@ -1439,10 +1273,6 @@ components:
       - required:
         - request_key
         - source_output_id
-        - remake_confirmed
-        properties:
-          remake_confirmed:
-            const: true
         not:
           anyOf:
           - required:
@@ -1459,7 +1289,7 @@ components:
           description: Optional echo of the valid strategy owner; cannot reassign it.
         name:
           type: string
-          minLength: 1
+          minLength: 0
           maxLength: 60
         request_key:
           type: string
@@ -1479,10 +1309,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ComposeSettingOverride'
-        remake_confirmed:
-          type: boolean
-          default: false
-          description: Explicitly acknowledge previous successful or unfinished production before creating another batch.
         source_output_id:
           type: integer
           format: int64
@@ -1817,7 +1643,11 @@ components:
         setting_name: {type: string, description: "Frozen output setting name; empty on legacy tasks."}
         copy_index: {type: integer, minimum: 0, description: "One-based copy number for new tasks; zero on historical rows."}
         platforms: {type: [array, 'null'], items: {type: string, enum: [bilibili, baidu, xiaohongshu]}, description: "Frozen target platform labels; null on legacy tasks."}
-        display_name: {type: string, description: Creation-time material title and strategy name; empty for legacy tasks that cannot be safely reconstructed.}
+        display_name: {type: string}
+        material_title: {type: string}
+        batch_name: {type: string}
+        output_name: {type: string}
+        output_thumbnail_url: {type: string}
         team_id: {type: integer, format: int64}
         category_id: {type: integer, format: int64, minimum: 1}
         operator_id: {type: [integer, 'null'], format: int64, description: "The strategy's operator at creation time, frozen on the task; null on historical rows, never backfilled from created_by."}
@@ -1847,7 +1677,7 @@ components:
         updated_at: {type: string, format: date-time}
     ComposeTaskAttempt:
       type: object
-      required: [id, compose_task_id, attempt, source, started_at, outcome, stage, error_code, error_message, steps, created_at, updated_at,
+      required: [id, compose_task_id, attempt, source, started_at, outcome, stage, error_code, error_message, steps, logs_json, created_at, updated_at,
         finished_at]
       properties:
         id: {type: integer, format: int64}
@@ -1866,8 +1696,18 @@ components:
             allowlisted metrics only — never a source address, a storage key, a local path or raw FFmpeg output.', items: {$ref: '#/components/schemas/ComposeTaskAttemptStep'}}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
-        uncertain_review: {$ref: '#/components/schemas/ComposeUncertainReview', description: Only admins and same-team senior operators
-            receive the recorded review event and evidence; omitted for ordinary operators. At most one per attempt.}
+        logs_json:
+          type: array
+          maxItems: 80
+          items:
+            type: object
+            required: [ts, level, stage, event, detail]
+            properties:
+              ts: {type: string, format: date-time}
+              level: {type: string}
+              stage: {type: string}
+              event: {type: string}
+              detail: {type: object, description: Sanitized execution metrics and diagnostics.}
     ComposeTaskAttemptStep:
       type: object
       additionalProperties: false
@@ -1890,32 +1730,6 @@ components:
         sha256: {type: string, description: Digest of the verified output; 64 lowercase hex characters.}
         output_duration_ms: {type: integer, format: int64, minimum: 1, description: Duration of the composed output the executor reported.}
         output_id: {type: integer, format: int64, minimum: 1, description: Row id of the composite output committed by this step.}
-    ResolveComposeUncertainInput:
-      type: object
-      additionalProperties: false
-      required: [old_execution_stopped, no_output_committed, evidence]
-      properties:
-        old_execution_stopped: {type: boolean, const: true, description: Reviewer verified the old FFmpeg process is stopped.}
-        no_output_committed: {type: boolean, const: true, description: Reviewer verified no output was committed.}
-        evidence: {type: string, minLength: 20, maxLength: 2000, description: Reviewable verification note; do not include credentials or signed URLs.}
-    ComposeUncertainReview:
-      type: object
-      additionalProperties: false
-      required: [id, compose_task_id, attempt, actor_user_id, evidence, created_at]
-      properties:
-        id: {type: integer, format: int64}
-        compose_task_id: {type: integer, format: int64}
-        attempt: {type: integer, minimum: 1, description: The uncertain attempt reviewed before manual retry.}
-        actor_user_id: {type: integer, format: int64}
-        evidence: {type: string, description: "Reviewer's verification note, not automated proof."}
-        created_at: {type: string, format: date-time}
-    ComposeUncertainResolution:
-      type: object
-      additionalProperties: false
-      required: [task, review]
-      properties:
-        task: {$ref: '#/components/schemas/ComposeTask'}
-        review: {$ref: '#/components/schemas/ComposeUncertainReview'}
     ComposeSettingOverride:
       type: object
       additionalProperties: false
@@ -2165,71 +1979,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ComposeOutput'
-        total:
-          type: integer
-          minimum: 0
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-    ComposeOutputMaterial:
-      type: object
-      additionalProperties: false
-      required:
-      - material_id
-      - material_title
-      - author_name
-      - category_id
-      - output_count
-      - strategies
-      - latest_created_at
-      properties:
-        material_id:
-          type: integer
-          format: int64
-        material_title:
-          type: string
-        author_name:
-          type: string
-        category_id:
-          type: integer
-          format: int64
-        output_count:
-          type: integer
-          minimum: 1
-        strategies:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required:
-            - id
-            - name
-            properties:
-              id:
-                type: integer
-                format: int64
-              name:
-                type: string
-        latest_created_at:
-          type: string
-          format: date-time
-    ComposeOutputMaterialPage:
-      type: object
-      additionalProperties: false
-      required:
-      - items
-      - total
-      - page
-      - page_size
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/ComposeOutputMaterial'
         total:
           type: integer
           minimum: 0

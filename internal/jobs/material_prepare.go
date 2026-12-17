@@ -545,10 +545,11 @@ func (p *Preparer) commit(ctx context.Context, task transfermodel.Task, path str
 	}
 	defer file.Close()
 	if err := storage.PutImmutable(ctx, p.Store, formalKey, file, size, "video/"+extension, digest); err != nil {
-		return producerepo.VideoFacts{}, fmt.Errorf("%w: %v", errStagingFailed, err)
-	}
-	if err := p.confirm(ctx, formalKey, size); err != nil {
-		return producerepo.VideoFacts{}, fmt.Errorf("%w: %v", errCommitVerify, err)
+		kind := errStagingFailed
+		if errors.Is(err, storage.ErrObjectSizeMismatch) || errors.Is(err, storage.ErrObjectConflict) {
+			kind = errCommitVerify
+		}
+		return producerepo.VideoFacts{}, fmt.Errorf("%w: %w", kind, err)
 	}
 	mediaJSON, err := json.Marshal(probed)
 	if err != nil {
@@ -560,28 +561,6 @@ func (p *Preparer) commit(ctx context.Context, task transfermodel.Task, path str
 		SHA256:    digest,
 		Media:     mediaJSON,
 	}, nil
-}
-
-func (p *Preparer) put(ctx context.Context, path, key string, size int64, extension string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("reopen the staged file for upload: %w", err)
-	}
-	defer file.Close()
-	// The content type is built from the same container the key's suffix is, so the
-	// two cannot disagree about what was uploaded.
-	return p.Store.Put(ctx, key, file, size, "video/"+extension)
-}
-
-func (p *Preparer) confirm(ctx context.Context, key string, size int64) error {
-	info, err := p.Store.Stat(ctx, key)
-	if err != nil {
-		return fmt.Errorf("read back %s: %w", key, err)
-	}
-	if info.Size != size {
-		return fmt.Errorf("%s holds %d bytes, but %d were uploaded", key, info.Size, size)
-	}
-	return nil
 }
 
 // failTask records the terminal failure, and only under the row's own guards:

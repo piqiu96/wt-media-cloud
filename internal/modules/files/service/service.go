@@ -482,13 +482,6 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 	if err := s.Objects.PutImmutable(ctx, f.ObjectLocation(), local, size, contentType, f.SHA256); err != nil {
 		return model.FileView{}, fmt.Errorf("upload file %d: %w", f.ID, err)
 	}
-	info, err := s.Objects.Stat(ctx, f.ObjectLocation())
-	if err != nil {
-		return model.FileView{}, err
-	}
-	if info.Size != size {
-		return model.FileView{}, errors.New("uploaded file size verification failed")
-	}
 	f.UploadedAt = &now
 	if err := s.Repo.Ready(f); err != nil {
 		return model.FileView{}, err

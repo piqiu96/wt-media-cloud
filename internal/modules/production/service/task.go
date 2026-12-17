@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/database"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	"strings"
 	"time"
 
@@ -25,7 +27,6 @@ type CreateComposeTasksInput struct {
 	RequestKey       string                   `json:"request_key"`
 	MaterialIDs      []int64                  `json:"material_ids"`
 	SettingOverrides []ComposeSettingOverride `json:"setting_overrides"`
-	RemakeConfirmed  bool                     `json:"remake_confirmed"`
 	StrategyID       int64                    `json:"strategy_id"`
 	// OperatorID is optional on the wire; when present it must name the
 	// strategy's own operator, because a task snapshots that assignment.
@@ -112,14 +113,6 @@ func CancelComposeTask(actor identity.PublicUser, id int64) (model.ComposeTask, 
 	return wiredComposeTaskService().Cancel(actor, id)
 }
 
-// Retry requeues one failed or cancelled task for another attempt (M4-G, PRD
-// §5.8.5): visibility first, then the senior-operator gate — retry is a §5.10.3
-// senior capability, a plain operator only reads. The repository's guarded
-// update refuses anything but a cancelled row or a failed row other than
-// execution_uncertain; a refusal answers compose_task_not_retryable, unless a
-// concurrent retry already put the task back to pending, which answers with
-// that row. The snapshot never changes — operators who need different
-// parameters create a new task.
 func (s *ComposeTaskService) Retry(actor identity.PublicUser, id int64) (model.ComposeTask, error) {
 	item, found, err := s.tasks.Find(id)
 	if err != nil {
@@ -128,8 +121,8 @@ func (s *ComposeTaskService) Retry(actor identity.PublicUser, id int64) (model.C
 	if !found || !canReadComposeTask(actor, item) {
 		return model.ComposeTask{}, ErrComposeTaskNotFound
 	}
-	if actor.Role != identity.RoleAdmin && actor.Role != identity.RoleSeniorOperator {
-		return model.ComposeTask{}, ErrComposeTaskForbidden
+	if item.Status != model.ComposeTaskFailed || !model.RetryableComposeError(item.ErrorCode) {
+		return model.ComposeTask{}, ErrComposeTaskNotRetryable
 	}
 	ok, err := s.tasks.Retry(item, int64(actor.ID), "compose_task.retry")
 	if err != nil {
@@ -155,11 +148,6 @@ func (s *ComposeTaskService) ListAttempts(actor identity.PublicUser, id int64) (
 	items, err := s.tasks.ListAttempts(id)
 	if err != nil {
 		return nil, err
-	}
-	if actor.Role != identity.RoleAdmin && actor.Role != identity.RoleSeniorOperator {
-		for i := range items {
-			items[i].UncertainReview = nil
-		}
 	}
 	return items, nil
 }
@@ -264,6 +252,36 @@ func (s *ComposeTaskService) withOperatorNames(items []model.ComposeTask) ([]mod
 	for i := range items {
 		if items[i].OperatorID != nil {
 			items[i].OperatorName = names[*items[i].OperatorID]
+		}
+	}
+	if store, ok := s.tasks.(interface {
+		TaskLabels([]int64) ([]repository.TaskLabel, error)
+	}); ok && len(items) > 0 {
+		taskIDs := make([]int64, len(items))
+		byID := map[int64]*model.ComposeTask{}
+		for index := range items {
+			taskIDs[index] = items[index].ID
+			byID[items[index].ID] = &items[index]
+		}
+		labels, err := store.TaskLabels(taskIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, label := range labels {
+			item := byID[label.ID]
+			item.MaterialTitle = label.MaterialTitle
+			item.BatchName = label.BatchName
+			item.OutputName = label.OutputName
+			if label.ThumbnailID > 0 {
+				file, err := files.ReadSavedReference(database.DB(), label.ThumbnailID)
+				if err != nil {
+					return nil, err
+				}
+				item.OutputThumbnailURL = files.ThumbnailURL(file)
+				if item.OutputThumbnailURL == "" {
+					item.OutputThumbnailURL = files.AccessPath(file)
+				}
+			}
 		}
 	}
 	return items, loadTaskVideos(items)

@@ -5,7 +5,6 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-sql-driver/mysql"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/model"
-	"strings"
 	"testing"
 	"time"
 )
@@ -50,13 +49,6 @@ func TestManualBatchIntentConflictDoesNotReadMutableEligibility(t *testing.T) {
 	assertExpectations(t, mock)
 }
 
-func TestManualTaskNamePreservesSettingAndCopyWithinColumn(t *testing.T) {
-	name := manualTaskName(strings.Repeat("批", 60), strings.Repeat("材", 255), strings.Repeat("组", 120), 20)
-	if len([]rune(name)) > 255 || !strings.HasSuffix(name, " · 20") {
-		t.Fatalf("name length=%d suffix=%s", len([]rune(name)), name)
-	}
-}
-
 func TestManualBatchConcurrentCommandKeyCollisionIsConflict(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Now().UTC()
@@ -71,7 +63,6 @@ func TestManualBatchConcurrentCommandKeyCollisionIsConflict(t *testing.T) {
 	mock.ExpectQuery(`SELECT u.id FROM users`).WithArgs(int64(9), int64(7), 1).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
 	mock.ExpectQuery(`SELECT m.team_id`).WithArgs(int64(42)).WillReturnRows(sqlmock.NewRows([]string{"team", "category", "status", "title", "video", "object", "source", "aspect"}).AddRow(7, 1, "available", "素材", "ready", "video-key", "", "landscape"))
 	mock.ExpectQuery(`SELECT id, team_id, material_id, user_id, status, removed_at`).WithArgs(int64(9), int64(42)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "material_id", "user_id", "status", "removed_at", "created_at", "updated_at"}).AddRow(11, 7, 42, 9, "active", nil, now, now))
-	mock.ExpectQuery(`SELECT id FROM compose_tasks`).WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO `compose_task_batches`").WillReturnError(&mysql.MySQLError{Number: 1062, Message: "Duplicate entry for uq_compose_batch_request"})
 	mock.ExpectRollback()
 	_, err := createManualBatch(db, c, now)

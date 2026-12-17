@@ -49,7 +49,7 @@ func TestLiveReplicationCompositionReplaysAndRetriesOnlyScopedFailedRows(t *test
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	command := ManualBatchCommand{ActorID: actorID, StrategyID: strategyID, OperatorID: actorID, Name: "复刻测试",
-		RequestKey: fmt.Sprintf("%064x", now.UnixNano()), IntentHash: "replication-intent", MaterialIDs: []int64{materialID}, RemakeConfirmed: true,
+		RequestKey: fmt.Sprintf("%064x", now.UnixNano()), IntentHash: "replication-intent", MaterialIDs: []int64{materialID},
 		Authorize: func(s model.ComposeStrategy) error {
 			if s.OperatorID == nil || *s.OperatorID != actorID {
 				return ErrNotFound
@@ -86,15 +86,15 @@ func TestLiveReplicationCompositionReplaysAndRetriesOnlyScopedFailedRows(t *test
 	if _, err = createReplicationBatch(tx, command, now); !errors.Is(err, ErrManualBatchConflict) {
 		t.Fatalf("intent conflict: %v", err)
 	}
-	failed, uncertain, success := first.Created[0].ID, first.Created[1].ID, first.Created[2].ID
-	if err := tx.Exec(`UPDATE compose_tasks SET status='failed', error_code=CASE WHEN id=? THEN 'execution_uncertain' ELSE 'input_missing' END WHERE id IN (?,?)`, uncertain, failed, uncertain).Error; err != nil {
+	failed, hardFailure, success := first.Created[0].ID, first.Created[1].ID, first.Created[2].ID
+	if err := tx.Exec(`UPDATE compose_tasks SET status='failed', error_code=CASE WHEN id=? THEN 'aspect_mismatch' ELSE 'storage_error' END WHERE id IN (?,?)`, hardFailure, failed, hardFailure).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Exec(`UPDATE compose_tasks SET status='success',composite_output_id=9001 WHERE id=?`, success).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replicationComposition(tx, first.Batch.ID, actorID, []int64{failed, uncertain}, "uncertain-001", allowed, now); !errors.Is(err, ErrReplicationTaskNotRetryable) {
-		t.Fatalf("uncertain retry: %v", err)
+	if _, err := replicationComposition(tx, first.Batch.ID, actorID, []int64{failed, hardFailure}, "hardFailure-001", allowed, now); !errors.Is(err, ErrReplicationTaskNotRetryable) {
+		t.Fatalf("hardFailure retry: %v", err)
 	}
 	if _, err := replicationComposition(tx, first.Batch.ID, actorID, []int64{failed, -1}, "foreign-001", allowed, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unrelated retry: %v", err)
@@ -106,11 +106,11 @@ func TestLiveReplicationCompositionReplaysAndRetriesOnlyScopedFailedRows(t *test
 	for range 2 {
 		items, err := replicationComposition(tx, first.Batch.ID, actorID, []int64{failed, success}, "retry-001", allowed, now)
 		if err != nil || len(items) != 3 || items[0].TaskID != failed || items[0].Status != model.ComposeTaskPending || items[0].ErrorCode != "" ||
-			items[1].Status != model.ComposeTaskFailed || items[1].ErrorCode != "execution_uncertain" || items[2].Status != model.ComposeTaskSuccess || items[2].OutputID == nil || *items[2].OutputID != 9001 {
+			items[1].Status != model.ComposeTaskFailed || items[1].ErrorCode != "aspect_mismatch" || items[2].Status != model.ComposeTaskSuccess || items[2].OutputID == nil || *items[2].OutputID != 9001 {
 			t.Fatalf("retry: %+v, %v", items, err)
 		}
 	}
-	if err := tx.Exec(`UPDATE compose_tasks SET status='failed',error_code='input_missing' WHERE id=?`, failed).Error; err != nil {
+	if err := tx.Exec(`UPDATE compose_tasks SET status='failed',error_code='storage_error' WHERE id=?`, failed).Error; err != nil {
 		t.Fatal(err)
 	}
 	items, err := replicationComposition(tx, first.Batch.ID, actorID, []int64{success, failed}, "retry-001", allowed, now)

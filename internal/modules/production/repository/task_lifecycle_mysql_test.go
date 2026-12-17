@@ -37,7 +37,7 @@ func TestClaimNextComposeTaskFlipsPendingToRunning(t *testing.T) {
 	mock.ExpectQuery("SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"max_running"}).AddRow(2))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM compose_tasks WHERE status = 'running'").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery("SELECT id,.* FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND \\(next_attempt_at IS NULL OR next_attempt_at <= \\?\\)").WithArgs(now).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "aspect"}).AddRow(77, "landscape"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "aspect", "multiple"}).AddRow(77, "landscape", false))
 	mock.ExpectExec("UPDATE compose_tasks SET status = 'running'").
 		WithArgs(int64(9), now.Add(lease), now, now, now, int64(77), now).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -89,16 +89,15 @@ func TestClaimNextRefusesTheClusterCapacityBeforeSelectingATask(t *testing.T) {
 	assertExpectations(t, mock)
 }
 
-// An uncertain worker still owns capacity until its current attempt is reviewed.
-func TestClaimNextCountsUnreviewedCurrentUncertainAttemptUnderCapacityLock(t *testing.T) {
+func TestClaimNextCountsRunningTasksUnderCapacityLock(t *testing.T) {
 	db, mock := newMockGORM(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"max_running"}).AddRow(1))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COUNT(*) FROM compose_tasks WHERE status = 'running' OR (status = 'failed' AND error_code = 'execution_uncertain' AND NOT EXISTS (SELECT 1 FROM compose_task_attempts a WHERE a.task_id = compose_tasks.id AND a.attempt = compose_tasks.attempt_count AND a.uncertain_reviewed_at IS NOT NULL))`)).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COUNT(*) FROM compose_tasks WHERE status = 'running'`)).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectRollback()
 	_, found, err := claimNextComposeTask(db, 9, time.Minute, time.Now())
 	if err != nil || found {
-		t.Fatalf("uncertain capacity claimed: found=%v err=%v", found, err)
+		t.Fatalf("running capacity claimed: found=%v err=%v", found, err)
 	}
 	assertExpectations(t, mock)
 }
@@ -109,7 +108,7 @@ func TestClaimNextAbortsWhenTheClaimUpdateMisses(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"max_running"}).AddRow(2))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM compose_tasks WHERE status = 'running'").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT id,.* FROM compose_tasks").WillReturnRows(sqlmock.NewRows([]string{"id", "aspect"}).AddRow(77, "landscape"))
+	mock.ExpectQuery("SELECT id,.* FROM compose_tasks").WillReturnRows(sqlmock.NewRows([]string{"id", "aspect", "multiple"}).AddRow(77, "landscape", false))
 	mock.ExpectExec("UPDATE compose_tasks SET status = 'running'").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 	_, found, err := claimNextComposeTask(db, 9, time.Minute, now)
@@ -324,7 +323,7 @@ func TestComposeRetryDelayIsBoundedExponential(t *testing.T) {
 
 func TestStagingCleanupSelectsOnlySafeClosedAttempts(t *testing.T) {
 	db, mock := newMockGORM(t)
-	mock.ExpectQuery("SELECT a.task_id, a.attempt FROM compose_task_attempts a WHERE a.staging_cleaned_at IS NULL AND a.outcome IN.*a.uncertain_reviewed_at IS NOT NULL").
+	mock.ExpectQuery("SELECT a.task_id, a.attempt FROM compose_task_attempts a WHERE a.staging_cleaned_at IS NULL AND a.outcome IN.*").
 		WithArgs(100).
 		WillReturnRows(sqlmock.NewRows([]string{"task_id", "attempt"}).AddRow(int64(77), 2))
 	items, err := findComposeStagingCleanupCandidates(db, 100)
@@ -337,7 +336,7 @@ func TestStagingCleanupSelectsOnlySafeClosedAttempts(t *testing.T) {
 func TestStagingCleanupMarksOnlyKnownFinishedAttempt(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Date(2026, 10, 15, 2, 0, 0, 0, time.UTC)
-	mock.ExpectExec("UPDATE compose_task_attempts a SET a.staging_cleaned_at = \\?.*a.uncertain_reviewed_at IS NOT NULL").
+	mock.ExpectExec("UPDATE compose_task_attempts a SET a.staging_cleaned_at = \\?.*").
 		WithArgs(now, int64(77), 2).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	ok, err := markComposeStagingCleaned(db, 77, 2, now)
@@ -366,10 +365,6 @@ func TestFailComposeTaskWritesTheTerminalError(t *testing.T) {
 
 // CHG-20261013-089 (M4-G) / CHG-20261015-098 T-09: a manual retry is one
 // transaction — guarded task requeue, manual attempt row, audit.
-//
-// The guard takes a cancelled task and every failed task except
-// execution_uncertain; the expected SQL pins both the acceptance list and
-// max_attempts = attempt_count + ? so a revert to "failed, whitelisted codes"
 // or to a bare +1 fails here instead of silently narrowing what operators can
 // re-run. The stale failure code is cleared in the same statement.
 //
@@ -380,8 +375,8 @@ func TestRetryComposeTaskReopensTheManualAttempt(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Date(2026, 10, 16, 9, 13, 0, 0, time.UTC)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE compose_tasks SET status = 'pending'.*max_attempts = attempt_count \\+ \\?.*WHERE id = \\? AND \\(status = 'cancelled' OR \\(status = 'failed' AND error_code <> 'execution_uncertain'\\)\\)").
-		WithArgs(composeAutoRetryQuota, now, int64(77)).
+	mock.ExpectExec("UPDATE compose_tasks SET status = 'pending'.*max_attempts = attempt_count .*WHERE id = .* AND status='failed' AND error_code IN").
+		WithArgs(composeAutoRetryQuota, now, int64(77), "worker_interrupted", "execution_failed", "storage_error", "task_timeout", "input_preparation_failed").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT .* FROM compose_tasks WHERE id = \\?").WithArgs(int64(77)).
 		WillReturnRows(sqlmock.NewRows(composeTaskRowColumns).AddRow(composeTaskRow(77, "pending", now)...))
@@ -403,7 +398,7 @@ func TestRetryComposeTaskWritesNothingWhenRefused(t *testing.T) {
 	for _, taskID := range []int64{77, 78} {
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE compose_tasks SET status = 'pending'").
-			WithArgs(composeAutoRetryQuota, now, taskID).
+			WithArgs(composeAutoRetryQuota, now, taskID, "worker_interrupted", "execution_failed", "storage_error", "task_timeout", "input_preparation_failed").
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectCommit()
 		ok, err := retryComposeTask(db, taskID, 5, "compose_task.retry", now)
@@ -485,12 +480,12 @@ func TestFailExpiredComposeLeaseTerminalizesTheDeadWorkersRow(t *testing.T) {
 func TestListComposeTaskAttemptsReadsOldestFirst(t *testing.T) {
 	db, mock := newMockGORM(t)
 	now := time.Date(2026, 10, 14, 9, 14, 0, 0, time.UTC)
-	attemptColumns := []string{"id", "task_id", "attempt", "source", "started_at", "finished_at", "outcome", "stage", "error_code", "error_message", "steps_json", "created_at", "updated_at", "uncertain_review_actor_id", "uncertain_review_evidence", "uncertain_reviewed_at"}
+	attemptColumns := []string{"id", "task_id", "attempt", "source", "started_at", "finished_at", "outcome", "stage", "error_code", "error_message", "steps_json", "created_at", "updated_at", "logs_json"}
 	mock.ExpectQuery("SELECT .* FROM compose_task_attempts WHERE task_id = \\? ORDER BY attempt ASC").
 		WithArgs(int64(77)).
 		WillReturnRows(sqlmock.NewRows(attemptColumns).
-			AddRow(int64(1), int64(77), 1, "manual", nil, now, "failed", "uploading", "storage_error", "boom", nil, now, now, nil, nil, nil).
-			AddRow(int64(2), int64(77), 2, "auto", now, nil, "running", "cutting", "", "", []byte(`[{"step":"cut","label":"视频合成","outcome":"success","started_at":"2026-10-14T09:13:00Z","finished_at":"2026-10-14T09:14:00Z","duration_ms":60000,"error_code":"","error_label":"","metrics":{"output_duration_ms":15000}}]`), now, now, nil, nil, nil))
+			AddRow(int64(1), int64(77), 1, "manual", nil, now, "failed", "uploading", "storage_error", "boom", nil, now, now, nil).
+			AddRow(int64(2), int64(77), 2, "auto", now, nil, "running", "cutting", "", "", []byte(`[{"step":"cut","label":"视频合成","outcome":"success","started_at":"2026-10-14T09:13:00Z","finished_at":"2026-10-14T09:14:00Z","duration_ms":60000,"error_code":"","error_label":"","metrics":{"output_duration_ms":15000}}]`), now, now, nil))
 	items, err := listComposeTaskAttempts(db, 77)
 	if err != nil || len(items) != 2 {
 		t.Fatalf("items=%v err=%v", items, err)

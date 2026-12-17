@@ -48,7 +48,7 @@ const (
 	composeErrExecutionFailed        = "execution_failed"
 	composeErrStorageError           = "storage_error"
 	composeErrTaskTimeout            = "task_timeout"
-	composeErrExecutionUncertain     = "execution_uncertain"
+	composeErrWorkerInterrupted      = "worker_interrupted"
 )
 
 // Compose stage/progress boundaries (change.md §7: stage enum, progress at
@@ -70,6 +70,7 @@ type composeRunner interface {
 // composeTaskLifecycle is the slice of the task repository the worker drives.
 type composeTaskLifecycle interface {
 	RenewComposeLease(taskID, nodeID int64, attempt int, lease time.Duration) (bool, error)
+	AppendComposeLog(int64, int64, int, model.ComposeLog) error
 	ReportComposeProgress(taskID, nodeID int64, attempt int, stage string, progress int) (bool, error)
 	RecordComposeAttemptStep(taskID, nodeID int64, attempt int, step model.ComposeTaskAttemptStep) (bool, error)
 	ReserveComposeOutputID(taskID, nodeID int64, attempt int) (int64, error)
@@ -104,6 +105,7 @@ type EnsureInputPrepared func(ctx context.Context, requestor model.ComposeTask, 
 // The three fields are written on the attempt's goroutine only; the worker does
 // not share them between slots.
 type ComposeInputGate struct {
+	claimed bool
 	// PrepareRequested says this claim has asked for a preparation. At most one
 	// request per claim: a request that does not produce a source ends the task
 	// instead of being repeated until the timeout.
@@ -188,6 +190,17 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if gate == nil {
 		gate = &ComposeInputGate{}
 	}
+	logEvent := func(stage, event string, detail map[string]any) {
+		level := "info"
+		if strings.HasSuffix(event, ".failed") {
+			level = "error"
+		}
+		_ = deps.Tasks.AppendComposeLog(task.ID, nodeID, task.AttemptCount, model.ComposeLog{TS: time.Now(), Stage: stage, Event: event, Level: level, Detail: detail})
+	}
+	if !gate.claimed {
+		logEvent(composeStageValidatingInput, "task.claimed", map[string]any{"attempt": task.AttemptCount})
+		gate.claimed = true
+	}
 	validateStep := beginStep(model.ComposeStepValidateInput)
 	if !ownsProgress(deps.Tasks, task, nodeID, composeStageValidatingInput, 10) {
 		return ComposeAttemptLeaseLost
@@ -224,11 +237,34 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if cancelRequested(deps.Tasks, task.ID) {
 		return ComposeAttemptCancelled
 	}
-	if !ownsProgress(deps.Tasks, task, nodeID, composeStageCutting, 40) {
+	if !ownsProgress(deps.Tasks, task, nodeID, composeStageCutting, 20) {
 		return ComposeAttemptLeaseLost
 	}
+	lastProgress, lastTime := 20, time.Now()
+	report := func(stage string, percent int) {
+		if percent-lastProgress < 2 || time.Since(lastTime) < 2*time.Second {
+			return
+		}
+		if ownsProgress(deps.Tasks, task, nodeID, stage, percent) {
+			lastProgress, lastTime = percent, time.Now()
+			if stage == composeStageCutting {
+				logEvent(stage, "ffmpeg.progress", map[string]any{"percent": percent})
+			}
+		}
+	}
+	var renderStart time.Time
 	cutStep := beginStep(model.ComposeStepCut)
-	output, err := deps.Runner.Run(ctx, runDir, compose.Request{TemplateCode: task.TemplateCode, TemplateVersion: task.TemplateVersion, Params: task.ConfigSnapshot, InputPath: inputPath, Resources: resources, Defaults: task.TechnicalConfig, Seed: task.RandomSeed})
+	output, err := deps.Runner.Run(ctx, runDir, compose.Request{
+		Probed: func(input executor.MediaInput) {
+			logEvent(composeStageValidatingInput, "source.probed", map[string]any{"width": input.Width, "height": input.Height, "duration_ms": int64(input.Duration * 1000)})
+		},
+		Started: func(duration int64) {
+			logEvent(composeStageValidatingInput, "resources.ready", map[string]any{"count": len(resources)})
+			logEvent(composeStageCutting, "ffmpeg.start", map[string]any{"target_ms": duration})
+			renderStart = time.Now()
+		},
+		Failure:  func(tail []string) { logEvent(composeStageCutting, "ffmpeg.failed", map[string]any{"stderr": tail}) },
+		Progress: func(percent int) { report(composeStageCutting, percent) }, TemplateCode: task.TemplateCode, TemplateVersion: task.TemplateVersion, Params: task.ConfigSnapshot, InputPath: inputPath, Resources: resources, Defaults: task.TechnicalConfig, Seed: task.RandomSeed})
 	if err != nil {
 		// A run the worker terminated speaks with its context, not with
 		// FFmpeg's last words: a cancel request is a controlled stop, a spent
@@ -251,11 +287,14 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 			return failTerminal(deps.Tasks, task, nodeID, cutStep, composeErrExecutionFailed, err.Error())
 		}
 	}
+	if !renderStart.IsZero() {
+		logEvent(composeStageCutting, "ffmpeg.done", map[string]any{"duration_ms": time.Since(renderStart).Milliseconds()})
+	}
 	recordStepSuccess(deps.Tasks, task, nodeID, cutStep, durationMetrics(output.DurationMS))
 	if cancelRequested(deps.Tasks, task.ID) {
 		return ComposeAttemptCancelled
 	}
-	if !ownsProgress(deps.Tasks, task, nodeID, composeStageUploading, 80) {
+	if !ownsProgress(deps.Tasks, task, nodeID, composeStageUploading, 85) {
 		return ComposeAttemptLeaseLost
 	}
 	uploadStep := beginStep(model.ComposeStepUpload)
@@ -270,9 +309,17 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if err != nil {
 		return failTerminal(deps.Tasks, task, nodeID, uploadStep, composeErrStorageError, err.Error())
 	}
-	size, digest, err := uploadVerified(ctx, deps.Store, output.Path, formalKey)
+	lastProgress, lastTime = 85, time.Now()
+	size, digest, err := uploadVerified(ctx, deps.Store, output.Path, formalKey, storage.UploadObserver{
+		Part: func(sent, total int64) { report(composeStageUploading, 85+int(11*sent/total)) },
+		Uploaded: func(duration time.Duration, size int64) {
+			logEvent(composeStageUploading, "upload.done", map[string]any{"duration_ms": duration.Milliseconds(), "size_bytes": size, "avg_mbps": float64(size) * 8 / max(duration.Seconds(), 0.000001) / 1e6})
+		},
+		Verified: func(duration time.Duration) {
+			logEvent(composeStageUploading, "upload.stat_verified", map[string]any{"duration_ms": duration.Milliseconds()})
+		}})
 	if err != nil {
-		if errors.Is(err, errComposeOutputInvalid) {
+		if errors.Is(err, errComposeOutputInvalid) || errors.Is(err, storage.ErrObjectConflict) || errors.Is(err, storage.ErrObjectSizeMismatch) {
 			return failTerminal(deps.Tasks, task, nodeID, uploadStep, composeErrExecutionFailed, err.Error())
 		}
 		return transientFailureInContext(ctx, deps, task, nodeID, uploadStep, composeErrStorageError, err.Error())
@@ -284,7 +331,7 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 		}
 	}()
 	recordStepSuccess(deps.Tasks, task, nodeID, uploadStep, uploadMetrics(size, digest))
-	if !ownsProgress(deps.Tasks, task, nodeID, composeStageCommitting, 90) {
+	if !ownsProgress(deps.Tasks, task, nodeID, composeStageCommitting, 96) {
 		return ComposeAttemptLeaseLost
 	}
 	commitStep := beginStep(model.ComposeStepCommit)
@@ -295,18 +342,19 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	if !found {
 		return failTerminal(deps.Tasks, task, nodeID, commitStep, composeErrInputMissing, "source metadata missing")
 	}
-	title := source.Title
-	if title == "" {
-		title = fmt.Sprintf("素材 %d", task.MaterialID)
-	}
-	settingName := task.SettingName
-	if settingName == "" {
-		settingName = "默认成片"
+	title := model.ComposeTaskDisplayName(source.Title, task.MaterialID)
+	settingName := ""
+	if task.MultipleSettings {
+		settingName = task.SettingName
 	}
 	if deps.CreateThumbnail == nil || deps.RemoveThumbnail == nil {
 		return failTerminal(deps.Tasks, task, nodeID, commitStep, composeErrStorageError, "output thumbnail writer is not configured")
 	}
+	coverStart := time.Now()
 	candidates, err := deps.CreateThumbnail(ctx, task, source, outputID, digest, output)
+	if err == nil {
+		logEvent(composeStageCommitting, "covers.done", map[string]any{"duration_ms": time.Since(coverStart).Milliseconds(), "count": len(candidates)})
+	}
 	preserveThumbnail := false
 	defer func() {
 		if !preserveThumbnail {
@@ -356,7 +404,7 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 		}
 		// The attempt is left for the recovery scan, so this entry is what
 		// tells the operator the run stopped here with an unknown result.
-		recordStepFailure(deps.Tasks, task, nodeID, commitStep, composeErrExecutionUncertain)
+		recordStepFailure(deps.Tasks, task, nodeID, commitStep, composeErrWorkerInterrupted)
 		return ComposeAttemptLeaseLost
 	}
 	return ComposeAttemptSuccess
@@ -540,7 +588,7 @@ func waitForInput(deps ComposeExecutorDeps, task model.ComposeTask, nodeID int64
 // uploadVerified hashes the local output and conditionally creates its immutable
 // formal object. The storage implementation verifies the uploaded bytes again
 // before a success record may refer to them.
-func uploadVerified(ctx context.Context, store storage.Store, path, tempKey string) (int64, string, error) {
+func uploadVerified(ctx context.Context, store storage.Store, path, tempKey string, observer storage.UploadObserver) (int64, string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, "", fmt.Errorf("open compose output: %w", err)
@@ -561,15 +609,8 @@ func uploadVerified(ctx context.Context, store storage.Store, path, tempKey stri
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return 0, "", err
 	}
-	if err := storage.PutImmutable(ctx, store, tempKey, file, info.Size(), "video/mp4", digest); err != nil {
+	if err := storage.PutImmutable(ctx, store, tempKey, file, info.Size(), "video/mp4", digest, observer); err != nil {
 		return 0, "", fmt.Errorf("upload formal object: %w", err)
-	}
-	remote, err := store.Stat(ctx, tempKey)
-	if err != nil {
-		return 0, "", fmt.Errorf("stat formal object: %w", err)
-	}
-	if remote.Size != info.Size() {
-		return 0, "", fmt.Errorf("%w: formal object size mismatch: local %d, remote %d", errComposeOutputInvalid, info.Size(), remote.Size)
 	}
 	return info.Size(), digest, nil
 }
@@ -641,6 +682,7 @@ func recordStepSuccess(tasks composeTaskLifecycle, task model.ComposeTask, nodeI
 }
 
 func recordStepFailure(tasks composeTaskLifecycle, task model.ComposeTask, nodeID int64, step attemptStep, code string) {
+	_ = tasks.AppendComposeLog(task.ID, nodeID, task.AttemptCount, model.ComposeLog{TS: time.Now(), Stage: step.key, Level: "error", Event: "task.failed", Detail: map[string]any{"code": code}})
 	recordStep(tasks, task, nodeID, step, model.ComposeStepOutcomeFailed, code, model.ComposeAttemptStepMetrics{})
 }
 

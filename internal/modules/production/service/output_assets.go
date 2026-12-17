@@ -16,7 +16,6 @@ import (
 
 type outputPageRepository interface {
 	Page(context.Context, repository.ComposeOutputFilter, int, int) (repository.ComposeOutputPage, error)
-	MaterialPage(context.Context, repository.ComposeOutputFilter, int, int) (repository.ComposeOutputMaterialPage, error)
 }
 type outputTemplateRepository interface {
 	OriginalTemplate(string, uint32) (model.ComposeTemplate, bool, error)
@@ -106,9 +105,6 @@ func outputPage(input ListComposeOutputsInput) (int, int) {
 func ListComposeOutputPage(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputPage, error) {
 	return wiredComposeOutputService().Page(ctx, actor, input)
 }
-func ListComposeOutputMaterials(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputMaterialPage, error) {
-	return wiredComposeOutputService().MaterialPage(ctx, actor, input)
-}
 func (s *ComposeOutputService) Page(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputPage, error) {
 	p, n := outputPage(input)
 	result := repository.ComposeOutputPage{Items: []model.CompositeOutput{}, Page: p, PageSize: n}
@@ -134,19 +130,6 @@ func (s *ComposeOutputService) Page(ctx context.Context, actor identity.PublicUs
 		}
 	}
 	return result, nil
-}
-func (s *ComposeOutputService) MaterialPage(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputMaterialPage, error) {
-	p, n := outputPage(input)
-	result := repository.ComposeOutputMaterialPage{Items: []repository.ComposeOutputMaterial{}, Page: p, PageSize: n}
-	f, empty, err := s.outputFilter(actor, input)
-	if err != nil || empty {
-		return result, err
-	}
-	repo, ok := s.outputs.(outputPageRepository)
-	if !ok {
-		return result, errors.New("output paging unavailable")
-	}
-	return repo.MaterialPage(ctx, f, p, n)
 }
 func (s *ComposeOutputService) requireObject(ctx context.Context, o model.CompositeOutput) error {
 	if strings.TrimSpace(o.ObjectKey) == "" {

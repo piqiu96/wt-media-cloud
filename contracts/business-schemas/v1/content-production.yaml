@@ -295,7 +295,11 @@ schemas:
       setting_name: {type: string, description: "Frozen output setting name; empty on legacy tasks."}
       copy_index: {type: integer, minimum: 0, description: "One-based copy number for new tasks; zero on historical rows."}
       platforms: {type: [array, 'null'], items: {type: string, enum: [bilibili, baidu, xiaohongshu]}, description: "Frozen target platform labels; null on legacy tasks."}
-      display_name: {type: string, description: "Creation-time material title and strategy name; empty for legacy tasks that cannot be safely reconstructed."}
+      display_name: {type: string}
+      material_title: {type: string}
+      batch_name: {type: string}
+      output_name: {type: string}
+      output_thumbnail_url: {type: string}
       team_id: {type: integer, format: int64}
       category_id: {type: integer, format: int64, minimum: 1}
       operator_id: {type: [integer, 'null'], format: int64, description: "The strategy's operator at creation time, frozen on the task; null on historical rows, never backfilled from created_by."}
@@ -478,7 +482,7 @@ schemas:
         minimum: 0}, failed: {type: integer, minimum: 0}}
   ComposeTaskAttempt:
     type: object
-    required: [id, compose_task_id, attempt, source, started_at, outcome, stage, error_code, error_message, steps, created_at, updated_at,
+    required: [id, compose_task_id, attempt, source, started_at, outcome, stage, error_code, error_message, steps, logs_json, created_at, updated_at,
       finished_at]
     properties:
       id: {type: integer, format: int64}
@@ -497,8 +501,18 @@ schemas:
           allowlisted metrics only — never a source address, a storage key, a local path or raw FFmpeg output.', items: {ref: ComposeTaskAttemptStep}}
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
-      uncertain_review: {ref: ComposeUncertainReview, description: Only admins and same-team senior operators receive the recorded review
-          event and evidence; omitted for ordinary operators. At most one per attempt.}
+      logs_json:
+        type: array
+        maxItems: 80
+        items:
+          type: object
+          required: [ts, level, stage, event, detail]
+          properties:
+            ts: {type: string, format: date-time}
+            level: {type: string}
+            stage: {type: string}
+            event: {type: string}
+            detail: {type: object, description: Sanitized execution metrics and diagnostics.}
   ComposeTaskAttemptStep:
     type: object
     additionalProperties: false
@@ -521,17 +535,6 @@ schemas:
       sha256: {type: string, description: Digest of the verified output; 64 lowercase hex characters.}
       output_duration_ms: {type: integer, format: int64, minimum: 1, description: Duration of the composed output the executor reported.}
       output_id: {type: integer, format: int64, minimum: 1, description: Row id of the composite output committed by this step.}
-  ComposeUncertainReview:
-    type: object
-    additionalProperties: false
-    required: [id, compose_task_id, attempt, actor_user_id, evidence, created_at]
-    properties:
-      id: {type: integer, format: int64}
-      compose_task_id: {type: integer, format: int64}
-      attempt: {type: integer, minimum: 1, description: The uncertain attempt reviewed before manual retry.}
-      actor_user_id: {type: integer, format: int64}
-      evidence: {type: string, description: 'Reviewer''s verification note, not automated proof.'}
-      created_at: {type: string, format: date-time}
   ComposeMaterialState:
     type: object
     additionalProperties: false
@@ -938,72 +941,6 @@ schemas:
         type: integer
         minimum: 1
         maximum: 100
-  ComposeOutputMaterial:
-    type: object
-    additionalProperties: false
-    required:
-    - material_id
-    - material_title
-    - author_name
-    - category_id
-    - output_count
-    - strategies
-    - latest_created_at
-    properties:
-      material_id:
-        type: integer
-        format: int64
-      material_title:
-        type: string
-      author_name:
-        type: string
-      category_id:
-        type: integer
-        format: int64
-      output_count:
-        type: integer
-        minimum: 1
-      strategies:
-        type: array
-        items:
-          type: object
-          additionalProperties: false
-          required:
-          - id
-          - name
-          properties:
-            id:
-              type: integer
-              format: int64
-            name:
-              type: string
-      latest_created_at:
-        type: string
-        format: date-time
-  ComposeOutputMaterialPage:
-    type: object
-    additionalProperties: false
-    required:
-    - items
-    - total
-    - page
-    - page_size
-    properties:
-      items:
-        type: array
-        items:
-          ref: ComposeOutputMaterial
-      total:
-        type: integer
-        minimum: 0
-      page:
-        type: integer
-        minimum: 1
-      page_size:
-        type: integer
-        minimum: 1
-        maximum: 100
-
   ComposeStrategyPage:
     type: object
     additionalProperties: false

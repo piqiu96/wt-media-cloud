@@ -723,7 +723,6 @@ func TestPrepareVerifiesTheFormalKeyBeforeItWritesAnythingAboutIt(t *testing.T) 
 		"address",
 		"open",
 		"put " + formal,
-		"stat " + formal,
 		"ready",
 		"handover",
 		"complete",
@@ -869,7 +868,7 @@ func TestPrepareFailureMatrix(t *testing.T) {
 			spoil: func(h *harness) {
 				h.store.statErr["media-ku/material/42.mp4"] = errors.New("the object store is unreachable")
 			},
-			code: codeCommitVerify, fragment: "unreachable", committed: true,
+			code: codeStagingFailed, fragment: "unreachable", committed: true,
 		},
 		{
 			// The formal key is an immutable material ID: the store
@@ -883,7 +882,7 @@ func TestPrepareFailureMatrix(t *testing.T) {
 					return stored + 1
 				}
 			},
-			code: codeCommitVerify, fragment: "bytes, but", committed: true,
+			code: codeCommitVerify, fragment: "size mismatch", committed: true,
 		},
 		{
 			name: "the temporary directory could not be created",
@@ -1462,5 +1461,14 @@ func steppingClock(step time.Duration) func() time.Time {
 }
 
 func (s *fakeStore) PutImmutable(ctx context.Context, key string, body io.Reader, size int64, kind, digest string) error {
-	return s.Put(ctx, key, body, size, kind)
+	if err := s.Put(ctx, key, body, size, kind); err != nil {
+		return err
+	}
+	if err := s.statErr[key]; err != nil {
+		return err
+	}
+	if s.statSize != nil && s.statSize(key, size) != size {
+		return storage.ErrObjectSizeMismatch
+	}
+	return nil
 }

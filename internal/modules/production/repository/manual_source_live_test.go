@@ -75,7 +75,7 @@ func TestLiveManualSourceKeepsOriginalSnapshotAndReplaysBeforeCurrentChecks(t *t
 		t.Fatal(err)
 	}
 	inputChecks := 0
-	command := ManualBatchCommand{SourceOutputID: output.ID, ActorID: original.CreatedBy, Name: "原成片再次制作", RequestKey: key + "-remake", IntentHash: key + "-intent", RemakeConfirmed: true, Authorize: func(s model.ComposeStrategy) error {
+	command := ManualBatchCommand{SourceOutputID: output.ID, ActorID: original.CreatedBy, Name: "原成片再次制作", RequestKey: key + "-remake", IntentHash: key + "-intent", Authorize: func(s model.ComposeStrategy) error {
 		if s.ID != strategy.ID || s.OperatorID == nil || *s.OperatorID != original.CreatedBy {
 			return errors.New("unexpected scope")
 		}

@@ -29,7 +29,6 @@ func StartReplicationComposition(actor identity.PublicUser, strategyID, material
 	}
 	result, err := wiredComposeTaskService().createManualBatch(actor, CreateComposeTasksInput{
 		StrategyID: strategyID, OperatorID: int64(actor.ID), MaterialIDs: []int64{materialID}, RequestKey: requestKey, Name: name,
-		RemakeConfirmed: true,
 	}, replicationBatchStore{actor: actor, platform: platform, copies: targetCount})
 	if errors.Is(err, repository.ErrNotFound) {
 		return ReplicationComposition{}, ErrComposeTaskNotFound

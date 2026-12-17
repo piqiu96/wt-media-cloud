@@ -67,11 +67,6 @@ func (f *outputPagingFake) Page(_ context.Context, filter repository.ComposeOutp
 	f.filter = filter
 	return repository.ComposeOutputPage{Items: append([]model.CompositeOutput{}, f.outputs...), Total: int64(len(f.outputs)), Page: p, PageSize: n}, nil
 }
-func (f *outputPagingFake) MaterialPage(_ context.Context, filter repository.ComposeOutputFilter, p, n int) (repository.ComposeOutputMaterialPage, error) {
-	f.calls++
-	f.filter = filter
-	return repository.ComposeOutputMaterialPage{Items: []repository.ComposeOutputMaterial{}, Page: p, PageSize: n}, nil
-}
 func (f *outputPagingFake) OriginalTemplate(string, uint32) (model.ComposeTemplate, bool, error) {
 	return f.template, f.template.Code != "", nil
 }
@@ -83,10 +78,6 @@ func TestOutputEmptyCategoriesShortCircuitBeforeRepository(t *testing.T) {
 	page, err := s.Page(context.Background(), actor, ListComposeOutputsInput{})
 	if err != nil || len(page.Items) != 0 || repo.calls != 0 {
 		t.Fatalf("page=%+v err=%v calls=%d", page, err, repo.calls)
-	}
-	aggregate, err := s.MaterialPage(context.Background(), actor, ListComposeOutputsInput{})
-	if err != nil || len(aggregate.Items) != 0 || repo.calls != 0 {
-		t.Fatalf("aggregate=%+v err=%v calls=%d", aggregate, err, repo.calls)
 	}
 }
 func TestOutputTraceUsesOriginalSnapshotAndSafeOriginalSchema(t *testing.T) {
@@ -121,7 +112,7 @@ func TestOutputVideoFilterReadsSavedStatusWithoutCheckingObjects(t *testing.T) {
 		t.Fatalf("page=%+v filter=%+v err=%v", page, repo.filter, err)
 	}
 	input.VideoStatus = "failed"
-	if _, err = s.MaterialPage(context.Background(), actor, input); err != nil || repo.filter.VideoStatus != "failed" || link.checks != 0 {
+	if _, err = s.Page(context.Background(), actor, input); err != nil || repo.filter.VideoStatus != "failed" || link.checks != 0 {
 		t.Fatalf("filter=%+v checks=%d err=%v", repo.filter, link.checks, err)
 	}
 }

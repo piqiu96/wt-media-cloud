@@ -34,6 +34,7 @@ var fakeSourceBytes = []byte("fake-source-video-bytes")
 // the append guard: a terminal write closes the attempt, and a closed attempt
 // takes no more steps.
 type lifecycleFake struct {
+	logs          []model.ComposeLog
 	find          []model.ComposeTask // popped from the front by Find
 	commitErr     error
 	progressOK    bool
@@ -65,6 +66,10 @@ func (f *lifecycleFake) RenewComposeLease(int64, int64, int, time.Duration) (boo
 	return true, nil
 }
 
+func (f *lifecycleFake) AppendComposeLog(_, _ int64, _ int, entry model.ComposeLog) error {
+	f.logs = append(f.logs, entry)
+	return nil
+}
 func (f *lifecycleFake) ReportComposeProgress(_, _ int64, _ int, stage string, progress int) (bool, error) {
 	f.progress = append(f.progress, fmt.Sprintf("%s:%d", stage, progress))
 	return f.progressOK, nil
@@ -195,6 +200,12 @@ type statSizeStore struct {
 	size int64
 }
 
+func (s statSizeStore) PutImmutable(ctx context.Context, key string, body io.Reader, size int64, kind, digest string) error {
+	if s.size != size {
+		return storage.ErrObjectSizeMismatch
+	}
+	return s.storeFake.PutImmutable(ctx, key, body, size, kind, digest)
+}
 func (s statSizeStore) Stat(ctx context.Context, key string) (storage.ObjectInfo, error) {
 	info, err := s.storeFake.Stat(ctx, key)
 	if err != nil {
@@ -328,7 +339,7 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if _, ok := store.objects["compose-staging/77/1/output.mp4"]; ok {
 		t.Fatal("staging object survived the commit")
 	}
-	want := []string{"validating_input:10", "cutting:40", "uploading:80", "committing:90"}
+	want := []string{"validating_input:10", "cutting:20", "uploading:85", "committing:96"}
 	if strings.Join(lifecycle.progress, ",") != strings.Join(want, ",") {
 		t.Fatalf("progress=%v", lifecycle.progress)
 	}

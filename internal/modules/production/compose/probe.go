@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -79,6 +80,58 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 		}
 	}
 	return probe, nil
+}
+
+func diagnosticTail(stderr string) []string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	safe := []string{}
+	for _, line := range lines[max(0, len(lines)-5):] {
+		message := "编码器返回错误（已隐藏参数）"
+		for _, known := range []string{"Invalid data found when processing input", "Error initializing filter", "Invalid argument", "No space left on device", "Permission denied", "Conversion failed", "Error while decoding stream", "Cannot allocate memory", "Error opening input", "Error opening output", "No such file or directory"} {
+			if strings.Contains(line, known) {
+				message = known
+				break
+			}
+		}
+		if line != "" {
+			safe = append(safe, message)
+		}
+	}
+	return safe
+}
+func runRender(ctx context.Context, path string, args []string, durationMS int64, request Request) error {
+	cmd := exec.CommandContext(ctx, path, append([]string{"-progress", "pipe:1", "-nostats"}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		raw, ok := strings.CutPrefix(scanner.Text(), "out_time_us=")
+		if !ok || durationMS <= 0 || request.Progress == nil {
+			continue
+		}
+		elapsed, err := strconv.ParseInt(raw, 10, 64)
+		if err == nil {
+			request.Progress(20 + int(65*min(max(0, elapsed), durationMS*1000)/(durationMS*1000)))
+		}
+	}
+	if scanner.Err() != nil {
+		_ = stdout.Close()
+	}
+	if err = cmd.Wait(); err != nil {
+		tail := diagnosticTail(stderr.String())
+		if request.Failure != nil {
+			request.Failure(tail)
+		}
+		return fmt.Errorf("ffmpeg encode: %w: %s", err, strings.Join(tail, "\n"))
+	}
+	return scanner.Err()
 }
 
 // runFFmpeg executes the executor's fixed command. stderr is captured because

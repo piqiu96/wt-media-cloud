@@ -34,7 +34,7 @@ func TestDynamicTaskProjectionPreservesSeedAndHidesLocations(t *testing.T) {
 func TestComposeTaskAPIProjectionDoesNotExposeRawExecutionErrors(t *testing.T) {
 	for _, value := range []any{
 		ComposeTask{ErrorCode: "storage_error", ErrorMessage: "signed=https://storage.example/object?token=secret"},
-		ComposeTaskAttempt{ErrorCode: "execution_uncertain", ErrorMessage: "ffmpeg -i /private/source.mp4 token=secret"},
+		ComposeTaskAttempt{ErrorCode: "worker_interrupted", ErrorMessage: "ffmpeg -i /private/source.mp4 token=secret"},
 	} {
 		encoded, err := json.Marshal(value)
 		if err != nil {

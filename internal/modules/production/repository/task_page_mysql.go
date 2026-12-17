@@ -115,7 +115,11 @@ func listComposeBatchPage(db *gorm.DB, f ComposeTaskFilter, page, size int) (Com
 		a = append(a, "%"+f.Search+"%", f.Search)
 	}
 	if f.Status != "" {
-		q += ` AND EXISTS (SELECT 1 FROM compose_tasks t WHERE t.batch_id=compose_task_batches.id AND t.status=?)`
+		q += ` AND EXISTS (SELECT 1 FROM compose_tasks t WHERE t.batch_id=compose_task_batches.id GROUP BY t.batch_id HAVING CASE
+ WHEN SUM(t.status='pending')=COUNT(*) THEN 'pending'
+ WHEN SUM(t.status IN ('pending','running'))>0 THEN 'running'
+ WHEN SUM(t.status='failed')>0 THEN IF(SUM(t.status='success')>0,'partial_failed','failed')
+ WHEN SUM(t.status='success')>0 THEN 'success' ELSE 'cancelled' END=?)`
 		a = append(a, f.Status)
 	}
 	if err := db.Raw(`SELECT COUNT(*) FROM compose_task_batches`+q, a...).Row().Scan(&out.Total); err != nil {
@@ -168,7 +172,7 @@ func (ComposeTaskStore) BatchTaskIDs(id int64) ([]int64, error) {
 	return ids, rows.Err()
 }
 func (ComposeTaskStore) BatchActionCounts(id int64) (retry, cancel int, err error) {
-	err = database.DB().Raw(`SELECT COALESCE(SUM(status='cancelled' OR (status='failed' AND error_code<>'execution_uncertain')),0),COALESCE(SUM(status='pending' OR (status='running' AND cancel_requested=0)),0) FROM compose_tasks WHERE batch_id=?`, id).Row().Scan(&retry, &cancel)
+	err = database.DB().Raw(`SELECT COALESCE(SUM(status='failed' AND error_code IN ?),0),COALESCE(SUM(status='pending' OR (status='running' AND cancel_requested=0)),0) FROM compose_tasks WHERE batch_id=?`, model.RetryableComposeErrors(), id).Row().Scan(&retry, &cancel)
 	return
 }
 
@@ -183,8 +187,8 @@ func (ComposeTaskStore) BatchActionSkips(id int64) ([]ComposeActionSkip, []Compo
 func batchActionSkips(db *gorm.DB, id int64) (retry, cancel []ComposeActionSkip, err error) {
 	retry = []ComposeActionSkip{}
 	cancel = []ComposeActionSkip{}
-	var uncertain, wrongRetryState, cancelRequested, terminal int
-	err = db.Raw(`SELECT COALESCE(SUM(status='failed' AND error_code='execution_uncertain'),0),COALESCE(SUM(status NOT IN ('failed','cancelled')),0),COALESCE(SUM(status='running' AND cancel_requested=1),0),COALESCE(SUM(status NOT IN ('pending','running')),0) FROM compose_tasks WHERE batch_id=?`, id).Row().Scan(&uncertain, &wrongRetryState, &cancelRequested, &terminal)
+	var hardFailure, wrongRetryState, cancelRequested, terminal int
+	err = db.Raw(`SELECT COALESCE(SUM(status='failed' AND error_code NOT IN ?),0),COALESCE(SUM(status<>'failed'),0),COALESCE(SUM(status='running' AND cancel_requested=1),0),COALESCE(SUM(status NOT IN ('pending','running')),0) FROM compose_tasks WHERE batch_id=?`, model.RetryableComposeErrors(), id).Row().Scan(&hardFailure, &wrongRetryState, &cancelRequested, &terminal)
 	if err != nil {
 		return
 	}
@@ -193,7 +197,7 @@ func batchActionSkips(db *gorm.DB, id int64) (retry, cancel []ComposeActionSkip,
 			*items = append(*items, ComposeActionSkip{Reason: reason, Count: n})
 		}
 	}
-	add(&retry, "结果不明确，需人工核实", uncertain)
+	add(&retry, "不可恢复的失败", hardFailure)
 	add(&retry, "当前状态不可重试", wrongRetryState)
 	add(&cancel, "已请求取消", cancelRequested)
 	add(&cancel, "已结束", terminal)

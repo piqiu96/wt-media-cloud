@@ -100,8 +100,7 @@ func TestLiveLegacyBatchMigrationRemovesOnlyProven087Artifacts(t *testing.T) {
 		exec(`INSERT INTO compose_schedule_runs(run_key,compose_strategy_id,trigger_type,schedule_slot,candidate_count,created_count,skipped_json,created_at,batch_id,request_hash) VALUES('original-run',3,'manual',?,4,2,'[{"material_id":42,"reason":"keep original scheduling evidence"}]',?,110,SHA2('original-run',256))`, stamp, stamp)
 		exec(`UPDATE compose_task_batches SET config_snapshot_json='{"legacy_task_id":"11"}' WHERE id=111`)
 		// 112 is now unreferenced, but its original association cannot be confirmed.
-		exec(`INSERT INTO compose_task_attempts(id,task_id,attempt,source,outcome,error_code,created_at,updated_at) VALUES(1,1,1,'auto','success','',?,?),(2,2,3,'manual','failed','execution_uncertain',?,?)`, stamp, stamp, stamp, stamp)
-		exec(`UPDATE compose_task_attempts SET uncertain_review_actor_id=9,uncertain_review_evidence='旧进程、对象存储和数据库已核对，原始证据需要完整保留。',uncertain_reviewed_at=? WHERE id=2`, stamp)
+		exec(`INSERT INTO compose_task_attempts(id,task_id,attempt,source,outcome,error_code,created_at,updated_at) VALUES(1,1,1,'auto','success','',?,?),(2,2,3,'manual','failed','worker_interrupted',?,?)`, stamp, stamp, stamp, stamp)
 		exec(`INSERT INTO composite_outputs(id,team_id,category_id,operator_id,material_id,compose_task_id,compose_strategy_id,template_code,template_version,object_key,file_size_bytes,sha256,media_json,created_by,created_at,updated_at,name,file_name) VALUES(1,7,1,9,42,1,3,'basic_cut',1,'original/output.mp4',1024,REPEAT('a',64),'{"duration_ms":12345}',9,?,?,'真实历史成片','真实历史成片.mp4')`, stamp, stamp)
 		snapshots := func(query string, omit string) [][]string {
 			t.Helper()

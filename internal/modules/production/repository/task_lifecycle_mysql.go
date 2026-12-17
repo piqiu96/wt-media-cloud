@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/wt-media/wt-media-cloud/internal/infra/media"
@@ -60,9 +61,7 @@ func claimNextComposeTask(db *gorm.DB, nodeID int64, lease time.Duration, now ti
 		if err := tx.Raw(`SELECT max_running FROM compose_worker_capacity WHERE id = 1 FOR UPDATE`).Row().Scan(&limit); err != nil {
 			return err
 		}
-		// An uncertain process may still be executing. Only an explicit review of
-		// its current attempt releases that slot; missing evidence stays occupied.
-		if err := tx.Raw(`SELECT COUNT(*) FROM compose_tasks WHERE status = 'running' OR (status = 'failed' AND error_code = 'execution_uncertain' AND NOT EXISTS (SELECT 1 FROM compose_task_attempts a WHERE a.task_id = compose_tasks.id AND a.attempt = compose_tasks.attempt_count AND a.uncertain_reviewed_at IS NOT NULL))`).Row().Scan(&running); err != nil {
+		if err := tx.Raw(`SELECT COUNT(*) FROM compose_tasks WHERE status = 'running'`).Row().Scan(&running); err != nil {
 			return err
 		}
 		if running >= limit {
@@ -70,7 +69,8 @@ func claimNextComposeTask(db *gorm.DB, nodeID int64, lease time.Duration, now ti
 		}
 		var taskID int64
 		var aspect string
-		err := tx.Raw(`SELECT id,(SELECT aspect FROM compose_strategies WHERE id=compose_tasks.compose_strategy_id) FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`, now).Row().Scan(&taskID, &aspect)
+		var multiple bool
+		err := tx.Raw(`SELECT id,(SELECT aspect FROM compose_strategies WHERE id=compose_tasks.compose_strategy_id), EXISTS(SELECT 1 FROM compose_tasks sibling WHERE sibling.batch_id=compose_tasks.batch_id AND sibling.setting_key<>compose_tasks.setting_key) FROM compose_tasks WHERE status = 'pending' AND attempt_count < max_attempts AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`, now).Row().Scan(&taskID, &aspect, &multiple)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errNoClaimableTask
 		}
@@ -94,6 +94,7 @@ func claimNextComposeTask(db *gorm.DB, nodeID int64, lease time.Duration, now ti
 		if err := tx.Exec(`INSERT INTO compose_task_attempts (task_id, attempt, source, outcome, started_at, created_at, updated_at) VALUES (?, ?, 'auto', 'running', ?, ?, ?) ON DUPLICATE KEY UPDATE started_at = VALUES(started_at), outcome = 'running', updated_at = VALUES(updated_at)`, item.ID, item.AttemptCount, now, now, now).Error; err != nil {
 			return err
 		}
+		item.MultipleSettings = multiple
 		item.Aspect = media.Aspect(aspect)
 		claimed, found = item, true
 		return nil
@@ -125,6 +126,15 @@ func renewComposeLease(db *gorm.DB, taskID, nodeID int64, attempt int, lease tim
 // ReportComposeProgress writes the stage projection for a task the caller
 // still owns. Progress values are stage boundaries decided by the service —
 // the repository does not compute them.
+func (ComposeTaskStore) AppendComposeLog(taskID, nodeID int64, attempt int, entry model.ComposeLog) error {
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	return database.DB().Exec(`UPDATE compose_task_attempts a JOIN compose_tasks t ON t.id=a.task_id AND t.attempt_count=a.attempt
+ SET a.logs_json=JSON_ARRAY_APPEND(COALESCE(a.logs_json,JSON_ARRAY()),'$',CAST(? AS JSON)),a.updated_at=?
+ WHERE a.task_id=? AND a.attempt=? AND t.claimed_node_id=? AND t.status='running' AND t.lease_expires_at>? AND COALESCE(JSON_LENGTH(a.logs_json),0)<80`, string(raw), entry.TS, taskID, attempt, nodeID, entry.TS).Error
+}
 func (ComposeTaskStore) ReportComposeProgress(taskID, nodeID int64, attempt int, stage string, progress int) (bool, error) {
 	return reportComposeProgress(database.DB(), taskID, nodeID, attempt, stage, progress, time.Now())
 }
@@ -424,18 +434,6 @@ func requeueRunningComposeTask(db *gorm.DB, taskID, nodeID int64, attempt int, l
 	return requeued, nil
 }
 
-// Retry requeues one failed or cancelled task for another attempt (M4-G, PRD
-// §5.8.5): the creation-time snapshot never changes, attempt_count keeps its
-// history — attempt numbering is monotonic because the attempt table is unique
-// on (task_id, attempt) — and max_attempts is rebased to attempt_count plus the
-// full automatic quota, so the operator authorizes a run that again tolerates
-// composeAutoRetryQuota transient failures. The manual attempt row is opened
-// here so the audit trail shows who authorized the run.
-//
-// The guarded UPDATE refuses anything but a cancelled row or a failed row that
-// is not execution_uncertain: an uncertain outcome has its own administrator
-// verification path and must not be re-run around it. The service maps the
-// refusal to compose_task_not_retryable.
 func (ComposeTaskStore) Retry(item model.ComposeTask, actorID int64, action string) (bool, error) {
 	return retryComposeTask(database.DB(), item.ID, actorID, action, time.Now())
 }
@@ -443,7 +441,7 @@ func (ComposeTaskStore) Retry(item model.ComposeTask, actorID int64, action stri
 func retryComposeTask(db *gorm.DB, taskID, actorID int64, action string, now time.Time) (bool, error) {
 	retried := false
 	err := db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Exec(`UPDATE compose_tasks SET status = 'pending', claimed_node_id = NULL, lease_expires_at = NULL, heartbeat_at = NULL, next_attempt_at = NULL, cancel_requested = 0, stage = '', progress = 0, started_at = NULL, finished_at = NULL, error_code = '', error_message = '', max_attempts = attempt_count + ?, updated_at = ? WHERE id = ? AND (status = 'cancelled' OR (status = 'failed' AND error_code <> 'execution_uncertain'))`, composeAutoRetryQuota, now, taskID)
+		result := tx.Exec(`UPDATE compose_tasks SET status = 'pending', claimed_node_id = NULL, lease_expires_at = NULL, heartbeat_at = NULL, next_attempt_at = NULL, cancel_requested = 0, stage = '', progress = 0, started_at = NULL, finished_at = NULL, error_code = '', error_message = '', max_attempts = attempt_count + ?, updated_at = ? WHERE id = ? AND status='failed' AND error_code IN ?`, composeAutoRetryQuota, now, taskID, model.RetryableComposeErrors())
 		if result.Error != nil {
 			return result.Error
 		}
@@ -480,9 +478,6 @@ func closeComposeTaskAttemptByNumber(tx *gorm.DB, taskID, attempt int64, outcome
 	return tx.Exec(`UPDATE compose_task_attempts SET outcome = ?, error_code = ?, error_message = ?, finished_at = ?, stage = ?, updated_at = ? WHERE task_id = ? AND attempt = ? AND outcome IN ('pending', 'running')`, outcome, errorCode, message, now, stage, now, taskID, attempt).Error
 }
 
-// FindStagingCleanupCandidates only exposes attempts whose execution has a
-// known terminal outcome. An execution_uncertain attempt is excluded until
-// an administrator's verification record confirms the old process stopped.
 func (ComposeTaskStore) FindStagingCleanupCandidates(limit int) ([]model.ComposeStagingCleanupCandidate, error) {
 	return findComposeStagingCleanupCandidates(database.DB(), limit)
 }
@@ -491,7 +486,7 @@ func findComposeStagingCleanupCandidates(db *gorm.DB, limit int) ([]model.Compos
 	if limit <= 0 || limit > 100 {
 		limit = 100
 	}
-	rows, err := db.Raw(`SELECT a.task_id, a.attempt FROM compose_task_attempts a WHERE a.staging_cleaned_at IS NULL AND a.outcome IN ('success', 'failed', 'cancelled') AND (a.error_code <> 'execution_uncertain' OR a.uncertain_reviewed_at IS NOT NULL) AND a.attempt > 0 ORDER BY a.id LIMIT ?`, limit).Rows()
+	rows, err := db.Raw(`SELECT a.task_id, a.attempt FROM compose_task_attempts a WHERE a.staging_cleaned_at IS NULL AND a.outcome IN ('success', 'failed', 'cancelled') AND a.attempt > 0 ORDER BY a.id LIMIT ?`, limit).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +507,7 @@ func (ComposeTaskStore) MarkStagingCleaned(taskID int64, attempt int) (bool, err
 }
 
 func markComposeStagingCleaned(db *gorm.DB, taskID int64, attempt int, now time.Time) (bool, error) {
-	result := db.Exec(`UPDATE compose_task_attempts a SET a.staging_cleaned_at = ? WHERE a.task_id = ? AND a.attempt = ? AND a.staging_cleaned_at IS NULL AND a.outcome IN ('success', 'failed', 'cancelled') AND (a.error_code <> 'execution_uncertain' OR a.uncertain_reviewed_at IS NOT NULL)`, now, taskID, attempt)
+	result := db.Exec(`UPDATE compose_task_attempts a SET a.staging_cleaned_at = ? WHERE a.task_id = ? AND a.attempt = ? AND a.staging_cleaned_at IS NULL AND a.outcome IN ('success', 'failed', 'cancelled')`, now, taskID, attempt)
 	if result.Error != nil {
 		return false, result.Error
 	}

@@ -25,7 +25,7 @@ import (
 
 // An expired lease does not prove the old FFmpeg process has stopped. The
 // task is held for explicit disposition rather than claimed a second time.
-const composeErrExecutionUncertain = "execution_uncertain"
+const composeErrWorkerInterrupted = "worker_interrupted"
 
 // composeErrTaskTimeoutCode is the code for a wait or run killed by the
 // per-task timeout; the attempt itself classifies FFmpeg deaths, but a wait
@@ -368,8 +368,6 @@ func confirmIfCancelSeen(deps ComposeWorkerDeps, settings ComposeWorkerSettings,
 	}
 }
 
-// recoverExpiredComposeLeases quarantines lapsed running rows. A lease lapse
-// does not prove the old execution stopped, especially across worker hosts.
 func recoverExpiredComposeLeases(tasks composeWorkerTasks, log func(string, ...any)) error {
 	expired, err := tasks.FindExpiredComposeLeases()
 	if err != nil {
@@ -380,8 +378,8 @@ func recoverExpiredComposeLeases(tasks composeWorkerTasks, log func(string, ...a
 		if task.ClaimedNodeID != nil {
 			node = *task.ClaimedNodeID
 		}
-		if ok, err := tasks.FailExpiredComposeLease(task.ID, node, task.AttemptCount, composeErrExecutionUncertain, "worker lease expired; previous execution must be checked before retry"); err != nil || !ok {
-			log("compose worker could not quarantine expired task %d: ok=%v err=%v", task.ID, ok, err)
+		if ok, err := tasks.FailExpiredComposeLease(task.ID, node, task.AttemptCount, composeErrWorkerInterrupted, "云端执行中断，可重试"); err != nil || !ok {
+			log("compose worker could not mark interrupted expired task %d: ok=%v err=%v", task.ID, ok, err)
 		}
 	}
 	return nil

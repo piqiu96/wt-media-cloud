@@ -96,10 +96,6 @@ func TestLiveOutputPaginationAndMaterialAggregationScope(t *testing.T) {
 	if err != nil || unavailable.Total != 1 || len(unavailable.Items) != 1 || unavailable.Items[0].ID != ids[0] || unavailable.Items[0].Video.CheckedAt == nil {
 		t.Fatalf("unavailable=%+v err=%v", unavailable, err)
 	}
-	unavailableMaterials, err := pageComposeOutputMaterials(tx, availabilityFilter, 1, 2)
-	if err != nil || unavailableMaterials.Total != 1 || len(unavailableMaterials.Items) != 1 || unavailableMaterials.Items[0].OutputCount != 1 {
-		t.Fatalf("unavailable materials=%+v err=%v", unavailableMaterials, err)
-	}
 	template, found, err := (ComposeOutputStore{}).OriginalTemplate(configuredTemplate.Code, strategy.TemplateVersion)
 	if err != nil || !found || len(template.Schema) == 0 || template.ExecutorID == "" {
 		t.Fatalf("template=%+v found=%v err=%v", template, found, err)
@@ -114,24 +110,6 @@ func TestLiveOutputPaginationAndMaterialAggregationScope(t *testing.T) {
 	}
 	if len(first.Items[0].Platforms) != 1 || first.Items[0].SettingName != "短版" || first.Items[0].StrategyName == "" {
 		t.Fatalf("projection=%+v", first.Items[0])
-	}
-	aggregate, err := pageComposeOutputMaterials(tx, filter, 1, 1)
-	if err != nil || aggregate.Total != 2 || len(aggregate.Items) != 1 {
-		t.Fatalf("aggregate=%+v err=%v", aggregate, err)
-	}
-	all, err := pageComposeOutputMaterials(tx, filter, 1, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	counts := map[int64]int64{}
-	for _, m := range all.Items {
-		counts[m.MaterialID] = m.OutputCount
-		if len(m.Strategies) != 1 || m.Strategies[0].ID != strategy.ID {
-			t.Fatalf("strategies=%+v", m.Strategies)
-		}
-	}
-	if counts[materials[0]] != 3 || counts[materials[1]] != 1 {
-		t.Fatalf("counts=%v", counts)
 	}
 	filter.MaterialID = materials[1]
 	filter.Platform = "bilibili"

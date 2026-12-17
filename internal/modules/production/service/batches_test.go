@@ -55,10 +55,10 @@ func batchTask(id, owner int64, status model.ComposeTaskStatus) model.ComposeTas
 	return model.ComposeTask{ID: id, TeamID: 7, CategoryID: 1, OperatorID: operatorIDPtr(owner), CreatedBy: owner, Status: status}
 }
 
-func TestBatchReadHidesOtherOwnersAndOrdinaryRetryActions(t *testing.T) {
+func TestBatchReadAllowsOwnerRetryAndHidesOtherOwners(t *testing.T) {
 	svc, store, actor := batchServiceFixture()
 	detail, err := svc.GetBatch(actor, 8)
-	if err != nil || detail.Actions.RetryCount != 0 || detail.Actions.CancelCount != 3 {
+	if err != nil || detail.Actions.RetryCount != 2 || detail.Actions.CancelCount != 3 {
 		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 	store.batches[0].OperatorID = operatorIDPtr(10)
@@ -101,17 +101,20 @@ func TestBulkOrdinaryCancelOwnRunningRemainsRunningAndOtherOwnerHidden(t *testin
 		t.Fatalf("crossowner leaked %+v", got.Items[2])
 	}
 }
-func TestBulkRetryRespectsRoleAndUncertainGuard(t *testing.T) {
+func TestBulkRetryRespectsRoleAndTerminalGuard(t *testing.T) {
 	svc, store, actor := batchServiceFixture()
 	store.tasks = []model.ComposeTask{batchTask(1, 9, model.ComposeTaskFailed), batchTask(2, 9, model.ComposeTaskFailed), batchTask(3, 9, model.ComposeTaskCancelled)}
-	store.tasks[1].ErrorCode = "execution_uncertain"
+	store.tasks[0].ErrorCode = "storage_error"
+	store.tasks[1].ErrorCode = "aspect_mismatch"
 	got, err := svc.Bulk(actor, ComposeBulkInput{TaskIDs: []int64{1, 2, 3}}, true)
-	if err != nil || got.Accepted != 0 || got.Skipped != 3 || store.retriedBy != 0 {
+	if err != nil || got.Accepted != 1 || got.Skipped != 2 {
 		t.Fatalf("ordinary=%+v err=%v", got, err)
 	}
 	actor.Role = identity.RoleSeniorOperator
+	store.tasks[0].Status = model.ComposeTaskFailed
+	store.tasks[0].ErrorCode = "worker_interrupted"
 	got, err = svc.Bulk(actor, ComposeBulkInput{TaskIDs: []int64{1, 2, 3}}, true)
-	if err != nil || got.Accepted != 2 || got.Skipped != 1 || store.tasks[1].Status != model.ComposeTaskFailed || store.tasks[1].ErrorCode != "execution_uncertain" {
+	if err != nil || got.Accepted != 1 || got.Skipped != 2 || store.tasks[1].Status != model.ComposeTaskFailed || store.tasks[1].ErrorCode != "aspect_mismatch" {
 		t.Fatalf("senior=%+v err=%v tasks=%+v", got, err, store.tasks)
 	}
 }
@@ -156,18 +159,18 @@ func TestBatchListsDoNotReadStoreWithoutAnyCategoryScope(t *testing.T) {
 }
 
 func (s *batchTestStore) BatchActionSkips(int64) ([]repository.ComposeActionSkip, []repository.ComposeActionSkip, error) {
-	return []repository.ComposeActionSkip{{Reason: "结果不明确，需人工核实", Count: 1}, {Reason: "当前状态不可重试", Count: 2}}, []repository.ComposeActionSkip{{Reason: "已结束", Count: 2}}, nil
+	return []repository.ComposeActionSkip{{Reason: "不可恢复的失败", Count: 1}, {Reason: "当前状态不可重试", Count: 2}}, []repository.ComposeActionSkip{{Reason: "已结束", Count: 2}}, nil
 }
 func TestBatchActionReasonsPreserveRoleAndWholeBatchCounts(t *testing.T) {
 	svc, store, actor := batchServiceFixture()
 	store.batches[0].Counts = model.ComposeBatchCounts{Pending: 3, Failed: 2}
 	ordinary, err := svc.GetBatch(actor, 8)
-	if err != nil || ordinary.Actions.RetryCount != 0 || len(ordinary.Actions.RetrySkipped) != 1 || ordinary.Actions.RetrySkipped[0].Count != 5 || ordinary.Actions.RetrySkipped[0].Reason != "无操作权限" || len(ordinary.Actions.CancelSkipped) != 1 {
+	if err != nil || ordinary.Actions.RetryCount != 2 || len(ordinary.Actions.RetrySkipped) != 2 || len(ordinary.Actions.CancelSkipped) != 1 {
 		t.Fatalf("ordinary=%+v err=%v", ordinary, err)
 	}
 	actor.Role = identity.RoleSeniorOperator
 	senior, err := svc.GetBatch(actor, 8)
-	if err != nil || senior.Actions.RetryCount != 2 || len(senior.Actions.RetrySkipped) != 2 || senior.Actions.RetrySkipped[0].Reason != "结果不明确，需人工核实" {
+	if err != nil || senior.Actions.RetryCount != 2 || len(senior.Actions.RetrySkipped) != 2 || senior.Actions.RetrySkipped[0].Reason != "不可恢复的失败" {
 		t.Fatalf("senior=%+v err=%v", senior, err)
 	}
 }
