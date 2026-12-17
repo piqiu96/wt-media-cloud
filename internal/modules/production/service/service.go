@@ -427,7 +427,7 @@ func downloadStatusOf(raw string) string {
 		return "downloading"
 	case transfermodel.StatusSuccess:
 		return "downloaded"
-	case transfermodel.StatusFailed, transfermodel.StatusCancelled:
+	case transfermodel.StatusFailed:
 		return "failed"
 	default:
 		return ""

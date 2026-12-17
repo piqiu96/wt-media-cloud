@@ -676,7 +676,7 @@ func TestListMyMaterialsReturnsOnlyUsagesWithCurrentlyVisibleMaterials(t *testin
 }
 
 // The download lifecycle is one user's view of one material, derived from the
-// newest user_download task. pending/running and failed/cancelled each collapse
+// newest user_download task. pending/running collapse
 // into one bucket (the user's rulings: "排队到传输都算下载中", "准备失败和本地
 // 下载失败都属于下载失败"); any other value — or none — leaves the field empty
 // so the UI falls back to video_status.
@@ -686,7 +686,7 @@ func TestDownloadStatusOfMapsRawTaskStatusesToTheUserFacingBuckets(t *testing.T)
 		"running":   "downloading",
 		"success":   "downloaded",
 		"failed":    "failed",
-		"cancelled": "failed",
+		"cancelled": "",
 		"":          "",
 		"mystery":   "",
 	} {

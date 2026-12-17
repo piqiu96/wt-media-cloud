@@ -175,7 +175,7 @@ func (s *Service) ListMyMaterialPage(actor identity.PublicUser, f repository.Mat
 	}
 	for _, m := range page.Items {
 		if row, ok := byMaterial[m.ID]; ok {
-			row.DownloadStatus = statuses[m.ID]
+			row.DownloadStatus = downloadStatusOf(statuses[m.ID])
 			material := byID[m.ID]
 			row.Material = &material
 			result.Items = append(result.Items, row)

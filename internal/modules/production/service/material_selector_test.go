@@ -185,7 +185,7 @@ func TestMaterialSelectorMyPageUsesOwnerRelationsAndActorSuccessFacts(t *testing
 func TestNormalMyMaterialPagePreservesRemovedRelationsAndOwnDownloads(t *testing.T) {
 	svc, store, transfers, actor := selectorFixture()
 	store.usages = []model.MaterialUsage{{MaterialID: 42, UserID: actor.ID, Status: model.MaterialUsageRemoved}}
-	transfers.downloadStatuses = map[int64]string{42: "downloaded"}
+	transfers.downloadStatuses = map[int64]string{42: "success"}
 	page, err := svc.ListMyMaterialPage(actor, repository.MaterialFilter{})
 	if err != nil {
 		t.Fatal(err)
