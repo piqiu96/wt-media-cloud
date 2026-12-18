@@ -1,34 +1,36 @@
 <script setup>
+import { computed } from 'vue'
 import { assetText, platformText } from '../strategySettings.js'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatDurationMs } from '../../../shared/utils/units.js'
-import { attemptSteps, stepMetricsText } from '../attemptSteps.js'
+import { openTaskLog } from '../../../shared/utils/taskLogWindow.js'
+import { attemptSteps } from '../attemptSteps.js'
 import { schemaFields } from '../schemaFields.js'
 import { triggerLabel } from '../labels.js'
-import {computed,ref,watch} from 'vue'
 import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
-import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue'
 import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue'
 import ResourceId from '../../../shared/ui/resource/ResourceId.vue'
-import {feedback} from '../../../shared/ui/feedback/index.js'
-import {taskStatus} from '../batchActions.js'
-const props=defineProps({summary: Boolean, detail:Object,templates:{type:Array,default:()=>[]},attempts:{type:Array,default:()=>[]},attemptsError:String})
-const emit=defineEmits(['material','strategy','output','batch'])
-const logsVisible=ref(false), selectedAttempt=ref(null)
-watch(() => props.detail?.id, () => {
-  selectedAttempt.value = null
-  logsVisible.value = false
-})
-function logLine(entry) {
-  const fields = Object.entries(entry.detail || {}).map(([key,value]) => `${key}=${Array.isArray(value) ? value.join('，') : value}`)
-  return [formatDateTime(entry.ts), `[${entry.level || 'info'}]`, entry.stage, entry.event, ...fields].filter(Boolean).join(' ')
+import { feedback } from '../../../shared/ui/feedback/index.js'
+import { taskStatus } from '../batchActions.js'
+const props = defineProps({ summary: Boolean, detail: Object, templates: { type: Array, default: () => [] }, attempts: { type: Array, default: () => [] }, attemptsError: String })
+const emit = defineEmits(['material', 'strategy', 'output', 'batch'])
+const latestAttempt = computed(() => props.attempts[0] || null)
+async function openComposeLogs() {
+  if (!props.detail?.id) return
+  try {
+    await openTaskLog({
+      kind: 'compose',
+      id: props.detail.id,
+      title: `合成日志 · 任务 ${props.detail.id}`,
+    })
+  } catch (cause) {
+    feedback.toast.error(cause?.message || '打开合成日志失败')
+  }
 }
-const current=computed(()=>props.attempts.find(item=>item.attempt===selectedAttempt.value)||props.attempts[0])
-const latestAttempt=computed(()=>props.attempts[0]||null)
 const progressSteps=computed(()=>{
   const row=props.detail||{}
   const steps=attemptSteps(latestAttempt.value)
@@ -80,13 +82,6 @@ const totalDuration=computed(()=>{
   }
   return ''
 })
-const formattedLogs=computed(()=>(current.value?.logs_json||[]).map(logLine).join('\n'))
-async function copyLogs(){
-  try {
-    await navigator.clipboard.writeText(JSON.stringify({task_id:props.detail.id,attempt:current.value.attempt,logs:current.value.logs_json,steps:current.value.steps},null,2))
-    feedback.toast.success('诊断信息已复制')
-  } catch { feedback.toast.error('复制失败，请手动复制') }
-}
 const segmentLabels = {source_before_ad:'正片前段',ad_pip:'广告引导',source_after_ad:'正片后段',ending:'配乐片尾'}
 const seconds = value => `${Number(value).toFixed(2)} 秒`
 const taskName = row => row.display_name?.trim() || `合成任务 ${row.id}`
@@ -123,12 +118,12 @@ function snapshotValue(row, field) {
     </ResourceDescriptions>
   </ResourceSection></component>
   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="执行进度">
-    <template #actions><t-button variant="text" theme="primary" @click="logsVisible=true">查看合成日志</t-button></template>
+    <template #actions><t-button variant="text" theme="primary" @click="openComposeLogs">查看合成日志</t-button></template>
     <t-steps class="compose-detail__steps" readonly>
       <t-step-item v-for="item in progressSteps" :key="item.key" :title="item.title" :status="item.status" :content="item.content" />
     </t-steps>
     <div v-if="detail.status==='running'" class="compose-detail__progress"><t-progress :percentage="detail.progress" /></div>
-    <FeedbackAlert v-if="detail.status === 'failed' && detail.error_message" class="compose-detail__failure" theme="error" :message="detail.error_message" />
+    <FeedbackAlert v-if="(detail.status === 'failed' && detail.error_message) || attemptsError" class="compose-detail__failure" theme="error" :message="(detail.status === 'failed' && detail.error_message) || attemptsError" />
   </ResourceSection></component>
   <component :is="summary ? 'div' : ResourceCard"><ResourceSection class="compose-detail__config" title="合成配置快照">
     <ResourceDescriptions class="compose-detail__fields">
@@ -147,27 +142,6 @@ function snapshotValue(row, field) {
     </div>
     </template>
   </ResourceSection></component>
-  <ResourceOverlay kind="dialog" v-model:visible="logsVisible" title="合成日志" :width="800" :footer="false">
-    <FeedbackAlert v-if="attemptsError" theme="error" :message="attemptsError" />
-    <div v-else-if="current" class="compose-log-dialog">
-      <div class="compose-log-toolbar">
-        <t-select class="compose-log-select" :value="current.attempt" @change="selectedAttempt=$event" :options="attempts.map(item=>({value:item.attempt,label:`第 ${item.attempt} 次执行`}))" />
-        <t-button class="wt-secondary-button" variant="outline" @click="copyLogs">复制诊断信息</t-button>
-      </div>
-      <ResourceSection v-if="attemptSteps(current).length" title="阶段耗时">
-        <ResourceDescriptions :columns="1" class="compose-log-steps-desc">
-          <t-descriptions-item v-for="step in attemptSteps(current)" :key="step.step" :label="step.label">
-            <span>{{ formatDurationMs(step.duration_ms) }}<template v-if="stepMetricsText(step)">，{{ stepMetricsText(step) }}</template><span v-if="step.error_label" class="compose-log-error">，{{ step.error_label }}</span></span>
-          </t-descriptions-item>
-        </ResourceDescriptions>
-      </ResourceSection>
-      <ResourceSection title="诊断日志">
-        <pre v-if="current.logs_json?.length" class="log-lines">{{ formattedLogs }}</pre>
-        <p v-else class="compose-log-empty">暂无结构化日志</p>
-      </ResourceSection>
-    </div>
-    <p v-else class="compose-log-empty">暂无执行记录</p>
-  </ResourceOverlay>
 </template>
 <style scoped>
 .compose-detail__status { display: inline-flex; align-items: center; gap: 8px; }
@@ -179,11 +153,4 @@ function snapshotValue(row, field) {
 .compose-detail__config :deep(.resource-descriptions) { --resource-description-label-width: 152px; }
 .compose-detail__timeline { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--wt-color-border-subtle); }
 .compose-detail__subhead { margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--wt-text-tertiary); }
-.compose-log-dialog { display: flex; flex-direction: column; gap: 16px; }
-.compose-log-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.compose-log-select { width: 180px; }
-.compose-log-steps-desc { --resource-description-label-width: 120px; }
-.compose-log-error { color: var(--wt-danger); }
-.log-lines { margin: 0; max-height: 320px; overflow: auto; padding: 12px 14px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-sm); background: var(--wt-color-bg-subtle); color: var(--wt-text-primary); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.compose-log-empty { margin: 0; color: var(--wt-text-tertiary); font-size: 13px; }
 </style>

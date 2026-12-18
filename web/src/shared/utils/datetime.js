@@ -33,3 +33,21 @@ export function formatDate(value) {
     day: '2-digit',
   })
 }
+
+/**
+ * 诊断/执行日志专用时间戳：保留到秒（MM/DD HH:mm:ss），不复用列表去秒格式。
+ */
+export function formatLogTime(value, { timeZone } = {}) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString('zh-CN', {
+    timeZone,
+    hourCycle: 'h23',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}

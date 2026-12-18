@@ -88,6 +88,13 @@ export function setSessionToken(token) {
   }
 }
 export function getSessionToken() {
+  if (!sessionToken && isDesktopApp()) {
+    try {
+      sessionToken = localStorage.getItem(SESSION_TOKEN_KEY) || ''
+    } catch {
+      sessionToken = ''
+    }
+  }
   return sessionToken
 }
 if (isDesktopApp()) {
@@ -137,7 +144,8 @@ export function createApiClient({ base = '/api/v1', fetchImpl = globalThis.fetch
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
     }
-    if (sessionToken) options.headers['X-Session-Token'] = sessionToken
+    const activeToken = getSessionToken()
+    if (activeToken) options.headers['X-Session-Token'] = activeToken
     if (signal) options.signal = signal
     if (stream) options.headers.Accept = 'text/event-stream'
     if (body !== undefined) {

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 const page = readFileSync(new URL('./ComposeTasksPage.vue', import.meta.url), 'utf8')
 const detailContent = readFileSync(new URL('../components/ComposeTaskDetailContent.vue', import.meta.url), 'utf8')
+const taskLogPage = readFileSync(new URL('../../tasklogs/TaskLogPage.vue', import.meta.url), 'utf8')
+const composeLogAdapter = readFileSync(new URL('../../tasklogs/composeLogAdapter.js', import.meta.url), 'utf8')
 const source = page + '\n' + detailContent
 const createDialog = readFileSync(new URL('../components/ComposeTaskCreateDialog.vue', import.meta.url), 'utf8')
 describe('compose tasks page', () => {
@@ -173,11 +175,14 @@ describe('compose tasks page', () => {
     expect(page).toContain('client.listComposeTaskAttempts(row.id)')
     expect(page).toContain('canRetryTask(detail)')
     expect(page).toContain('canCancelTask(detail)')
-    expect(detailContent).toContain('current.logs_json')
-    expect(detailContent).toContain('navigator.clipboard.writeText')
-    expect(detailContent).toContain('attemptSteps(current)')
+    expect(detailContent).toContain('openTaskLog')
+    expect(detailContent).toContain("kind: 'compose'")
+    expect(detailContent).toContain('attemptSteps(latestAttempt.value)')
     expect(detailContent).toContain('detail.error_message')
     expect(detailContent).toContain('behavior="preview"')
-    expect(detailContent).toContain('title="合成日志" :width="800"')
+    expect(taskLogPage).toContain('ResourceLogViewer')
+    expect(taskLogPage).toContain('currentAttempt.value?.logs_json')
+    expect(composeLogAdapter).toContain('attemptSteps(attempt)')
+    expect(composeLogAdapter).toContain('formatComposeDiagnosticJson')
   })
 })

@@ -91,7 +91,6 @@ const LEGACY_ALLOWLIST = [
   ['modules/compose/components/ComposeTaskBatchDetail.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error" theme="error" :message="error"'],
   ['modules/compose/components/ComposeTaskBatchDetail.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="result" :theme="result.failed || result.skipped ? \'warning\' : \'success\'" :message="bulkResultMessage(result, result.action)"'],
   ['modules/compose/components/ComposeTaskCreateDialog.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error" theme="error" :message="error"'],
-  ['modules/compose/components/ComposeTaskDetailContent.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="attemptsError" theme="error" :message="attemptsError"'],
   ['modules/compose/components/ComposeTaskMaterialSelector.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="error" theme="error" :message="error"'],
   ['modules/compose/components/ComposeTaskSelectionActions.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="result" :theme="result.failed || result.skipped ? \'warning\':\'success\'" :message="bulkResultMessage(result,result.action)"'],
   ['modules/compose/pages/ComposeStrategyPage.vue', FEEDBACK_RULE, 'FeedbackAlert v-if="executionError" theme="error" :message="executionError"'],

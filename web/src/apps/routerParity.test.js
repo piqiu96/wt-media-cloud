@@ -227,3 +227,14 @@ it('exposes the same publication batch workbench on both ends', () => {
   expect(cloud).toContain('/modules/publication/pages/PublishingBatchesPage.vue')
   expect(desktop).toBe(cloud)
 })
+
+it('exposes the same standalone task log page on both ends', () => {
+  const cloudRoute = cloudRoutes.find((route) => route.path === '/task-logs/:kind/:id')
+  const desktopRoute = desktopRoutes.find((route) => route.path === '/task-logs/:kind/:id')
+  expect(cloudRoute).toBeTruthy()
+  expect(desktopRoute).toBeTruthy()
+  const cloud = loaderFile(cloudRoute, cloudBase)
+  const desktop = loaderFile(desktopRoute, desktopBase)
+  expect(cloud).toContain('/modules/tasklogs/TaskLogPage.vue')
+  expect(desktop).toBe(cloud)
+})

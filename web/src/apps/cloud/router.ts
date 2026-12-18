@@ -11,6 +11,7 @@ import { createRouter, createWebHistory } from "vue-router"
 export const cloudRoutes = [
   { path: "/login", name: "Login", component: () => import("../../modules/auth/pages/LoginPage.vue") },
   { path: "/home", name: "PublicHome", component: () => import("../../modules/public/pages/HomePage.vue") },
+  { path: "/task-logs/:kind/:id", name: "TaskLog", component: () => import("../../modules/tasklogs/TaskLogPage.vue") },
   {
     path: "/",
     component: () => import("../../layout/AppLayout.vue"),

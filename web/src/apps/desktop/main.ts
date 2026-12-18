@@ -9,6 +9,7 @@ import { canUseDesktop, canRunLocalAgent, canUseLocalAgent } from "../../utils.j
 import { canUseDesktopEnv, canViewSystemPath, isSystemManagementPath } from "../../shared/utils/roles.js"
 import { cloudBaseUrl, startDesktopLocalAgent, stopDesktopLocalAgent } from "./features/local-agent/init.js"
 import { setDesktopCloudOrigin } from "../../shared/api/http.js"
+import { parseTaskLogSearch } from "../../shared/utils/taskLogWindow.js"
 import { installWebviewErrorReporting } from "./webviewErrors.js"
 import "tdesign-vue-next/es/style/index.css"
 import "../../shared/styles/layout.css"
@@ -16,9 +17,26 @@ import "../../styles/design-token.css"
 import "../../shared/styles/resource-module.css"
 import "../../shared/styles/resource-surfaces.css"
 
+const standaloneTaskLog = parseTaskLogSearch(window.location.search)
+
 if (new URLSearchParams(window.location.search).has("publication-log")) {
   void import("./features/local-logs/TaskLogViewer.vue").then(({ default: Viewer }) => {
     createApp(Viewer).mount("#app")
+  })
+} else if (standaloneTaskLog) {
+  ;(window as any).__WT_MEDIA_APP__ = "desktop"
+  void Promise.all([
+    invoke<{ environment: string }>("get_public_config").catch(() => null),
+    import("../../modules/tasklogs/TaskLogPage.vue"),
+  ]).then(([config, { default: TaskLogPage }]) => {
+    if (config) {
+      setDesktopEnvironment(config.environment)
+      setDesktopCloudOrigin(cloudBaseUrl())
+    }
+    createApp(TaskLogPage, {
+      kind: standaloneTaskLog.kind,
+      taskId: standaloneTaskLog.id,
+    }).mount("#app")
   })
 } else {
   startDesktop()
