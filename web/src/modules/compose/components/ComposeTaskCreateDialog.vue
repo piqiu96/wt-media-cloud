@@ -131,7 +131,7 @@ async function submit() {
             <t-form-item label="所属类目"><span>{{ context.category_name || '—' }}</span></t-form-item>
             <t-form-item label="负责人"><span>{{ sourceOutput.output.operator_name || '—' }}</span></t-form-item>
             <t-form-item label="来源策略"><span>{{ sourceOutput.output.strategy_name || sourceOutput.trace?.strategy?.name || '—' }}</span></t-form-item>
-            <t-form-item label="原模板版本"><span>{{ sourceOutput.trace?.compose_task?.template_code }} v{{ sourceOutput.trace?.compose_task?.template_version }}</span></t-form-item>
+            <t-form-item label="原模板版本"><span>{{ sourceOutput.trace?.compose_task?.template_name || selectedTemplate?.name || sourceOutput.trace?.compose_task?.template_code }} v{{ sourceOutput.trace?.compose_task?.template_version }}</span></t-form-item>
           </template>
           <template v-else>
           <t-form-item label="所属类目" required-mark><BusinessSelect kind="category" :value="categoryID" :disabled="loading" clearable @change="changeContext('category',$event)"><t-option v-for="row in categoryOptions" :key="row.id" :value="row.id" :label="row.name" /></BusinessSelect></t-form-item>

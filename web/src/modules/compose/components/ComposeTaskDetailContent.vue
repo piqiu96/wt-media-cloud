@@ -23,9 +23,15 @@ watch(() => props.detail?.id, () => {
   selectedAttempt.value = null
   logsVisible.value = false
 })
-function logLine(entry) {
+function logDetailText(entry) {
   const fields = Object.entries(entry.detail || {}).map(([key,value]) => `${key}=${Array.isArray(value) ? value.join('，') : value}`)
-  return [formatDateTime(entry.ts), `[${entry.level || 'info'}]`, entry.stage, entry.event, ...fields].filter(Boolean).join(' ')
+  return [entry.stage, entry.event, ...fields].filter(Boolean).join(' ')
+}
+function logLevelClass(level) {
+  const normalized = String(level || 'info').toLowerCase()
+  if (normalized === 'error' || normalized === 'fatal') return 'is-error'
+  if (normalized === 'warn' || normalized === 'warning') return 'is-warn'
+  return 'is-info'
 }
 const current=computed(()=>props.attempts.find(item=>item.attempt===selectedAttempt.value)||props.attempts[0])
 async function copyLogs(){
@@ -71,12 +77,12 @@ function snapshotValue(row, field) {
   </ResourceSection></component>
   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="制作来源">
     <ResourceDescriptions class="compose-detail__fields">
-      <t-descriptions-item label="关联素材"><ResourceNameLink behavior="preview" @click="emit('material', detail.material_id)">{{ detail.material_title }}</ResourceNameLink></t-descriptions-item>
+      <t-descriptions-item label="关联素材"><ResourceNameLink behavior="preview" :title="detail.material_title" @click="emit('material', detail.material_id)">{{ detail.material_title }}</ResourceNameLink></t-descriptions-item>
       <t-descriptions-item label="合成策略"><ResourceNameLink behavior="preview" @click="emit('strategy', detail.compose_strategy_id)">{{ strategyName(detail) }}</ResourceNameLink></t-descriptions-item>
       <t-descriptions-item v-if="outputID(detail)" label="生成成片"><ResourceNameLink behavior="preview" @click="emit('output',outputID(detail))">{{detail.output_name}}</ResourceNameLink></t-descriptions-item>
     </ResourceDescriptions>
   </ResourceSection></component>
-  <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="创建时配置">
+  <component :is="summary ? 'div' : ResourceCard"><ResourceSection class="compose-detail__config" title="创建时配置">
     <ResourceDescriptions class="compose-detail__fields">
       <t-descriptions-item label="模板"><span>{{ templates.find(row => row.code === detail.template_code && row.version === detail.template_version)?.name || detail.template_code }}</span></t-descriptions-item>
       <t-descriptions-item label="成片设置"><span>{{ detail.setting_name || '未记录' }}，第 {{ detail.copy_index || 1 }} 份</span></t-descriptions-item>
@@ -85,22 +91,64 @@ function snapshotValue(row, field) {
       <t-descriptions-item v-for="field in snapshotFields(detail)" :key="field.key" :label="field.label"><span>{{ snapshotValue(detail, field) }}</span></t-descriptions-item>
     </ResourceDescriptions>
     <template v-if="detail.execution_timeline?.segments?.length">
-    <ResourceDescriptions class="compose-detail__fields">
-      <t-descriptions-item v-for="segment in detail.execution_timeline.segments" :key="segment.name" :label="segmentLabels[segment.name] || segment.name"><span>{{ seconds(segment.start) }} ～ {{ seconds(segment.end) }}</span></t-descriptions-item>
-    </ResourceDescriptions>
+    <div class="compose-detail__timeline">
+      <div class="compose-detail__subhead">执行时间线</div>
+      <ResourceDescriptions class="compose-detail__fields">
+        <t-descriptions-item v-for="segment in detail.execution_timeline.segments" :key="segment.name" :label="segmentLabels[segment.name] || segment.name"><span>{{ seconds(segment.start) }} ～ {{ seconds(segment.end) }}</span></t-descriptions-item>
+      </ResourceDescriptions>
+    </div>
     </template>
   </ResourceSection></component>
   <ResourceOverlay kind="dialog" v-model:visible="logsVisible" title="合成日志" :width="800" :footer="false">
     <FeedbackAlert v-if="attemptsError" theme="error" :message="attemptsError" />
-    <template v-else-if="current">
-      <t-space><t-select :value="current.attempt" @change="selectedAttempt=$event" :options="attempts.map(item=>({value:item.attempt,label:`第 ${item.attempt} 次执行`}))" />
-      <t-button variant="outline" @click="copyLogs">复制诊断信息</t-button></t-space>
-      <p v-for="step in attemptSteps(current)" :key="step.step">{{step.label}} {{formatDurationMs(step.duration_ms)}} {{stepMetricsText(step)}} {{step.error_label}}</p>
-      <div class="log-lines"><p v-for="(entry,index) in current.logs_json" :key="index">{{ logLine(entry) }}</p></div>
-    </template>
-    <p v-else>暂无执行记录</p>
+    <div v-else-if="current" class="compose-log-dialog">
+      <div class="compose-log-toolbar">
+        <t-select class="compose-log-select" :value="current.attempt" @change="selectedAttempt=$event" :options="attempts.map(item=>({value:item.attempt,label:`第 ${item.attempt} 次执行`}))" />
+        <t-button variant="outline" @click="copyLogs">复制诊断信息</t-button>
+      </div>
+      <div v-if="attemptSteps(current).length" class="compose-log-steps">
+        <div v-for="step in attemptSteps(current)" :key="step.step" class="compose-log-step">
+          <div class="compose-log-step__main">
+            <span class="compose-log-step__label">{{ step.label }}</span>
+            <span v-if="stepMetricsText(step)" class="compose-log-step__metrics">{{ stepMetricsText(step) }}</span>
+            <span v-if="step.error_label" class="compose-log-step__error">{{ step.error_label }}</span>
+          </div>
+          <span class="compose-log-step__duration">{{ formatDurationMs(step.duration_ms) }}</span>
+        </div>
+      </div>
+      <div class="log-lines">
+        <div v-for="(entry,index) in current.logs_json" :key="index" class="log-line">
+          <span class="log-line__ts">{{ formatDateTime(entry.ts) }}</span>
+          <span class="log-line__level" :class="logLevelClass(entry.level)">[{{ entry.level || 'info' }}]</span>
+          <span class="log-line__msg">{{ logDetailText(entry) }}</span>
+        </div>
+      </div>
+    </div>
+    <p v-else class="compose-log-empty">暂无执行记录</p>
   </ResourceOverlay>
 </template>
 <style scoped>
-.log-lines { max-height: 36vh; overflow: auto; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.compose-detail__failure-reason { color: var(--wt-danger); }
+.compose-detail__config :deep(.resource-descriptions) { --resource-description-label-width: 152px; }
+.compose-detail__timeline { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--wt-color-border-subtle); }
+.compose-detail__subhead { margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--wt-text-tertiary); }
+.compose-log-dialog { display: flex; flex-direction: column; gap: 16px; }
+.compose-log-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.compose-log-select { width: 180px; }
+.compose-log-steps { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--wt-radius-md); background: var(--wt-color-bg-subtle); border: 1px solid var(--wt-color-border-subtle); }
+.compose-log-step { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.compose-log-step__main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.compose-log-step__label { color: var(--wt-text-primary); font-weight: 500; }
+.compose-log-step__metrics { color: var(--wt-text-tertiary); font-size: 12px; }
+.compose-log-step__error { color: var(--wt-danger); font-size: 12px; }
+.compose-log-step__duration { flex: none; color: var(--wt-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.log-lines { max-height: 360px; overflow: auto; padding: 12px 14px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); background: var(--wt-color-bg-subtle); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.log-line { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.log-line__ts { flex: none; color: var(--wt-text-tertiary); }
+.log-line__level { flex: none; font-weight: 500; }
+.log-line__level.is-info { color: var(--wt-primary); }
+.log-line__level.is-warn { color: var(--wt-warning); }
+.log-line__level.is-error { color: var(--wt-danger); }
+.log-line__msg { min-width: 0; color: var(--wt-text-primary); }
+.compose-log-empty { margin: 0; color: var(--wt-text-tertiary); font-size: 13px; }
 </style>

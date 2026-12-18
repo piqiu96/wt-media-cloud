@@ -159,9 +159,12 @@ type OutputPublication struct {
 }
 
 func (ComposeOutputStore) Publications(ctx context.Context, ids []int64) ([]OutputPublication, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	var rows []OutputPublication
 	err := database.DB().WithContext(ctx).Raw(`SELECT occupied_output_id AS output_id, platform, status='published' AS published
- FROM publication_task WHERE occupied_output_id IN ?
+ FROM publication_task WHERE composite_output_id IN ? AND occupied_output_id IS NOT NULL
  UNION ALL SELECT composite_output_id, platform, FALSE FROM publication_batch_reservation WHERE composite_output_id IN ? AND batch_id IS NOT NULL`, ids, ids).Scan(&rows).Error
 	return rows, err
 }

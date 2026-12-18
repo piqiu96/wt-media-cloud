@@ -11,18 +11,20 @@
 .resource-name-link--preview {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   max-width: 100%;
+  padding: 2px 8px;
   border-radius: var(--wt-radius-sm, 4px);
   background: var(--wt-color-bg-secondary-action);
   color: var(--wt-color-text-secondary-action);
 }
 .resource-name-link__label { min-width: 0; overflow-wrap: anywhere; }
-.resource-data-table .resource-name-link__label {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+:is(.resource-data-table, .resource-descriptions) .resource-name-link__label {
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
 }
 .resource-name-link--preview > .t-icon { flex: none; font-size: 12px; color: var(--wt-text-tertiary); }
 .resource-name-link--preview:hover, .resource-name-link--preview:focus-visible {

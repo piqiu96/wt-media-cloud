@@ -22,6 +22,7 @@ const fields=computed(()=>{
 const metadata=computed(()=>{const output=props.detail?.output,media=output?.media||{};return [formatDurationMs(media.duration_ms),media.width&&media.height?`${media.width} × ${media.height}`:'—',output?.file_size_bytes>0?formatBytes(output.file_size_bytes):'—']})
 const publishing=computed(()=>props.detail?.trace?.publishing)
 const platformRows=computed(()=>publishing.value?.platforms||[])
+const publicationTone = status => ({ published: 'success', arranged: 'info', unarranged: 'neutral' })[status] || 'neutral'
 const templateName = computed(() => task.value.template_name || props.templates.find(item => item.code === task.value.template_code && item.version === task.value.template_version)?.name)
 async function copyPreview() {
   try {
@@ -37,23 +38,42 @@ import {progressOf} from '../../transfer/downloadFacts.js'
 <template>
  <div class="output-detail" :class="{ 'output-detail--summary': summary }">
   <div>
-   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="成片预览">
-   <video v-if="inlineVideo && previewUrl && !playbackFailed" class="output-detail__video"
-    :src="previewUrl" controls preload="metadata" aria-label="成片预览" @error="playbackFailed=true" />
-   <p v-if="inlineVideo && playbackFailed" class="output-detail__hint" role="alert">
-    成片预览加载失败 <t-link theme="primary" :disabled="previewLoading" @click="emit('retry-preview')">重试预览</t-link>
-   </p>
-    <t-button v-if="!previewUrl" variant="outline" :loading="previewLoading" @click="emit('retry-preview')">加载预览</t-button>
-    <t-button v-else variant="outline" @click="copyPreview">复制临时链接</t-button>
-    <p>时长 {{metadata[0]}}，分辨率 {{metadata[1]}}，文件大小 {{metadata[2]}}</p>
-    <p>云端文件 {{detail.output.file_name || '文件名未记录'}}</p>
-    <p v-if="downloadState.label">本机文件 <ResourceStatusBadge :tone="downloadState.tone" :label="downloadState.label" /></p>
-    <t-space v-if="downloadState.key==='downloaded' && downloadState.localFile"><t-button variant="outline" @click="emit('open-file')">打开文件</t-button><t-button variant="outline" @click="emit('open-folder')">打开目录</t-button></t-space>
-    <div v-if="downloadState.task" class="download-line"><t-progress :percentage="progressOf(downloadState.task).percent || 0"/><t-button variant="text" @click="emit('cancel-download')">取消下载</t-button></div>
-   </ResourceSection></component>
-   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="候选封面"><div class="covers">
-    <figure v-for="cover in detail.output.cover_candidates" :key="cover.file_id"><img :src="cover.resource_path" alt="候选封面"/><figcaption>{{cover.origin==='output_material_cover'?'素材封面':formatDurationMs(cover.frame_ms)}}</figcaption></figure>
-   </div></ResourceSection></component>
+    <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="成片预览">
+    <video v-if="inlineVideo && previewUrl && !playbackFailed" class="output-detail__video"
+     :src="previewUrl" :poster="detail.output.cover_candidates?.[0]?.resource_path || undefined" controls preload="metadata" aria-label="成片预览" @error="playbackFailed=true" />
+    <p v-if="inlineVideo && playbackFailed" class="output-detail__hint" role="alert">
+     成片预览加载失败 <t-link theme="primary" :disabled="previewLoading" @click="emit('retry-preview')">重试预览</t-link>
+    </p>
+    <div class="output-detail__specs">
+     <span>时长 {{metadata[0]}}</span>
+     <span>分辨率 {{metadata[1]}}</span>
+     <span>文件大小 {{metadata[2]}}</span>
+    </div>
+    <div class="output-detail__file-list">
+     <div class="output-detail__file-row">
+      <div class="output-detail__file-info">
+       <span class="output-detail__file-label">云端文件</span>
+       <span class="output-detail__file-name">{{detail.output.file_name || '文件名未记录'}}</span>
+      </div>
+      <t-button v-if="!previewUrl" size="small" variant="outline" :loading="previewLoading" @click="emit('retry-preview')">加载预览</t-button>
+      <t-button v-else size="small" variant="outline" @click="copyPreview">复制临时链接</t-button>
+     </div>
+     <div v-if="downloadState.label" class="output-detail__file-row">
+      <div class="output-detail__file-info">
+       <span class="output-detail__file-label">本机文件</span>
+       <ResourceStatusBadge :tone="downloadState.tone" :label="downloadState.label" />
+      </div>
+      <t-space v-if="downloadState.key==='downloaded' && downloadState.localFile" size="small">
+       <t-button size="small" variant="outline" @click="emit('open-file')">打开文件</t-button>
+       <t-button size="small" variant="outline" @click="emit('open-folder')">打开目录</t-button>
+      </t-space>
+     </div>
+     <div v-if="downloadState.task" class="download-line"><t-progress :percentage="progressOf(downloadState.task).percent || 0"/><t-button size="small" variant="text" @click="emit('cancel-download')">取消下载</t-button></div>
+    </div>
+    </ResourceSection></component>
+    <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="候选封面"><div class="covers">
+     <figure v-for="cover in detail.output.cover_candidates" :key="cover.file_id"><img :src="cover.resource_path" alt="候选封面"/><figcaption>{{cover.origin==='output_material_cover'?'素材封面':formatDurationMs(cover.frame_ms)}}</figcaption></figure>
+    </div></ResourceSection></component>
   </div>
   <div>
    <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="基本信息"><ResourceDescriptions>
@@ -63,18 +83,24 @@ import {progressOf} from '../../transfer/downloadFacts.js'
   </ResourceDescriptions></ResourceSection>
    </component>
    <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="发布情况">
-    <p v-for="row in platformRows" :key="row.platform"><span class="platform-label">{{platformText([row.platform])}}</span>{{publicationLabel(row.status)}}</p>
-    <p v-if="!platformRows.length">暂无发布记录</p>
+    <div v-if="platformRows.length" class="output-detail__platforms">
+     <div v-for="row in platformRows" :key="row.platform" class="output-detail__platform-row">
+      <span class="platform-label">{{platformText([row.platform])}}</span>
+      <ResourceStatusBadge v-if="row.status" :tone="publicationTone(row.status)" :label="publicationLabel(row.status)" />
+      <span v-else class="output-detail__muted">—</span>
+     </div>
+    </div>
+    <p v-else class="output-detail__hint">暂无发布记录</p>
    </ResourceSection></component>
    <component :is="summary ? 'div' : ResourceCard">
   <ResourceSection title="制作来源"><ResourceDescriptions>
-   <t-descriptions-item label="来源素材" :span="2"><ResourceNameLink behavior="preview" v-if="linkable && detail.trace?.material?.id" theme="primary" @click="emit('open-material',detail.trace.material.id)">{{ detail.trace.material.title || `素材 ${detail.trace.material.id}` }}</ResourceNameLink><span v-else>{{ detail.trace?.material?.title || '—' }}</span></t-descriptions-item>
+   <t-descriptions-item label="来源素材" :span="2"><ResourceNameLink behavior="preview" v-if="linkable && detail.trace?.material?.id" theme="primary" :title="detail.trace.material.title || `素材 ${detail.trace.material.id}`" @click="emit('open-material',detail.trace.material.id)">{{ detail.trace.material.title || `素材 ${detail.trace.material.id}` }}</ResourceNameLink><span v-else>{{ detail.trace?.material?.title || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="合成策略"><ResourceNameLink behavior="preview" v-if="linkable && detail.trace?.strategy?.id" theme="primary" @click="emit('open-strategy',detail.trace.strategy.id)">{{ detail.trace.strategy.name || detail.trace.strategy.id }}</ResourceNameLink><span v-else>{{ detail.trace?.strategy?.name || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="合成任务"><ResourceNameLink behavior="preview" v-if="linkable && task.id" theme="primary" @click="emit('open-task',task.id)">{{ task.display_name || `任务 ${task.id}` }}</ResourceNameLink><span v-else>{{ task.display_name || task.id || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="任务批次"><ResourceNameLink behavior="preview" v-if="linkable && task.batch_id" theme="primary" @click="emit('open-batch',task.batch_id)">{{ task.batch_name || `批次 ${task.batch_id}` }}</ResourceNameLink><span v-else>{{ task.batch_name || task.batch_id || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="成片设置"><span>{{ task.setting_name || detail.output.setting_name || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="模板版本"><span>{{ templateName ? `${templateName} v${task.template_version}` : '—' }}</span></t-descriptions-item>
-  </ResourceDescriptions></ResourceSection><ResourceSection title="创建时配置"><ResourceDescriptions v-if="fields.length"><t-descriptions-item v-for="field in fields" :key="field.key" :label="field.label">{{ field.text }}</t-descriptions-item></ResourceDescriptions><p v-else class="output-detail__hint">创建时参数未完整记录。</p></ResourceSection>
+  </ResourceDescriptions></ResourceSection><ResourceSection class="output-detail__config" title="创建时配置"><ResourceDescriptions v-if="fields.length"><t-descriptions-item v-for="field in fields" :key="field.key" :label="field.label">{{ field.text }}</t-descriptions-item></ResourceDescriptions><p v-else class="output-detail__hint">创建时参数未完整记录。</p></ResourceSection>
    </component>
   </div>
  </div>
@@ -82,12 +108,26 @@ import {progressOf} from '../../transfer/downloadFacts.js'
 <style scoped>
 .output-detail { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap:16px; container-type:inline-size; }
 .output-detail > div { display:flex; flex-direction:column; min-width:0; gap:16px; overflow-wrap:anywhere; }
-.output-detail__video { width:100%; max-height:44vh; }
+.output-detail__video { width:100%; max-height:44vh; border-radius:var(--wt-radius-md); background:#0f172a; display:block; }
+.output-detail__specs { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:12px; padding:10px 12px; border-radius:var(--wt-radius-sm); background:var(--wt-color-bg-subtle); font-size:13px; color:var(--wt-text-secondary); font-variant-numeric:tabular-nums; }
+.output-detail__file-list { display:flex; flex-direction:column; margin-top:12px; }
+.output-detail__file-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--wt-color-border-subtle); }
+.output-detail__file-row:last-child { border-bottom:0; padding-bottom:0; }
+.output-detail__file-info { display:flex; align-items:center; gap:10px; min-width:0; flex:1; }
+.output-detail__file-label { flex:none; width:64px; font-size:13px; color:var(--wt-text-tertiary); }
+.output-detail__file-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--wt-text-primary); }
+.output-detail__hint { margin:8px 0 0; font-size:13px; color:var(--wt-text-tertiary); }
+.output-detail__muted { color:var(--wt-text-tertiary); }
 .covers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.covers figure { margin:0; }
-.covers img { width:100%; aspect-ratio:16/9; object-fit:contain; }
-.platform-label { display:inline-block; width:110px; color:var(--wt-text-tertiary); }
-.download-line { display:flex; align-items:center; gap:12px; }
+.covers figure { margin:0; border:1px solid var(--wt-border); border-radius:var(--wt-radius-md); overflow:hidden; background:var(--wt-color-bg-subtle); }
+.covers img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; }
+.covers figcaption { padding:6px 10px; background:var(--wt-bg-card); border-top:1px solid var(--wt-color-border-subtle); font-size:12px; color:var(--wt-text-tertiary); font-variant-numeric:tabular-nums; }
+.output-detail__platforms { display:grid; gap:8px; }
+.output-detail__platform-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-radius:var(--wt-radius-sm); background:var(--wt-color-bg-subtle); border:1px solid var(--wt-color-border-subtle); }
+.platform-label { font-size:14px; color:var(--wt-text-primary); }
+.output-detail__config { margin-top:24px; padding-top:20px; border-top:1px solid var(--wt-color-border-subtle); }
+.output-detail__config :deep(.resource-descriptions) { --resource-description-label-width: 152px; }
+.download-line { display:flex; align-items:center; gap:12px; padding-top:10px; }
 .download-line :deep(.t-progress) { flex:1; min-width:0; }
 .output-detail--summary { grid-template-columns:minmax(0,1fr); }
 @media(max-width:960px){.output-detail {grid-template-columns:minmax(0,1fr);}}

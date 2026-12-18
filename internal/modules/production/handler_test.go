@@ -475,7 +475,7 @@ func TestComposeTaskFailurePayloadsCarryTheFrozenErrcodes(t *testing.T) {
 	// The service leaves Message empty for a conflict on purpose: the sentence
 	// has to come from the mapping table, or a five-item batch would answer in
 	// two different voices.
-	if body.Data.Failed[2].Errcode != 15219 || body.Data.Failed[2].Error != "compose_task_conflict" || body.Data.Failed[2].Message != "素材已有制作记录，请确认再次制作" {
+	if body.Data.Failed[2].Errcode != 15219 || body.Data.Failed[2].Error != "compose_task_conflict" || body.Data.Failed[2].Message != "合成任务请求冲突，请勿使用相同请求键提交不同内容" {
 		t.Fatalf("failed[2] = %+v", body.Data.Failed[2])
 	}
 }

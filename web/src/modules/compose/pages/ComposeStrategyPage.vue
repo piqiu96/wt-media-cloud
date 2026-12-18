@@ -217,7 +217,7 @@ function onPageChange() { load() }
 function onPageSizeChange() { pagination.value.current = 1; load() }
 
 const columns = computed(() => [
-  { colKey: 'id', title: 'ID', width: 90 },
+  { colKey: 'id', title: 'ID', width: 112 },
   { colKey: 'name', title: '策略名称', width: 264 },
   { colKey: 'aspect', title: '画幅方向', width: 110 },
   { colKey: 'template', title: '合成模板', width: 180 },
@@ -647,7 +647,7 @@ function teamName(id) {
 }
 
 const runColumns = [
-  { colKey: 'batch_id', title: '批次 ID', width: 95 },
+  { colKey: 'batch_id', title: '批次 ID', width: 112 },
   { colKey: 'trigger_type', title: '触发方式', width: 90 },
   { colKey: 'candidate_count', title: '候选数', width: 70 },
   { colKey: 'skipped_count', title: '跳过数', width: 70 },
@@ -851,7 +851,13 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
           </ResourceSection></ResourceCard>
       </ResourceDetailPage>
       <ResourceOverlay kind="dialog" :visible="!!runBatch" title="批次摘要" :width="560" :footer="false" @close="runBatch=null">
-        <template v-if="runBatch"><p>{{ runBatch.name }}</p><p>批次 ID <ResourceId :value="runBatch.id" /></p><ComposeBatchProgress :counts="runBatch.counts" /></template>
+        <div v-if="runBatch" class="strategy-batch-summary">
+          <ResourceDescriptions :columns="1">
+            <t-descriptions-item label="批次名称">{{ runBatch.name }}</t-descriptions-item>
+            <t-descriptions-item label="批次 ID"><ResourceId :value="runBatch.id" /></t-descriptions-item>
+          </ResourceDescriptions>
+          <ComposeBatchProgress :counts="runBatch.counts" />
+        </div>
       </ResourceOverlay>
     </div>
   </t-loading>
@@ -880,6 +886,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
 .strategy-editor__footer, .strategy-detail__footer { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .strategy-overview__rule {margin-top:12px;padding:16px;border:1px solid var(--wt-border);border-radius:var(--wt-radius-sm);}
 .strategy-history {padding-top:24px;}
+.strategy-batch-summary {display:grid;gap:16px;}
 .strategy-run-message {font-size:13px;color:var(--wt-text-tertiary);}
 @media(max-width:680px){.strategy-rule__condition{grid-template-columns:1fr 1fr;}.strategy-rule{padding:16px;}}
 </style>

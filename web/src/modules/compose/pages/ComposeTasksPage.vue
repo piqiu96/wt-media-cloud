@@ -65,24 +65,26 @@ const pagination = ref({ current: 1, pageSize: 10 })
 const createVisible = ref(false)
 
 const batchColumns = [
-  { colKey: 'id', title: 'ID', width: 96 }, { colKey: 'name', title: '批次名称', width: 280 },
-  { colKey: 'strategy', title: '合成策略', width: 180 }, { colKey: 'operator', title: '负责人', width: 120 },
-  { colKey: 'trigger_type', title: '触发来源', width: 132 }, { colKey: 'progress', title: '全批进度', width: 210 },
-  { colKey: 'created_at', title: '创建时间', width: 144 }, { colKey: 'op', title: '操作', width: opColumnWidth(['详情'], {variant:'text'}), fixed: 'right' },
+  { colKey: 'id', title: 'ID', width: 108 },
+  { colKey: 'name', title: '批次名称', width: 260 },
+  { colKey: 'progress', title: '全批进度', width: 256 },
+  { colKey: 'strategy', title: '合成策略', width: 180 },
+  { colKey: 'trigger_type', title: '触发来源', width: 112 },
+  { colKey: 'operator', title: '负责人', width: 108 },
+  { colKey: 'created_at', title: '创建时间', width: 144 },
+  { colKey: 'op', title: '操作', width: opColumnWidth(['详情'], {variant:'text'}), fixed: 'right' },
 ]
 const taskColumns = computed(() => [
   { colKey:'row-select',type:'multiple', fixed: 'left',width:44,checkProps:taskCheckProps },
-  { colKey: 'id', title: '任务 ID', width: 90 },
-  { colKey: 'name', title: '任务名称', width: 248 },
-
-  { colKey: 'material_id', title: '关联素材', width: 260 },
-  { colKey: 'strategy', title: '合成策略', width: 180 },
-  { colKey: 'operator', title: '负责人', width: 120 },
-
-  {colKey:'status',title:'状态',width: 196},
-  {colKey:'batch',title:'任务批次',width: 240}, {colKey:'output',title:'成片',width:268},
+  { colKey: 'id', title: '任务 ID', width: 104 },
+  { colKey: 'name', title: '任务名称', width: 236 },
+  { colKey: 'status', title: '状态', width: 188 },
+  { colKey: 'output', title: '成片', width: 248 },
+  { colKey: 'strategy', title: '合成策略', width: 176 },
+  { colKey: 'batch', title: '任务批次', width: 212 },
+  { colKey: 'material_id', title: '关联素材', width: 224 },
+  { colKey: 'operator', title: '负责人', width: 104 },
   { colKey: 'created_at', title: '创建时间', width: 144 },
-
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '重试'], {variant:'text'}), fixed: 'right' },
 ])
 
@@ -372,13 +374,15 @@ onMounted(() => {
             <template #strategy="{row}"><ResourceNameLink behavior="preview" @click="openRelated('strategy',row.compose_strategy_id)">{{strategyName(row)}}</ResourceNameLink></template>
             <template #operator="{ row }">{{ row.operator_name || '未记录' }}</template>
             <template #batch="{row}"><ResourceNameLink v-if="row.batch_id" behavior="preview" @click="openRelated('batch', row.batch_id)">{{ row.batch_name }}</ResourceNameLink></template>
-            <template #output="{row}"><ResourceNameLink v-if="outputID(row)" behavior="preview" :title="row.output_name" @click="openRelated('output',outputID(row))"><img v-if="row.output_thumbnail_url" :src="row.output_thumbnail_url" width="40" height="28" alt="" />{{ row.output_name }}</ResourceNameLink><span v-else>—</span></template>
-            <template #progress="{row}"><BusinessStatus :status="batchState(row.counts) === 'pending' ? 'warning' : batchState(row.counts)" :label="batchLabels[batchState(row.counts)]"/><ComposeBatchProgress :counts="row.counts" compact /></template>
+            <template #output="{row}"><div v-if="outputID(row)" class="compose-output-cell"><img v-if="row.output_thumbnail_url" class="compose-output-thumb" :src="row.output_thumbnail_url" width="44" height="26" alt="" /><ResourceNameLink behavior="preview" :title="row.output_name" @click="openRelated('output',outputID(row))">{{ row.output_name }}</ResourceNameLink></div><span v-else class="compose-task-empty">—</span></template>
+            <template #progress="{row}"><ComposeBatchProgress :counts="row.counts" compact><template #status><BusinessStatus :status="batchState(row.counts) === 'pending' ? 'warning' : batchState(row.counts)" :label="batchLabels[batchState(row.counts)]" /></template></ComposeBatchProgress></template>
             <template #status="{ row }">
-              <BusinessStatus :status="row.status === 'pending' ? 'warning' : row.status" :label="taskStatus(row)" />
-              <t-progress v-if="row.status==='running'" :percentage="row.progress" />
-              <div v-if="row.status==='failed'" class="compose-task-name" :title="row.error_message">{{ row.error_message }}</div>
-              <span class="compose-task-subline" v-if="row.status==='success' && row.started_at && row.finished_at">{{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>
+              <div class="compose-status-cell">
+                <BusinessStatus :status="row.status === 'pending' ? 'warning' : row.status" :label="taskStatus(row)" />
+                <t-progress v-if="row.status==='running'" :percentage="row.progress" />
+                <div v-if="row.status==='failed'" class="compose-task-error" :title="row.error_message">{{ row.error_message }}</div>
+                <span class="compose-task-subline" v-if="row.status==='success' && row.started_at && row.finished_at">耗时 {{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>
+              </div>
             </template>
             <template #created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
             <template #finished_at="{ row }">{{ formatDateTime(row.finished_at) }}</template>
@@ -418,7 +422,12 @@ onMounted(() => {
 /* 策略名长起来会把行撑成两行；与成片页同一处理：一行截断，全名挂在 title 上。 */
 .compose-strategy-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compose-list-limit { margin: 8px 0 0; color: var(--wt-text-secondary); font-size: 12px; }
-.compose-task-subline{display:block;margin-top:5px;font-size:12px;color:var(--wt-text-tertiary);}
+.compose-task-subline{display:block;margin-top:4px;font-size:12px;color:var(--wt-text-tertiary);}
+.compose-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;}
+.compose-task-error{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--wt-danger);}
+.compose-output-cell{display:flex;align-items:center;gap:8px;min-width:0;}
+.compose-output-thumb{width:44px;height:26px;flex:none;border-radius:4px;object-fit:cover;border:1px solid var(--wt-border);background:var(--wt-color-bg-subtle);}
+.compose-task-empty{color:var(--wt-text-tertiary);}
 /* 失败态用 --wt-danger：它定义在入口加载的 design-token.css 里，
    且与紧邻「当前状态」的失败徽标（failed=danger）同色。 */
 @media (max-width: 760px) { .compose-detail__grid { grid-template-columns: 1fr; } }

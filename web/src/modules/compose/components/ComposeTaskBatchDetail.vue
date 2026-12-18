@@ -27,7 +27,7 @@ const progress = computed(() => batchProgress(batch.value?.counts))
 const statusOptions = Object.entries(TASK_STATUS_LABELS).map(([value, label]) => ({ value, label }))
 const selection = computed(() => selectedKeys.value.map((id) => knownTasks.value[id]).filter(Boolean))
 const actionCount = (action) => action === 'retry' && !props.canRetry ? 0 : selection.value.length ? selection.value.filter((row) => taskActionEligible(row, action, props.canRetry)).length : Number(batch.value?.actions?.[`${action}_count`] || 0)
-const columns = [ { colKey: 'row-select', type: 'multiple', fixed: 'left', width: 44,checkProps:taskCheckProps }, { colKey: 'id', title: 'ID', width: 80 }, { colKey: 'display_name', title: '任务名称', width: 248, ellipsis: true }, { colKey: 'setting_name', title: '成片设置', width: 140 }, { colKey: 'status', title: '状态', width: 180 }, { colKey: 'created_at', title: '创建时间', width: 160 }, { colKey: 'op', title: '操作', width: 80, fixed: 'right' } ]
+const columns = [ { colKey: 'row-select', type: 'multiple', fixed: 'left', width: 44,checkProps:taskCheckProps }, { colKey: 'id', title: 'ID', width: 96 }, { colKey: 'display_name', title: '任务名称', width: 248, ellipsis: true }, { colKey: 'setting_name', title: '成片设置', width: 140 }, { colKey: 'status', title: '状态', width: 180 }, { colKey: 'created_at', title: '创建时间', width: 160 }, { colKey: 'op', title: '操作', width: 80, fixed: 'right' } ]
 const tableScroll = computed(() => ({x:`${columns.reduce((sum,column) => sum + (column.width || 0),0)}px`}))
 async function load(quiet = false) {
   const request = ++sequence
@@ -80,8 +80,8 @@ useAutoRefresh(() => load(true), { shouldSkip: () => props.paused || !props.visi
     <FeedbackAlert v-if="error" theme="error" :message="error" />
     <t-loading :loading="loading" :show-overlay="true">
       <div v-if="batch" class="batch-detail wt-resource-page resource-visual-approved production-page">
-        <ResourceCard><ResourceSection title="批次信息"><ResourceDescriptions><t-descriptions-item label="批次 ID">{{ batch.id }}</t-descriptions-item><t-descriptions-item label="合成策略">{{ batch.strategy_name || `策略 ${batch.compose_strategy_id}` }}</t-descriptions-item><t-descriptions-item label="负责人">{{ batch.operator_name || '—' }}</t-descriptions-item><t-descriptions-item label="触发方式">{{ triggerLabel(batch.trigger_type) }}</t-descriptions-item><t-descriptions-item label="创建时间">{{ formatDateTime(batch.created_at) }}</t-descriptions-item><t-descriptions-item label="批次名称">{{batch.name}}</t-descriptions-item></ResourceDescriptions>
-        <ComposeBatchProgress :counts="batch.counts" /></ResourceSection></ResourceCard>
+        <ResourceCard><ResourceSection title="批次信息"><ResourceDescriptions><t-descriptions-item label="批次名称" full>{{batch.name}}</t-descriptions-item><t-descriptions-item label="批次 ID">{{ batch.id }}</t-descriptions-item><t-descriptions-item label="合成策略">{{ batch.strategy_name || `策略 ${batch.compose_strategy_id}` }}</t-descriptions-item><t-descriptions-item label="负责人">{{ batch.operator_name || '—' }}</t-descriptions-item><t-descriptions-item label="触发方式">{{ triggerLabel(batch.trigger_type) }}</t-descriptions-item><t-descriptions-item label="创建时间">{{ formatDateTime(batch.created_at) }}</t-descriptions-item></ResourceDescriptions>
+        <div class="batch-detail__progress"><ComposeBatchProgress :counts="batch.counts" /></div></ResourceSection></ResourceCard>
         <ResourceCard><ResourceSection title="子任务">
         <FeedbackAlert v-if="result" :theme="result.failed || result.skipped ? 'warning' : 'success'" :message="bulkResultMessage(result, result.action)" />
         <div v-if="result?.items?.some((item) => item.status !== 'accepted')" class="batch-detail__results"><p v-for="item in result.items.filter((item) => item.status !== 'accepted')" :key="item.task_id">任务 {{ item.task_id }}，{{ item.status === 'skipped' ? '跳过' : '失败' }}，{{ item.reason }}</p></div>
@@ -96,8 +96,9 @@ useAutoRefresh(() => load(true), { shouldSkip: () => props.paused || !props.visi
   </ResourceDetailPage>
 </template>
 <style scoped>
-.batch-detail {display:grid;gap:28px;min-width:0;}
+.batch-detail {display:grid;gap:20px;min-width:0;}
 .batch-detail > * {min-width:0;}
+.batch-detail__progress {margin-top:16px;padding-top:16px;border-top:1px solid var(--wt-color-border-subtle);}
 .batch-detail .resource-section + .resource-section {margin-top:0;}
 .batch-detail__toolbar {display:flex;align-items:end;flex-wrap:wrap;gap:16px 24px;}
 .batch-detail__toolbar > .wt-filter-field {flex:0 1 220px;max-width:100%;}

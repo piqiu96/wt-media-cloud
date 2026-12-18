@@ -63,7 +63,7 @@ func composeTaskErrorFor(err error) (composeTaskErrorShape, bool) {
 	case errors.Is(err, productionservice.ErrComposeTaskNotRetryable):
 		return composeTaskErrorShape{consts.StatusConflict, 15217, "compose_task_not_retryable", "该任务当前状态不支持重试"}, true
 	case errors.Is(err, productionservice.ErrComposeTaskConflict):
-		return composeTaskErrorShape{consts.StatusConflict, 15219, "compose_task_conflict", "素材已有制作记录，请确认再次制作"}, true
+		return composeTaskErrorShape{consts.StatusConflict, 15219, "compose_task_conflict", "合成任务请求冲突，请勿使用相同请求键提交不同内容"}, true
 	case errors.Is(err, productionservice.ErrStrategyTemplateUnavailable):
 		return composeTaskErrorShape{consts.StatusConflict, 15213, "compose_template_unavailable", "合成模板版本不可用"}, true
 	}

@@ -46,6 +46,6 @@ function conditionText(condition) {
 .execution-preview__summary > span > span { color:var(--wt-text-primary);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums; }
 .execution-preview__material,.execution-preview__basis { display:grid;gap:4px;min-width:0; }
 .execution-preview__material > span:first-child { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400; }
-.execution-preview__material span,.execution-preview__basis span:not(:first-child) { color:var(--wt-text-tertiary);font-size:12px; }
+.execution-preview__material span:not(:first-child),.execution-preview__basis span:not(:first-child) { color:var(--wt-text-tertiary);font-size:12px; }
 .execution-preview :deep(.resource-section) { margin-top:0; }
 </style>
