@@ -12,11 +12,12 @@ describe('output management facts', () => {
     expect(outputTitle({ material_id: 161 }, '现素材', '现策略')).toBe('—')
   })
 
-  it('only reports downloaded after the desktop confirms the file exists', () => {
+  it('uses successful transfers on Web and checks local presence on Desktop', () => {
+    expect(outputDownloadState([], 59, null, false, 'downloaded').key).toBe('downloaded')
     expect(outputDownloadState([], 59, null, false).key).toBe('not_downloaded')
     expect(outputDownloadState([task('running')], 59, null, true).key).toBe('downloading')
     expect(outputDownloadState([task('failed')], 59, null, true).key).toBe('failed')
-    expect(outputDownloadState([task('success')], 59, null, false).key).toBe('not_downloaded')
+    expect(outputDownloadState([task('success')], 59, null, false).key).toBe('downloaded')
     expect(outputDownloadState([task('success')], 59, { presence: 'absent' }, true).key).toBe('not_downloaded')
     expect(outputDownloadState([task('success')], 59, { presence: 'present_current', directory: '/saved' }, true).key).toBe('downloaded')
   })

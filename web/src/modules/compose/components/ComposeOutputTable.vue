@@ -9,7 +9,7 @@ import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { platformText } from '../strategySettings.js'
-import { outputTitle } from '../outputManagement.js'
+import { outputTitle, publicationLabel } from '../outputManagement.js'
 const props=defineProps({ embedded: { type: Boolean, default: true },rows:{type:Array,default:()=>[]},selectedKeys:{type:Array,default:()=>[]},admin:Boolean,teamName:Function,videoState:{type:Function,required:true},canDownload:{type:Function,required:true},downloadReason:{type:Function,default:()=>''},downloadingId:Number,categoryName:{type:Function,default:()=> '—'}})
 // Extra viewport space belongs to the name column; checkbox and actions keep their measured widths.
 const tableRoot=ref(null),availableWidth=ref(0)
@@ -18,15 +18,15 @@ onMounted(()=>{const element=tableRoot.value;if(!element)return;availableWidth.v
 onUnmounted(()=>resizeObserver?.disconnect())
 const emit=defineEmits(['update:selectedKeys','detail','download','remake','publish','preview'])
 const columns = computed(() => [
-  { colKey:'row-select',type:'multiple',width:44,checkProps:({row})=>({disabled:props.admin&&!props.canDownload(row),title:props.downloadReason(row)}) },
+  { colKey:'row-select',type:'multiple', fixed: 'left',width:44,checkProps:({row})=>({disabled:props.admin&&!props.canDownload(row),title:props.downloadReason(row)}) },
   { colKey:'id',title:'成片 ID',width:92 },
-  { colKey:'output',title:'成片',width:175 },
-  { colKey:'publication',title:'发布情况',width:130 },
-  { colKey:'video',title:'下载状态',width:102 },
-  { colKey:'category',title:'类目',width:82 },
-  ...(props.admin?[{colKey:'team',title:'团队',width:84}]:[]),
-  { colKey:'operator',title:'负责人',width:86 },
-  { colKey:'created_at',title:'生成时间',width:112 },
+  { colKey:'output',title:'成片',width:280 },
+  { colKey:'publication',title:'发布情况',width:180 },
+  { colKey:'video',title:'下载状态',width:124 },
+  { colKey:'category',title:'类目',width:108 },
+  ...(props.admin?[{colKey:'team',title:'团队',width:120}]:[]),
+  { colKey:'operator',title:'负责人',width:112 },
+  { colKey:'created_at',title:'生成时间',width:144 },
   { colKey:'op',title:'操作',width:opColumnWidth(props.admin?['详情','重新下载']:['去发布','详情','重新下载','再次制作'],{loading:true,variant:'text',primary:!props.admin}),fixed:'right' },
 ].map((col,index,all)=>col.colKey==='output'?{...col,width:Math.max(col.width,availableWidth.value-all.reduce((sum,item)=>sum+(item.colKey==='output'?0:item.width),0))}:col))
 const tableScroll = computed(()=>({x:`${columns.value.reduce((sum,col)=>sum+(col.width||0),0)}px`}))
@@ -41,7 +41,7 @@ const tableScroll = computed(()=>({x:`${columns.value.reduce((sum,col)=>sum+(col
   </div></template>
   <template #category="{row}">{{ categoryName(row.category_id) }}</template>
   <template #operator="{row}"><span class="output-table__operator" :title="row.operator_name || '历史负责人无法可靠确定'">{{ row.operator_name || '—' }}</span></template>
-  <template #publication="{row}"><t-tag v-for="platform in row.platforms" :key="platform" variant="light">{{platformText([platform])}} {{row.publish_status==='published'?'已发布':'待发布'}}</t-tag></template>
+  <template #publication="{row}"><t-tag v-for="platform in row.platforms" :key="platform" variant="light">{{platformText([platform])}} {{publicationLabel(row.platform_statuses?.[platform])}}</t-tag></template>
   <template #team="{row}">{{teamName(row.team_id)}}</template>
   <template #created_at="{row}"><time>{{formatDateTime(row.created_at)}}</time></template>
   <template #video="{row}"><span :title="videoState(row).reason"><ResourceStatusBadge :label="videoState(row).label" :tone="videoState(row).tone" /></span></template>

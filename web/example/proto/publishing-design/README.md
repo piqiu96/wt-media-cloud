@@ -1,6 +1,6 @@
 # 内容运营统一工作台原型（`publishing-design/`）
 
-承载统一导航壳（`OperationsNavigation.vue` + `routes.js`）及生产、发布、计划、作品互动与个人/桌面设置原型，所有数据均为本地隔离演示，不调用外部服务。
+承载统一导航壳（`OperationsNavigation.vue` + `routes.js`）及内容挖掘、发布、计划、作品互动与个人/桌面设置原型，所有数据均为本地隔离演示，不调用外部服务。
 
 ## 1. 核心路由与评审入口
 

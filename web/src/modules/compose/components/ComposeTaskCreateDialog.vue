@@ -120,7 +120,7 @@ async function submit() {
 }
 </script>
 <template>
-  <ResourceDetailPage v-if="visible" :title="isSource ? '再次制作' : '新建合成任务'" :busy="saving" @back="close">
+  <ResourceDetailPage v-if="visible" :title="isSource ? '再次制作' : '新增合成任务'" :busy="saving" @back="close">
     <t-loading :loading="loading" :show-overlay="true">
       <div class="task-create wt-resource-page resource-visual-approved production-page">
         <FeedbackAlert v-if="error" theme="error" :message="error" />

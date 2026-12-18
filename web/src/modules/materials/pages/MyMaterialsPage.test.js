@@ -37,7 +37,7 @@ describe('my materials page', () => {
     expect(source).toContain("const sortBy = ref('published_at')")
     expect(source).toContain("const sortOrder = ref('desc')")
     expect(source).toContain("{ colKey: 'id', title: '素材 ID', width: 96, sorter: true }")
-    expect(source).toContain("{ colKey: 'published_at', title: '发布时间', width: 112, sorter: true }")
+    expect(source).toContain("{ colKey: 'published_at', title: '发布时间', width: 144, sorter: true }")
     expect(source).toContain("sortBy.value = sort?.sortBy || 'published_at'")
     expect(source).toContain("sortOrder.value = sort?.descending === false ? 'asc' : 'desc'")
     expect(source).toContain('@sort-change="changeSort"')
@@ -114,17 +114,10 @@ describe('my materials page', () => {
     expect(source).not.toContain('>更多<')
   })
 
-  /**
-   * 「本机那份文件还在不在」是这一页唯一读本机的能力，它必须落在 Desktop 桥上的**批量**
-   * 查询里：`savedFileStates` 一次 invoke 问完所有已下载行。
-   *
-   * 只对 `downloaded` 的行取名字 —— 未下载的行没有文件名可问，问出来的是空。名字集合没变
-   * 就不重复扫（`measuredKey`），否则每次 `load()` 都白走一趟 IPC。
-   */
-  it('asks the desktop bridge once per changed set of downloaded file names', () => {
+  it('awaits material download facts before filtering', () => {
     expect(source).toContain('downloadedFileName(tasks.value, row.id)')
     expect(source).toContain('savedFileStates(')
-    expect(source).toContain('measuredKey')
+    expect(source.indexOf('await loadPresence(sequence)')).toBeLessThan(source.indexOf('await downloadPage('))
     // 浏览器里返回空表，presence 落到 unknown —— 不能把「读不到本机」画成「文件不在」。
     expect(source).toContain('filePresence(')
     expect(source).not.toContain('FILE_PRESENCE.absent')

@@ -13,10 +13,19 @@ export function downloadBadge(status, presence) {
 export async function downloadPage(fetchPage, params, status, stateFor) {
   if (!status) return fetchPage(params)
   const matches = []
-  for (let page=1; ; page++) {
-    const data = await fetchPage({...params,page,page_size:100})
+  const limit = 100
+  const maxPages = 100
+  let scanned = 0
+  for (let page = 1; page <= maxPages; page++) {
+    const data = await fetchPage({ ...params, page, page_size: limit })
+    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0) {
+      throw new Error('下载状态筛选返回的分页数据不完整')
+    }
+    if (data.total > maxPages * limit) throw new Error('下载状态筛选最多支持 10000 条，请先缩小查询范围')
     matches.push(...data.items.filter(item => stateFor(item).key === status))
-    if (page*100 >= data.total || !data.items.length) break
+    scanned += data.items.length
+    if (scanned >= data.total) break
+    if (!data.items.length || page === maxPages) throw new Error('下载状态筛选未能读取完整列表，请重试')
   }
   const start = (params.page-1)*params.page_size
   return {items:matches.slice(start,start+params.page_size),total:matches.length}

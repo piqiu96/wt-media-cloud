@@ -218,14 +218,14 @@ function onPageSizeChange() { pagination.value.current = 1; load() }
 
 const columns = computed(() => [
   { colKey: 'id', title: 'ID', width: 90 },
-  { colKey: 'name', title: '策略名称', width: 117 },
-  { colKey: 'aspect', title: '画幅方向', width: 90 },
-  { colKey: 'template', title: '合成模板', width: 100 },
-  { colKey: 'schedule', title: '执行计划', width: 138 },
-  { colKey: 'category', title: '类目', width: 72 },
-  ...(isAdmin.value ? [{ colKey: 'team', title: '团队', width: 84 }] : []),
-  { colKey: 'operator', title: '负责人', width: 82 },
-  { colKey: 'status', title: '状态', width: 80 },
+  { colKey: 'name', title: '策略名称', width: 264 },
+  { colKey: 'aspect', title: '画幅方向', width: 110 },
+  { colKey: 'template', title: '合成模板', width: 180 },
+  { colKey: 'schedule', title: '执行计划', width: 208 },
+  { colKey: 'category', title: '类目', width: 108 },
+  ...(isAdmin.value ? [{ colKey: 'team', title: '团队', width: 120 }] : []),
+  { colKey: 'operator', title: '负责人', width: 120 },
+  { colKey: 'status', title: '状态', width: 104 },
   { colKey: 'op', title: '操作', width: opColumnWidth(canManage.value ? ['立即执行', '详情', '编辑', '复制'] : ['详情'], { variant: 'text', primary: canManage.value, loading: canManage.value }), fixed: 'right' },
 ])
 

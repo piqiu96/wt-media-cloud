@@ -27,7 +27,7 @@ const progress = computed(() => batchProgress(batch.value?.counts))
 const statusOptions = Object.entries(TASK_STATUS_LABELS).map(([value, label]) => ({ value, label }))
 const selection = computed(() => selectedKeys.value.map((id) => knownTasks.value[id]).filter(Boolean))
 const actionCount = (action) => action === 'retry' && !props.canRetry ? 0 : selection.value.length ? selection.value.filter((row) => taskActionEligible(row, action, props.canRetry)).length : Number(batch.value?.actions?.[`${action}_count`] || 0)
-const columns = [ { colKey: 'row-select', type: 'multiple', width: 44,checkProps:taskCheckProps }, { colKey: 'id', title: 'ID', width: 80 }, { colKey: 'display_name', title: '任务名称', width: 230, ellipsis: true }, { colKey: 'setting_name', title: '成片设置', width: 140 }, { colKey: 'status', title: '状态', width: 110 }, { colKey: 'created_at', title: '创建时间', width: 160 }, { colKey: 'op', title: '操作', width: 80, fixed: 'right' } ]
+const columns = [ { colKey: 'row-select', type: 'multiple', fixed: 'left', width: 44,checkProps:taskCheckProps }, { colKey: 'id', title: 'ID', width: 80 }, { colKey: 'display_name', title: '任务名称', width: 248, ellipsis: true }, { colKey: 'setting_name', title: '成片设置', width: 140 }, { colKey: 'status', title: '状态', width: 180 }, { colKey: 'created_at', title: '创建时间', width: 160 }, { colKey: 'op', title: '操作', width: 80, fixed: 'right' } ]
 const tableScroll = computed(() => ({x:`${columns.reduce((sum,column) => sum + (column.width || 0),0)}px`}))
 async function load(quiet = false) {
   const request = ++sequence

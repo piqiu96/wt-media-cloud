@@ -19,7 +19,7 @@ const menuItems = navigationGroups.map(group => ({
   children: group.pages.map(page => ({ title: page.label, path: operationURL(page.id) })),
 }))
 const defaultExpanded = ['discovery', 'publishing']
-const home = operationURL('materials')
+const home = operationURL('tasks')
 
 function close() {
   if (!side.value?.open) return

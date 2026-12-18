@@ -83,7 +83,7 @@ describe('compose tasks page', () => {
    * 「创建成功但列表里没有」。
    */
   it('carries the only create entry: a header button opening the shared dialog', () => {
-    expect(source).toContain('新建合成任务')
+    expect(source).toContain('新增合成任务')
     expect(source).toContain('@click="createVisible = true"')
     expect(source).toContain('const createVisible = ref(false)')
     expect(source).toContain('<ComposeTaskCreateDialog v-model:visible="createVisible" @created="onCreated" />')

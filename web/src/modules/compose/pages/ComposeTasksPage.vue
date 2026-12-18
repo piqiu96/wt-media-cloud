@@ -65,23 +65,23 @@ const pagination = ref({ current: 1, pageSize: 10 })
 const createVisible = ref(false)
 
 const batchColumns = [
-  { colKey: 'id', title: 'ID', width: 80 }, { colKey: 'name', title: '批次名称', width: 220 },
-  { colKey: 'strategy', title: '合成策略', width: 112 }, { colKey: 'operator', title: '负责人', width: 85 },
-  { colKey: 'trigger_type', title: '触发来源', width: 110 }, { colKey: 'progress', title: '全批进度', width: 210 },
-  { colKey: 'created_at', title: '创建时间', width: 160 }, { colKey: 'op', title: '操作', width: opColumnWidth(['详情'], {variant:'text'}), fixed: 'right' },
+  { colKey: 'id', title: 'ID', width: 96 }, { colKey: 'name', title: '批次名称', width: 280 },
+  { colKey: 'strategy', title: '合成策略', width: 180 }, { colKey: 'operator', title: '负责人', width: 120 },
+  { colKey: 'trigger_type', title: '触发来源', width: 132 }, { colKey: 'progress', title: '全批进度', width: 210 },
+  { colKey: 'created_at', title: '创建时间', width: 144 }, { colKey: 'op', title: '操作', width: opColumnWidth(['详情'], {variant:'text'}), fixed: 'right' },
 ]
 const taskColumns = computed(() => [
-  { colKey:'row-select',type:'multiple',width:44,checkProps:taskCheckProps },
+  { colKey:'row-select',type:'multiple', fixed: 'left',width:44,checkProps:taskCheckProps },
   { colKey: 'id', title: '任务 ID', width: 90 },
-  { colKey: 'name', title: '任务名称', width: 115 },
+  { colKey: 'name', title: '任务名称', width: 248 },
 
-  { colKey: 'material_id', title: '关联素材', width: 110 },
-  { colKey: 'strategy', title: '合成策略', width: 104 },
-  { colKey: 'operator', title: '负责人', width: 85 },
+  { colKey: 'material_id', title: '关联素材', width: 260 },
+  { colKey: 'strategy', title: '合成策略', width: 180 },
+  { colKey: 'operator', title: '负责人', width: 120 },
 
-  {colKey:'status',title:'状态',width: 122},
-  {colKey:'batch',title:'任务批次',width: 111}, {colKey:'output',title:'成片',width:124},
-  { colKey: 'created_at', title: '创建时间', width: 112 },
+  {colKey:'status',title:'状态',width: 196},
+  {colKey:'batch',title:'任务批次',width: 240}, {colKey:'output',title:'成片',width:268},
+  { colKey: 'created_at', title: '创建时间', width: 144 },
 
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情', '重试'], {variant:'text'}), fixed: 'right' },
 ])
@@ -341,7 +341,7 @@ onMounted(() => {
       <FeedbackAlert v-if="error" theme="error" :message="error" closable style="margin-bottom:16px" @close="error=''" />
       <ResourcePageHeader title="合成任务" description="查看任务批次、生产进度和执行结果">
         <template #actions>
-          <t-button theme="primary" @click="createVisible = true">新建合成任务</t-button>
+          <t-button theme="primary" @click="createVisible = true">新增合成任务</t-button>
         </template>
       </ResourcePageHeader>
       <ResourceCard class="resource-list-panel compose-tasks-card">
@@ -373,9 +373,9 @@ onMounted(() => {
             <template #operator="{ row }">{{ row.operator_name || '未记录' }}</template>
             <template #batch="{row}"><ResourceNameLink v-if="row.batch_id" behavior="preview" @click="openRelated('batch', row.batch_id)">{{ row.batch_name }}</ResourceNameLink></template>
             <template #output="{row}"><ResourceNameLink v-if="outputID(row)" behavior="preview" :title="row.output_name" @click="openRelated('output',outputID(row))"><img v-if="row.output_thumbnail_url" :src="row.output_thumbnail_url" width="40" height="28" alt="" />{{ row.output_name }}</ResourceNameLink><span v-else>—</span></template>
-            <template #progress="{row}"><BusinessStatus :status="batchState(row.counts)" :label="batchLabels[batchState(row.counts)]"/><ComposeBatchProgress :counts="row.counts" compact /></template>
+            <template #progress="{row}"><BusinessStatus :status="batchState(row.counts) === 'pending' ? 'warning' : batchState(row.counts)" :label="batchLabels[batchState(row.counts)]"/><ComposeBatchProgress :counts="row.counts" compact /></template>
             <template #status="{ row }">
-              <BusinessStatus :status="row.status" :label="taskStatus(row)" />
+              <BusinessStatus :status="row.status === 'pending' ? 'warning' : row.status" :label="taskStatus(row)" />
               <t-progress v-if="row.status==='running'" :percentage="row.progress" />
               <div v-if="row.status==='failed'" class="compose-task-name" :title="row.error_message">{{ row.error_message }}</div>
               <span class="compose-task-subline" v-if="row.status==='success' && row.started_at && row.finished_at">{{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>

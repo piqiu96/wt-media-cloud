@@ -57,5 +57,5 @@ export function assetText(field, id, source) {
   if (field.resource_type === 'image') return '已选择图片'
   const asset = source?.video_assets?.[id]
   if (!asset) return '视频不可用'
-  return [asset.filename || asset.name, asset.duration && `${Number(asset.duration.toFixed(2))} 秒`, asset.width && asset.height && `${asset.width} × ${asset.height}`].filter(Boolean).join(' · ')
+  return [asset.filename || asset.name, asset.duration && `${Number(asset.duration.toFixed(2))} 秒`, asset.width && asset.height && `${asset.width} × ${asset.height}`].filter(Boolean).join('，')
 }

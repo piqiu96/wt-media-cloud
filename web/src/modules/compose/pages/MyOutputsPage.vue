@@ -51,10 +51,26 @@ const publishingReason=computed(()=>publicationReason(selectedRows.value))
 async function goPublish(targets){const reason=publicationReason(targets);if(reason){feedback.toast.info(reason);return}await router.push({path:'/publish',query:{output_id:String(targets[0].id)}})}
 function categoryName(id){return categories.value.find(row=>row.id===id)?.name||'—'}
 function teamName(id){return teams.value.find(row=>row.id===id)?.name||'—'}
-function downloadFor(row){const name=downloadedFileName(downloadTasks.value,row.id);return outputDownloadState(downloadTasks.value,row.id,name?localFiles.value[name]:null,isDesktopRuntime())}
+function downloadFor(row){const name=downloadedFileName(downloadTasks.value,row.id);return outputDownloadState(downloadTasks.value,row.id,name?localFiles.value[name]:null,isDesktopRuntime(),row.download_status)}
 function downloadReason(row){return localDownloadReason(currentUser.value)||row?.actions?.download_reason||''}
 function canDownload(row){return downloadKnown.value && !localDownloadReason(currentUser.value)&&canDownloadOutput(row,downloadFor(row))}
-async function refreshDownloadFacts(){try{const data=await transferClient.listTasks();const tasks=(Array.isArray(data)?data:data.items||[]).filter(task=>task.asset_type==='composite_output');const names=[...new Set(tasks.map(task=>downloadedFileName(tasks,task.asset_id)).filter(Boolean))];const files=await savedFileStates(names);downloadTasks.value=tasks;localFiles.value=files;downloadKnown.value=true}catch{downloadKnown.value=false}}
+let factsRequest
+async function refreshDownloadFacts() {
+  if (factsRequest) return factsRequest
+  factsRequest = readDownloadFacts().finally(() => { factsRequest = null })
+  return factsRequest
+}
+async function readDownloadFacts() {
+  try {
+    const data = await transferClient.listTasks({limit:200})
+    const tasks = (Array.isArray(data) ? data : data.items || []).filter(task => task.asset_type === 'composite_output')
+    const names = [...new Set(tasks.map(task => downloadedFileName(tasks, task.asset_id)).filter(Boolean))]
+    const files = await savedFileStates(names)
+    downloadTasks.value = tasks
+    localFiles.value = files
+    downloadKnown.value = true
+  } catch { downloadKnown.value = false }
+}
 async function loadOperators() {
  const request=++operatorRequest
  operatorOptions.value=[]
@@ -88,7 +104,14 @@ async function load({resetPage=false,quiet=false,applyFilters=false}={}) {
   for(const key of Object.keys(params))if(!['page','page_size'].includes(key))delete params[key]
   Object.assign(params,requestedScope.value)
   const {download_status,...scope}=params
-  const data=await downloadPage(query=>client.listComposeOutputs(query),scope,download_status,downloadFor)
+  await refreshDownloadFacts()
+  if (sequence !== loadSequence) return
+  if (download_status && !downloadKnown.value) throw new Error('无法读取下载状态，请重试')
+  const tasks = downloadTasks.value, files = localFiles.value
+  const data = await downloadPage(query => {
+    if (sequence !== loadSequence) throw new Error('查询已更新')
+    return client.listComposeOutputs(query)
+  }, scope, download_status, row => outputDownloadState(tasks, row.id, files[downloadedFileName(tasks, row.id)], isDesktopRuntime(), row.download_status))
   if(sequence!==loadSequence)return
   rows.value=data.items||[];total.value=data.total||0
   for(const row of rows.value)knownRows.value[row.id]=row
@@ -142,7 +165,7 @@ async function download(row){if(downloadingID.value!==null||!canDownload(row))re
 async function batchDownload(targets){if(batchDownloading.value)return;batchDownloading.value=true;let submitted=0,skipped=0;const failures=[];try{for(const row of targets){if(!canDownload(row)){skipped++;continue}try{await client.createOutputDownload(row.id);submitted++}catch(e){failures.push(`成片 ${row.id}：${createDownloadFailureMessage(e)}`)}}batchResult.value=`共 ${targets.length} 项：已提交 ${submitted} 个下载任务，跳过 ${skipped} 项，失败 ${failures.length} 项。${failures.join('；')}`;if(failures.length)await load({quiet:true});if(submitted)downloadCentre.open();await refreshDownloadFacts()}finally{batchDownloading.value=false}}
 async function remake(row){try{const data=await client.getComposeOutput(row.id);if(!data.output?.actions?.remake){feedback.toast.error(data.output?.actions?.remake_reason||'暂不能再次制作');return}createSource.value=data;createVisible.value=true}catch(e){feedback.toast.error(e?.message||'读取原制作配置失败')}}
 function onCreated(result){if(result.created?.length){feedback.toast.success(`已创建 ${result.created.length} 个新任务，原成片保留`);if(result.batch?.id)openBatch(result.batch.id)}}
-onMounted(async()=>{try{const [me,teamRows,categoryRows,enabledRows]=await Promise.all([sessionClient.me(),client.listTeams(),client.listCategories({scope:'all'}),client.listCategories({scope:'all',enabled:true})]);currentUser.value=me;teams.value=teamRows||[];categories.value=categoryRows||[];enabledCategories.value=enabledRows||[];loadOperators().catch(()=>{})}catch(e){error.value=e?.message||'读取筛选项失败'}await Promise.all([load(),refreshDownloadFacts()]);downloadPoller=setInterval(()=>{if(downloadTasks.value.some(row=>['pending','running'].includes(row.status)))refreshDownloadFacts()},5000);const id=String(route.query.output_id||'');if(/^\d+$/.test(id))openDetail({ id: Number(id) })})
+onMounted(async()=>{try{const [me,teamRows,categoryRows,enabledRows]=await Promise.all([sessionClient.me(),client.listTeams(),client.listCategories({scope:'all'}),client.listCategories({scope:'all',enabled:true})]);currentUser.value=me;teams.value=teamRows||[];categories.value=categoryRows||[];enabledCategories.value=enabledRows||[];loadOperators().catch(()=>{})}catch(e){error.value=e?.message||'读取筛选项失败'}await load();downloadPoller=setInterval(()=>{if(downloadTasks.value.some(row=>['pending','running'].includes(row.status)))refreshDownloadFacts()},5000);const id=String(route.query.output_id||'');if(/^\d+$/.test(id))openDetail({ id: Number(id) })})
 onUnmounted(()=>{loadSequence++;detailSequence++;if(downloadPoller)clearInterval(downloadPoller)})
 </script>
 <template>

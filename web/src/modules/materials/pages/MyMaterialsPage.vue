@@ -71,15 +71,15 @@ const batchLoading = ref(false)
 
 // Selection is keyed by the personal relation; all asset and usage facts remain separate.
 const columns = [
-  { colKey: 'row-select', type: 'multiple', width: 44, checkProps: ({ row }) => ({ disabled: Boolean(downloadReason.value) || !canSelectForDownload(row) || batchLoading.value }) },
+  { colKey: 'row-select', type: 'multiple', fixed: 'left', width: 44, checkProps: ({ row }) => ({ disabled: Boolean(downloadReason.value) || !canSelectForDownload(row) || batchLoading.value }) },
   { colKey: 'id', title: '素材 ID', width: 96, sorter: true },
-  { colKey: 'material', title: '素材 / 作者', width: 180 },
-  { colKey: 'category', title: '类目', width: 72 },
-  { colKey: 'metrics', title: '内容表现', width: 100 },
-  { colKey: 'video_status', title: '下载状态', width: 104 },
-  { colKey: 'my_usage', title: '我的使用', width: 88 },
-  { colKey: 'team_usage', title: '团队使用', width: 134 },
-  { colKey: 'published_at', title: '发布时间', width: 112, sorter: true },
+  { colKey: 'material', title: '素材 / 作者', width: 280 },
+  { colKey: 'category', title: '类目', width: 108 },
+  { colKey: 'metrics', title: '内容表现', width: 250 },
+  { colKey: 'video_status', title: '下载状态', width: 124 },
+  { colKey: 'my_usage', title: '我的使用', width: 108 },
+  { colKey: 'team_usage', title: '团队使用', width: 158 },
+  { colKey: 'published_at', title: '发布时间', width: 144, sorter: true },
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情','重新下载','放弃'], {variant:'text',primary:true}), fixed: 'right' },
 ]
 
@@ -121,44 +121,14 @@ function cellSubline(row) {
 // 「我读不到」写成「文件不在」。
 const tasks = ref([])
 const presence = ref({})
-// 这张 presence 表是为哪个文件名集合量出来的。集合没变就不问第二遍。
-let measuredKey = null
-
-/**
- * 只有**已下载**的行才需要这一问：名字从下载任务表里挑（`downloadedFileName` 只认本机、
- * `user_download`、成功过、报了文件名的那一条），在不在由 Desktop 在已知保存位置里量。
- * 没有已下载的行时连任务表都不读 —— 这一页平时不发多余请求。
- */
-async function loadPresence() {
-  const downloaded = rows.value.filter((row) => row.download_status === 'downloaded')
-  if (downloaded.length === 0) {
-    measuredKey = null
-    tasks.value = []
-    presence.value = {}
-    return
-  }
-  try {
-    const data = await transferClient.listTasks({ limit: 200 })
-    tasks.value = Array.isArray(data) ? data : []
-  } catch {
-    tasks.value = []
-  }
-  const names = downloaded
-    .map((row) => downloadedFileName(tasks.value, row.id))
-    .filter((name) => typeof name === 'string' && name.trim())
-  const key = names.slice().sort().join('\n')
-  if (key === measuredKey) return
-  measuredKey = key
-  if (!key) {
-    presence.value = {}
-    return
-  }
-  try {
-    presence.value = await savedFileStates(names)
-  } catch {
-    // 问不到就退回「没查过」：界面上与不查完全一样（那颗「重新下载」不出现），不打扰运营。
-    presence.value = {}
-  }
+async function loadPresence(sequence) {
+  const data = await transferClient.listTasks({ limit: 200 })
+  const recent = (Array.isArray(data) ? data : data.items || []).filter(task => task.asset_type === 'material')
+  const names = [...new Set(recent.map(task => downloadedFileName(recent, task.asset_id)).filter(Boolean))]
+  const states = await savedFileStates(names)
+  if (sequence !== loadSequence) return
+  tasks.value = recent
+  presence.value = states
 }
 
 function localPresence(row) {
@@ -195,7 +165,12 @@ async function load({ quiet = false, keepPage = false, applyFilters = false } = 
     if (applyFilters || !appliedQuery.value) appliedQuery.value = JSON.parse(JSON.stringify(draft))
     const params = { ...appliedQuery.value, page: pagination.value.current, page_size: pagination.value.pageSize, sort_by: sortBy.value, sort_order: sortOrder.value }
     const {download_status,...request} = params
-    const data = await downloadPage(query => client.listMyMaterials(query), request, download_status, usage => fileStatus(toRows([usage])[0]))
+    await loadPresence(sequence)
+    if (sequence !== loadSequence) return
+    const data = await downloadPage(query => {
+      if (sequence !== loadSequence) throw new Error('查询已更新')
+      return client.listMyMaterials(query)
+    }, request, download_status, usage => fileStatus(toRows([usage])[0]))
     if (sequence !== loadSequence) return
     rows.value = toRows(data.items || [])
     total.value = data.total || 0
@@ -205,7 +180,6 @@ async function load({ quiet = false, keepPage = false, applyFilters = false } = 
   } finally {
     if (!quiet && sequence === loadSequence) loading.value = false
   }
-  await loadPresence()
 }
 
 useAutoRefresh(() => load({ quiet: true }), {
@@ -249,6 +223,7 @@ async function openDetail(row) {
 }
 
 async function giveUp(row) {
+  if (!await feedback.confirmWarning({ title: '放弃素材', message: `确定放弃使用「${row.title || row.id}」吗？放弃后可在列表中恢复。`, confirmText: '放弃', danger: true })) return
   try {
     // 真 204：http.js 对 204 直接返回 null，所以这里没有 body 可读，也不该去读。
     await client.removeUsage(row.usage_id)

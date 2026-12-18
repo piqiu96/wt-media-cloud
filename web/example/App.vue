@@ -12,7 +12,7 @@ if (!isGallery) {
   if (destination) {
     history.replaceState(null, '', destination)
   } else if (!url.pathname.startsWith(operationsBase)) {
-    history.replaceState(null, '', operationURL('materials') + url.search + url.hash)
+    history.replaceState(null, '', operationURL('tasks') + url.search + url.hash)
   }
 }
 </script>

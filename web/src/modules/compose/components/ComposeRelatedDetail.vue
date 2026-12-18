@@ -31,7 +31,7 @@ async function load(){
  try{
   if(props.kind==='task'){
    const [task,logs,definitions]=await Promise.all([client.getComposeTask(props.entityId),client.listComposeTaskAttempts(props.entityId),client.listTemplates()]);if(request!==sequence)return
-   row.value=task;attempts.value=logs.reverse();templates.value=definitions
+   row.value=task;attempts.value=Array.isArray(logs)?[...logs].reverse():[];templates.value=definitions
   }else if(props.kind==='batch'){
    const view=await client.getComposeTaskBatch(props.entityId);if(request===sequence)row.value=view
   }else if(props.kind==='strategy'){
@@ -58,11 +58,11 @@ watch(()=>[props.visible,props.kind,props.entityId],()=>{++sequence;child.value=
  <ResourceOverlay kind="dialog" :visible="visible" :title="title" :width="kind==='batch'?560:800" :footer="false" @close="close">
   <ResourceDescriptions v-if="kind==='material' && row"><t-descriptions-item label="素材 ID">{{row.id}}</t-descriptions-item><t-descriptions-item label="素材名称">{{row.title}}</t-descriptions-item><t-descriptions-item label="作者">{{row.author_name}}</t-descriptions-item></ResourceDescriptions>
   <template v-if="kind==='batch' && row"><p>{{row.batch.name}}</p><ComposeBatchProgress :counts="row.batch.counts"/></template>
-  <ComposeTaskDetailContent v-if="kind==='task' && row" :detail="row" :templates="templates" :attempts="attempts" @material="open('material',$event)" @strategy="open('strategy',$event)" @output="open('output',$event)" @batch="open('batch',$event)" />
+  <ComposeTaskDetailContent summary v-if="kind==='task' && row" :detail="row" :templates="templates" :attempts="attempts" @material="open('material',$event)" @strategy="open('strategy',$event)" @output="open('output',$event)" @batch="open('batch',$event)" />
   <FeedbackAlert v-if="error" theme="error" :message="error" /><t-button v-if="error" variant="text" @click="load">重试</t-button>
   <t-loading :loading="loading">
-   <ComposeStrategySummary v-if="kind==='strategy'&&row" :strategy="row" :templates="templates" :team="teams.find(item=>item.id===row.team_id)?.name" :category="categories.find(item=>item.id===row.category_id)?.name" />
-   <ComposeOutputDetail v-if="kind==='output'&&row" :detail="row" :preview-url="videoUrl" :preview-loading="loading" :inline-video="outputDialog" management linkable @retry-preview="load" @open-material="open('material',$event)" @open-strategy="open('strategy',$event)" @open-task="open('task',$event)" @open-batch="open('batch',$event)" />
+   <ComposeStrategySummary summary v-if="kind==='strategy'&&row" :strategy="row" :templates="templates" :team="teams.find(item=>item.id===row.team_id)?.name" :category="categories.find(item=>item.id===row.category_id)?.name" />
+   <ComposeOutputDetail summary v-if="kind==='output'&&row" :detail="row" :preview-url="videoUrl" :preview-loading="loading" :inline-video="outputDialog" management linkable @retry-preview="load" @open-material="open('material',$event)" @open-strategy="open('strategy',$event)" @open-task="open('task',$event)" @open-batch="open('batch',$event)" />
   </t-loading>
  </ResourceOverlay>
  <ComposeRelatedDetail v-if="child" :key="child.key" :visible="visible" :kind="child.kind" :entity-id="child.id" :ancestors="path" :can-retry="canRetry" @update:visible="child=null" @back="back" />

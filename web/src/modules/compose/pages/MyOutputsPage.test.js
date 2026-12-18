@@ -18,7 +18,7 @@ describe('output asset workspace',()=>{
   expect(table).not.toContain('>打开文件<')
  })
  it('preserves cross-page selection with narrow checkboxes and single-output publication preparation',()=>{
-  expect(table).toContain("type:'multiple',width:44")
+  expect(table).toContain("type:'multiple', fixed: 'left',width:44")
   expect(table).toContain('reserve-selected-row-on-paginate')
   expect(source).toContain('knownRows.value[row.id]=row')
   for(const text of [source]){expect(text).toContain('<ResourceSelectionToolbar');expect(text).toContain(':disabled="!!publishingReason"')}

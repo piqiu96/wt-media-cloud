@@ -16,6 +16,12 @@ describe('output asset detail',()=>{
   expect(html).toContain('src="https://media.test/real.mp4"');expect(html).toContain('原素材-42.mp4');expect(html).toContain('controls')
   expect(html).toContain('12.5');expect(html).toContain('720 × 1280');expect(html).toContain('2.0 KB')
  })
+ it('shows business names, arranged status and lightweight preview without cards',async()=>{
+  const trace={...detail.trace,compose_task:{...detail.trace.compose_task,display_name:'测试任务',batch_name:'测试批次',template_name:'拼接模板'},publishing:{platforms:[{platform:'baidu',status:'arranged'}]}}
+  const html=await render({detail:{...detail,trace},summary:true,previewUrl:'https://media.test/video'})
+  for(const text of ['测试任务','测试批次','拼接模板','已安排','复制临时链接'])expect(html).toContain(text)
+  expect(html).not.toContain('resource-card')
+ })
  it('renders a player when opened from a publication task',async()=>{
   const html=await render({detail,inlineVideo:true,previewUrl:'https://media.test/real.mp4'})
   expect(html).toMatch(/<video[^>]+src="https:\/\/media.test\/real.mp4"[^>]+controls/)

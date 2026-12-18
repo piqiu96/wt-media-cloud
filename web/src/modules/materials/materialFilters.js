@@ -22,5 +22,5 @@ export function metricLabel(row, key) {
 }
 
 export function materialVideoState(row, presence = null) {
-  return downloadBadge(row.download_status, presence?.presence)
+  return downloadBadge(row.download_status, typeof presence === 'string' ? presence : presence?.presence)
 }

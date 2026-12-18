@@ -27,7 +27,7 @@ function conditionText(condition) {
       <ComposeBatchProgress :counts="view.active_batch.counts || {}" />
     </template>
     <template v-else>
-      <div class="execution-preview__summary"><span>本次素材 <span>{{ view.selected_count }} 条</span></span><span>预计成片 <span>{{ view.estimated_output_count }} 个</span></span></div>
+      <div class="execution-preview__summary"><span>本次素材 <span>{{ view.selected_count }}</span> 条</span><span>预计成片 <span>{{ view.estimated_output_count }}</span> 个</span></div>
       <t-alert v-if="!view.selected_count" theme="info" message="没有可选素材" />
       <ResourceDescriptions><t-descriptions-item label="策略">{{ view.strategy?.name }}</t-descriptions-item><t-descriptions-item v-if="view.daily_remaining !== null && view.daily_remaining !== undefined" label="每日剩余">{{ view.daily_remaining }} 条</t-descriptions-item></ResourceDescriptions>
       <ResourceSection title="成片设置"><div class="table-scroll-wrap resource-data-table resource-embedded-table"><t-table class="wt-resource-table" :data="view.settings || []" :columns="[{colKey:'name',title:'成片设置',width:240},{colKey:'platforms',title:'适用平台',width:180},{colKey:'copies',title:'每条份数',width:100},{colKey:'estimate',title:'预计成片',width:110}]" row-key="key" size="small"><template #platforms="{row}">{{ platformText(row.platforms) }}</template><template #estimate="{row}">{{ view.selected_count * row.copies }} 个</template></t-table></div></ResourceSection>
@@ -43,7 +43,7 @@ function conditionText(condition) {
 .execution-preview { display:grid;gap:20px;min-width:0; }
 .execution-preview__summary { display:flex;gap:40px;flex-wrap:wrap;padding:20px;background:var(--wt-bg-page);border-radius:var(--wt-radius-sm); }
 .execution-preview__summary > span { display:flex;align-items:center;gap:12px;font-size:14px; }
-.execution-preview__summary > span:first-child { color:var(--wt-text-primary);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums; }
+.execution-preview__summary > span > span { color:var(--wt-text-primary);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums; }
 .execution-preview__material,.execution-preview__basis { display:grid;gap:4px;min-width:0; }
 .execution-preview__material > span:first-child { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400; }
 .execution-preview__material span,.execution-preview__basis span:not(:first-child) { color:var(--wt-text-tertiary);font-size:12px; }

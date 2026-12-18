@@ -6,8 +6,9 @@ import { computed, ref, watch } from 'vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatBytes,formatDurationMs } from '../../../shared/utils/units.js'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
-import { outputTitle } from '../outputManagement.js'
-const props=defineProps({detail:Object,previewUrl:{type:String,default:''},previewLoading:Boolean,inlineVideo:Boolean,templates:{type:Array,default:()=>[]},linkable:Boolean,management:Boolean,title:String,triggerType:String,taskName:String,downloadState:{type:Object,default:()=>({})},tabs:Array,tab:String})
+import { feedback } from '../../../shared/ui/feedback/index.js'
+import { outputTitle, publicationLabel } from '../outputManagement.js'
+const props=defineProps({summary: Boolean, detail:Object,previewUrl:{type:String,default:''},previewLoading:Boolean,inlineVideo:Boolean,templates:{type:Array,default:()=>[]},linkable:Boolean,management:Boolean,title:String,triggerType:String,taskName:String,downloadState:{type:Object,default:()=>({})},tabs:Array,tab:String})
 const emit=defineEmits(['update:tab','retry-preview','open-material','open-strategy','open-task','open-batch','open-folder','open-file','cancel-download'])
 const playbackFailed=ref(false)
 watch(()=>props.previewUrl,()=>{playbackFailed.value=false})
@@ -21,53 +22,60 @@ const fields=computed(()=>{
 const metadata=computed(()=>{const output=props.detail?.output,media=output?.media||{};return [formatDurationMs(media.duration_ms),media.width&&media.height?`${media.width} × ${media.height}`:'—',output?.file_size_bytes>0?formatBytes(output.file_size_bytes):'—']})
 const publishing=computed(()=>props.detail?.trace?.publishing)
 const platformRows=computed(()=>publishing.value?.platforms||[])
-const publicationLabel=value=>({unarranged:'未安排',scheduled:'已安排',published:'已发布'})[value]||'—'
+const templateName = computed(() => task.value.template_name || props.templates.find(item => item.code === task.value.template_code && item.version === task.value.template_version)?.name)
+async function copyPreview() {
+  try {
+    await navigator.clipboard.writeText(props.previewUrl)
+    feedback.toast.success('临时链接已复制')
+  } catch { feedback.toast.error('复制临时链接失败') }
+}
 import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue'
 import ResourceId from '../../../shared/ui/resource/ResourceId.vue'
 import {progressOf} from '../../transfer/downloadFacts.js'
 </script>
 <template>
- <div class="output-detail">
+ <div class="output-detail" :class="{ 'output-detail--summary': summary }">
   <div>
-   <ResourceCard><ResourceSection title="成片预览">
+   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="成片预览">
    <video v-if="inlineVideo && previewUrl && !playbackFailed" class="output-detail__video"
     :src="previewUrl" controls preload="metadata" aria-label="成片预览" @error="playbackFailed=true" />
    <p v-if="inlineVideo && playbackFailed" class="output-detail__hint" role="alert">
     成片预览加载失败 <t-link theme="primary" :disabled="previewLoading" @click="emit('retry-preview')">重试预览</t-link>
    </p>
     <t-button v-if="!previewUrl" variant="outline" :loading="previewLoading" @click="emit('retry-preview')">加载预览</t-button>
+    <t-button v-else variant="outline" @click="copyPreview">复制临时链接</t-button>
     <p>时长 {{metadata[0]}}，分辨率 {{metadata[1]}}，文件大小 {{metadata[2]}}</p>
     <p>云端文件 {{detail.output.file_name || '文件名未记录'}}</p>
     <p v-if="downloadState.label">本机文件 <ResourceStatusBadge :tone="downloadState.tone" :label="downloadState.label" /></p>
-    <t-space v-if="downloadState.key==='downloaded'"><t-button variant="outline" @click="emit('open-file')">打开文件</t-button><t-button variant="outline" @click="emit('open-folder')">打开目录</t-button></t-space>
+    <t-space v-if="downloadState.key==='downloaded' && downloadState.localFile"><t-button variant="outline" @click="emit('open-file')">打开文件</t-button><t-button variant="outline" @click="emit('open-folder')">打开目录</t-button></t-space>
     <div v-if="downloadState.task" class="download-line"><t-progress :percentage="progressOf(downloadState.task).percent || 0"/><t-button variant="text" @click="emit('cancel-download')">取消下载</t-button></div>
-   </ResourceSection></ResourceCard>
-   <ResourceCard><ResourceSection title="候选封面"><div class="covers">
+   </ResourceSection></component>
+   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="候选封面"><div class="covers">
     <figure v-for="cover in detail.output.cover_candidates" :key="cover.file_id"><img :src="cover.resource_path" alt="候选封面"/><figcaption>{{cover.origin==='output_material_cover'?'素材封面':formatDurationMs(cover.frame_ms)}}</figcaption></figure>
-   </div></ResourceSection></ResourceCard>
+   </div></ResourceSection></component>
   </div>
   <div>
-   <ResourceCard><ResourceSection title="基本信息"><ResourceDescriptions>
+   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="基本信息"><ResourceDescriptions>
     <t-descriptions-item label="成片 ID"><ResourceId :value="detail.output.id"/></t-descriptions-item>
    <t-descriptions-item label="成片名称" :span="2"><span :title="!detail.output.name?'历史名称未记录':''">{{ outputTitle(detail.output) }}</span></t-descriptions-item>
    <t-descriptions-item label="负责人"><span :title="!detail.output.operator_name?'历史负责人无法可靠确定':''">{{ detail.output.operator_name || '—' }}</span></t-descriptions-item><t-descriptions-item label="适用平台">{{ platformText(detail.output.platforms || task.platforms || []) }}</t-descriptions-item><t-descriptions-item label="生成时间"><span>{{ formatDateTime(detail.output.created_at) }}</span></t-descriptions-item>
   </ResourceDescriptions></ResourceSection>
-   </ResourceCard>
-   <ResourceCard><ResourceSection title="发布情况">
+   </component>
+   <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="发布情况">
     <p v-for="row in platformRows" :key="row.platform"><span class="platform-label">{{platformText([row.platform])}}</span>{{publicationLabel(row.status)}}</p>
     <p v-if="!platformRows.length">暂无发布记录</p>
-   </ResourceSection></ResourceCard>
-   <ResourceCard>
+   </ResourceSection></component>
+   <component :is="summary ? 'div' : ResourceCard">
   <ResourceSection title="制作来源"><ResourceDescriptions>
    <t-descriptions-item label="来源素材" :span="2"><ResourceNameLink behavior="preview" v-if="linkable && detail.trace?.material?.id" theme="primary" @click="emit('open-material',detail.trace.material.id)">{{ detail.trace.material.title || `素材 ${detail.trace.material.id}` }}</ResourceNameLink><span v-else>{{ detail.trace?.material?.title || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="合成策略"><ResourceNameLink behavior="preview" v-if="linkable && detail.trace?.strategy?.id" theme="primary" @click="emit('open-strategy',detail.trace.strategy.id)">{{ detail.trace.strategy.name || detail.trace.strategy.id }}</ResourceNameLink><span v-else>{{ detail.trace?.strategy?.name || '—' }}</span></t-descriptions-item>
-   <t-descriptions-item label="合成任务"><ResourceNameLink behavior="preview" v-if="linkable && task.id" theme="primary" @click="emit('open-task',task.id)">{{ task.id }}</ResourceNameLink><span v-else>{{ task.id || '—' }}</span></t-descriptions-item>
-   <t-descriptions-item label="任务批次"><ResourceNameLink behavior="preview" v-if="linkable && task.batch_id" theme="primary" @click="emit('open-batch',task.batch_id)">{{ task.batch_id }}</ResourceNameLink><span v-else>{{ task.batch_id || '—' }}</span></t-descriptions-item>
+   <t-descriptions-item label="合成任务"><ResourceNameLink behavior="preview" v-if="linkable && task.id" theme="primary" @click="emit('open-task',task.id)">{{ task.display_name || `任务 ${task.id}` }}</ResourceNameLink><span v-else>{{ task.display_name || task.id || '—' }}</span></t-descriptions-item>
+   <t-descriptions-item label="任务批次"><ResourceNameLink behavior="preview" v-if="linkable && task.batch_id" theme="primary" @click="emit('open-batch',task.batch_id)">{{ task.batch_name || `批次 ${task.batch_id}` }}</ResourceNameLink><span v-else>{{ task.batch_name || task.batch_id || '—' }}</span></t-descriptions-item>
    <t-descriptions-item label="成片设置"><span>{{ task.setting_name || detail.output.setting_name || '—' }}</span></t-descriptions-item>
-   <t-descriptions-item label="模板版本"><span>{{ task.template_code ? `${task.template_code} v${task.template_version}` : '—' }}</span></t-descriptions-item>
+   <t-descriptions-item label="模板版本"><span>{{ templateName ? `${templateName} v${task.template_version}` : '—' }}</span></t-descriptions-item>
   </ResourceDescriptions></ResourceSection><ResourceSection title="创建时配置"><ResourceDescriptions v-if="fields.length"><t-descriptions-item v-for="field in fields" :key="field.key" :label="field.label">{{ field.text }}</t-descriptions-item></ResourceDescriptions><p v-else class="output-detail__hint">创建时参数未完整记录。</p></ResourceSection>
-   </ResourceCard>
+   </component>
   </div>
  </div>
 </template>
@@ -80,6 +88,7 @@ import {progressOf} from '../../transfer/downloadFacts.js'
 .covers img { width:100%; aspect-ratio:16/9; object-fit:contain; }
 .platform-label { display:inline-block; width:110px; color:var(--wt-text-tertiary); }
 .download-line { display:flex; align-items:center; gap:12px; }
-:global(.resource-overlay-dialog) .output-detail { grid-template-columns:minmax(0,1fr); }
+.download-line :deep(.t-progress) { flex:1; min-width:0; }
+.output-detail--summary { grid-template-columns:minmax(0,1fr); }
 @media(max-width:960px){.output-detail {grid-template-columns:minmax(0,1fr);}}
 </style>

@@ -1,4 +1,5 @@
 <script setup>
+import { aspectLabel } from '../../../shared/utils/mediaAspect.js'
 import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import { assetText, platformText, settingFields, strategySettings } from '../strategySettings.js'
 import { scheduleLabel } from '../scheduleForm.js'
@@ -10,6 +11,7 @@ import { formatDateTime } from '../../../shared/utils/datetime.js'
 
 // 策略管理与任务内的关联策略使用同一份只读详情，不展示带签名的视频地址。
 const props = defineProps({
+  summary: Boolean,
   strategy: { type: Object, required: true },
   team: { type: String, default: '' },
   category: { type: String, default: '' },
@@ -52,20 +54,21 @@ function parameterValue(field, value) {
 
 <template>
   <div class="compose-strategy-summary">
-    <ResourceCard><ResourceSection title="基本信息">
+    <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="基本信息">
       <ResourceDescriptions>
         <t-descriptions-item v-if="!overview" label="策略名称" full>{{ strategy.name }}</t-descriptions-item>
         <t-descriptions-item label="策略 ID">{{ strategy.id }}</t-descriptions-item>
         <t-descriptions-item label="状态"><ResourceStatusBadge :tone="strategy.status === 'enabled' ? 'success' : 'neutral'" :label="strategy.status === 'enabled' ? '启用' : '停用'" /></t-descriptions-item>
         <t-descriptions-item label="所属类目">{{ category || '—' }}</t-descriptions-item>
+        <t-descriptions-item label="画幅方向">{{ aspectLabel(strategy.aspect) }}</t-descriptions-item>
         <t-descriptions-item label="合成模板">{{ templateLabel(templates, strategy.compose_template_id, strategy.compose_template_version) }}</t-descriptions-item>
         <t-descriptions-item label="所属团队">{{ team || '—' }}</t-descriptions-item>
         <t-descriptions-item label="负责人">{{ strategy.operator_name || '未记录' }}</t-descriptions-item>
         <t-descriptions-item label="创建时间">{{ formatDateTime(strategy.created_at) }}</t-descriptions-item>
         <t-descriptions-item label="修改时间">{{ formatDateTime(strategy.updated_at) }}</t-descriptions-item>
       </ResourceDescriptions>
-    </ResourceSection></ResourceCard>
-    <ResourceCard><ResourceSection v-if="showConfig" title="默认成片设置">
+    </ResourceSection></component>
+    <component v-if="showConfig && strategySettings(strategy).length" :is="summary ? 'div' : ResourceCard"><ResourceSection title="默认成片设置">
       <div class="strategy-output-groups">
         <section v-for="setting in strategySettings(strategy)" :key="setting.key" class="strategy-output-group">
           <h4>{{ setting.name }}</h4>
@@ -76,8 +79,8 @@ function parameterValue(field, value) {
           </ResourceDescriptions>
         </section>
       </div>
-    </ResourceSection></ResourceCard>
-    <ResourceCard><ResourceSection title="执行设置">
+    </ResourceSection></component>
+    <component :is="summary ? 'div' : ResourceCard"><ResourceSection title="执行设置">
       <ResourceDescriptions>
         <t-descriptions-item label="执行方式">{{ strategy.execution_mode === 'scheduled' ? '定时执行' : '手动执行' }}</t-descriptions-item>
         <t-descriptions-item label="每次素材上限">{{ strategy.single_limit }} 条</t-descriptions-item>
@@ -88,7 +91,8 @@ function parameterValue(field, value) {
           <t-descriptions-item label="下次执行">{{ strategy.next_run_at ? formatDateTime(strategy.next_run_at) : '—' }}</t-descriptions-item>
         </template>
       </ResourceDescriptions>
-    <h4>选材条件</h4>
+    </ResourceSection>
+    <ResourceSection title="选材条件">
       <div class="table-scroll-wrap resource-data-table resource-embedded-table">
         <t-table class="wt-resource-table" :data="orderedRules()" :columns="ruleColumns" row-key="priority" size="small" :scroll="{ x: '660px' }" empty="暂无选材条件">
           <template #action="{ row }">{{ row.action === 'filter' ? '排除' : '选入' }}</template>
@@ -96,12 +100,12 @@ function parameterValue(field, value) {
           <template #conditions="{ row }"><div v-for="(condition, index) in row.conditions || []" :key="index" class="strategy-condition">{{ conditionText(condition) }}</div></template>
         </t-table>
       </div>
-    </ResourceSection></ResourceCard>
+    </ResourceSection></component>
   </div>
 </template>
 
 <style scoped>
-.compose-strategy-summary { display: grid; gap: 24px; padding-top: 24px; min-width: 0; }
+.compose-strategy-summary { display: grid; gap: 24px; min-width: 0; }
 .compose-strategy-summary :deep(.resource-section) { margin-top: 0; }
 .strategy-output-groups { display: grid; gap: 16px; }
 .strategy-output-group { padding: 16px 20px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); }
