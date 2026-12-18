@@ -8,6 +8,7 @@ import BusinessSelect from '../../../shared/ui/fields/BusinessSelect.vue'
 import { formatDurationMs } from '../../../shared/utils/units.js'
 import { aspectLabel } from '../../../shared/utils/mediaAspect.js'
 import ResourceId from '../../../shared/ui/resource/ResourceId.vue'
+import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue'
 import MaterialPerformance from '../components/MaterialPerformance.vue'
 import { publishedRangeParams, materialVideoState } from '../materialFilters.js'
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js'
@@ -326,7 +327,7 @@ onMounted(() => {
             </template>
             <template #category="{row}">{{ categoryName(categories,row.category_id) }}</template>
             <template #my_usage="{row}">{{ myUsageLabel(row.my_usage) }}</template>
-            <template #team_usage="{row}"><t-link v-if="currentUser?.role !== 'operator' && row.usage?.operator_count" theme="primary" @click="openUsage(row)">{{ usageSummary(row) }}</t-link><span v-else>{{ usageSummary(row) }}</span></template>
+            <template #team_usage="{row}"><ResourceNameLink v-if="currentUser?.role !== 'operator' && row.usage?.operator_count" behavior="preview" @click="openUsage(row)">{{ usageSummary(row) }}</ResourceNameLink><t-tag v-else-if="usageSummary(row) !== '—'" variant="light">{{ usageSummary(row) }}</t-tag><span v-else>—</span></template>
             <template #metrics="{row}"><MaterialPerformance :material="row" compact /></template>
             <template #video_status="{ row }"><ResourceStatusBadge :tone="fileStatus(row).tone" :label="fileStatus(row).label" /></template>
             <template #published_at="{ row }">{{ formatDateTime(row.published_at) }}</template>

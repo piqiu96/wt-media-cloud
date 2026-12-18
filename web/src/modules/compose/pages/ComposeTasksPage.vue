@@ -77,11 +77,10 @@ const batchColumns = [
 const taskColumns = computed(() => [
   { colKey:'row-select',type:'multiple', fixed: 'left',width:44,checkProps:taskCheckProps },
   { colKey: 'id', title: '任务 ID', width: 104 },
-  { colKey: 'name', title: '任务名称', width: 236 },
-  { colKey: 'status', title: '状态', width: 188 },
-  { colKey: 'output', title: '成片', width: 248 },
+  { colKey: 'name', title: '任务名称', width: 232 },
+  { colKey: 'status', title: '状态与进度', width: 196 },
+  { colKey: 'output', title: '成片', width: 244 },
   { colKey: 'strategy', title: '合成策略', width: 176 },
-  { colKey: 'batch', title: '任务批次', width: 212 },
   { colKey: 'material_id', title: '关联素材', width: 224 },
   { colKey: 'operator', title: '负责人', width: 104 },
   { colKey: 'created_at', title: '创建时间', width: 144 },
@@ -341,7 +340,7 @@ onMounted(() => {
     <div class="wt-resource-page resource-visual-approved resource-list-page production-page compose-tasks-page">
       <template v-if="!detailVisible && !batchVisible && !createVisible">
       <FeedbackAlert v-if="error" theme="error" :message="error" closable style="margin-bottom:16px" @close="error=''" />
-      <ResourcePageHeader title="合成任务" description="查看任务批次、生产进度和执行结果">
+      <ResourcePageHeader title="合成任务">
         <template #actions>
           <t-button theme="primary" @click="createVisible = true">新增合成任务</t-button>
         </template>
@@ -373,15 +372,23 @@ onMounted(() => {
             <template #material_id="{row}"><ResourceNameLink behavior="preview" :title="row.material_title" @click="openRelated('material',row.material_id)">{{row.material_title}}</ResourceNameLink></template>
             <template #strategy="{row}"><ResourceNameLink behavior="preview" @click="openRelated('strategy',row.compose_strategy_id)">{{strategyName(row)}}</ResourceNameLink></template>
             <template #operator="{ row }">{{ row.operator_name || '未记录' }}</template>
-            <template #batch="{row}"><ResourceNameLink v-if="row.batch_id" behavior="preview" @click="openRelated('batch', row.batch_id)">{{ row.batch_name }}</ResourceNameLink></template>
             <template #output="{row}"><div v-if="outputID(row)" class="compose-output-cell"><img v-if="row.output_thumbnail_url" class="compose-output-thumb" :src="row.output_thumbnail_url" width="44" height="26" alt="" /><ResourceNameLink behavior="preview" :title="row.output_name" @click="openRelated('output',outputID(row))">{{ row.output_name }}</ResourceNameLink></div><span v-else class="compose-task-empty">—</span></template>
             <template #progress="{row}"><ComposeBatchProgress :counts="row.counts" compact><template #status><BusinessStatus :status="batchState(row.counts) === 'pending' ? 'warning' : batchState(row.counts)" :label="batchLabels[batchState(row.counts)]" /></template></ComposeBatchProgress></template>
             <template #status="{ row }">
-              <div class="compose-status-cell">
+              <div v-if="row.status==='running'" class="compose-status-running">
+                <div class="compose-status-running__head">
+                  <span class="compose-status-running__stage">{{ taskStatus(row) }}</span>
+                  <span class="compose-status-running__pct">{{ row.progress || 0 }}%</span>
+                </div>
+                <t-progress :percentage="row.progress || 0" :label="false" />
+              </div>
+              <div v-else-if="row.status==='success'" class="compose-status-inline">
+                <BusinessStatus status="success" :label="taskStatus(row)" />
+                <span v-if="row.started_at && row.finished_at" class="compose-task-duration">耗时 {{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>
+              </div>
+              <div v-else class="compose-status-cell">
                 <BusinessStatus :status="row.status === 'pending' ? 'warning' : row.status" :label="taskStatus(row)" />
-                <t-progress v-if="row.status==='running'" :percentage="row.progress" />
                 <div v-if="row.status==='failed'" class="compose-task-error" :title="row.error_message">{{ row.error_message }}</div>
-                <span class="compose-task-subline" v-if="row.status==='success' && row.started_at && row.finished_at">耗时 {{ formatDurationMs(Date.parse(row.finished_at)-Date.parse(row.started_at)) }}</span>
               </div>
             </template>
             <template #created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
@@ -424,6 +431,12 @@ onMounted(() => {
 .compose-list-limit { margin: 8px 0 0; color: var(--wt-text-secondary); font-size: 12px; }
 .compose-task-subline{display:block;margin-top:4px;font-size:12px;color:var(--wt-text-tertiary);}
 .compose-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;}
+.compose-status-inline{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;}
+.compose-task-duration{font-size:12px;color:var(--wt-text-tertiary);font-variant-numeric:tabular-nums;}
+.compose-status-running{display:grid;gap:4px;min-width:0;}
+.compose-status-running__head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;}
+.compose-status-running__stage{color:var(--wt-primary);}
+.compose-status-running__pct{color:var(--wt-text-secondary);font-variant-numeric:tabular-nums;}
 .compose-task-error{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--wt-danger);}
 .compose-output-cell{display:flex;align-items:center;gap:8px;min-width:0;}
 .compose-output-thumb{width:44px;height:26px;flex:none;border-radius:4px;object-fit:cover;border:1px solid var(--wt-border);background:var(--wt-color-bg-subtle);}

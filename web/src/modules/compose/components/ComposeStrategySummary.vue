@@ -107,8 +107,10 @@ function parameterValue(field, value) {
 <style scoped>
 .compose-strategy-summary { display: grid; gap: 24px; min-width: 0; }
 .compose-strategy-summary :deep(.resource-section) { margin-top: 0; }
+.compose-strategy-summary :deep(.resource-section + .resource-section) { margin-top: 24px; }
 .strategy-output-groups { display: grid; gap: 16px; }
 .strategy-output-group { padding: 16px 20px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); }
+.strategy-output-group :deep(.resource-descriptions) { --resource-description-label-width: 152px; }
 .strategy-output-group h4 { margin: 0 0 12px; font-size: 14px; font-weight: 500; line-height: var(--wt-line-height-table); }
 .strategy-condition { overflow-wrap: anywhere; line-height: 24px; }
 </style>

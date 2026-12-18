@@ -35,7 +35,7 @@ const tableScroll = computed(()=>({x:`${columns.value.reduce((sum,col)=>sum+(col
  <div ref="tableRoot" class="table-scroll-wrap resource-data-table" :class="{ 'resource-embedded-table is-summary': embedded }"><t-table class="wt-resource-table" :data="rows" :columns="columns" row-key="id" :selected-row-keys="selectedKeys" reserve-selected-row-on-paginate :scroll="tableScroll" hover size="small" empty="暂无成片" @select-change="emit('update:selectedKeys',$event)">
   <template #id="{row}"><ResourceId :value="row.id" /></template>
   <template #output="{row}"><div class="output-table__related">
-    <img v-if="row.thumbnail" class="output-table__thumb" :src="row.thumbnail.thumbnail_url || row.thumbnail.resource_path" width="72" height="42" alt="" />
+    <img v-if="row.thumbnail" class="output-table__thumb" :src="row.thumbnail.thumbnail_url || row.thumbnail.resource_path" width="72" height="42" alt="" @click="emit('preview',row.id)" />
     <div class="output-table__meta">
       <ResourceNameLink behavior="preview" :title="outputTitle(row)" @click="emit('preview',row.id)">{{outputTitle(row)}}</ResourceNameLink>
       <div class="output-table__specs">
@@ -62,7 +62,7 @@ const tableScroll = computed(()=>({x:`${columns.value.reduce((sum,col)=>sum+(col
 <style scoped>
 .output-table__operator {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .output-table__related {display:flex;align-items:center;gap:12px;min-width:0;}
-.output-table__thumb {width:72px;height:42px;flex:none;border-radius:6px;object-fit:cover;border:1px solid var(--wt-border);background:var(--wt-color-bg-subtle);}
+.output-table__thumb {width:72px;height:42px;flex:none;border-radius:6px;object-fit:cover;border:1px solid var(--wt-border);background:var(--wt-color-bg-subtle);cursor:pointer;}
 .output-table__meta {display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;flex:1;}
 .output-table__specs {display:inline-flex;align-items:center;gap:8px;font-size:12px;line-height:18px;color:var(--wt-text-tertiary);font-variant-numeric:tabular-nums;}
 .output-table__tags {display:inline-flex;flex-wrap:wrap;gap:6px;}

@@ -665,7 +665,7 @@ const runTableScroll = computed(() => ({ x: `${runColumns.reduce((sum, column) =
     <div class="wt-resource-page resource-visual-approved resource-list-page production-page strategy-page">
       <template v-if="!visible && !detailVisible">
       <FeedbackAlert v-if="error" theme="error" :message="error" closable style="margin-bottom:16px" @close="error=''" />
-      <ResourcePageHeader title="合成策略" description="设置制作方法、选材条件和执行时间。">
+      <ResourcePageHeader title="合成策略">
         <template #actions>
           <t-button v-if="canManage" theme="primary" @click="openCreate">新增策略</t-button>
         </template>

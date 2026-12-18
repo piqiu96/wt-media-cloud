@@ -13,7 +13,7 @@ const FILES = ['ComposeStrategyPage.vue', 'ComposeTasksPage.vue', '../components
 
 const TABLES = [
   { file: 'ComposeStrategyPage.vue', name: 'columns', count: 10 },
-  { file: 'ComposeTasksPage.vue', name: 'taskColumns', count: 11 },
+  { file: 'ComposeTasksPage.vue', name: 'taskColumns', count: 10 },
   { file: '../components/ComposeOutputTable.vue', name: 'columns', count: 10 },
 ]
 

@@ -25,9 +25,10 @@ const displayedMetrics = () => props.detail ? [...metrics, ['share_count', 'è½¬å
 .material-performance__metrics > div { display: grid; gap: 2px; }
 .material-performance__metrics span, .material-performance small { color: var(--wt-text-tertiary); font-size: 12px; line-height: 18px; }
 .material-performance__metrics span:last-child { color: var(--wt-text-primary); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
-.material-performance--detail .material-performance__metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.material-performance--detail { max-width: 560px; gap: 12px; }
-.material-performance--detail span:last-child { font-size: 20px; }
+.material-performance--detail .material-performance__metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.material-performance--detail .material-performance__metrics > div { gap: 4px; padding: 12px 14px; border-radius: var(--wt-radius-md); background: var(--wt-color-bg-subtle); border: 1px solid var(--wt-color-border-subtle); }
+.material-performance--detail { gap: 10px; }
+.material-performance--detail span:last-child { font-size: 20px; font-weight: 500; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .material-performance__metrics.compact { grid-template-columns: 1fr; gap: 2px; }
 .material-performance__metrics.compact > div { display: flex; justify-content: space-between; }
 </style>

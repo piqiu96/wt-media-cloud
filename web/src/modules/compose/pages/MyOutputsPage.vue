@@ -171,7 +171,7 @@ onUnmounted(()=>{loadSequence++;detailSequence++;if(downloadPoller)clearInterval
 <template>
  <t-loading :loading="loading" :show-overlay="true"><div class="wt-resource-page resource-visual-approved resource-list-page production-page my-outputs-page">
   <template v-if="!detailVisible && !createVisible">
-  <ResourcePageHeader title="成片管理" description="查看已生成的成片、候选封面、下载与发布入口" />
+  <ResourcePageHeader title="成片管理" />
   <FeedbackAlert v-if="error" theme="error" :message="error" closable @close="error=''" />
   <ResourceCard class="resource-list-panel my-outputs-card">
    <ResourceFilterBar>
@@ -209,7 +209,7 @@ onUnmounted(()=>{loadSequence++;detailSequence++;if(downloadPoller)clearInterval
     </template>
   </ResourceDetailPage>
   <ComposeTaskCreateDialog v-model:visible="createVisible" :source-output="createSource" @created="onCreated" />
-  <ComposeRelatedDetail v-model:visible="related.visible" :kind="related.kind" :entity-id="related.id" :can-retry="isAdmin||isSenior" />
+  <ComposeRelatedDetail v-model:visible="related.visible" :kind="related.kind" :entity-id="related.id" :can-retry="isAdmin||isSenior" output-dialog @open-detail="openDetail({ id: $event })" />
  </div></t-loading>
 </template>
 <style scoped>

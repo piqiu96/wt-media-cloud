@@ -3,6 +3,7 @@ import { assetText, settingFields, platformText } from '../strategySettings.js'
 import ResourceSection from '../../../shared/ui/resource/ResourceSection.vue'
 import ResourceDescriptions from '../../../shared/ui/resource/ResourceDescriptions.vue'
 import { computed, ref, watch } from 'vue'
+import { CopyIcon, CheckIcon } from 'tdesign-icons-vue-next'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { formatBytes,formatDurationMs } from '../../../shared/utils/units.js'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
@@ -10,8 +11,8 @@ import { feedback } from '../../../shared/ui/feedback/index.js'
 import { outputTitle, publicationLabel } from '../outputManagement.js'
 const props=defineProps({summary: Boolean, detail:Object,previewUrl:{type:String,default:''},previewLoading:Boolean,inlineVideo:Boolean,templates:{type:Array,default:()=>[]},linkable:Boolean,management:Boolean,title:String,triggerType:String,taskName:String,downloadState:{type:Object,default:()=>({})},tabs:Array,tab:String})
 const emit=defineEmits(['update:tab','retry-preview','open-material','open-strategy','open-task','open-batch','open-folder','open-file','cancel-download'])
-const playbackFailed=ref(false)
-watch(()=>props.previewUrl,()=>{playbackFailed.value=false})
+const playbackFailed=ref(false),copiedLink=ref(false)
+watch(()=>props.previewUrl,()=>{playbackFailed.value=false;copiedLink.value=false})
 const task=computed(()=>props.detail?.trace?.compose_task||{})
 const fields=computed(()=>{
  const trace=props.detail?.trace
@@ -27,6 +28,7 @@ const templateName = computed(() => task.value.template_name || props.templates.
 async function copyPreview() {
   try {
     await navigator.clipboard.writeText(props.previewUrl)
+    copiedLink.value = true
     feedback.toast.success('临时链接已复制')
   } catch { feedback.toast.error('复制临时链接失败') }
 }
@@ -53,10 +55,11 @@ import {progressOf} from '../../transfer/downloadFacts.js'
      <div class="output-detail__file-row">
       <div class="output-detail__file-info">
        <span class="output-detail__file-label">云端文件</span>
-       <span class="output-detail__file-name">{{detail.output.file_name || '文件名未记录'}}</span>
+       <a v-if="previewUrl" class="output-detail__file-link" :href="previewUrl" target="_blank" rel="noopener noreferrer" :title="detail.output.file_name || '打开云端文件'">{{detail.output.file_name || '文件名未记录'}}</a>
+       <span v-else class="output-detail__file-name">{{detail.output.file_name || '文件名未记录'}}</span>
       </div>
-      <t-button v-if="!previewUrl" size="small" variant="outline" :loading="previewLoading" @click="emit('retry-preview')">加载预览</t-button>
-      <t-button v-else size="small" variant="outline" @click="copyPreview">复制临时链接</t-button>
+      <t-button v-if="!previewUrl" size="small" variant="text" :loading="previewLoading" @click="emit('retry-preview')">加载预览</t-button>
+      <button v-else type="button" class="output-detail__copy-btn" aria-label="复制临时链接" :title="copiedLink ? '已复制' : '复制临时链接'" @click="copyPreview"><CheckIcon v-if="copiedLink" /><CopyIcon v-else /></button>
      </div>
      <div v-if="downloadState.label" class="output-detail__file-row">
       <div class="output-detail__file-info">
@@ -116,6 +119,11 @@ import {progressOf} from '../../transfer/downloadFacts.js'
 .output-detail__file-info { display:flex; align-items:center; gap:10px; min-width:0; flex:1; }
 .output-detail__file-label { flex:none; width:64px; font-size:13px; color:var(--wt-text-tertiary); }
 .output-detail__file-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--wt-text-primary); }
+.output-detail__file-link { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--wt-primary); text-decoration:none; }
+.output-detail__file-link:hover, .output-detail__file-link:focus-visible { color:var(--wt-primary-hover); text-decoration:underline; }
+.output-detail__copy-btn { flex:none; display:inline-flex; align-items:center; justify-content:center; padding:4px; border:0; border-radius:4px; background:transparent; color:var(--wt-text-tertiary); cursor:pointer; }
+.output-detail__copy-btn:hover { color:var(--wt-primary); background:var(--td-bg-color-container-hover); }
+.output-detail__copy-btn:focus-visible { outline:2px solid var(--wt-primary); outline-offset:1px; }
 .output-detail__hint { margin:8px 0 0; font-size:13px; color:var(--wt-text-tertiary); }
 .output-detail__muted { color:var(--wt-text-tertiary); }
 .covers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }

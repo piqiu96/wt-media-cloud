@@ -1,5 +1,6 @@
 <script setup>
 import ResourceId from '../../shared/ui/resource/ResourceId.vue'
+import ResourceNameLink from '../../shared/ui/resource/ResourceNameLink.vue'
 import { feedback } from '../../shared/ui/feedback/index.js'
 // 素材详情抽屉，素材库与我的素材共用一份。行内只放识别信息（封面、ID、标题、文件状态），
 // 其余在这里；云端视频地址不随素材 body 返回，点击「打开云端视频」时才向
@@ -21,7 +22,8 @@ import { materialVideoState } from './materialFilters.js'
 import ResourceStatusBadge from '../../shared/ui/resource/ResourceStatusBadge.vue'
 import { formatDateTime } from '../../shared/utils/datetime.js'
 import { platformLabel } from '../../shared/utils/platforms.js'
-import { formatBytes } from '../../shared/utils/units.js'
+import { formatBytes, formatDurationMs } from '../../shared/utils/units.js'
+import { aspectLabel } from '../../shared/utils/mediaAspect.js'
 import MaterialCover from './components/MaterialCover.vue'
 import MaterialPerformance from './components/MaterialPerformance.vue'
 import MaterialUsageDialog from './components/MaterialUsageDialog.vue'
@@ -226,7 +228,15 @@ async function openDirectory() {
       <div v-if="material" class="detail-workspace">
         <section class="detail-hero">
           <MaterialCover class="detail-cover" :url="material.cover_url" />
-          <h3>{{ material.title || '未命名素材' }}</h3>
+          <div class="detail-hero__meta">
+            <h3>{{ material.title || '未命名素材' }}</h3>
+            <div class="detail-hero__tags">
+              <t-tag v-if="material.platform" size="small" variant="light">{{ platformLabel(material.platform) }}</t-tag>
+              <t-tag v-if="material.aspect" size="small" variant="light">{{ aspectLabel(material.aspect) }}</t-tag>
+              <t-tag v-if="material.media_summary?.duration_ms" size="small" variant="light">{{ formatDurationMs(material.media_summary.duration_ms) }}</t-tag>
+              <span v-if="material.author_name" class="detail-hero__author">{{ material.author_name }}</span>
+            </div>
+          </div>
         </section>
         <ResourceSection title="基本信息"><ResourceDescriptions>
           <t-descriptions-item label="素材 ID">{{ material.id }}</t-descriptions-item>
@@ -244,7 +254,7 @@ async function openDirectory() {
           <t-descriptions-item :label="mode === 'mine' ? '使用状态' : '加入状态'"><template v-if="mode === 'mine'"><ResourceStatusBadge v-if="material.usage_status" :tone="usageStatusTone(material.usage_status)" :label="usageStatusLabel(material.usage_status)" /><template v-else>—</template></template><ResourceStatusBadge v-else :tone="join.tone" :label="join.label" /></t-descriptions-item>
           <t-descriptions-item label="我的使用"><ResourceStatusBadge :tone="myUsageTone(material.my_usage)" :label="myUsageLabel(material.my_usage)" /></t-descriptions-item>
           <t-descriptions-item v-if="mode === 'mine'" label="加入时间">{{ material.added_at ? formatDateTime(material.added_at) : '—' }}</t-descriptions-item>
-          <t-descriptions-item label="团队使用" full><t-link v-if="usageOutputCount(material)" theme="primary" @click="usageVisible = true">{{ usageSummary(material) }}</t-link><template v-else>—</template></t-descriptions-item>
+          <t-descriptions-item label="团队使用"><ResourceNameLink v-if="usageOutputCount(material)" behavior="preview" @click="usageVisible = true">{{ usageSummary(material) }}</ResourceNameLink><template v-else>—</template></t-descriptions-item>
         </ResourceDescriptions></ResourceSection>
         <ResourceSection title="视频文件"><ResourceDescriptions>
           <t-descriptions-item v-if="mode==='mine'" label="下载状态"><ResourceStatusBadge :tone="fileStatus.tone" :label="fileStatus.label" /></t-descriptions-item>
@@ -299,9 +309,12 @@ async function openDirectory() {
 .detail-download-reason { color: var(--wt-text-secondary); font-size: 12px; }
 .detail-workspace { display: flex; flex-direction: column; gap: 28px; }
 .detail-workspace :deep(.resource-section) { margin-top: 0; }
-.detail-hero { display: flex; gap: 16px; align-items: center; }
-.detail-cover { width: 42px; height: 52px; flex-shrink: 0; }
+.detail-hero { display: flex; gap: 16px; align-items: flex-start; }
+.detail-cover { width: 112px; height: 68px; flex-shrink: 0; border-radius: var(--wt-radius-md); overflow: hidden; }
+.detail-hero__meta { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .detail-hero h3 { margin: 0; color: var(--wt-text-primary); font-size: 16px; font-weight: 500; line-height: 24px; overflow-wrap: anywhere; }
+.detail-hero__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.detail-hero__author { color: var(--wt-text-tertiary); font-size: 12px; }
 .detail-error { margin: 12px 0 0; color: var(--wt-danger); font-size: 13px; line-height: 1.5; }
 /* 整行铺开而不是塞进四列网格：目录可能很长，截断掉的恰好是「在哪个盘的哪个文件夹」。
    与上面那行网格用一条虚线分开，同 `.detail-usage` 的做法。 */
