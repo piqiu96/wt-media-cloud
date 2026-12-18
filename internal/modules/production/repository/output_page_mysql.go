@@ -151,3 +151,17 @@ func (ComposeOutputStore) OriginalTemplate(code string, version uint32) (model.C
 	}
 	return t, true, nil
 }
+
+type OutputPublication struct {
+	OutputID  int64
+	Platform  string
+	Published bool
+}
+
+func (ComposeOutputStore) Publications(ctx context.Context, ids []int64) ([]OutputPublication, error) {
+	var rows []OutputPublication
+	err := database.DB().WithContext(ctx).Raw(`SELECT occupied_output_id AS output_id, platform, status='published' AS published
+ FROM publication_task WHERE occupied_output_id IN ?
+ UNION ALL SELECT composite_output_id, platform, FALSE FROM publication_batch_reservation WHERE composite_output_id IN ? AND batch_id IS NOT NULL`, ids, ids).Scan(&rows).Error
+	return rows, err
+}

@@ -37,8 +37,19 @@ func ComposeTaskDisplayName(materialTitle string, materialID int64) string {
 	}
 	return title
 }
+
+var shanghai = func() *time.Location {
+	zone, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("Asia/Shanghai", 8*60*60)
+	}
+	return zone
+}()
+
 func ComposeBatchName(strategy string, now time.Time) string {
-	return strategy + " " + now.Local().Format("20060102-1504")
+	const maxStrategyRunes = 180 - 14
+	name := []rune(strategy)
+	return string(name[:min(len(name), maxStrategyRunes)]) + " " + now.In(shanghai).Format("20060102-1504")
 }
 
 type ComposeTaskStatus string
@@ -186,14 +197,6 @@ type ComposeTaskAttempt struct {
 
 func (ComposeTaskAttempt) TableName() string { return "compose_task_attempts" }
 
-// ComposeStagingCleanupCandidate names only an attempt whose execution has
-// ended with a known result. The Worker derives the private staging key from
-// these internal identifiers; no storage key is exposed through the API.
-type ComposeStagingCleanupCandidate struct {
-	TaskID  int64
-	Attempt int
-}
-
 type CoverCandidate struct {
 	FileID       int64  `json:"file_id,string"`
 	Origin       string `json:"origin"`
@@ -208,20 +211,22 @@ type CoverCandidate struct {
 // a row here always has a verified object behind it. Publish facts live in
 // the M6 publication domain; PublishStatus is only this row's projection.
 type CompositeOutput struct {
-	Aspect          media.Aspect            `json:"aspect" gorm:"-"`
-	CoverCandidates []CoverCandidate        `json:"cover_candidates" gorm:"-"`
-	Thumbnail       *ComposeOutputThumbnail `json:"thumbnail" gorm:"-"`
-	Name            string                  `json:"name" gorm:"column:name"`
-	FileName        string                  `json:"file_name" gorm:"column:file_name"`
-	MaterialTitle   string                  `json:"material_title" gorm:"-"`
-	AuthorName      string                  `json:"author_name" gorm:"-"`
-	StrategyName    string                  `json:"strategy_name" gorm:"-"`
-	BatchID         *int64                  `json:"batch_id" gorm:"-"`
-	SettingKey      string                  `json:"setting_key" gorm:"-"`
-	SettingName     string                  `json:"setting_name" gorm:"-"`
-	Platforms       []string                `json:"platforms" gorm:"-"`
-	Video           ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
-	Actions         ComposeOutputActions    `json:"actions" gorm:"-"`
+	Aspect           media.Aspect            `json:"aspect" gorm:"-"`
+	CoverCandidates  []CoverCandidate        `json:"cover_candidates" gorm:"-"`
+	Thumbnail        *ComposeOutputThumbnail `json:"thumbnail" gorm:"-"`
+	Name             string                  `json:"name" gorm:"column:name"`
+	FileName         string                  `json:"file_name" gorm:"column:file_name"`
+	MaterialTitle    string                  `json:"material_title" gorm:"-"`
+	AuthorName       string                  `json:"author_name" gorm:"-"`
+	StrategyName     string                  `json:"strategy_name" gorm:"-"`
+	BatchID          *int64                  `json:"batch_id" gorm:"-"`
+	SettingKey       string                  `json:"setting_key" gorm:"-"`
+	SettingName      string                  `json:"setting_name" gorm:"-"`
+	DownloadStatus   string                  `json:"download_status" gorm:"-"`
+	PlatformStatuses map[string]string       `json:"platform_statuses" gorm:"-"`
+	Platforms        []string                `json:"platforms" gorm:"-"`
+	Video            ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
+	Actions          ComposeOutputActions    `json:"actions" gorm:"-"`
 
 	ID              int64                     `json:"id"`
 	TeamID          int64                     `json:"team_id"`

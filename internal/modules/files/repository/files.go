@@ -56,6 +56,11 @@ func (s Store) ready(f model.File) error {
 	}
 	return nil
 }
+func (s Store) SavedFiles(ids []int64) ([]model.File, error) {
+	var rows []model.File
+	err := s.DB.Where("id IN ? AND uploaded_at IS NOT NULL AND deleted_at IS NULL", ids).Find(&rows).Error
+	return rows, err
+}
 func (s Store) Find(id int64) (model.File, error) {
 	var f model.File
 	err := s.DB.Where("id=? AND uploaded_at IS NOT NULL", id).First(&f).Error

@@ -634,6 +634,24 @@ func (s *Service) SavedReference(id int64) (model.File, error) {
 	return f, err
 }
 
+func SavedThumbnailURLs(db *gorm.DB, ids []int64) (map[int64]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := (repository.Store{DB: db}).SavedFiles(ids)
+	if err != nil {
+		return nil, err
+	}
+	urls := make(map[int64]string, len(rows))
+	for _, file := range rows {
+		url := ThumbnailURL(file)
+		if url == "" {
+			url = AccessPath(file)
+		}
+		urls[file.ID] = url
+	}
+	return urls, nil
+}
 func ReadSavedReference(db *gorm.DB, id int64) (model.File, error) {
 	return (&Service{Repo: repository.Store{DB: db}}).SavedReference(id)
 }

@@ -368,6 +368,22 @@ func TestComposeTaskOperatorMineKeepsLegacyCreatorRowsVisible(t *testing.T) {
 	}
 }
 
+func TestRetryAndCancelReturnOperatorName(t *testing.T) {
+	svc, tasks, _, _, actor := composeTaskFixture()
+	actor.Nickname = "运营甲"
+	actor.Username = "运营甲"
+	svc.operators = func() ([]identity.PublicUser, error) { return []identity.PublicUser{actor}, nil }
+	tasks.tasks = []model.ComposeTask{{ID: 510, TeamID: 7, CategoryID: 1, OperatorID: ptrInt64(9), Status: model.ComposeTaskFailed, ErrorCode: "worker_interrupted", CreatedBy: 9}}
+	retried, err := svc.Retry(actor, 510)
+	if err != nil || retried.OperatorName != "运营甲" {
+		t.Fatal(retried.OperatorName, err)
+	}
+	cancelled, err := svc.Cancel(actor, 510)
+	if err != nil || cancelled.OperatorName != "运营甲" {
+		t.Fatal(cancelled.OperatorName, err)
+	}
+}
+
 func TestComposeTaskListRefusesForeignOperatorFilters(t *testing.T) {
 	svc, _, _, _, actor := composeTaskFixture()
 	for _, input := range []ListComposeTasksInput{

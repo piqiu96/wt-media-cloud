@@ -1194,7 +1194,7 @@ func TestLatestUserDownloadStatusesTakesTheNewestTaskPerMaterial(t *testing.T) {
 			AddRow(int64(42), "success"). // older on 42, must be dropped
 			AddRow(int64(30), "failed"))  // separate material, kept
 
-	statuses, err := latestUserDownloadStatuses(db, identity.UserID(9), []int64{42, 30})
+	statuses, err := latestUserDownloadStatuses(db, identity.UserID(9), "material", []int64{42, 30})
 	if err != nil {
 		t.Fatalf("latestUserDownloadStatuses() error = %v", err)
 	}
@@ -1211,7 +1211,7 @@ func TestLatestUserDownloadStatusesTakesTheNewestTaskPerMaterial(t *testing.T) {
 // armed, so any query would trip the mock.
 func TestLatestUserDownloadStatusesAnswersAnEmptyListWithoutQuerying(t *testing.T) {
 	db, mock := newMockGORM(t)
-	statuses, err := latestUserDownloadStatuses(db, identity.UserID(9), nil)
+	statuses, err := latestUserDownloadStatuses(db, identity.UserID(9), "material", nil)
 	if err != nil {
 		t.Fatalf("latestUserDownloadStatuses() error = %v", err)
 	}
@@ -1295,4 +1295,14 @@ func TestReconcileStatementCoversRowsTheAttachPredicateWouldExclude(t *testing.T
 		!strings.Contains(reconcileCompletedDependenciesSQL, "p.status = 'success'") {
 		t.Fatal("the sweep must keep the pending/success pair")
 	}
+}
+
+func TestLatestOutputDownloadUsesOnlyViewerAndAssetKind(t *testing.T) {
+	db, mock := newMockGORM(t)
+	mock.ExpectQuery("SELECT asset_id, status FROM file_transfer_tasks").WithArgs(int64(3), "composite_output", "user_download", int64(220)).WillReturnRows(sqlmock.NewRows([]string{"asset_id", "status"}).AddRow(220, "cancelled").AddRow(220, "success"))
+	statuses, err := latestUserDownloadStatuses(db, 3, "composite_output", []int64{220})
+	if err != nil || statuses[220] != "cancelled" {
+		t.Fatal(statuses, err)
+	}
+	assertExpectations(t, mock)
 }

@@ -455,7 +455,7 @@ func retryComposeTask(db *gorm.DB, taskID, actorID int64, action string, now tim
 		// Cancelling a still-pending task closes the placeholder row this insert
 		// opened, so retrying again lands on the same attempt number: reopen it
 		// instead of colliding with uq_compose_task_attempts_task_attempt.
-		if err := tx.Exec(`INSERT INTO compose_task_attempts (task_id, attempt, source, outcome, created_at, updated_at) VALUES (?, ?, 'manual', 'pending', ?, ?) ON DUPLICATE KEY UPDATE outcome = 'pending', started_at = NULL, finished_at = NULL, stage = '', error_code = '', error_message = '', staging_cleaned_at = NULL, updated_at = VALUES(updated_at)`, item.ID, item.AttemptCount+1, now, now).Error; err != nil {
+		if err := tx.Exec(`INSERT INTO compose_task_attempts (task_id, attempt, source, outcome, created_at, updated_at) VALUES (?, ?, 'manual', 'pending', ?, ?) ON DUPLICATE KEY UPDATE outcome = 'pending', started_at = NULL, finished_at = NULL, stage = '', error_code = '', error_message = '', updated_at = VALUES(updated_at)`, item.ID, item.AttemptCount+1, now, now).Error; err != nil {
 			return err
 		}
 		retried = true
@@ -476,42 +476,6 @@ func closeRunningComposeTaskAttempt(tx *gorm.DB, taskID int64, outcome, errorCod
 
 func closeComposeTaskAttemptByNumber(tx *gorm.DB, taskID, attempt int64, outcome, errorCode, message, stage string, now time.Time) error {
 	return tx.Exec(`UPDATE compose_task_attempts SET outcome = ?, error_code = ?, error_message = ?, finished_at = ?, stage = ?, updated_at = ? WHERE task_id = ? AND attempt = ? AND outcome IN ('pending', 'running')`, outcome, errorCode, message, now, stage, now, taskID, attempt).Error
-}
-
-func (ComposeTaskStore) FindStagingCleanupCandidates(limit int) ([]model.ComposeStagingCleanupCandidate, error) {
-	return findComposeStagingCleanupCandidates(database.DB(), limit)
-}
-
-func findComposeStagingCleanupCandidates(db *gorm.DB, limit int) ([]model.ComposeStagingCleanupCandidate, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 100
-	}
-	rows, err := db.Raw(`SELECT a.task_id, a.attempt FROM compose_task_attempts a WHERE a.staging_cleaned_at IS NULL AND a.outcome IN ('success', 'failed', 'cancelled') AND a.attempt > 0 ORDER BY a.id LIMIT ?`, limit).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := make([]model.ComposeStagingCleanupCandidate, 0)
-	for rows.Next() {
-		var item model.ComposeStagingCleanupCandidate
-		if err := rows.Scan(&item.TaskID, &item.Attempt); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
-}
-
-func (ComposeTaskStore) MarkStagingCleaned(taskID int64, attempt int) (bool, error) {
-	return markComposeStagingCleaned(database.DB(), taskID, attempt, time.Now())
-}
-
-func markComposeStagingCleaned(db *gorm.DB, taskID int64, attempt int, now time.Time) (bool, error) {
-	result := db.Exec(`UPDATE compose_task_attempts a SET a.staging_cleaned_at = ? WHERE a.task_id = ? AND a.attempt = ? AND a.staging_cleaned_at IS NULL AND a.outcome IN ('success', 'failed', 'cancelled')`, now, taskID, attempt)
-	if result.Error != nil {
-		return false, result.Error
-	}
-	return result.RowsAffected == 1, nil
 }
 
 // FindExpiredComposeLeases lists running tasks whose lease has lapsed — the

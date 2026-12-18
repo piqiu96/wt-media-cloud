@@ -242,7 +242,7 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 	}
 	lastProgress, lastTime := 20, time.Now()
 	report := func(stage string, percent int) {
-		if percent-lastProgress < 2 || time.Since(lastTime) < 2*time.Second {
+		if !progressDue(percent-lastProgress, time.Since(lastTime)) {
 			return
 		}
 		if ownsProgress(deps.Tasks, task, nodeID, stage, percent) {
@@ -716,4 +716,8 @@ func transientFailureInContext(ctx context.Context, deps ComposeExecutorDeps, ta
 		return ComposeAttemptLeaseLost
 	}
 	return transientFailure(deps, task, nodeID, step, code, message)
+}
+
+func progressDue(delta int, elapsed time.Duration) bool {
+	return delta >= 2 && elapsed >= 2*time.Second
 }

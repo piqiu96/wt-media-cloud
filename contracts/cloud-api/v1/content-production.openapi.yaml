@@ -1345,6 +1345,8 @@ components:
       - sha256
       - media
       - publish_status
+      - platform_statuses
+      - download_status
       - created_by
       - created_at
       - updated_at
@@ -1484,9 +1486,11 @@ components:
             - bilibili
             - baidu
             - xiaohongshu
+        download_status: {type: string, enum: ['', downloading, downloaded, failed], description: Latest user download for the current viewer.}
+        platform_statuses: {type: [object, 'null'], additionalProperties: {type: string, enum: [unarranged, arranged, published]}}
         thumbnail:
           type: [object, 'null']
-          description: Verified first-frame PNG from this exact final output. Null for an output without a generated thumbnail; never replaced by source art. Read failure remains an error.
+          description: Preview of the selected output cover.
           required: [file_id, resource_path, width, height]
           properties:
             file_id: {type: string, pattern: '^[1-9][0-9]*$'}
@@ -1592,6 +1596,9 @@ components:
             created_at:
               type: string
               format: date-time
+            display_name: {type: string}
+            batch_name: {type: string}
+            template_name: {type: string}
             batch_id:
               type:
               - integer
@@ -1852,7 +1859,7 @@ components:
         last_error: {type: string, description: 最近一次准备没有错误时该键不出现。}
         video_prepared_at: {type: string, format: date-time, description: 尚未有一次通过校验的准备时该键不出现。}
         selectable: {type: boolean, description: Selector eligibility; prior successful or unfinished tasks do not automatically prevent
-            a new confirmed production.}
+            a new production.}
         selection_reason: {type: string, description: Source or material refusal reason when selection is unavailable.}
         strategy_history: {$ref: '#/components/schemas/ComposeMaterialState'}
         metric_presence:
@@ -1938,7 +1945,6 @@ components:
       properties:
         available:
           type: boolean
-          const: false
         reason:
           type: string
         platforms:

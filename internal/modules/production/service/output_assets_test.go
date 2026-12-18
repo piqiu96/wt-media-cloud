@@ -190,3 +190,20 @@ func TestOutputPagePreservesPersistedAssetFileName(t *testing.T) {
 		t.Fatalf("page=%+v err=%v", page, err)
 	}
 }
+
+type publicationFake struct{ ComposeOutputRepository }
+
+func (publicationFake) Publications(context.Context, []int64) ([]repository.OutputPublication, error) {
+	return []repository.OutputPublication{{OutputID: 1, Platform: "baidu", Published: true}, {OutputID: 1, Platform: "baidu"}, {OutputID: 1, Platform: "bilibili"}}, nil
+}
+func TestIndependentOutputPublicationStatuses(t *testing.T) {
+	svc := ComposeOutputService{outputs: publicationFake{}}
+	items := []model.CompositeOutput{{ID: 1, Platforms: []string{"baidu", "bilibili", "xiaohongshu"}}, {ID: 2, Platforms: []string{"baidu"}, PublishStatus: "published"}}
+	if err := svc.projectOutputFacts(context.Background(), 3, items); err != nil {
+		t.Fatal(err)
+	}
+	states := items[0].PlatformStatuses
+	if states["baidu"] != "published" || states["bilibili"] != "arranged" || states["xiaohongshu"] != "unarranged" || items[1].PlatformStatuses["baidu"] != "unarranged" {
+		t.Fatal(items)
+	}
+}

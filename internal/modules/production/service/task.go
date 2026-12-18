@@ -137,7 +137,7 @@ func (s *ComposeTaskService) Retry(actor identity.PublicUser, id int64) (model.C
 	if !ok && stored.Status != model.ComposeTaskPending {
 		return model.ComposeTask{}, ErrComposeTaskNotRetryable
 	}
-	return stored, nil
+	return s.withOperatorName(stored)
 }
 
 func (s *ComposeTaskService) ListAttempts(actor identity.PublicUser, id int64) ([]model.ComposeTaskAttempt, error) {
@@ -266,22 +266,26 @@ func (s *ComposeTaskService) withOperatorNames(items []model.ComposeTask) ([]mod
 		if err != nil {
 			return nil, err
 		}
+		thumbnailIDs := make([]int64, 0, len(labels))
+		for _, label := range labels {
+			if label.ThumbnailID > 0 {
+				thumbnailIDs = append(thumbnailIDs, label.ThumbnailID)
+			}
+		}
+		var urls map[int64]string
+		if len(thumbnailIDs) > 0 {
+			urls, err = files.SavedThumbnailURLs(database.DB(), thumbnailIDs)
+		}
+		if err != nil && !errors.Is(err, files.ErrNotFound) {
+			return nil, err
+		}
 		for _, label := range labels {
 			item := byID[label.ID]
 			item.MaterialTitle = label.MaterialTitle
 			item.StrategyName = label.StrategyName
 			item.BatchName = label.BatchName
 			item.OutputName = label.OutputName
-			if label.ThumbnailID > 0 {
-				file, err := files.ReadSavedReference(database.DB(), label.ThumbnailID)
-				if err != nil {
-					return nil, err
-				}
-				item.OutputThumbnailURL = files.ThumbnailURL(file)
-				if item.OutputThumbnailURL == "" {
-					item.OutputThumbnailURL = files.AccessPath(file)
-				}
-			}
+			item.OutputThumbnailURL = urls[label.ThumbnailID]
 		}
 	}
 	return items, loadTaskVideos(items)
@@ -318,7 +322,7 @@ func (s *ComposeTaskService) Cancel(actor identity.PublicUser, id int64) (model.
 		if !ok && stored.Status != model.ComposeTaskCancelled {
 			return model.ComposeTask{}, ErrComposeTaskNotCancellable
 		}
-		return stored, nil
+		return s.withOperatorName(stored)
 	case model.ComposeTaskRunning:
 		requested, err := s.tasks.RequestComposeCancel(id, int64(actor.ID), "compose_task.cancel")
 		if err != nil {
@@ -336,7 +340,7 @@ func (s *ComposeTaskService) Cancel(actor identity.PublicUser, id int64) (model.
 		// refused below). A running row without the flag after a refused
 		// request is a state nothing should be able to produce.
 		if stored.Status == model.ComposeTaskRunning && (requested || stored.CancelRequested) {
-			return stored, nil
+			return s.withOperatorName(stored)
 		}
 	}
 	return model.ComposeTask{}, ErrComposeTaskNotCancellable

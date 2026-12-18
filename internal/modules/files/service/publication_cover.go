@@ -43,7 +43,7 @@ func (e *CoverDimensionsError) Unwrap() error { return ErrInvalid }
 
 type publicationCoverStore interface {
 	SavePublicationCover(context.Context, model.File, string, model.ImageMetadata, func(model.File) (model.File, error)) (model.File, repository.ReplacedObject, error)
-	ForgetReplacedObject(context.Context, int64) error
+	RemoveReplacedObject(context.Context, repository.ReplacedObject, func() error) error
 }
 
 type CoverSlot struct {
@@ -201,10 +201,12 @@ func (s *Service) ReadView(actor identity.PublicUser, id int64) (model.FileView,
 }
 
 func (s *Service) removeReplacedCover(ctx context.Context, repo publicationCoverStore, item repository.ReplacedObject) error {
-	if err := s.Objects.Remove(ctx, item.Location); err != nil && !errors.Is(err, storage.ErrObjectNotFound) {
-		return err
-	}
-	return repo.ForgetReplacedObject(ctx, item.ID)
+	return repo.RemoveReplacedObject(ctx, item, func() error {
+		if err := s.Objects.Remove(ctx, item.Location); err != nil && !errors.Is(err, storage.ErrObjectNotFound) {
+			return err
+		}
+		return nil
+	})
 }
 
 func ReplacedCoverSweep() func(context.Context) error {

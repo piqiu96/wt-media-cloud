@@ -108,6 +108,9 @@ type ComposeOutputTraceStrategy struct {
 }
 
 type ComposeOutputTraceTask struct {
+	DisplayName     string                     `json:"display_name"`
+	BatchName       string                     `json:"batch_name"`
+	TemplateName    string                     `json:"template_name"`
 	VideoAssets     map[int64]model.VideoAsset `json:"video_assets"`
 	BatchID         *int64                     `json:"batch_id"`
 	SettingKey      string                     `json:"setting_key"`
@@ -144,14 +147,15 @@ type ComposeOutputDetail struct {
 }
 
 type ComposeOutputService struct {
-	thumbnailFile func(context.Context, int64) (filemodel.File, error)
-	outputs       ComposeOutputRepository
-	materials     composeOutputTraceMaterialSource
-	usages        composeOutputTraceUsageSource
-	strategies    composeOutputTraceStrategySource
-	tasks         composeOutputTraceTaskSource
-	links         composeOutputLinker
-	operators     func() ([]identity.PublicUser, error)
+	downloadStatuses func(identity.UserID, []int64) (map[int64]string, error)
+	thumbnailFile    func(context.Context, int64) (filemodel.File, error)
+	outputs          ComposeOutputRepository
+	materials        composeOutputTraceMaterialSource
+	usages           composeOutputTraceUsageSource
+	strategies       composeOutputTraceStrategySource
+	tasks            composeOutputTraceTaskSource
+	links            composeOutputLinker
+	operators        func() ([]identity.PublicUser, error)
 	// transfers is the download path's only dependency: a consumer-side
 	// interface narrowed to the one call a download of an already-verified object
 	// needs — an output is never prepared in the cloud, so this service has no
@@ -183,6 +187,7 @@ func NewComposeOutputService(outputs ComposeOutputRepository, materials composeO
 func wiredComposeOutputService() *ComposeOutputService {
 	service := NewComposeOutputService(repository.ComposeOutputStore{}, mysqlStore{}, mysqlStore{}, repository.StrategyStore{}, repository.ComposeTaskStore{}, productionObjectLinker{}, productionTransferCreator{})
 	service.operators = identity.ListUsers
+	service.downloadStatuses = transferservice.LatestOutputDownloadStatuses
 	service.thumbnailFile = func(ctx context.Context, id int64) (filemodel.File, error) {
 		return files.ReadSavedReference(database.DB().WithContext(ctx), id)
 	}
@@ -228,6 +233,9 @@ func (s *ComposeOutputService) List(actor identity.PublicUser, input ListCompose
 	}
 	items, err = s.withOperatorNames(items)
 	if err != nil {
+		return nil, err
+	}
+	if err = s.projectOutputFacts(context.Background(), actor.ID, items); err != nil {
 		return nil, err
 	}
 	for i := range items {
@@ -296,7 +304,18 @@ func (s *ComposeOutputService) Get(actor identity.PublicUser, id int64) (Compose
 		}
 		safe := model.SafeComposeSnapshot(task.ConfigSnapshot)
 		detail.Trace.Strategy.ConfigSnapshot = safe
-		detail.Trace.ComposeTask = ComposeOutputTraceTask{VideoAssets: projected[0].VideoAssets, ID: task.ID, Status: task.Status, ConfigSnapshot: safe, CreatedAt: task.CreatedAt, BatchID: task.BatchID, SettingKey: task.SettingKey, SettingName: task.SettingName, Platforms: []string{}, TemplateCode: task.TemplateCode, TemplateVersion: task.TemplateVersion}
+		if labels, ok := s.tasks.(interface {
+			TaskLabels([]int64) ([]repository.TaskLabel, error)
+		}); ok && task.BatchID != nil {
+			rows, err := labels.TaskLabels([]int64{task.ID})
+			if err != nil {
+				return detail, err
+			}
+			if len(rows) > 0 {
+				task.BatchName = rows[0].BatchName
+			}
+		}
+		detail.Trace.ComposeTask = ComposeOutputTraceTask{DisplayName: task.DisplayName, BatchName: task.BatchName, VideoAssets: projected[0].VideoAssets, ID: task.ID, Status: task.Status, ConfigSnapshot: safe, CreatedAt: task.CreatedAt, BatchID: task.BatchID, SettingKey: task.SettingKey, SettingName: task.SettingName, Platforms: []string{}, TemplateCode: task.TemplateCode, TemplateVersion: task.TemplateVersion}
 		_ = json.Unmarshal(task.PlatformsJSON, &detail.Trace.ComposeTask.Platforms)
 		detail.Output.BatchID = task.BatchID
 		detail.Output.SettingKey = task.SettingKey
@@ -311,14 +330,27 @@ func (s *ComposeOutputService) Get(actor identity.PublicUser, id int64) (Compose
 		return detail, err
 	}
 	if templateFound {
+		detail.Trace.ComposeTask.TemplateName = template.Name
 		detail.Trace.Strategy.TemplateSchema = safeOutputSchema(template.Schema)
 	}
 	if err := s.decorateOutput(context.Background(), actor, &detail.Output); err != nil {
 		return detail, err
 	}
-	detail.Trace.Publishing = ComposeOutputPublishing{Available: false, Reason: "发布能力尚未提供", Platforms: []ComposeOutputPublishingPlatform{}}
+	items := []model.CompositeOutput{detail.Output}
+	if err := s.projectOutputFacts(context.Background(), actor.ID, items); err != nil {
+		return detail, err
+	}
+	detail.Output = items[0]
+	detail.Trace.Publishing = ComposeOutputPublishing{Available: detail.Output.PlatformStatuses != nil, Platforms: []ComposeOutputPublishingPlatform{}}
+	if !detail.Trace.Publishing.Available {
+		detail.Trace.Publishing.Reason = "发布状态不可用"
+	}
 	for _, p := range detail.Output.Platforms {
-		detail.Trace.Publishing.Platforms = append(detail.Trace.Publishing.Platforms, ComposeOutputPublishingPlatform{Platform: p})
+		entry := ComposeOutputPublishingPlatform{Platform: p}
+		if state, ok := detail.Output.PlatformStatuses[p]; ok {
+			entry.Status = &state
+		}
+		detail.Trace.Publishing.Platforms = append(detail.Trace.Publishing.Platforms, entry)
 	}
 
 	return detail, nil

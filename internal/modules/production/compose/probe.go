@@ -99,6 +99,18 @@ func diagnosticTail(stderr string) []string {
 	}
 	return safe
 }
+func renderProgress(line string, durationMS int64) (int, bool) {
+	raw, ok := strings.CutPrefix(line, "out_time_us=")
+	if !ok || durationMS <= 0 {
+		return 0, false
+	}
+	elapsed, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return 20 + int(65*min(max(float64(elapsed), 0), float64(durationMS)*1000)/(float64(durationMS)*1000)), true
+}
+
 func runRender(ctx context.Context, path string, args []string, durationMS int64, request Request) error {
 	cmd := exec.CommandContext(ctx, path, append([]string{"-progress", "pipe:1", "-nostats"}, args...)...)
 	var stderr bytes.Buffer
@@ -112,19 +124,17 @@ func runRender(ctx context.Context, path string, args []string, durationMS int64
 	}
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
-		raw, ok := strings.CutPrefix(scanner.Text(), "out_time_us=")
-		if !ok || durationMS <= 0 || request.Progress == nil {
-			continue
-		}
-		elapsed, err := strconv.ParseInt(raw, 10, 64)
-		if err == nil {
-			request.Progress(20 + int(65*min(max(0, elapsed), durationMS*1000)/(durationMS*1000)))
+		if percent, ok := renderProgress(scanner.Text(), durationMS); ok && request.Progress != nil {
+			request.Progress(percent)
 		}
 	}
 	if scanner.Err() != nil {
 		_ = stdout.Close()
 	}
 	if err = cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		tail := diagnosticTail(stderr.String())
 		if request.Failure != nil {
 			request.Failure(tail)

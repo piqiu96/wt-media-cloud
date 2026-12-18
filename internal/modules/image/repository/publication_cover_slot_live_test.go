@@ -92,6 +92,12 @@ func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
 	if err != nil || !strings.HasPrefix(before.ObjectKey, filemodel.PublicationPrefix) {
 		t.Fatalf("wrong crop object prefix: %+v %v", before, err)
 	}
+	if err := db.Model(&filemodel.File{}).Where("id=?", first.ID).UpdateColumn("metadata_json", `{}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := save(firstJPEG); err != nil || !bytes.Equal(objects.objects[before.ObjectLocation()], firstJPEG) {
+		t.Fatalf("metadata change deleted current cover: %v", err)
+	}
 	objects.fail = errors.New("simulated storage write failure")
 	if _, err := save(secondJPEG); !errors.Is(err, objects.fail) {
 		t.Fatal(err)
@@ -107,6 +113,34 @@ func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
 	}
 	if _, ok := objects.objects[before.ObjectLocation()]; ok {
 		t.Fatal("old original remains after replacement")
+	}
+	pending := filerepo.ReplacedObject{FileID: first.ID, Location: before.ObjectLocation(), CreatedAt: before.CreatedAt}
+	if err := db.Create(&pending).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := save(firstJPEG); err != nil {
+		t.Fatal(err)
+	}
+	left, err := repo.ReplacedObjects(ctx, 0, 10)
+	if err != nil || len(left) != 0 {
+		t.Fatalf("rollback left pending deletes: %v %v", left, err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt == 1 {
+			pending.ID = 0
+			if err := db.Create(&pending).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := repo.RemoveReplacedObject(ctx, pending, func() error { return errors.New("sweep targeted current object") }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(objects.objects[before.ObjectLocation()], firstJPEG) {
+		t.Fatal("rollback lost original")
+	}
+	if _, err := save(secondJPEG); err != nil {
+		t.Fatal(err)
 	}
 	other := actor
 	other.ID++

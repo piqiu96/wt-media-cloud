@@ -229,6 +229,11 @@ type runnerStub struct {
 
 func (r *runnerStub) Run(_ context.Context, runDir *compose.RunDir, request compose.Request) (compose.Output, error) {
 	r.requests = append(r.requests, request)
+	if request.Started != nil {
+		request.Started(900)
+		request.Progress(23)
+		request.Progress(24)
+	}
 	path := runDir.Path() + "/output.mp4"
 	if err := os.WriteFile(path, r.output, 0o644); err != nil {
 		return compose.Output{}, err
@@ -291,8 +296,20 @@ func attemptFixture(t *testing.T) (ComposeExecutorDeps, *lifecycleFake, *storeFa
 
 func nodePtr(id int64) *int64 { return &id }
 
+type observedStore struct{ *storeFake }
+
+func (s observedStore) PutObserved(ctx context.Context, key string, body io.Reader, size int64, kind, digest string, observer storage.UploadObserver) error {
+	if err := s.PutImmutable(ctx, key, body, size, kind, digest); err != nil {
+		return err
+	}
+	observer.Part(size, size)
+	observer.Uploaded(time.Second, size)
+	observer.Verified(50 * time.Millisecond)
+	return nil
+}
 func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	deps, lifecycle, store, runner, task, runDir := attemptFixture(t)
+	deps.Store = observedStore{store}
 	outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil)
 	if outcome != ComposeAttemptSuccess {
 		t.Fatalf("outcome=%s progress=%v failed=%v released=%v", outcome, lifecycle.progress, lifecycle.failed, lifecycle.released)
@@ -306,6 +323,16 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	}
 	if lifecycle.committed == nil {
 		t.Fatal("no output committed")
+	}
+	var events []string
+	for _, entry := range lifecycle.logs {
+		if entry.TS.IsZero() || entry.Level != "info" || entry.Stage == "" {
+			t.Fatal(entry)
+		}
+		events = append(events, entry.Event)
+	}
+	if got := strings.Join(events, ","); got != "task.claimed,resources.ready,ffmpeg.start,ffmpeg.done,upload.done,upload.stat_verified,covers.done" {
+		t.Fatal(got)
 	}
 	out := lifecycle.committed
 	if out.TaskID != 77 || out.MaterialID != 42 || usageIDValue(out.MaterialUsageID) != 9 || out.TemplateCode != "fixture_cut" || out.TemplateVersion != 1 {
@@ -910,5 +937,11 @@ func TestRotatedSourceMismatchFailsBeforeRender(t *testing.T) {
 	outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil)
 	if outcome != ComposeAttemptFailed || len(lifecycle.failed) != 1 || !strings.HasPrefix(lifecycle.failed[0], "aspect_mismatch|") || len(lifecycle.released) != 0 || len(runner.requests) != 0 {
 		t.Fatalf("outcome=%s failed=%v released=%v renders=%d", outcome, lifecycle.failed, lifecycle.released, len(runner.requests))
+	}
+}
+
+func TestProgressThrottle(t *testing.T) {
+	if progressDue(1, 3*time.Second) || progressDue(3, time.Second) || !progressDue(2, 2*time.Second) {
+		t.Fatal("progress requires two points and two seconds")
 	}
 }
