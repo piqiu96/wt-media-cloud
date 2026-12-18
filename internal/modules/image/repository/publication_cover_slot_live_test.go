@@ -53,7 +53,7 @@ func (o *coverObjects) Remove(_ context.Context, key string) error {
 
 func cropJPEG(t *testing.T, fill color.Color) []byte {
 	t.Helper()
-	pic := image.NewRGBA(image.Rect(0, 0, 48, 64))
+	pic := image.NewRGBA(image.Rect(0, 0, 414, 552))
 	draw.Draw(pic, pic.Bounds(), image.NewUniform(fill), image.Point{}, draw.Src)
 	var data bytes.Buffer
 	if err := jpeg.Encode(&data, pic, nil); err != nil {
@@ -82,7 +82,7 @@ func TestLivePublicationCropKeepsDraftFileIDUntilReferenced(t *testing.T) {
 	firstJPEG := cropJPEG(t, color.Black)
 	secondJPEG := cropJPEG(t, color.White)
 	first, err := save(firstJPEG)
-	if err != nil || first.ID == 0 || !strings.HasPrefix(first.PublicURL, "https://wt-media.bucket.example/"+filemodel.PublicationPrefix) {
+	if err != nil || first.ID == 0 || !strings.HasPrefix(first.PublicURL, "https://wt-media.bucket.example/"+filemodel.PublicationPrefix) || !strings.HasSuffix(first.PublicURL, "_"+first.SHA256+".jpeg") {
 		t.Fatalf("save returned an invalid cover file: %+v %v", first, err)
 	}
 	if dup, err := save(firstJPEG); err != nil || dup.ID != first.ID || len(objects.objects) != 1 {

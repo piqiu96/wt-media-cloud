@@ -546,7 +546,7 @@ func (p *Preparer) commit(ctx context.Context, task transfermodel.Task, path str
 	defer file.Close()
 	if err := storage.PutImmutable(ctx, p.Store, formalKey, file, size, "video/"+extension, digest); err != nil {
 		kind := errStagingFailed
-		if errors.Is(err, storage.ErrObjectSizeMismatch) || errors.Is(err, storage.ErrObjectConflict) {
+		if errors.Is(err, storage.ErrObjectSizeMismatch) {
 			kind = errCommitVerify
 		}
 		return producerepo.VideoFacts{}, fmt.Errorf("%w: %w", kind, err)

@@ -26,7 +26,6 @@ type minioStore struct {
 	// empty segment.
 	prefix            string
 	imageCacheControl string
-	claims            ContentClaims
 	// now is injectable so that a grant's expiry is asserted against a fixed
 	// clock rather than against whatever the test's own sleep produced.
 	now func() time.Time
@@ -121,11 +120,6 @@ func (s *minioStore) cacheControlFor(contentType string) string {
 	return ""
 }
 
-func (s *minioStore) object(key string) (string, error) {
-	_, object, err := s.resolve(key)
-	return object, err
-}
-
 func (s *minioStore) PresignGet(ctx context.Context, key string, ttl time.Duration) (Grant, error) {
 	return s.presign(ctx, key, ttl, url.Values{})
 }
@@ -194,27 +188,6 @@ func (s *minioStore) Put(ctx context.Context, key string, body io.Reader, size i
 	options := minio.PutObjectOptions{ContentType: contentType, CacheControl: s.cacheControlFor(contentType), SendContentMd5: true}
 	if _, err := s.client.PutObject(ctx, bucket, object, body, size, options); err != nil {
 		return fmt.Errorf("put %s: %w", key, err)
-	}
-	return nil
-}
-
-// Copy is how a staged object becomes a source object: the bytes are already in
-// the bucket, so the promotion moves a reference rather than re-uploading
-// something that may be gigabytes.
-func (s *minioStore) Copy(ctx context.Context, sourceKey, destinationKey string) error {
-	sourceBucket, source, err := s.resolve(sourceKey)
-	if err != nil {
-		return err
-	}
-	destinationBucket, destination, err := s.resolve(destinationKey)
-	if err != nil {
-		return err
-	}
-	if _, err := s.client.CopyObject(ctx,
-		minio.CopyDestOptions{Bucket: destinationBucket, Object: destination},
-		minio.CopySrcOptions{Bucket: sourceBucket, Object: source},
-	); err != nil {
-		return fmt.Errorf("copy %s to %s: %w", sourceKey, destinationKey, err)
 	}
 	return nil
 }

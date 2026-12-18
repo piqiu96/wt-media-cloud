@@ -7,3 +7,4 @@ ALTER TABLE compose_task_attempts
   DROP COLUMN uncertain_review_actor_id,
   DROP COLUMN uncertain_review_evidence,
   DROP COLUMN uncertain_reviewed_at;
+DROP TABLE IF EXISTS storage_content_claims;

@@ -80,7 +80,7 @@ func TestReplicationUploadRequiresOwnerAndCopiesVerifiedVideo(t *testing.T) {
 	var marks int
 	mark := func(scope identity.TeamID, id int64, facts repository.VideoFacts) error {
 		marks++
-		if scope != team || id != 42 || facts.ObjectKey != "s3://wt-media/media-ku/material/42.mp4" || facts.SizeBytes != int64(len(body)) || facts.SHA256 != storage.DigestOf(body) {
+		if scope != team || id != 42 || facts.ObjectKey != "s3://wt-media/media-ku/material/42_"+storage.DigestOf(body)+".mp4" || facts.SizeBytes != int64(len(body)) || facts.SHA256 != storage.DigestOf(body) {
 			t.Fatalf("scope=%d id=%d facts=%+v", scope, id, facts)
 		}
 		return nil

@@ -236,7 +236,6 @@ type fakeStore struct {
 	objects map[string][]byte
 
 	putErr    error
-	copyErr   error
 	removeErr error
 
 	statErr  map[string]error
@@ -289,19 +288,6 @@ func (s *fakeStore) Put(ctx context.Context, key string, body io.Reader, size in
 		return fmt.Errorf("put declared %d bytes and passed %d", size, len(content))
 	}
 	s.objects[key] = content
-	return nil
-}
-
-func (s *fakeStore) Copy(ctx context.Context, sourceKey, destinationKey string) error {
-	s.events.add("copy " + sourceKey + " " + destinationKey)
-	if s.copyErr != nil {
-		return s.copyErr
-	}
-	body, found := s.objects[sourceKey]
-	if !found {
-		return fmt.Errorf("no object at %s", sourceKey)
-	}
-	s.objects[destinationKey] = append([]byte(nil), body...)
 	return nil
 }
 
@@ -620,7 +606,7 @@ func TestPrepareWritesTheFactsOfTheBytesItHashed(t *testing.T) {
 	h := harnessFor(t)
 	h.run(t)
 
-	wantFormal := fmt.Sprintf("media-ku/material/%d.mp4", testMaterial)
+	wantFormal := fmt.Sprintf("media-ku/material/%d_%s.mp4", testMaterial, storage.DigestOf(h.body))
 	wantStaging := fmt.Sprintf("materials/%d/.staging/%s.mp4", testMaterial, testTaskID)
 
 	if len(h.materials.readyFacts) != 1 {
@@ -716,7 +702,7 @@ func TestPrepareVerifiesTheFormalKeyBeforeItWritesAnythingAboutIt(t *testing.T) 
 	h := harnessFor(t)
 	h.run(t)
 
-	formal := "media-ku/material/42.mp4"
+	formal := "media-ku/material/42_" + storage.DigestOf(h.body) + ".mp4"
 	want := []string{
 		"claim",
 		"resolve",
@@ -866,7 +852,7 @@ func TestPrepareFailureMatrix(t *testing.T) {
 		{
 			name: "the formal object could not be read back",
 			spoil: func(h *harness) {
-				h.store.statErr["media-ku/material/42.mp4"] = errors.New("the object store is unreachable")
+				h.store.statErr["media-ku/material/42_"+storage.DigestOf(h.body)+".mp4"] = errors.New("the object store is unreachable")
 			},
 			code: codeStagingFailed, fragment: "unreachable", committed: true,
 		},

@@ -450,8 +450,8 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 			prefix = model.FilesPrefix
 		}
 	}
-	randSuffix := hex.EncodeToString(token[:6])
-	key := fmt.Sprintf("%s%d_%s.%s", prefix, f.ID, randSuffix, ext)
+	f.SizeBytes, f.SHA256 = size, hex.EncodeToString(hash.Sum(nil))
+	key := storage.ContentKey(fmt.Sprintf("%s%d", prefix, f.ID), f.SHA256, ext)
 	location, err := storage.Reference(s.Objects, key)
 	if err != nil {
 		return model.FileView{}, err
@@ -466,7 +466,6 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 	if err := s.Repo.SetLocation(f.ID, f.BucketKey, f.ObjectKey); err != nil {
 		return model.FileView{}, err
 	}
-	f.SizeBytes, f.SHA256 = size, hex.EncodeToString(hash.Sum(nil))
 	if provenance != nil {
 		f.ReferenceFileIDs = append([]int64(nil), provenance.ReferenceFileIDs...)
 	}

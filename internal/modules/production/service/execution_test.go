@@ -171,15 +171,6 @@ func (s *storeFake) Put(_ context.Context, key string, body io.Reader, size int6
 	return nil
 }
 
-func (s *storeFake) Copy(_ context.Context, sourceKey, destinationKey string) error {
-	body, ok := s.objects[sourceKey]
-	if !ok {
-		return errors.New("no such object " + sourceKey)
-	}
-	s.objects[destinationKey] = append([]byte(nil), body...)
-	return nil
-}
-
 func (s *storeFake) Remove(_ context.Context, key string) error {
 	delete(s.objects, key)
 	return nil
@@ -323,7 +314,7 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if out.Name == "" {
 		t.Fatal("new output name missing")
 	}
-	if out.ObjectKey != "media-ku/finalVideo/55.mp4" || out.PublishStatus != "pending_publish" {
+	if out.ObjectKey != "media-ku/finalVideo/55_"+storage.DigestOf([]byte("composed-output-bytes"))+".mp4" || out.PublishStatus != "pending_publish" {
 		t.Fatalf("committed=%+v key=%s", out, lifecycle.committedKey)
 	}
 	sum := sha256.Sum256([]byte("composed-output-bytes"))
@@ -333,7 +324,7 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if string(out.Media) != `{"aspect":"portrait","cover_candidates":[{"file_id":"123","origin":"output_material_cover","frame_ms":0}],"duration_ms":900,"height":1920,"thumbnail_file_id":"123","width":1080}` {
 		t.Fatalf("media=%s", out.Media)
 	}
-	if _, ok := store.objects["media-ku/finalVideo/55.mp4"]; !ok {
+	if _, ok := store.objects["media-ku/finalVideo/55_"+storage.DigestOf([]byte("composed-output-bytes"))+".mp4"]; !ok {
 		t.Fatal("formal object missing")
 	}
 	if _, ok := store.objects["compose-staging/77/1/output.mp4"]; ok {
@@ -427,8 +418,11 @@ func TestGuideAttemptProducesVerifiedOutputFromFrozenAddress(t *testing.T) {
 	if outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); outcome != ComposeAttemptSuccess {
 		t.Fatalf("outcome=%s failed=%v released=%v", outcome, lifecycle.failed, lifecycle.released)
 	}
-	formal := store.objects["media-ku/finalVideo/55.mp4"]
-	if len(formal) == 0 || lifecycle.committed == nil || lifecycle.committed.TemplateCode != "fixture_resource" {
+	if lifecycle.committed == nil {
+		t.Fatal("missing commit")
+	}
+	formal := store.objects[lifecycle.committed.ObjectKey]
+	if len(formal) == 0 || lifecycle.committed.ObjectKey != "media-ku/finalVideo/55_"+storage.DigestOf(formal)+".mp4" || lifecycle.committed.TemplateCode != "fixture_resource" {
 		t.Fatal("verified formal output missing")
 	}
 	if output, err := exec.Command(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1", filepath.Join(runDir.Path(), "output.mp4")).CombinedOutput(); err != nil || !bytes.Contains(output, []byte("4.0")) {
@@ -797,7 +791,7 @@ func TestAttemptCleansOrphansWhenCommitLosesTheRow(t *testing.T) {
 	if outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); outcome != ComposeAttemptLeaseLost {
 		t.Fatalf("outcome=%s", outcome)
 	}
-	for _, key := range []string{"media-ku/finalVideo/55.mp4", "compose-staging/77/1/output.mp4"} {
+	for _, key := range []string{"media-ku/finalVideo/55_" + storage.DigestOf([]byte("composed-output-bytes")) + ".mp4", "compose-staging/77/1/output.mp4"} {
 		if _, ok := store.objects[key]; ok {
 			t.Fatalf("orphan %s survived", key)
 		}
@@ -816,7 +810,7 @@ func TestAttemptKeepsFormalObjectWhenCommitOutcomeIsUnknown(t *testing.T) {
 	if got := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); got != ComposeAttemptLeaseLost {
 		t.Fatalf("outcome=%s", got)
 	}
-	if _, ok := store.objects["media-ku/finalVideo/55.mp4"]; !ok {
+	if _, ok := store.objects["media-ku/finalVideo/55_"+storage.DigestOf([]byte("composed-output-bytes"))+".mp4"]; !ok {
 		t.Fatal("unknown commit outcome must preserve the possibly committed object")
 	}
 }

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,18 +16,17 @@ func TestSourceKeyUsesMaterialIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SourceKey() error = %v", err)
 	}
-	if want := "media-ku/material/42.mp4"; key != want {
+	if want := "media-ku/material/42_" + testDigest + ".mp4"; key != want {
 		t.Fatalf("SourceKey() = %q, want %q", key, want)
 	}
 }
 
-// Content integrity is metadata, while the ID is the operator-visible name.
 func TestSourceKeyIsStableAcrossPreparationsAndSeparatesMaterials(t *testing.T) {
 	first, err := SourceKey(42, testDigest, "mp4")
 	if err != nil {
 		t.Fatal(err)
 	}
-	same, err := SourceKey(42, strings.Repeat("a", 64), "mp4")
+	changed, err := SourceKey(42, strings.Repeat("a", 64), "mp4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,34 +34,8 @@ func TestSourceKeyIsStableAcrossPreparationsAndSeparatesMaterials(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first != same || first == other {
-		t.Fatalf("keys %q %q %q", first, same, other)
-	}
-}
-
-func TestStagingKeySeparatesAttempts(t *testing.T) {
-	first, err := StagingKey(42, "task-1", "mp4")
-	if err != nil {
-		t.Fatalf("StagingKey() error = %v", err)
-	}
-	second, err := StagingKey(42, "task-2", "mp4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "materials/42/.staging/task-1.mp4"; first != want {
-		t.Fatalf("StagingKey() = %q, want %q", first, want)
-	}
-	if first == second {
-		t.Fatal("two tasks staged to the same key: they would interleave their bytes")
-	}
-	// The staging key has to sit under the material's own prefix, because the
-	// promotion from staging to source is a server-side copy and a copy cannot
-	// cross a bucket or a prefix the caller was not granted.
-	if !strings.HasPrefix(first, "materials/42/") {
-		t.Fatalf("staging key %q is outside the material's prefix", first)
-	}
-	if first == strings.TrimSuffix(first, "/.staging/task-1.mp4") {
-		t.Fatalf("staging key %q is not in a staging segment", first)
+	if first == changed || first == other {
+		t.Fatalf("keys %q %q %q", first, changed, other)
 	}
 }
 
@@ -78,9 +52,6 @@ func TestKeyBuildersRefuseAnExtensionThatCouldMoveTheObject(t *testing.T) {
 		if _, err := SourceKey(42, testDigest, extension); err == nil {
 			t.Errorf("SourceKey accepted extension %q", extension)
 		}
-		if _, err := StagingKey(42, "task-1", extension); err == nil {
-			t.Errorf("StagingKey accepted extension %q", extension)
-		}
 	}
 	// A leading dot is a spelling of the same extension, not a different one, so
 	// it is normalised rather than refused.
@@ -88,7 +59,7 @@ func TestKeyBuildersRefuseAnExtensionThatCouldMoveTheObject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SourceKey(.MP4) error = %v", err)
 	}
-	if want := "media-ku/material/42.mp4"; key != want {
+	if want := "media-ku/material/42_" + testDigest + ".mp4"; key != want {
 		t.Fatalf("SourceKey(.MP4) = %q, want %q", key, want)
 	}
 }
@@ -122,16 +93,6 @@ func TestKeyBuildersRefuseAMalformedDigestOrIdentity(t *testing.T) {
 	}
 	if upper != lower {
 		t.Fatalf("case changed the key: %q vs %q", upper, lower)
-	}
-}
-
-// A task id reaches a key too, and `..` is the one value that survives the
-// character check while still naming a different directory.
-func TestStagingKeyRefusesATaskIDThatCouldEscapeThePrefix(t *testing.T) {
-	for _, taskID := range []string{"", "..", "a/b", `a\b`, "task 1", strings.Repeat("t", 65)} {
-		if _, err := StagingKey(42, taskID, "mp4"); err == nil {
-			t.Errorf("StagingKey accepted task id %q", taskID)
-		}
 	}
 }
 
@@ -174,11 +135,10 @@ func TestTheUnconfiguredStoreRefusesEveryCall(t *testing.T) {
 		"PresignGet": func() error { _, err := store.PresignGet(ctx, "materials/42/x.mp4", time.Minute); return err },
 		"Stat":       func() error { _, err := store.Stat(ctx, "materials/42/x.mp4"); return err },
 		"Put":        func() error { return store.Put(ctx, "materials/42/x.mp4", strings.NewReader(""), 0, "video/mp4") },
-		"Copy":       func() error { return store.Copy(ctx, "a", "b") },
 		"Remove":     func() error { return store.Remove(ctx, "materials/42/x.mp4") },
 	}
-	if len(calls) != 5 {
-		t.Fatalf("the interface grew to %d methods; this check covers 5", len(calls))
+	if count := reflect.TypeOf((*Store)(nil)).Elem().NumMethod(); len(calls) != count {
+		t.Fatalf("store methods=%d checks=%d", count, len(calls))
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, ErrNotConfigured) {

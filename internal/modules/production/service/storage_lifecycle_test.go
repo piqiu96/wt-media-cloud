@@ -49,9 +49,6 @@ func (f *fakeLifecycleStore) Remove(_ context.Context, key string) error {
 	f.removed = append(f.removed, key)
 	return nil
 }
-func (f *fakeLifecycleStore) Copy(context.Context, string, string) error {
-	return errors.New("unused")
-}
 func (f *fakeLifecycleStore) PresignGet(context.Context, string, time.Duration) (storage.Grant, error) {
 	return storage.Grant{}, errors.New("unused")
 }

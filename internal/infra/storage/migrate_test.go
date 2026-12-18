@@ -33,9 +33,6 @@ func (s *migrationMemoryStore) PutImmutable(_ context.Context, key string, r io.
 	if err != nil {
 		return err
 	}
-	if old, ok := s.objects[key]; ok && !bytes.Equal(old, b) {
-		return ErrObjectConflict
-	}
 	s.objects[key] = b
 	return nil
 }
@@ -43,9 +40,6 @@ func (s *migrationMemoryStore) PresignGet(context.Context, string, time.Duration
 	return Grant{}, errors.New("unused")
 }
 func (s *migrationMemoryStore) Put(context.Context, string, io.Reader, int64, string) error {
-	return errors.New("unused")
-}
-func (s *migrationMemoryStore) Copy(context.Context, string, string) error {
 	return errors.New("unused")
 }
 func (s *migrationMemoryStore) Remove(context.Context, string) error {
@@ -56,7 +50,10 @@ func TestMigrationVerifiesBeforeSwitchingAndCanBeRepeated(t *testing.T) {
 	ctx := context.Background()
 	body := []byte("real video bytes")
 	store := &migrationMemoryStore{map[string][]byte{"old/key.mp4": body}}
-	key := "media-ku/material/42.mp4"
+	key, err := SourceKey(42, DigestOf(body), "mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
 	destination := "s3://wt-media/" + key
 	result, err := MigrateVerified(ctx, store, "old/key.mp4", key, int64(len(body)), DigestOf(body), false)
 	if err != nil || result.Location != destination {
@@ -75,24 +72,9 @@ func TestMigrationVerifiesBeforeSwitchingAndCanBeRepeated(t *testing.T) {
 	}
 }
 
-func TestMigrationRefusesWrongSourceDigestAndConflictingDestination(t *testing.T) {
-	for _, conflict := range []bool{false, true} {
-		store := &migrationMemoryStore{map[string][]byte{"old": []byte("video-A")}}
-		digest := DigestOf([]byte("wrong"))
-		if conflict {
-			store.objects["s3://wt-media/new"] = []byte("video-B")
-			digest = DigestOf([]byte("video-A"))
-		}
-		if _, err := MigrateVerified(context.Background(), store, "old", "new", 7, digest, true); err == nil {
-			t.Fatal("unsafe copy accepted")
-		}
-		if conflict && string(store.objects["s3://wt-media/new"]) != "video-B" {
-			t.Fatal("overwrote destination")
-		}
-		if !conflict {
-			if _, ok := store.objects["s3://wt-media/new"]; ok {
-				t.Fatal("copied corrupt source")
-			}
-		}
+func TestMigrationRefusesWrongSourceDigest(t *testing.T) {
+	store := &migrationMemoryStore{map[string][]byte{"old": []byte("video-A")}}
+	if _, err := MigrateVerified(context.Background(), store, "old", "new", 7, DigestOf([]byte("wrong")), true); err == nil || len(store.objects) != 1 {
+		t.Fatal("wrong source digest allowed")
 	}
 }

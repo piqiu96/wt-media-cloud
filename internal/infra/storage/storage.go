@@ -64,12 +64,9 @@ type Store interface {
 	// the caller will later verify, and streaming an unknown length to a
 	// content-addressed key would make retries ambiguous.
 	Put(ctx context.Context, key string, body io.Reader, size int64, contentType string) error
-	Copy(ctx context.Context, sourceKey, destinationKey string) error
 	Remove(ctx context.Context, key string) error
 }
 
-// SourceKey gives each material one stable filename. The digest is validated
-// here and enforced as immutable content metadata by PutImmutable.
 func SourceKey(materialID int64, digest, extension string) (string, error) {
 	if materialID <= 0 {
 		return "", fmt.Errorf("source key needs a positive material id, got %d", materialID)
@@ -81,28 +78,11 @@ func SourceKey(materialID int64, digest, extension string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "media-ku/material/" + strconv.FormatInt(materialID, 10) + "." + extension, nil
+	return ContentKey("media-ku/material/"+strconv.FormatInt(materialID, 10), digest, extension), nil
 }
 
-// StagingKey is where an in-flight download writes, one per attempt.
-//
-// It is per task rather than per material so that two workers cannot interleave
-// their bytes into one object, and it is inside the material's own prefix so that
-// a staged file can be copied to its final key without crossing a bucket
-// boundary or a permission.
-func StagingKey(materialID int64, taskID, extension string) (string, error) {
-	if materialID <= 0 {
-		return "", fmt.Errorf("staging key needs a positive material id, got %d", materialID)
-	}
-	taskID = strings.TrimSpace(taskID)
-	if err := validateTaskID(taskID); err != nil {
-		return "", err
-	}
-	extension, err := validateExtension(extension)
-	if err != nil {
-		return "", err
-	}
-	return "materials/" + strconv.FormatInt(materialID, 10) + "/.staging/" + taskID + "." + extension, nil
+func ContentKey(stem, digest, extension string) string {
+	return stem + "_" + strings.ToLower(strings.TrimSpace(digest)) + "." + extension
 }
 
 // DigestOf is the sha256 a caller must have computed over the object's bytes
@@ -147,29 +127,6 @@ func validateExtension(extension string) (string, error) {
 	return extension, nil
 }
 
-func validateTaskID(taskID string) error {
-	if taskID == "" || len(taskID) > 64 {
-		return fmt.Errorf("staging key needs a task id of 1 to 64 characters, got %q", taskID)
-	}
-	if strings.Contains(taskID, "..") {
-		return fmt.Errorf("task id %q may not contain a relative path segment", taskID)
-	}
-	for _, character := range taskID {
-		valid := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-			(character >= '0' && character <= '9') || character == '-' || character == '_' || character == '.'
-		if !valid {
-			return fmt.Errorf("task id %q may only contain letters, digits, dot, dash and underscore", taskID)
-		}
-	}
-	return nil
-}
-
-// validateKey refuses a logical key that could leave the configured prefix.
-//
-// Every key this package hands to a client is built by `SourceKey` or
-// `StagingKey` and already satisfies this, so the check is a guard on the seam
-// rather than on the callers — which is exactly where it belongs, because the
-// interface is exported and the next caller need not use those builders.
 func validateKey(key string) error {
 	if key == "" {
 		return errors.New("object key is empty")
@@ -197,8 +154,6 @@ func (notConfiguredStore) Stat(context.Context, string) (ObjectInfo, error) {
 func (notConfiguredStore) Put(context.Context, string, io.Reader, int64, string) error {
 	return ErrNotConfigured
 }
-
-func (notConfiguredStore) Copy(context.Context, string, string) error { return ErrNotConfigured }
 
 func (notConfiguredStore) Remove(context.Context, string) error { return ErrNotConfigured }
 

@@ -139,12 +139,11 @@ func (s *Service) savePublicationCover(ctx context.Context, actor identity.Publi
 		return model.FileView{}, errors.New("publication cover repository unavailable")
 	}
 	slotID := storage.DigestOf([]byte(fmt.Sprintf("%d/%s/%s", actor.ID, draftKey, slot)))
-	random := make([]byte, 48)
+	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
 		return model.FileView{}, err
 	}
-	token := hex.EncodeToString(random[:32])
-	objectSuffix := hex.EncodeToString(random[32:])
+	token := hex.EncodeToString(random)
 	now := time.Now().UTC()
 	seed := model.File{OwnerID: int64(actor.ID), Name: "发布封面 · " + spec.Label, Type: "image", Extension: metadata.Format, ContentType: "image/" + metadata.Format, ResourceToken: token, PublicationCoverSlot: &slotID, CreatedAt: now, UpdatedAt: now}
 	if actor.TeamID != nil {
@@ -158,7 +157,7 @@ func (s *Service) savePublicationCover(ctx context.Context, actor identity.Publi
 		return model.FileView{}, err
 	}
 	f, obsolete, err := repo.SavePublicationCover(ctx, seed, expected, metadata, func(current model.File) (model.File, error) {
-		expectedKey := fmt.Sprintf("%s%d/%s.%s", model.PublicationPrefix, current.ID, objectSuffix, seed.Extension)
+		expectedKey := storage.ContentKey(fmt.Sprintf("%s%d", model.PublicationPrefix, current.ID), expected, seed.Extension)
 		location, err := storage.Reference(s.Objects, expectedKey)
 		if err != nil {
 			return current, err

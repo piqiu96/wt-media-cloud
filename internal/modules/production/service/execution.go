@@ -305,12 +305,8 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 		}
 		return transientFailureInContext(ctx, deps, task, nodeID, uploadStep, composeErrStorageError, "reserve output identity")
 	}
-	formalKey, err := storage.Reference(deps.Store, "media-ku/finalVideo/"+strconv.FormatInt(outputID, 10)+".mp4")
-	if err != nil {
-		return failTerminal(deps.Tasks, task, nodeID, uploadStep, composeErrStorageError, err.Error())
-	}
 	lastProgress, lastTime = 85, time.Now()
-	size, digest, err := uploadVerified(ctx, deps.Store, output.Path, formalKey, storage.UploadObserver{
+	formalKey, size, digest, err := uploadVerified(ctx, deps.Store, output.Path, outputID, storage.UploadObserver{
 		Part: func(sent, total int64) { report(composeStageUploading, 85+int(11*sent/total)) },
 		Uploaded: func(duration time.Duration, size int64) {
 			logEvent(composeStageUploading, "upload.done", map[string]any{"duration_ms": duration.Milliseconds(), "size_bytes": size, "avg_mbps": float64(size) * 8 / max(duration.Seconds(), 0.000001) / 1e6})
@@ -319,7 +315,7 @@ func RunComposeAttempt(ctx context.Context, deps ComposeExecutorDeps, task model
 			logEvent(composeStageUploading, "upload.stat_verified", map[string]any{"duration_ms": duration.Milliseconds()})
 		}})
 	if err != nil {
-		if errors.Is(err, errComposeOutputInvalid) || errors.Is(err, storage.ErrObjectConflict) || errors.Is(err, storage.ErrObjectSizeMismatch) {
+		if errors.Is(err, errComposeOutputInvalid) || errors.Is(err, storage.ErrObjectSizeMismatch) {
 			return failTerminal(deps.Tasks, task, nodeID, uploadStep, composeErrExecutionFailed, err.Error())
 		}
 		return transientFailureInContext(ctx, deps, task, nodeID, uploadStep, composeErrStorageError, err.Error())
@@ -588,31 +584,35 @@ func waitForInput(deps ComposeExecutorDeps, task model.ComposeTask, nodeID int64
 // uploadVerified hashes the local output and conditionally creates its immutable
 // formal object. The storage implementation verifies the uploaded bytes again
 // before a success record may refer to them.
-func uploadVerified(ctx context.Context, store storage.Store, path, tempKey string, observer storage.UploadObserver) (int64, string, error) {
+func uploadVerified(ctx context.Context, store storage.Store, path string, outputID int64, observer storage.UploadObserver) (string, int64, string, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return 0, "", fmt.Errorf("open compose output: %w", err)
+		return "", 0, "", fmt.Errorf("open compose output: %w", err)
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return 0, "", err
+		return "", 0, "", err
 	}
 	if info.Size() <= 0 {
-		return 0, "", fmt.Errorf("%w: compose output is empty", errComposeOutputInvalid)
+		return "", 0, "", fmt.Errorf("%w: compose output is empty", errComposeOutputInvalid)
 	}
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil {
-		return 0, "", fmt.Errorf("hash compose output: %w", err)
+		return "", 0, "", fmt.Errorf("hash compose output: %w", err)
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return 0, "", err
+		return "", 0, "", err
 	}
-	if err := storage.PutImmutable(ctx, store, tempKey, file, info.Size(), "video/mp4", digest, observer); err != nil {
-		return 0, "", fmt.Errorf("upload formal object: %w", err)
+	formalKey, err := storage.Reference(store, storage.ContentKey("media-ku/finalVideo/"+strconv.FormatInt(outputID, 10), digest, "mp4"))
+	if err != nil {
+		return "", 0, "", fmt.Errorf("%w: %v", errComposeOutputInvalid, err)
 	}
-	return info.Size(), digest, nil
+	if err := storage.PutImmutable(ctx, store, formalKey, file, info.Size(), "video/mp4", digest, observer); err != nil {
+		return "", 0, "", fmt.Errorf("upload formal object: %w", err)
+	}
+	return formalKey, info.Size(), digest, nil
 }
 
 func downloadFile(ctx context.Context, client *http.Client, url, dest string) error {

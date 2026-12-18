@@ -114,9 +114,6 @@ func (m *memoryObjects) PutImmutable(_ context.Context, k string, r io.Reader, n
 func (m *memoryObjects) Put(context.Context, string, io.Reader, int64, string) error {
 	return errors.New("must use immutable upload")
 }
-func (m *memoryObjects) Copy(context.Context, string, string) error {
-	return errors.New("unexpected copy")
-}
 func (m *memoryObjects) Remove(_ context.Context, k string) error {
 	if m.removeErr != nil {
 		return m.removeErr
@@ -167,7 +164,7 @@ func TestVerifiedFileHasIDNameStableURLAndRenameKeepsObject(t *testing.T) {
 	if stored.DeletedAt != nil {
 		t.Fatalf("uploaded file deleted_at=%v", stored.DeletedAt)
 	}
-	if stored.BucketKey != "wt-media" || !strings.HasPrefix(stored.ObjectKey, "file-ku/files/upload/image/1_") || !strings.HasSuffix(stored.ObjectKey, ".png") || f.Filename != "开头图片.png" || f.PublicURL == "" || f.ResourcePath != f.PublicURL {
+	if stored.BucketKey != "wt-media" || stored.ObjectKey != "file-ku/files/upload/image/1_"+f.SHA256+".png" || f.Filename != "开头图片.png" || f.PublicURL == "" || f.ResourcePath != f.PublicURL {
 		t.Fatalf("file=%+v stored=%+v", f, stored)
 	}
 	changed, err := s.Rename(a, f.ID, "新名称")
@@ -236,7 +233,7 @@ func TestPublicURLUsesStoredKeyAfterDisplayRename(t *testing.T) {
 	}
 	stored := r.records[f.ID]
 	want := "https://wt-media.bucket.example/" + stored.ObjectKey
-	if f.PublicURL != want || !strings.HasPrefix(stored.ObjectKey, "file-ku/files/upload/image/1_") || !strings.HasSuffix(stored.ObjectKey, ".png") {
+	if f.PublicURL != want || stored.ObjectKey != "file-ku/files/upload/image/1_"+f.SHA256+".png" {
 		t.Fatalf("public URL=%q objectKey=%q", f.PublicURL, stored.ObjectKey)
 	}
 	renamed, err := s.Rename(actor, f.ID, "新名")

@@ -19,7 +19,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/infra/ffmpeg"
 	"github.com/wt-media/wt-media-cloud/internal/infra/logger"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
-	storagerepository "github.com/wt-media/wt-media-cloud/internal/infra/storage/repository"
 	"github.com/wt-media/wt-media-cloud/internal/jobs"
 	fileservice "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	transferservice "github.com/wt-media/wt-media-cloud/internal/modules/filetransfer/service"
@@ -74,7 +73,7 @@ func runWorker(ctx context.Context) error {
 		return fmt.Errorf("compose worker database: %w", err)
 	}
 	defer database.Close()
-	if err := storage.Initialize(cfg.Storage.ObjectStorage, cfg.Credentials.ObjectStorage, storagerepository.ContentClaims{DB: database.DB()}); err != nil {
+	if err := storage.Initialize(cfg.Storage.ObjectStorage, cfg.Credentials.ObjectStorage); err != nil {
 		return fmt.Errorf("compose worker object storage: %w", err)
 	}
 	defer storage.Close()
