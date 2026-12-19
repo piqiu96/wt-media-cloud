@@ -27,12 +27,11 @@ if (new URLSearchParams(window.location.search).has("publication-log")) {
   ;(window as any).__WT_MEDIA_APP__ = "desktop"
   void Promise.all([
     invoke<{ environment: string }>("get_public_config").catch(() => null),
+    cloudBaseUrl().catch(() => ""),
     import("../../modules/tasklogs/TaskLogPage.vue"),
-  ]).then(([config, { default: TaskLogPage }]) => {
-    if (config) {
-      setDesktopEnvironment(config.environment)
-      setDesktopCloudOrigin(cloudBaseUrl())
-    }
+  ]).then(([config, origin, { default: TaskLogPage }]) => {
+    if (config) setDesktopEnvironment(config.environment)
+    if (origin) setDesktopCloudOrigin(origin)
     createApp(TaskLogPage, {
       kind: standaloneTaskLog.kind,
       taskId: standaloneTaskLog.id,

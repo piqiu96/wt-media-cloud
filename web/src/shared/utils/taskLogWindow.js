@@ -1,4 +1,6 @@
 // 统一任务日志打开器：业务侧只传 { kind, id, title }，不感知 Web 新标签页与 Desktop 独立原生窗差异。
+// 静态导入 @tauri-apps/api/core，避免打包态 Tauri WebView 动态导入 node_modules 失败。
+import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 
 const KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/
 
@@ -47,7 +49,7 @@ export async function openTaskLog(
   }
   const path = `/task-logs/${cleanKind}/${cleanId}`
   if (isDesktopTauriRuntime(win)) {
-    const invoke = invokeImpl || (await import('@tauri-apps/api/core')).invoke
+    const invoke = invokeImpl || tauriInvoke
     await invoke('open_task_log_window', {
       kind: cleanKind,
       taskId: cleanId,

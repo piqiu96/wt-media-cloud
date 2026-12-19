@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildTaskLogPath,
@@ -39,5 +40,11 @@ describe('taskLogWindow', () => {
       title: '合成日志 · 任务 921',
     })
     expect(result).toEqual({ mode: 'desktop', path: '/task-logs/compose/921' })
+  })
+
+  it('awaits cloudBaseUrl before setting desktop cloud origin in standalone task log boot', () => {
+    const desktopMain = readFileSync(new URL('../../apps/desktop/main.ts', import.meta.url), 'utf8')
+    expect(desktopMain).not.toContain('setDesktopCloudOrigin(cloudBaseUrl())')
+    expect(desktopMain).toContain('cloudBaseUrl().catch')
   })
 })
