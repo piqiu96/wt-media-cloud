@@ -62,12 +62,19 @@ export function createFilesClient({ base = '/api/v1', fetch = globalThis.fetch }
       const target = resourceTarget(file)
       if (target.kind !== 'direct') throw new Error('图片链接无效')
       // Simple CORS GET with zero custom headers avoids triggering OPTIONS preflight on OSS Nginx.
-      const response = await fetch(target.value, {
+      const options = {
         method: 'GET',
         mode: 'cors',
         credentials: 'omit',
         signal,
-      })
+      }
+      let response
+      try {
+        response = await fetch(target.value, options)
+      } catch (error) {
+        if (!(error instanceof TypeError) || signal?.aborted) throw error
+        response = await fetch(target.value, { ...options, cache: 'reload' })
+      }
       if (!response.ok) throw new Error(`图片读取失败（${response.status}）`)
       return response.arrayBuffer()
     },
