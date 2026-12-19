@@ -19,7 +19,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/infra/ffmpeg"
 	"github.com/wt-media/wt-media-cloud/internal/infra/logger"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
-	storagerepository "github.com/wt-media/wt-media-cloud/internal/infra/storage/repository"
 	"github.com/wt-media/wt-media-cloud/internal/jobs"
 	fileservice "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	transferservice "github.com/wt-media/wt-media-cloud/internal/modules/filetransfer/service"
@@ -74,7 +73,7 @@ func runWorker(ctx context.Context) error {
 		return fmt.Errorf("compose worker database: %w", err)
 	}
 	defer database.Close()
-	if err := storage.Initialize(cfg.Storage.ObjectStorage, cfg.Credentials.ObjectStorage, storagerepository.ContentClaims{DB: database.DB()}); err != nil {
+	if err := storage.Initialize(cfg.Storage.ObjectStorage, cfg.Credentials.ObjectStorage); err != nil {
 		return fmt.Errorf("compose worker object storage: %w", err)
 	}
 	defer storage.Close()
@@ -145,9 +144,6 @@ func runWorker(ctx context.Context) error {
 	deps := jobs.ComposeWorkerDeps{
 		Tasks:     repository.ComposeTaskStore{},
 		Workspace: workspace,
-		CleanStaging: func(ctx context.Context) error {
-			return jobs.CleanComposeStaging(ctx, repository.ComposeTaskStore{}, storage.Get().Remove)
-		},
 		Attempt: func(ctx context.Context, task model.ComposeTask, runDir *compose.RunDir, gate *productionservice.ComposeInputGate) productionservice.ComposeAttemptOutcome {
 			return productionservice.RunComposeAttempt(ctx, executorDeps, task, settings.NodeID, runDir, gate)
 		},

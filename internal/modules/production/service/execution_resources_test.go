@@ -56,13 +56,16 @@ func (s *resourceStore) Reference(key string) (string, error) { return "s3://wt-
 
 func TestPoolIndexUsesCurrentBucketWhileLegacyReadsRemainSeparate(t *testing.T) {
 	objects := &resourceStore{storeFake: newStoreFake()}
-	objects.objects["s3://wt-media/pool/index.json"] = []byte(`{"version":1,"clips":[{"location":"s3://wt-media/pool/one.mp4","size":9,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`)
-	got, err := choosePoolResource(context.Background(), objects, "pool/index.json", 42)
+	objects.objects["s3://wt-media/pool/index.json"] = []byte(`{"version":1,"clips":[{"aspect":"landscape","location":"s3://wt-media/pool/one.mp4","size":9,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`)
+	got, err := choosePoolResource(context.Background(), objects, "pool/index.json", 42, "landscape")
 	if err != nil || got.Location != "s3://wt-media/pool/one.mp4" {
 		t.Fatalf("pool routed through legacy bucket: %+v %v", got, err)
 	}
 	if len(objects.opens) != 1 || objects.opens[0] != "s3://wt-media/pool/index.json" {
 		t.Fatalf("opens=%v", objects.opens)
+	}
+	if _, err := choosePoolResource(context.Background(), objects, "pool/index.json", 42, "portrait"); err == nil {
+		t.Fatal("mixed aspect pool")
 	}
 }
 
@@ -87,14 +90,15 @@ func TestPreparedRetryKeepsPoolChoiceAndRejectsChangedObject(t *testing.T) {
 	objects := &resourceStore{storeFake: store}
 	deps.Tasks = ms
 	deps.Store = objects
-	raw := json.RawMessage(`{"ad_video_file_id":42,"start_seconds":0,"end_seconds":0,"max_duration_seconds":180,"ad_start_min_seconds":10,"ad_start_max_seconds":15,"ad_pip_width":0.92,"transition_seconds":0.2}`)
+	raw := json.RawMessage(`{"ad_video_file_id":42,"max_duration_seconds":180,"ad_start_min_seconds":10,"ad_start_max_seconds":15,"ad_pip_width":0.92,"transition_seconds":0.2}`)
 	plan, err := executor.AdPIPEndingV2().Executor.ValidateParams(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	task.ConfigSnapshot = raw
+	task.Aspect = "landscape"
 	task.RandomSeed = 77
-	task.TechnicalConfig = json.RawMessage(`{"width":1280,"height":720,"fps":30,"crf":20,"preset":"medium","blur":20,"brightness":-0.08,"shadow_blur":8,"shadow_opacity":0.35,"shadow_offset":8,"tail_seconds":6,"tail_fade":0.35,"ending_index_key":"pool/index.json","filter_threads":1}`)
+	task.TechnicalConfig = json.RawMessage(`{"fps":30,"crf":20,"preset":"medium","blur":20,"brightness":-0.08,"shadow_blur":8,"shadow_opacity":0.35,"shadow_offset":8,"tail_seconds":6,"tail_fade":0.35,"ending_index_key":"pool/index.json","filter_threads":1}`)
 	input := filepath.Join(run.Path(), "source-input")
 	os.WriteFile(input, fakeSourceBytes, 0600)
 	deps.InspectResource = func(_ context.Context, p string) (executor.MediaInput, error) {
@@ -123,7 +127,7 @@ func TestPreparedRetryKeepsPoolChoiceAndRejectsChangedObject(t *testing.T) {
 	sum := sha256.Sum256(tail)
 	location := "s3://wt-media/file-ku/video-slices/tail_1.mp4"
 	store.objects[location] = tail
-	index, _ := json.Marshal(slices.Index{Version: 1, Clips: []slices.Clip{{Location: location, Size: int64(len(tail)), SHA256: hex.EncodeToString(sum[:])}}})
+	index, _ := json.Marshal(slices.Index{Version: 1, Clips: []slices.Clip{{Aspect: "landscape", Location: location, Size: int64(len(tail)), SHA256: hex.EncodeToString(sum[:])}}})
 	store.objects["s3://wt-media/pool/index.json"] = index
 	_, first, err := prepareResources(context.Background(), deps, task, 9, plan, input, t.TempDir())
 	if err != nil {

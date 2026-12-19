@@ -3,9 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import FeedbackAlert from '../../../shared/ui/feedback/FeedbackAlert.vue';
 import { createFilesClient } from '../../../shared/api/files.js';
-import { coverCropRect, encodeCoverCrop } from '../coverCrop.js';
-import { coverProfileProblem } from '../coverPreparation.js';
-import { publicationCropRect, readCoverBitmap, writePublicationCover } from '../publicationCoverEdits.js';
+import { coverCropRect } from '../coverCrop.js';
+import { publicationCropRect, readCoverBitmap } from '../publicationCoverEdits.js';
 
 const props = defineProps({
   source: { type: Object, required: true },
@@ -15,18 +14,16 @@ const props = defineProps({
   initialPosition: Object,
   positionOnly: Boolean,
 });
-const emit = defineEmits(['close', 'saved', 'adjusted', 'busy-change']);
+const emit = defineEmits(['close', 'saved', 'adjusted']);
 const files = createFilesClient();
 const image = shallowRef(null);
 const canvas = ref(null);
 const position = ref({ ...props.initialPosition || { x: 0.5, y: 0.5 } });
 const loading = ref(false);
-const saving = ref(false);
 const error = ref('');
 const crop = computed(() => image.value && coverCropRect(image.value.width, image.value.height, props.aspect, position.value));
 let controller;
 let drag;
-let encodedCrop;
 
 async function load() {
   controller?.abort();
@@ -34,7 +31,6 @@ async function load() {
   controller = request;
   image.value?.close();
   image.value = null;
-  encodedCrop = null;
   loading.value = true;
   error.value = '';
   try {
@@ -63,11 +59,11 @@ watch([canvas, crop], () => {
   preview.height = Math.max(1, Math.round(source.height * scale));
   const context = preview.getContext('2d');
   context.drawImage(source, 0, 0, preview.width, preview.height);
-  const horizontal = preview.width / source.width;
+  const scaleX = preview.width / source.width;
   const vertical = preview.height / source.height;
   const { x, y, width, height } = crop.value;
-  const left = x * horizontal, top = y * vertical;
-  const right = (x + width) * horizontal, bottom = (y + height) * vertical;
+  const left = x * scaleX, top = y * vertical;
+  const right = (x + width) * scaleX, bottom = (y + height) * vertical;
   context.fillStyle = 'rgba(0, 0, 0, 0.58)';
   context.fillRect(0, 0, preview.width, top);
   context.fillRect(0, bottom, preview.width, preview.height - bottom);
@@ -79,7 +75,7 @@ watch([canvas, crop], () => {
 }, { flush: 'post' });
 
 function startDrag(event) {
-  if (saving.value || drag || event.button !== 0) return;
+  if (drag || event.button !== 0) return;
   const { width, height } = canvas.value.getBoundingClientRect();
   drag = {
     id: event.pointerId,
@@ -93,7 +89,7 @@ function startDrag(event) {
   canvas.value.setPointerCapture(drag.id);
 }
 function moveDrag(event) {
-  if (saving.value || drag?.id !== event.pointerId) return;
+  if (drag?.id !== event.pointerId) return;
   const clamp = value => Math.max(0, Math.min(1, value));
   position.value = {
     x: drag.availableX ? clamp(drag.x + (event.clientX - drag.clientX) / drag.availableX) : drag.x,
@@ -104,36 +100,11 @@ function endDrag(event) {
   if (drag?.id === event.pointerId) drag = null;
 }
 
-async function save() {
-  if (!crop.value || saving.value) return;
-  if (props.positionOnly) {
-    emit('adjusted', { ...position.value });
-    return;
-  }
-  const request = controller;
-  const { draftKey, slot, aspect } = props;
-  const current = () => !request.signal.aborted && draftKey === props.draftKey && slot === props.slot;
-  saving.value = true;
-  error.value = '';
-  const rect = crop.value;
-  const cropKey = `${rect.x}:${rect.y}`;
-  try {
-    if (encodedCrop?.key !== cropKey) {
-      const blob = await encodeCoverCrop(image.value, rect, aspect);
-      if (!current()) return;
-      encodedCrop = { key: cropKey, blob };
-    }
-    const file = await writePublicationCover(draftKey, slot, current, () => files.savePublicationCrop(draftKey, slot, encodedCrop.blob));
-    if (!current()) return;
-    if (!file?.id || !file.resource_path) throw new Error('裁切封面未保存，请重试');
-    const problem = coverProfileProblem(file, { aspect }, slot.startsWith('baidu-') ? 'baidu' : 'bilibili');
-    if (problem) throw new Error(problem);
-    emit('saved', file);
-  } catch (cause) {
-    if (current()) error.value = cause.message || '保存裁切封面失败，请重试';
-  } finally {
-    saving.value = false;
-  }
+function save() {
+  if (!crop.value) return;
+  const { x, y } = position.value;
+  if (props.positionOnly) emit('adjusted', { x, y });
+  else emit('saved', { x, y }, { width: image.value.width, height: image.value.height });
 }
 
 onMounted(load);
@@ -141,17 +112,15 @@ watch(() => [props.source, props.aspect.join(':'), props.draftKey, props.slot], 
   position.value = { ...props.initialPosition || { x: 0.5, y: 0.5 } };
   load();
 }, { flush: 'sync' });
-watch(saving, value => emit('busy-change', value), { flush: 'sync' });
 onBeforeUnmount(() => {
   controller?.abort();
   image.value?.close();
-  if (saving.value) emit('busy-change', false);
 });
 </script>
 
 <template>
   <ResourceOverlay
-    :visible="true" form-actions :title="`${positionOnly ? '调整裁切' : '裁剪封面'} · ${aspect.join(':')}`" :width="640" :busy="saving"
+    :visible="true" form-actions :title="`${positionOnly ? '调整裁切' : '裁剪封面'} · ${aspect.join(':')}`" :width="640"
     @update:visible="!$event && emit('close')"
   >
     <template #alert><FeedbackAlert v-if="error" theme="error" :message="error" /></template>
@@ -164,15 +133,15 @@ onBeforeUnmount(() => {
         @pointerdown="startDrag" @pointermove="moveDrag" @lostpointercapture="endDrag"
       />
       <div v-if="crop.width < image.width" class="crop-position">
-        <span>水平位置</span><t-slider v-model="position.x" :min="0" :max="1" :step="0.01" :disabled="saving" aria-label="水平位置" />
+        <span>水平位置</span><t-slider :value="Math.round(position.x * 100) / 100" @change="position.x = $event" :min="0" :max="1" :step="0.01" aria-label="水平位置" />
       </div>
       <div v-if="crop.height < image.height" class="crop-position">
-        <span>垂直位置</span><t-slider v-model="position.y" :min="0" :max="1" :step="0.01" :disabled="saving" aria-label="垂直位置" />
+        <span>垂直位置</span><t-slider :value="Math.round(position.y * 100) / 100" @change="position.y = $event" :min="0" :max="1" :step="0.01" aria-label="垂直位置" />
       </div>
     </template>
     <template #footer>
-      <t-button variant="outline" :disabled="saving" @click="emit('close')">取消</t-button>
-      <t-button theme="primary" :loading="saving" :disabled="!image" @click="save">确认裁剪</t-button>
+      <t-button variant="outline" @click="emit('close')">取消</t-button>
+      <t-button theme="primary" :disabled="!image" @click="save">确认裁剪</t-button>
     </template>
   </ResourceOverlay>
 </template>

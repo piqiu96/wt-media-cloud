@@ -60,3 +60,17 @@ it('finalizes template covers as each row streams in and applies only the missin
   });
   expect(applied[0]).toMatchObject(['one',{},[{profile:{key:'portrait'},file,render:{render_input_hash:hash}}]]);
 });
+
+it('prepares both slots from one library source without rendering or uploading', async () => {
+  const row = candidate('one');
+  const file = { file_id: '56', width: 1280, height: 720, resource_path: '/source', format: 'png', category_ids: ['2'] };
+  const results = [];
+  await actions.prepareBatchCovers({ rows: [row], platform: 'baidu', method: 'library',
+    outputFor: () => null, current: () => row,
+    apply: (_, patch, covers) => results.push(...covers), report: (_, message) => { throw new Error(message); },
+    image: { listImageAsset: async () => ({ items: [file], total: 1 }) },
+  });
+  expect(results[0].file.file_id).toBe('56');
+  expect(results[0].file.crop).toBeUndefined();
+  expect(results[1].file.crop).toEqual({ source_file_id: '56', x: 0.5, y: 0.5 });
+});

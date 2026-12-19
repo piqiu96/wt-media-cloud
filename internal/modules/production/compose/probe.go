@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,6 +10,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 )
 
 // videoProbe is what the pipeline needs to know about one file: whether it has
@@ -46,9 +49,7 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 			Disposition struct {
 				AttachedPicture int `json:"attached_pic"`
 			} `json:"disposition"`
-			SideData []struct {
-				Rotation int `json:"rotation"`
-			} `json:"side_data_list"`
+			SideData []media.RotationData `json:"side_data_list"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
@@ -70,19 +71,7 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 			probe.width, probe.height = stream.Width, stream.Height
 			// Match the first non-cover video stream selected by FFmpeg in v2.
 			if probe.displayWidth == 0 && stream.Disposition.AttachedPicture == 0 {
-				probe.displayWidth, probe.displayHeight = float64(stream.Width), float64(stream.Height)
-				numerator, denominator, _ := strings.Cut(stream.SAR, ":")
-				n, _ := strconv.Atoi(numerator)
-				d, _ := strconv.Atoi(denominator)
-				if n > 0 && d > 0 {
-					probe.displayWidth *= float64(n) / float64(d)
-				}
-				for _, data := range stream.SideData {
-					if data.Rotation%180 == 90 || data.Rotation%180 == -90 {
-						probe.displayWidth, probe.displayHeight = probe.displayHeight, probe.displayWidth
-						break
-					}
-				}
+				probe.displayWidth, probe.displayHeight = media.DisplayDimensions(stream.Width, stream.Height, stream.SAR, stream.SideData)
 			}
 		} else if stream.CodecType == "audio" {
 			probe.hasAudio = true
@@ -91,6 +80,68 @@ func probeFile(ctx context.Context, ffprobePath, path string) (videoProbe, error
 		}
 	}
 	return probe, nil
+}
+
+func diagnosticTail(stderr string) []string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	safe := []string{}
+	for _, line := range lines[max(0, len(lines)-5):] {
+		message := "编码器返回错误（已隐藏参数）"
+		for _, known := range []string{"Invalid data found when processing input", "Error initializing filter", "Invalid argument", "No space left on device", "Permission denied", "Conversion failed", "Error while decoding stream", "Cannot allocate memory", "Error opening input", "Error opening output", "No such file or directory"} {
+			if strings.Contains(line, known) {
+				message = known
+				break
+			}
+		}
+		if line != "" {
+			safe = append(safe, message)
+		}
+	}
+	return safe
+}
+func renderProgress(line string, durationMS int64) (int, bool) {
+	raw, ok := strings.CutPrefix(line, "out_time_us=")
+	if !ok || durationMS <= 0 {
+		return 0, false
+	}
+	elapsed, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return 20 + int(65*min(max(float64(elapsed), 0), float64(durationMS)*1000)/(float64(durationMS)*1000)), true
+}
+
+func runRender(ctx context.Context, path string, args []string, durationMS int64, request Request) error {
+	cmd := exec.CommandContext(ctx, path, append([]string{"-progress", "pipe:1", "-nostats"}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		if percent, ok := renderProgress(scanner.Text(), durationMS); ok && request.Progress != nil {
+			request.Progress(percent)
+		}
+	}
+	if scanner.Err() != nil {
+		_ = stdout.Close()
+	}
+	if err = cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		tail := diagnosticTail(stderr.String())
+		if request.Failure != nil {
+			request.Failure(tail)
+		}
+		return fmt.Errorf("ffmpeg encode: %w: %s", err, strings.Join(tail, "\n"))
+	}
+	return scanner.Err()
 }
 
 // runFFmpeg executes the executor's fixed command. stderr is captured because

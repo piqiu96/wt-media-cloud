@@ -78,10 +78,6 @@ func readCoverSpec(file filemodel.File, width, height int) (filemodel.ImageMetad
 	return metadata, nil
 }
 
-func (s *Service) preparePortraitCover(ctx context.Context, a identity.PublicUser, content model.Content, categoryID, outputID int64, saved bool) (filemodel.File, json.RawMessage, error) {
-	return s.prepareSecondaryCover(ctx, a, platform.Baidu, content, categoryID, outputID, saved)
-}
-
 func primaryCoverSpec(p string) (files.CoverSlot, bool) {
 	slots, ok := files.PlatformCoverSlots(p)
 	if !ok {
@@ -146,31 +142,6 @@ func verifyCoverSpecForExecution(p string, f filemodel.File, width, height int, 
 		return ErrInvalid
 	}
 	return nil
-}
-
-func (s *Service) prepareSecondaryCover(ctx context.Context, a identity.PublicUser, p string, content model.Content, categoryID, outputID int64, saved bool) (filemodel.File, json.RawMessage, error) {
-	id, ref, width, height, _, ok := secondaryCover(p, content)
-	if !ok {
-		return filemodel.File{}, nil, ErrInvalid
-	}
-	var file filemodel.File
-	var err error
-	if saved && s.SavedFile != nil {
-		file, err = s.SavedFile(ctx, id)
-	} else {
-		file, err = s.File(ctx, a, id, categoryID)
-	}
-	if err != nil {
-		return file, nil, err
-	}
-	if len(file.SHA256) != 64 || previewCover(file) {
-		return file, nil, ErrInvalid
-	}
-	if err = verifyPlatformCoverSpec(p, file, width, height); err != nil {
-		return file, nil, err
-	}
-	snapshot, err := verifyCoverRender(file, model.Content{CoverRender: ref}, outputID)
-	return file, snapshot, err
 }
 
 func setSecondaryCoverSnapshot(snapshot map[string]any, p string, file filemodel.File, render json.RawMessage) {

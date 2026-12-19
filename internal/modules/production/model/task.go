@@ -3,50 +3,53 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	sharedidentity "github.com/wt-media/wt-media-cloud/internal/shared/identity"
 )
 
-// ComposeTaskDisplayName captures a short, immutable label at creation time.
-// Legacy rows remain blank and are displayed with their task ID by clients.
-// The material fallback is the bare id: `#` prefixes belong to no identifier
-// in this product, and this string is what operators copy elsewhere.
-func ComposeTaskDisplayName(materialTitle string, materialID int64, strategyName string) string {
-	title := strings.TrimSpace(materialTitle)
-	if title == "" {
-		title = fmt.Sprintf("素材 %d", materialID)
-	}
-	name := strings.TrimSpace(strategyName)
-	if name == "" {
-		name = "合成策略"
-	}
-	shorten := func(value string, limit int) string {
-		runes := []rune(value)
-		if len(runes) > limit {
-			return string(runes[:limit]) + "…"
-		}
-		return value
-	}
-	return shorten(title, 100) + " · " + shorten(name, 100)
+type ComposeLog struct {
+	TS     time.Time      `json:"ts"`
+	Level  string         `json:"level"`
+	Stage  string         `json:"stage"`
+	Event  string         `json:"event"`
+	Detail map[string]any `json:"detail"`
 }
 
-// ComposeTaskBatchDisplayName applies an operator-supplied batch label when the
-// command carries one: several materials are numbered in submission order, a
-// single material keeps the plain name. A blank (or whitespace-only) label
-// keeps the derived material/strategy name, so every existing caller is
-// unchanged. The rule lives here and only here — the create drawer, the
-// schedule path and any future client have to produce the same names.
-func ComposeTaskBatchDisplayName(name string, index, total int, materialTitle string, materialID int64, strategyName string) string {
-	label := strings.TrimSpace(name)
-	if label == "" {
-		return ComposeTaskDisplayName(materialTitle, materialID, strategyName)
+func RetryableComposeErrors() []string {
+	return []string{"worker_interrupted", "execution_failed", "storage_error", "task_timeout", "input_preparation_failed"}
+}
+func RetryableComposeError(code string) bool { return slices.Contains(RetryableComposeErrors(), code) }
+
+var titleNoise = regexp.MustCompile(`[#@＃＠][^[:space:]　]+`)
+
+func ComposeTaskDisplayName(materialTitle string, materialID int64) string {
+	title := strings.Join(strings.Fields(titleNoise.ReplaceAllString(materialTitle, " ")), " ")
+	if title == "" {
+		return fmt.Sprintf("素材 %d", materialID)
 	}
-	if total <= 1 {
-		return label
+	if runes := []rune(title); len(runes) > 100 {
+		return string(runes[:100]) + "…"
 	}
-	return fmt.Sprintf("%s-%d", label, index+1)
+	return title
+}
+
+var shanghai = func() *time.Location {
+	zone, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("Asia/Shanghai", 8*60*60)
+	}
+	return zone
+}()
+
+func ComposeBatchName(strategy string, now time.Time) string {
+	const maxStrategyRunes = 180 - 14
+	name := []rune(strategy)
+	return string(name[:min(len(name), maxStrategyRunes)]) + " " + now.In(shanghai).Format("20060102-1504")
 }
 
 type ComposeTaskStatus string
@@ -66,50 +69,57 @@ const (
 // only the snapshot. Claim/lease/heartbeat columns exist from day one but only
 // the worker lifecycle (M4-C5) writes them.
 type ComposeTask struct {
-	VideoAssets       map[int64]VideoAsset      `json:"video_assets" gorm:"-"`
-	ID                int64                     `json:"id"`
-	BatchID           *int64                    `json:"batch_id"`
-	SettingKey        string                    `json:"setting_key"`
-	SettingName       string                    `json:"setting_name"`
-	PlatformsJSON     json.RawMessage           `json:"platforms" gorm:"column:platforms_json;type:json"`
-	CopyIndex         int                       `json:"copy_index"`
-	DisplayName       string                    `json:"display_name" gorm:"column:display_name"`
-	TeamID            int64                     `json:"team_id"`
-	CategoryID        sharedidentity.CategoryID `json:"category_id"`
-	OperatorID        *int64                    `json:"operator_id"`
-	OperatorName      string                    `json:"operator_name" gorm:"-"`
-	TriggerType       string                    `json:"trigger_type"`
-	MaterialID        int64                     `json:"material_id"`
-	MaterialUsageID   *int64                    `json:"material_usage_id" gorm:"column:material_usage_id"`
-	StrategyID        int64                     `json:"compose_strategy_id" gorm:"column:compose_strategy_id"`
-	TemplateCode      string                    `json:"template_code" gorm:"column:template_code"`
-	TemplateVersion   uint32                    `json:"template_version" gorm:"column:template_version"`
-	ConfigSnapshot    json.RawMessage           `json:"config_snapshot" gorm:"column:config_snapshot_json;type:json"`
-	Status            ComposeTaskStatus         `json:"status"`
-	CancelRequested   bool                      `json:"cancel_requested" gorm:"column:cancel_requested"`
-	RequestKey        string                    `json:"-" gorm:"column:request_key"`
-	CreatedBy         int64                     `json:"created_by"`
-	ClaimedNodeID     *int64                    `json:"-" gorm:"column:claimed_node_id"`
-	LeaseExpiresAt    *time.Time                `json:"-" gorm:"column:lease_expires_at"`
-	HeartbeatAt       *time.Time                `json:"-" gorm:"column:heartbeat_at"`
-	AttemptCount      int                       `json:"attempt_count" gorm:"column:attempt_count"`
-	MaxAttempts       int                       `json:"-" gorm:"column:max_attempts"`
-	NextAttemptAt     *time.Time                `json:"-" gorm:"column:next_attempt_at"`
-	StartedAt         *time.Time                `json:"started_at" gorm:"column:started_at"`
-	FinishedAt        *time.Time                `json:"finished_at" gorm:"column:finished_at"`
-	Stage             string                    `json:"stage"`
-	Progress          int                       `json:"progress"`
-	ErrorCode         string                    `json:"error_code"`
-	ErrorMessage      string                    `json:"error_message"`
-	OutputObjectKey   string                    `json:"-" gorm:"column:output_object_key"`
-	CompositeOutput   *int64                    `json:"composite_output_id" gorm:"column:composite_output_id"`
-	CreatedAt         time.Time                 `json:"created_at"`
-	UpdatedAt         time.Time                 `json:"updated_at"`
-	RandomSeed        int64                     `json:"random_seed,string" gorm:"column:random_seed"`
-	TechnicalConfig   json.RawMessage           `json:"-" gorm:"column:technical_config_json;type:json"`
-	ExecutionManifest json.RawMessage           `json:"-" gorm:"column:execution_manifest_json;type:json"`
-	ExecutionTimeline json.RawMessage           `json:"execution_timeline" gorm:"-"`
-	ResourceSnapshots []ComposeResourceSnapshot `json:"resource_snapshots" gorm:"-"`
+	Aspect             media.Aspect              `json:"-" gorm:"-"`
+	VideoAssets        map[int64]VideoAsset      `json:"video_assets" gorm:"-"`
+	ID                 int64                     `json:"id"`
+	BatchID            *int64                    `json:"batch_id"`
+	SettingKey         string                    `json:"setting_key"`
+	SettingName        string                    `json:"setting_name"`
+	PlatformsJSON      json.RawMessage           `json:"platforms" gorm:"column:platforms_json;type:json"`
+	CopyIndex          int                       `json:"copy_index"`
+	StrategyName       string                    `json:"strategy_name" gorm:"-"`
+	MaterialTitle      string                    `json:"material_title" gorm:"-"`
+	BatchName          string                    `json:"batch_name" gorm:"-"`
+	OutputName         string                    `json:"output_name" gorm:"-"`
+	MultipleSettings   bool                      `json:"-" gorm:"-"`
+	OutputThumbnailURL string                    `json:"output_thumbnail_url" gorm:"-"`
+	DisplayName        string                    `json:"display_name" gorm:"column:display_name"`
+	TeamID             int64                     `json:"team_id"`
+	CategoryID         sharedidentity.CategoryID `json:"category_id"`
+	OperatorID         *int64                    `json:"operator_id"`
+	OperatorName       string                    `json:"operator_name" gorm:"-"`
+	TriggerType        string                    `json:"trigger_type"`
+	MaterialID         int64                     `json:"material_id"`
+	MaterialUsageID    *int64                    `json:"material_usage_id" gorm:"column:material_usage_id"`
+	StrategyID         int64                     `json:"compose_strategy_id" gorm:"column:compose_strategy_id"`
+	TemplateCode       string                    `json:"template_code" gorm:"column:template_code"`
+	TemplateVersion    uint32                    `json:"template_version" gorm:"column:template_version"`
+	ConfigSnapshot     json.RawMessage           `json:"config_snapshot" gorm:"column:config_snapshot_json;type:json"`
+	Status             ComposeTaskStatus         `json:"status"`
+	CancelRequested    bool                      `json:"cancel_requested" gorm:"column:cancel_requested"`
+	RequestKey         string                    `json:"-" gorm:"column:request_key"`
+	CreatedBy          int64                     `json:"created_by"`
+	ClaimedNodeID      *int64                    `json:"-" gorm:"column:claimed_node_id"`
+	LeaseExpiresAt     *time.Time                `json:"-" gorm:"column:lease_expires_at"`
+	HeartbeatAt        *time.Time                `json:"-" gorm:"column:heartbeat_at"`
+	AttemptCount       int                       `json:"attempt_count" gorm:"column:attempt_count"`
+	MaxAttempts        int                       `json:"-" gorm:"column:max_attempts"`
+	NextAttemptAt      *time.Time                `json:"-" gorm:"column:next_attempt_at"`
+	StartedAt          *time.Time                `json:"started_at" gorm:"column:started_at"`
+	FinishedAt         *time.Time                `json:"finished_at" gorm:"column:finished_at"`
+	Stage              string                    `json:"stage"`
+	Progress           int                       `json:"progress"`
+	ErrorCode          string                    `json:"error_code"`
+	ErrorMessage       string                    `json:"error_message"`
+	OutputObjectKey    string                    `json:"-" gorm:"column:output_object_key"`
+	CompositeOutput    *int64                    `json:"composite_output_id" gorm:"column:composite_output_id"`
+	CreatedAt          time.Time                 `json:"created_at"`
+	UpdatedAt          time.Time                 `json:"updated_at"`
+	RandomSeed         int64                     `json:"random_seed,string" gorm:"column:random_seed"`
+	TechnicalConfig    json.RawMessage           `json:"-" gorm:"column:technical_config_json;type:json"`
+	ExecutionManifest  json.RawMessage           `json:"-" gorm:"column:execution_manifest_json;type:json"`
+	ExecutionTimeline  json.RawMessage           `json:"execution_timeline" gorm:"-"`
+	ResourceSnapshots  []ComposeResourceSnapshot `json:"resource_snapshots" gorm:"-"`
 }
 
 func (ComposeTask) TableName() string { return "compose_tasks" }
@@ -169,42 +179,31 @@ type ComposeAttemptStepMetrics struct {
 // JSON_ARRAY_APPEND and ListAttempts decodes it by hand, so the field is
 // mapped out of gorm's view (`gorm:"-"`) on purpose.
 type ComposeTaskAttempt struct {
-	UncertainReview *ComposeUncertainReview  `json:"uncertain_review,omitempty" gorm:"-"`
-	ID              int64                    `json:"id"`
-	TaskID          int64                    `json:"compose_task_id" gorm:"column:task_id"`
-	Attempt         int                      `json:"attempt" gorm:"column:attempt"`
-	Source          string                   `json:"source" gorm:"column:source"`
-	StartedAt       *time.Time               `json:"started_at" gorm:"column:started_at"`
-	FinishedAt      *time.Time               `json:"finished_at" gorm:"column:finished_at"`
-	Outcome         string                   `json:"outcome" gorm:"column:outcome"`
-	Stage           string                   `json:"stage" gorm:"column:stage"`
-	ErrorCode       string                   `json:"error_code" gorm:"column:error_code"`
-	ErrorMessage    string                   `json:"error_message" gorm:"column:error_message"`
-	Steps           []ComposeTaskAttemptStep `json:"steps" gorm:"-"`
-	CreatedAt       time.Time                `json:"created_at" gorm:"column:created_at"`
-	UpdatedAt       time.Time                `json:"updated_at" gorm:"column:updated_at"`
+	Logs         []ComposeLog             `json:"logs_json" gorm:"-"`
+	ID           int64                    `json:"id"`
+	TaskID       int64                    `json:"compose_task_id" gorm:"column:task_id"`
+	Attempt      int                      `json:"attempt" gorm:"column:attempt"`
+	Source       string                   `json:"source" gorm:"column:source"`
+	StartedAt    *time.Time               `json:"started_at" gorm:"column:started_at"`
+	FinishedAt   *time.Time               `json:"finished_at" gorm:"column:finished_at"`
+	Outcome      string                   `json:"outcome" gorm:"column:outcome"`
+	Stage        string                   `json:"stage" gorm:"column:stage"`
+	ErrorCode    string                   `json:"error_code" gorm:"column:error_code"`
+	ErrorMessage string                   `json:"error_message" gorm:"column:error_message"`
+	Steps        []ComposeTaskAttemptStep `json:"steps" gorm:"-"`
+	CreatedAt    time.Time                `json:"created_at" gorm:"column:created_at"`
+	UpdatedAt    time.Time                `json:"updated_at" gorm:"column:updated_at"`
 }
 
 func (ComposeTaskAttempt) TableName() string { return "compose_task_attempts" }
 
-// ComposeStagingCleanupCandidate names only an attempt whose execution has
-// ended with a known result. The Worker derives the private staging key from
-// these internal identifiers; no storage key is exposed through the API.
-type ComposeStagingCleanupCandidate struct {
-	TaskID  int64
-	Attempt int
-}
-
-// ComposeUncertainReview records an administrator's explicit verification of
-// one uncertain attempt. It is a human declaration, not an automatic claim
-// that an expired lease proves the old FFmpeg process has stopped.
-type ComposeUncertainReview struct {
-	ID          int64     `json:"id"`
-	TaskID      int64     `json:"compose_task_id"`
-	Attempt     int       `json:"attempt"`
-	ActorUserID int64     `json:"actor_user_id"`
-	Evidence    string    `json:"evidence"`
-	CreatedAt   time.Time `json:"created_at"`
+type CoverCandidate struct {
+	FileID       int64  `json:"file_id,string"`
+	Origin       string `json:"origin"`
+	FrameMS      int64  `json:"frame_ms"`
+	ResourcePath string `json:"resource_path,omitempty"`
+	Width        int    `json:"width,omitempty"`
+	Height       int    `json:"height,omitempty"`
 }
 
 // CompositeOutput is the verified-output asset (engineering spec §3.5). The
@@ -212,18 +211,22 @@ type ComposeUncertainReview struct {
 // a row here always has a verified object behind it. Publish facts live in
 // the M6 publication domain; PublishStatus is only this row's projection.
 type CompositeOutput struct {
-	Thumbnail     *ComposeOutputThumbnail `json:"thumbnail" gorm:"-"`
-	Name          string                  `json:"name" gorm:"column:name"`
-	FileName      string                  `json:"file_name" gorm:"column:file_name"`
-	MaterialTitle string                  `json:"material_title" gorm:"-"`
-	AuthorName    string                  `json:"author_name" gorm:"-"`
-	StrategyName  string                  `json:"strategy_name" gorm:"-"`
-	BatchID       *int64                  `json:"batch_id" gorm:"-"`
-	SettingKey    string                  `json:"setting_key" gorm:"-"`
-	SettingName   string                  `json:"setting_name" gorm:"-"`
-	Platforms     []string                `json:"platforms" gorm:"-"`
-	Video         ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
-	Actions       ComposeOutputActions    `json:"actions" gorm:"-"`
+	Aspect           media.Aspect            `json:"aspect" gorm:"-"`
+	CoverCandidates  []CoverCandidate        `json:"cover_candidates" gorm:"-"`
+	Thumbnail        *ComposeOutputThumbnail `json:"thumbnail" gorm:"-"`
+	Name             string                  `json:"name" gorm:"column:name"`
+	FileName         string                  `json:"file_name" gorm:"column:file_name"`
+	MaterialTitle    string                  `json:"material_title" gorm:"-"`
+	AuthorName       string                  `json:"author_name" gorm:"-"`
+	StrategyName     string                  `json:"strategy_name" gorm:"-"`
+	BatchID          *int64                  `json:"batch_id" gorm:"-"`
+	SettingKey       string                  `json:"setting_key" gorm:"-"`
+	SettingName      string                  `json:"setting_name" gorm:"-"`
+	DownloadStatus   string                  `json:"download_status" gorm:"-"`
+	PlatformStatuses map[string]string       `json:"platform_statuses" gorm:"-"`
+	Platforms        []string                `json:"platforms" gorm:"-"`
+	Video            ComposeOutputVideo      `json:"video" gorm:"embedded;embeddedPrefix:video_"`
+	Actions          ComposeOutputActions    `json:"actions" gorm:"-"`
 
 	ID              int64                     `json:"id"`
 	TeamID          int64                     `json:"team_id"`

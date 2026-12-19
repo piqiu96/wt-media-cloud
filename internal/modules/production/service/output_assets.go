@@ -16,7 +16,6 @@ import (
 
 type outputPageRepository interface {
 	Page(context.Context, repository.ComposeOutputFilter, int, int) (repository.ComposeOutputPage, error)
-	MaterialPage(context.Context, repository.ComposeOutputFilter, int, int) (repository.ComposeOutputMaterialPage, error)
 }
 type outputTemplateRepository interface {
 	OriginalTemplate(string, uint32) (model.ComposeTemplate, bool, error)
@@ -106,9 +105,6 @@ func outputPage(input ListComposeOutputsInput) (int, int) {
 func ListComposeOutputPage(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputPage, error) {
 	return wiredComposeOutputService().Page(ctx, actor, input)
 }
-func ListComposeOutputMaterials(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputMaterialPage, error) {
-	return wiredComposeOutputService().MaterialPage(ctx, actor, input)
-}
 func (s *ComposeOutputService) Page(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputPage, error) {
 	p, n := outputPage(input)
 	result := repository.ComposeOutputPage{Items: []model.CompositeOutput{}, Page: p, PageSize: n}
@@ -128,25 +124,15 @@ func (s *ComposeOutputService) Page(ctx context.Context, actor identity.PublicUs
 	if err != nil {
 		return result, err
 	}
+	if err = s.projectOutputFacts(ctx, actor.ID, result.Items); err != nil {
+		return repository.ComposeOutputPage{}, err
+	}
 	for i := range result.Items {
 		if err = s.decorateOutput(ctx, actor, &result.Items[i]); err != nil {
 			return repository.ComposeOutputPage{}, err
 		}
 	}
 	return result, nil
-}
-func (s *ComposeOutputService) MaterialPage(ctx context.Context, actor identity.PublicUser, input ListComposeOutputsInput) (repository.ComposeOutputMaterialPage, error) {
-	p, n := outputPage(input)
-	result := repository.ComposeOutputMaterialPage{Items: []repository.ComposeOutputMaterial{}, Page: p, PageSize: n}
-	f, empty, err := s.outputFilter(actor, input)
-	if err != nil || empty {
-		return result, err
-	}
-	repo, ok := s.outputs.(outputPageRepository)
-	if !ok {
-		return result, errors.New("output paging unavailable")
-	}
-	return repo.MaterialPage(ctx, f, p, n)
 }
 func (s *ComposeOutputService) requireObject(ctx context.Context, o model.CompositeOutput) error {
 	if strings.TrimSpace(o.ObjectKey) == "" {
@@ -299,4 +285,50 @@ func (s *ComposeOutputService) decorateOutput(ctx context.Context, actor identit
 func (mysqlStore) OutputInputAvailable(material model.Material) (bool, error) {
 	return material.Status == model.MaterialAvailable && (strings.TrimSpace(material.SourceURL) != "" ||
 		(material.VideoStatus == model.VideoReady && material.SourceObjectKey != "")), nil
+}
+
+func (s *ComposeOutputService) projectOutputFacts(ctx context.Context, viewer identity.UserID, items []model.CompositeOutput) error {
+	source, ok := s.outputs.(interface {
+		Publications(context.Context, []int64) ([]repository.OutputPublication, error)
+	})
+	if !ok || len(items) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(items))
+	byID := make(map[int64]map[string]string, len(items))
+	for index := range items {
+		item := &items[index]
+		states := make(map[string]string, len(item.Platforms))
+		for _, platform := range item.Platforms {
+			states[platform] = "unarranged"
+		}
+		item.PlatformStatuses = states
+		byID[item.ID] = states
+		ids = append(ids, item.ID)
+	}
+	if s.downloadStatuses != nil {
+		statuses, err := s.downloadStatuses(viewer, ids)
+		if err != nil {
+			return err
+		}
+		for index := range items {
+			items[index].DownloadStatus = downloadStatusOf(statuses[items[index].ID])
+		}
+	}
+	rows, err := source.Publications(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		states := byID[row.OutputID]
+		if states[row.Platform] == "" || states[row.Platform] == "published" {
+			continue
+		}
+		if row.Published {
+			states[row.Platform] = "published"
+		} else {
+			states[row.Platform] = "arranged"
+		}
+	}
+	return nil
 }

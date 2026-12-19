@@ -97,7 +97,7 @@ test('原型和 Cloud Vue 入口按相同顺序加载正式样式', async () => 
 
 test('工作台深层路径在开发和构建预览可解析，资源及API不被重写',()=>{
  const run=createOperationsMiddleware();
- for(const route of ['/example/operations/production/materials','/example/operations/publishing/tasks/1001','/example/operations/tools/templates/5/edit','/example/operations/works/replications/REP-1','/example/operations/interaction/comments?workId=W-1']){
+ for(const route of ['/example/operations/publishing/tasks/1001','/example/operations/tools/templates/5/edit','/example/operations/works/replications/REP-1','/example/operations/interaction/comments?workId=W-1']){
   const req={method:'GET',url:route};let next=false;run(req,{},()=>next=true);assert.equal(req.url,'/example/index.html');assert.equal(next,true);
  }
  const plan={method:'GET',url:'/example/operations/publishing/plans/PL-1'};run(plan,{},()=>{});assert.equal(plan.url,'/example/index.html');

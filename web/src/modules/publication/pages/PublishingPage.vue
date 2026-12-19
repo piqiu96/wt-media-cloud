@@ -174,8 +174,8 @@ const portraitCover = ref(null), portraitCoverConfig = ref(emptyCoverConfig());
 const coverBusy = ref(false);
 const editedCoverDraftKey = ref('');
 const coverDraftKey = computed(() => editing.value ? editedCoverDraftKey.value : form.value?.request_key);
-const coverConfigs = computed(() => ({ horizontal: coverConfig.value, [secondaryPrefix.value]: portraitCoverConfig.value }));
-const coverFiles = computed(() => ({ horizontal: cover.value, [secondaryPrefix.value]: portraitCover.value }));
+const coverConfigs = computed(() => ({ landscape: coverConfig.value, [secondaryPrefix.value]: portraitCoverConfig.value }));
+const coverFiles = computed(() => ({ landscape: cover.value, [secondaryPrefix.value]: portraitCover.value }));
 const generationContext = computed(() => ({ rowKey: form.value?.request_key || String(editing.value?.id || ''), platform: form.value?.platform, categoryId: form.value?.category_id, outputId: form.value?.composite_output_id, identityKey: JSON.stringify([form.value?.media_account_id,coverConfig.value.method,coverConfig.value.template_id,coverConfig.value.published_revision]) }));
 const generationValues = computed(() => platformGenerationValues(form.value?.platform,form.value?.content,coverConfig.value.title || ''));
 function patchContent(patch) {
@@ -481,6 +481,22 @@ async function openCreate(sourceOutput = null, copyInput = null, copyUserId = nu
     return false;
   } finally { busy.value = false; }
 }
+async function restoreCropSources(platform, content) {
+  await Promise.all(platformCoverProfiles(platform).map(async profile => {
+    const crop = content[profile.crop];
+    if (!crop) return;
+    const { file, issue } = coverState(profile);
+    const id = crop.source_file_id;
+    const candidate = [output.value?.thumbnail, ...(output.value?.cover_candidates || [])].find(item => String(item?.file_id) === id);
+    try {
+      const source = candidate || await files.get(id);
+      file.value = { ...source, id, crop, origin: candidate ? 'cropped_output' : 'publication_crop', output_id: candidate ? output.value.id : undefined };
+    } catch {
+      file.value = { id, crop };
+      draftResourceIssue.value[issue] = '封面原图不可用，请重新选择';
+    }
+  }));
+}
 async function restoreCopiedCovers(platform, content) {
   const [primary, secondary] = platformCoverProfiles(platform);
   const loadCover = async (fileId, renderRef) => {
@@ -502,6 +518,7 @@ async function restoreCopiedCovers(platform, content) {
   ]);
   if (first.file) { cover.value = first.file; coverConfig.value = first.config; }
   if (second.file) { portraitCover.value = second.file; portraitCoverConfig.value = second.config; }
+  await restoreCropSources(platform, content);
 }
 async function readPublicationOutput(platform, category, id) {
   const page = await client.outputs({ platform, category_id: category, output_ids: String(id), page: 1, page_size: 1 });
@@ -531,32 +548,29 @@ async function restoreDraft(payload) {
     form.value.composite_output_id ? readPublicationOutput(form.value.platform, form.value.category_id, form.value.composite_output_id) : null,
     payload.image_asset_id ? createImageClient().getImageAsset(payload.image_asset_id) : null,
     form.value.content.cover_render ? createImageClient().getCover(form.value.content.cover_file_id) : null,
-    form.value.content.cover_file_id && ['cropped_output', 'publication_crop'].includes(payload.cover_origin)
-      ? files.get(form.value.content.cover_file_id) : null,
   ]);
-  const [a, o, c, artwork, crop] = results.map(result => result.status === "fulfilled" ? result.value : null);
+  const [a, o, c, artwork] = results.map(result => result.status === "fulfilled" ? result.value : null);
   account.value = a;
   output.value = o;
   if (form.value.media_account_id) draftResourceIssue.value.account = !a ? "原账号不可用，请恢复原账号或重新选择" : accountUnavailable(a, form.value.category_id, currentUser.value?.id,form.value.platform);
   updateOutputIssue();
-  if (form.value.content.cover_file_id) {
+  if (!form.value.content.cover_crop && form.value.content.cover_file_id) {
     cover.value = { id: form.value.content.cover_file_id, image_asset_id: String(payload.image_asset_id || ""), origin: String(payload.cover_origin || ""), output_id: String(payload.cover_output_id || ""), name: "原封面暂不可用" };
-    const thumbnail = output.value?.thumbnail;
+    const thumbnail = [output.value?.thumbnail, ...(output.value?.cover_candidates || [])]
+      .find(item => String(item?.file_id) === form.value.content.cover_file_id);
     if (artwork && JSON.stringify(coverReference(artwork)) === JSON.stringify(form.value.content.cover_render)) {
       cover.value = {...artwork.file,origin:"template"};
       coverConfig.value = payload.cover_config || coverConfigFromReference(form.value.content.cover_render, artwork.snapshot);
     } else if (payload.cover_origin === "output" && String(payload.cover_output_id) === form.value.composite_output_id && thumbnail && String(thumbnail.file_id) === form.value.content.cover_file_id) {
       cover.value = { ...thumbnail, id: String(thumbnail.file_id), origin: "output", output_id: form.value.composite_output_id, name: "成片封面" };
-    } else if (crop?.metadata?.origin_type === 'publication_crop' && coverMatchesProfile(crop, primaryProfile.value, form.value.platform) &&
-        (payload.cover_origin !== 'cropped_output' || String(payload.cover_output_id) === form.value.composite_output_id)) {
-      cover.value = { ...crop, id: form.value.content.cover_file_id, origin: payload.cover_origin, output_id: payload.cover_output_id };
     } else if (c && String(c.file_id) === form.value.content.cover_file_id && c.enabled && c.allow_as_cover && (!c.category_ids?.length || c.category_ids.map(String).includes(form.value.category_id))) {
       cover.value = { ...c, id: c.file_id, image_asset_id: c.id };
     } else {
       draftResourceIssue.value.cover = "原封面不可用，请恢复原图片或重新选择";
     }
   }
-  await restorePortraitCover(payload);
+  if (!form.value.content[secondaryProfile.value.crop]) await restorePortraitCover(payload);
+  await restoreCropSources(form.value.platform, form.value.content);
   feedback.toast.info("已恢复填写，请重新核对内容；不可用资源已在对应位置标明。");
 }
 async function restorePortraitCover(payload) {
@@ -564,6 +578,7 @@ async function restorePortraitCover(payload) {
   const id = form.value.content[secondaryProfile.value.file];
   if (!id || id === '0') return;
   try {
+    const candidate = [output.value?.thumbnail, ...(output.value?.cover_candidates || [])].find(item => String(item?.file_id) === id);
     const ref = form.value.content[secondaryProfile.value.render];
     if (ref) {
       const item = await createImageClient().getCover(id);
@@ -575,22 +590,15 @@ async function restorePortraitCover(payload) {
         coverConfigFromReference(ref, item.snapshot);
     } else if (
       payload[secondaryPrefix.value+'_cover_origin'] === "output" &&
-      String(output.value?.thumbnail?.file_id) === id
+      candidate
     ) {
       portraitCover.value = {
-        ...output.value.thumbnail,
+        ...candidate,
         format: "png",
         id,
         origin: "output",
         output_id: form.value.composite_output_id,
       };
-    } else if (!payload[secondaryPrefix.value+'_image_asset_id'] && ['cropped_output', 'publication_crop'].includes(payload[secondaryPrefix.value+'_cover_origin'])) {
-      const origin = payload[secondaryPrefix.value+'_cover_origin'];
-      const outputID = payload[secondaryPrefix.value+'_cover_output_id'];
-      if (origin === 'cropped_output' && outputID !== form.value.composite_output_id) throw new Error();
-      const item = await files.get(id);
-      if (item.metadata?.origin_type !== 'publication_crop') throw new Error();
-      portraitCover.value = { ...item, ...item.metadata, id, origin, output_id: outputID };
     } else {
       const item = await createImageClient().getImageAsset(
         payload[secondaryPrefix.value+'_image_asset_id'],
@@ -603,15 +611,11 @@ async function restorePortraitCover(payload) {
           !item.category_ids.map(String).includes(form.value.category_id))
       )
         throw new Error();
-      const origin = payload[secondaryPrefix.value+'_cover_origin'];
-      const outputID = payload[secondaryPrefix.value+'_cover_output_id'];
-      if (origin === "cropped_output" && outputID !== form.value.composite_output_id) throw new Error();
       portraitCover.value = {
         ...item,
         id,
         item_asset_id: item.id,
         image_asset_id: item.id,
-        ...(origin === "cropped_output" && { origin, output_id: outputID }),
       };
     }
     if (!coverMatchesProfile(portraitCover.value, secondaryProfile.value, form.value.platform)) throw new Error();
@@ -633,6 +637,7 @@ async function saveDraft() {
   validationField.value = "";
   try {
     await draftClient.save(draftPayload());
+    draftPersistent.value = draftClient.persistent;
     baseline.value = JSON.stringify({ form: form.value, schedule: schedule.value, cover_config:coverConfig.value,portrait_cover_config:portraitCoverConfig.value });
     feedback.toast.success(draftPersistent.value ? "草稿已保存，重启后可继续；不占用成片" : "已暂存当前填写；刷新、关闭或退出后清空");
     return true;
@@ -975,6 +980,7 @@ async function edit(row) {
       composite_output_id: v.composite_output_id,
       content: { ...v.content },
     };
+    await restoreCropSources(v.platform, v.content);
     schedule.value = publicationScheduleInput(v.scheduled_publish_at);
     baseline.value = JSON.stringify({
       form: form.value,
@@ -992,7 +998,7 @@ async function edit(row) {
   }
 }
 function coverState(profile) {
-  return profile.key === 'horizontal'
+  return profile.key === 'landscape'
     ? { file: cover, config: coverConfig, issue: 'cover' }
     : { file: portraitCover, config: portraitCoverConfig, issue: 'portrait_cover' };
 }
@@ -1021,6 +1027,7 @@ function clearCover(profile) {
   const { file, issue } = coverState(profile);
   file.value = null;
   form.value.content[profile.file] = '';
+  delete form.value.content[profile.crop];
   delete form.value.content[profile.render];
   delete draftResourceIssue.value[issue];
   invalidate();
@@ -1038,7 +1045,13 @@ function applyCoverSelection(profile, next) {
   const before = reviewedInput();
   const id = String(next.file_id || next.id);
   file.value = { ...next, id, origin: next.origin || (next.image_asset_id ? 'image' : '') };
-  form.value.content[profile.file] = id;
+  if (next.crop) {
+    form.value.content[profile.crop] = next.crop;
+    delete form.value.content[profile.file];
+  } else {
+    form.value.content[profile.file] = id;
+    delete form.value.content[profile.crop];
+  }
   delete form.value.content[profile.render];
   delete draftResourceIssue.value[issue];
   if (reviewedInput() !== before || ['publication_crop', 'cropped_output'].includes(next.origin)) invalidate();
@@ -1049,6 +1062,7 @@ function applyCoverArtwork(profile, artwork) {
   if (frozen.value || config.value.method !== 'template') return;
   file.value = { ...artwork.file, origin: 'template' };
   form.value.content[profile.file] = String(artwork.file.id);
+  delete form.value.content[profile.crop];
   form.value.content[profile.render] = coverReference(artwork);
   delete draftResourceIssue.value[issue];
   invalidate();

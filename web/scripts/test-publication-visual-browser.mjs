@@ -41,14 +41,14 @@ const check = (name, value) => { assert(value, name); checks.push(name); };
 const style = (locator, properties) => locator.evaluate((node, keys) => Object.fromEntries(keys.map(key => [key, getComputedStyle(node)[key]])), properties);
 try {
  for (const width of (process.env.WT_MEDIA_BROWSER_WIDTH ? [Number(process.env.WT_MEDIA_BROWSER_WIDTH)] : [1440, 390])) {
-  task.status = 'pending'; task.revision = '2';
+  task.status = 'pending'; task.revision = '2'; task.allowed_actions = ['start', 'edit', 'cancel'];
   task.current_attempt_id = task.execution_stage = task.accepted_at = null;
   const context = await browser.newContext({ viewport: { width, height: 1000 } });
   // WebKit may leave currentSrc empty when CSP rejects a video before selection.
   await context.addInitScript(() => Object.defineProperty(HTMLMediaElement.prototype, 'currentSrc', { get() { return ''; } }));
   let videoRequests = 0, history = [], candidateFailure = false, candidate131Occupied = false, accountFailure = false;
   let savedTask, saveResponse, listMode = 'normal';
-  const saveRequests = [], cropRequests = [];
+  const saveRequests = [];
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   await isolatePublicationPage(page, base);
   page.setDefaultTimeout(8500);
@@ -58,24 +58,13 @@ try {
    checks.push(`${width}: ${state} UI audit`);
   };
   const coverPng = await createFixtureCoverPng(page);
-  const portraitPath = '/api/v1/file-resources/' + 'b'.repeat(64);
   await page.route('https://video.visual.invalid/**', route => route.fulfill({ status: 404, body: 'fixture media unavailable' }));
   await page.route('**/api/v1/**', async route => {
    const request = route.request(), url = new URL(request.url()), p = url.pathname;
    const send = data => route.fulfill({ json: { errcode: 0, message: 'ok', data } });
    let data;
-   if (p === portraitPath && cropRequests.length) {
-    return route.fulfill({ contentType: 'image/jpeg', body: cropRequests.at(-1).bytes });
-   }
    if (p.includes('/file-resources/') || p.endsWith('/thumbnail')) {
     return route.fulfill({ contentType: 'image/png', body: coverPng });
-   }
-   if (p === '/api/v1/files/publication-cover-crop' && request.method() === 'POST') {
-    const form = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] } }).formData();
-    const file = form.get('file');
-    cropRequests.push({ slot: form.get('slot'), key: form.get('draft_key'), bytes: Buffer.from(await file.arrayBuffer()) });
-    return send({ id: '31', name: '竖版成片裁切', resource_path: portraitPath,
-     metadata: { width: 540, height: 720, format: 'jpeg', origin_type: 'publication_crop' } });
    }
    if (p === '/api/v1/publication' && request.method() === 'POST' && saveResponse) {
     const input = request.postDataJSON();
@@ -85,6 +74,10 @@ try {
     savedTask = { ...task, ...input, id: '4', revision: '1', status: 'pending', current_attempt_id: null, execution_stage: null,
      attempt_count: 0, accepted_at: null, allowed_actions: ['start'] };
     return send(savedTask);
+   }
+   if (p === '/api/v1/publication/3/retry' && request.method() === 'POST') {
+    assert.deepEqual(request.postDataJSON(), { expected_revision: '4' });
+    return send(task);
    }
    if (request.method() !== 'GET') { writes.push({ path: p, body: request.postDataJSON() }); return route.fulfill({ json: { errcode: 18001, message: '视觉走查不写入真实任务', data: null } }); }
    if (p === '/api/v1/auth/me') data = { id: '1', username: 'operator01', nickname: '走查用户', role: 'operator', category_ids: ['1'] };
@@ -296,7 +289,7 @@ try {
   check(`${width}: list actions use 32px controls`, await execute.evaluate(node => getComputedStyle(node).height === '32px'));
   task.revision = '3';
   await execute.click();
-  await page.getByText('任务内容或状态已变化，请核对更新后的列表再操作', { exact: true }).waitFor();
+  await page.getByText('任务内容或状态已变化，请刷新后再操作', { exact: true }).waitFor();
   check(`${width}: stale execution cannot authorize unseen content`, writes.length === 0 && await page.locator('.resource-feedback-dialog').count() === 0);
   await execute.click();
   const executionConfirm = page.locator('.resource-feedback-dialog'); await executionConfirm.waitFor();
@@ -356,19 +349,17 @@ try {
   await confirm.getByRole('button', { name: '离开', exact: true }).click();
   await page.getByRole('heading', { name: '发布任务', exact: true }).waitFor();
   check(`${width}: list context retained`, await page.locator('#publication-advanced').isVisible());
-  task.status = 'failed';
+  task.status = 'failed'; task.allowed_actions = ['retry'];
   await page.getByRole('button', { name: '查询', exact: true }).click();
   const retry = page.getByRole('button', { name: '重试', exact: true });
   await retry.waitFor();
   task.revision = '4';
   await retry.click();
-  await page.getByText('任务内容或状态已变化，请核对更新后的列表再操作', { exact: true }).waitFor();
+  await page.getByText('任务内容或状态已变化，请刷新后再操作', { exact: true }).waitFor();
   check(`${width}: stale retry requires rereading task`, writes.length === 0 && await page.locator('.resource-feedback-dialog').count() === 0);
   await retry.click();
-  const retryConfirm = page.locator('.resource-feedback-dialog'); await retryConfirm.waitFor();
-  await retryConfirm.getByRole('button', { name: '取消', exact: true }).click(); await retryConfirm.waitFor({ state: 'hidden' });
-  check(`${width}: retry uses list and cancellation performs no write`, writes.length === 0);
-  task.status = 'uncertain';
+  await page.getByText('任务已重新排队', { exact: true }).waitFor();
+  task.status = 'uncertain'; task.allowed_actions = ['resolve'];
   task.current_attempt_id = '3';
   await page.getByRole('button', { name: '查询', exact: true }).click();
   await page.getByRole('button', { name: '补录结果', exact: true }).click();
@@ -405,7 +396,7 @@ try {
    await closeHistory.click(); await closeHistory.waitFor({ state: 'hidden' });
   }
   await page.getByRole('button', { name: '返回', exact: true }).click();
-  task.status = 'running';
+  task.status = 'running'; task.allowed_actions = [];
   history = [{ ...history[1], status: 'running', result_status: null, finished_at: null, stage: 'preparing',
     steps: [{ at: task.created_at, report: { activity: 'download_video' } }] }];
   task.current_attempt_id = history[0].id;
@@ -434,6 +425,11 @@ try {
 
   // Start a fresh form, save to the fixture, and leave both publish actions untouched.
   candidateFailure = candidate131Occupied = false;
+  await page.evaluate(() => {
+    const key = 'wt_pub_draft:1:task';
+    if (!JSON.parse(localStorage.getItem(key))?.payload?.form) throw new Error('Web draft missing');
+    localStorage.removeItem(key);
+  });
   await page.goto(base + '/publish');
   await page.getByRole('button', { name: '快速发布', exact: true }).click();
   await page.locator('[aria-label="发布类目"]').click();
@@ -451,12 +447,14 @@ try {
   const portraitImage = portrait.locator('img');
   await portraitImage.waitFor();
   await page.waitForFunction(() => document.querySelector('[data-testid="publication-cover-portrait"] img')?.naturalHeight === 720);
-  assert.equal(await portraitImage.evaluate(image => image.naturalWidth), 540);
-  assert.equal(cropRequests.length, 1, 'selecting a landscape-only output automatically uploads one portrait crop');
-  assert.equal(cropRequests[0].slot, 'baidu-portrait');
+  assert.equal(await portraitImage.evaluate(image => image.naturalWidth), 1280);
   await audit('cover-direct');
-  await page.locator('[aria-label="创作声明"]').click();
-  await page.locator('.t-select-option:visible').getByText('无需声明', { exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: '快速发布', exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+  await portraitImage.waitFor();
+  assert.equal(await description.inputValue(), pickableOutput.material_title);
+  assert.equal(await portraitImage.evaluate(image => image.style.objectPosition), '50% 50%');
   const save = page.locator('.resource-detail-page__actions button').last();
   assert.equal((await save.innerText()).trim(), '保存');
   let releaseSave;
@@ -479,9 +477,9 @@ try {
   const ready = page.getByRole('dialog', { name: '任务已保存', exact: true });
   await ready.getByRole('button', { name: '立即发布', exact: true }).waitFor();
   assert.equal(saveRequests.length, 2);
+  assert.equal(saveRequests[1].content.declaration, '无需声明');
   assert.equal(saveRequests[1].content.cover_file_id, '12');
-  assert.equal(saveRequests[1].content.portrait_cover_file_id, '31');
-  assert.equal(saveRequests[1].request_key, cropRequests[0].key);
+  assert.deepEqual(saveRequests[1].content.portrait_cover_crop, { source_file_id: '12', x: 0.5, y: 0.5 });
   await audit('save-guide');
   await ready.getByRole('button', { name: width < 600 ? '关闭任务已保存' : '返回列表', exact: true }).click();
   await ready.waitFor({ state: 'hidden' });

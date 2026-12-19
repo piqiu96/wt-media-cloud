@@ -1,9 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/draw"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/url"
 	"strings"
@@ -14,6 +19,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
+	"github.com/wt-media/wt-media-cloud/internal/modules/image/render"
 )
 
 type memoryFiles struct {
@@ -75,6 +81,9 @@ func (m *memoryFiles) List(scope model.Scope, directory model.Directory, kind, s
 	m.directory, m.kind, m.search, m.page = directory, kind, search, page
 	var out []model.File
 	for _, f := range m.records {
+		if directory.Aspect != "" && f.VideoAspect() != directory.Aspect {
+			continue
+		}
 		if f.UploadedAt != nil && (scope.All || scope.OwnerID == f.OwnerID || (scope.TeamID > 0 && f.TeamID != nil && scope.TeamID == *f.TeamID)) {
 			out = append(out, f)
 		}
@@ -83,6 +92,7 @@ func (m *memoryFiles) List(scope model.Scope, directory model.Directory, kind, s
 }
 
 type memoryObjects struct {
+	opens                int
 	contents             map[string]string
 	uploadErr, removeErr error
 }
@@ -98,6 +108,7 @@ func (m *memoryObjects) Stat(_ context.Context, k string) (storage.ObjectInfo, e
 	return storage.ObjectInfo{Key: k, Size: int64(len(s))}, nil
 }
 func (m *memoryObjects) Open(_ context.Context, k string) (io.ReadCloser, error) {
+	m.opens++
 	return io.NopCloser(strings.NewReader(m.contents[k])), nil
 }
 func (m *memoryObjects) PutImmutable(_ context.Context, k string, r io.Reader, n int64, ct, sha string) error {
@@ -110,9 +121,6 @@ func (m *memoryObjects) PutImmutable(_ context.Context, k string, r io.Reader, n
 }
 func (m *memoryObjects) Put(context.Context, string, io.Reader, int64, string) error {
 	return errors.New("must use immutable upload")
-}
-func (m *memoryObjects) Copy(context.Context, string, string) error {
-	return errors.New("unexpected copy")
 }
 func (m *memoryObjects) Remove(_ context.Context, k string) error {
 	if m.removeErr != nil {
@@ -164,7 +172,7 @@ func TestVerifiedFileHasIDNameStableURLAndRenameKeepsObject(t *testing.T) {
 	if stored.DeletedAt != nil {
 		t.Fatalf("uploaded file deleted_at=%v", stored.DeletedAt)
 	}
-	if stored.BucketKey != "wt-media" || !strings.HasPrefix(stored.ObjectKey, "file-ku/files/upload/image/1_") || !strings.HasSuffix(stored.ObjectKey, ".png") || f.Filename != "开头图片.png" || f.PublicURL == "" || f.ResourcePath != f.PublicURL {
+	if stored.BucketKey != "wt-media" || stored.ObjectKey != "file-ku/files/upload/image/1_"+f.SHA256+".png" || f.Filename != "开头图片.png" || f.PublicURL == "" || f.ResourcePath != f.PublicURL {
 		t.Fatalf("file=%+v stored=%+v", f, stored)
 	}
 	changed, err := s.Rename(a, f.ID, "新名称")
@@ -233,7 +241,7 @@ func TestPublicURLUsesStoredKeyAfterDisplayRename(t *testing.T) {
 	}
 	stored := r.records[f.ID]
 	want := "https://wt-media.bucket.example/" + stored.ObjectKey
-	if f.PublicURL != want || !strings.HasPrefix(stored.ObjectKey, "file-ku/files/upload/image/1_") || !strings.HasSuffix(stored.ObjectKey, ".png") {
+	if f.PublicURL != want || stored.ObjectKey != "file-ku/files/upload/image/1_"+f.SHA256+".png" {
 		t.Fatalf("public URL=%q objectKey=%q", f.PublicURL, stored.ObjectKey)
 	}
 	renamed, err := s.Rename(actor, f.ID, "新名")
@@ -390,18 +398,63 @@ func TestDirectoryLocksTypeAndKeepsSearchScope(t *testing.T) {
 	}
 }
 
-func TestPublicationCropSupportsEveryCoverSlot(t *testing.T) {
-	service := Service{}
-	for _, slot := range []string{"baidu-landscape", "baidu-portrait", "bilibili-feed", "bilibili-space"} {
-		t.Run(slot, func(t *testing.T) {
-			_, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", slot, strings.NewReader(""))
-			if !errors.Is(err, ErrForbidden) {
-				t.Fatalf("publication crop accepted unauthenticated user for %s: %v", slot, err)
-			}
-		})
+func TestPublicationCropMaterialization(t *testing.T) {
+	svc, repo, objects := testService()
+	svc.MaxBytes = PublicationCoverMaxBytes
+	actor := operator(1, 1, identity.RoleOperator)
+	source := model.File{ID: 99, Type: "image", SizeBytes: 1, BucketKey: "wt-media", ObjectKey: "source.png", MetadataJSON: json.RawMessage(`{"width":1280,"height":720,"format":"png"}`)}
+	request := PublicationCrop{Source: source, Slot: "baidu-landscape", BackgroundCrop: render.BackgroundCrop{X: .5, Y: .5}}
+	direct, err := svc.MaterializePublicationCrop(t.Context(), actor, source, request.Slot, request.BackgroundCrop)
+	if err != nil || direct.ID != 99 || len(repo.records) != 0 {
+		t.Fatal(direct, err)
 	}
-	if _, err := service.SavePublicationCrop(context.Background(), identity.PublicUser{}, "", "unknown", strings.NewReader("")); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("unknown crop slot: %v", err)
+	request.Source.MetadataJSON = json.RawMessage(`{"width":719,"height":405,"format":"png"}`)
+	if _, err := request.Validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("undersized crop accepted", err)
+	}
+	request.Source = source
+	request.X = 1.1
+	if _, err := request.Validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	request.X = 0
+	request.Slot = "baidu-portrait"
+	var encoded strings.Builder
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1280, 720))); err != nil {
+		t.Fatal(err)
+	}
+	objects.contents[source.ObjectLocation()] = encoded.String()
+	other := request
+	other.Slot = "bilibili-feed"
+	results, err := svc.MaterializePublicationCrops(t.Context(), actor, []PublicationCrop{request, other})
+	if err != nil || len(repo.records) != 2 || objects.opens != 1 {
+		t.Fatal(err, objects.opens)
+	}
+	for index, file := range results {
+		spec, _ := PublicationCoverSlot([]string{request.Slot, other.Slot}[index])
+		info, err := jpeg.DecodeConfig(strings.NewReader(objects.contents[file.ObjectLocation()]))
+		if err != nil || info.Width*spec.Height != info.Height*spec.Width || !strings.HasSuffix(file.ObjectKey, "_"+file.SHA256+".jpeg") {
+			t.Fatal(info, err, file)
+		}
+	}
+}
+
+func TestPublicationCropScalesAndUsesRequestedEdge(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 3024, 2016))
+	draw.Draw(source, source.Bounds(), image.Black, image.Point{}, draw.Src)
+	draw.Draw(source, image.Rect(1512, 0, 3024, 2016), image.White, image.Point{}, draw.Src)
+	spec, _ := PublicationCoverSlot("baidu-portrait")
+	data, err := encodePublicationCrop(source, spec, render.BackgroundCrop{X: 1, Y: .5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil || result.Bounds().Dx() != 1440 || result.Bounds().Dy() != 1920 || len(data) > PublicationCoverMaxBytes {
+		t.Fatal(err)
+	}
+	red, _, _, _ := result.At(10, 10).RGBA()
+	if red < 60000 {
+		t.Fatal("crop did not use right edge")
 	}
 }
 

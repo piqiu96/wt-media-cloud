@@ -46,6 +46,7 @@ type ArtworkReference struct {
 }
 
 type ArtworkInput struct {
+	BackgroundFileID        int64                  `json:"background_file_id,string"`
 	PublicationDraftKey     string                 `json:"publication_draft_key,omitempty"`
 	PublicationSlot         string                 `json:"publication_slot,omitempty"`
 	PublicationCategoryID   int64                  `json:"publication_category_id,string,omitempty"`

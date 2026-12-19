@@ -12,21 +12,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	adpip "github.com/wt-media/wt-media-cloud/internal/modules/production/executor/templates/ad_pip_ending"
 )
 
 // ErrUnknownTemplateVersion reports a lookup for a (code, version) pair no
 // shipped executor provides. Callers must treat it as a business failure: no
 // retry, no fallback executor, no success.
 var ErrUnknownTemplateVersion = errors.New("unknown template version")
-
-// A Plan is the validated, executable form of one run's parameters. It exists
-// as an interface because validation belongs to the executor that will run the
-// command: each template version decides what its parameters mean, and the
-// pipeline above never needs to know their shape.
-type Plan interface {
-	Resources(json.RawMessage) ([]ResourceRequest, error)
-	Compile(RenderInput) (RenderResult, error)
-}
 
 // An Executor is the code released with one template version.
 type Executor interface {
@@ -92,4 +84,8 @@ func DeployedDefinition(code string, version uint32) (Definition, error) {
 // DeployedDefinitions contains the current catalog; new templates register here.
 func DeployedDefinitions() []Definition {
 	return []Definition{AdPIPEndingV2()}
+}
+
+func AdPIPEndingV2() Definition {
+	return Definition{Code: "ad_pip_ending", Version: 2, Schema: json.RawMessage(adpip.Schema), ExecutorID: "ad_pip_ending_v2", Executor: adpip.Executor{}}
 }

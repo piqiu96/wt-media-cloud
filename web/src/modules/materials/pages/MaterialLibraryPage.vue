@@ -20,6 +20,7 @@ import { createUsersClient } from '../../../apps/cloud/pages/users/usersApi.js'
 import ResourceCard from '../../../shared/ui/resource/ResourceCard.vue'
 import ResourcePageHeader from '../../../shared/ui/resource/ResourcePageHeader.vue'
 import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge.vue'
+import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue'
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { platformLabel } from '../../../shared/utils/platforms.js'
 import { useAutoRefresh } from '../../../shared/utils/useAutoRefresh.js'
@@ -68,7 +69,7 @@ const detail = ref(null)
 const detailLoading = ref(false)
 const usageVisible = ref(false)
 const usageMaterial = ref(null)
-const pagination = ref({ current: 1, pageSize: 20 })
+const pagination = ref({ current: 1, pageSize: 10 })
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
 // 使用情况对全部角色可见：服务端对所有角色都返回成片数与使用人数，只对普通运营
@@ -339,7 +340,7 @@ onMounted(async () => {
             <template #my_usage="{ row }"><ResourceStatusBadge :tone="myUsageTone(row.my_usage)" :label="myUsageLabel(row.my_usage)" /></template>
             <!-- 一行摘要，整格可点开明细；没有成功成片就只画 —，不弹一个空弹窗。 -->
             <template #usage="{ row }">
-              <button v-if="usageOutputCount(row)" type="button" class="usage-cell" @click="openUsage(row)">{{ usageSummary(row) }}</button>
+              <ResourceNameLink v-if="usageOutputCount(row)" behavior="preview" @click="openUsage(row)">{{ usageSummary(row) }}</ResourceNameLink>
               <span v-else class="usage-cell usage-cell--empty">—</span>
             </template>
             <template #created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>

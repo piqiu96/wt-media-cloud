@@ -574,23 +574,27 @@ func listTasks(db *gorm.DB, filter TaskFilter) ([]model.Task, error) {
 // excluded: cloud preparation surfaces through `materials.video_status`, not
 // through a per-user download state.
 func LatestUserDownloadStatuses(userID identity.UserID, materialIDs []int64) (map[int64]string, error) {
-	return latestUserDownloadStatuses(database.DB(), userID, materialIDs)
+	return latestUserDownloadStatuses(database.DB(), userID, model.AssetMaterial, materialIDs)
 }
 
-func latestUserDownloadStatuses(db *gorm.DB, userID identity.UserID, materialIDs []int64) (map[int64]string, error) {
-	statuses := make(map[int64]string, len(materialIDs))
-	if len(materialIDs) == 0 {
+func LatestOutputDownloadStatuses(userID identity.UserID, ids []int64) (map[int64]string, error) {
+	return latestUserDownloadStatuses(database.DB(), userID, model.AssetCompositeOutput, ids)
+}
+
+func latestUserDownloadStatuses(db *gorm.DB, userID identity.UserID, kind model.AssetType, assetIDs []int64) (map[int64]string, error) {
+	statuses := make(map[int64]string, len(assetIDs))
+	if len(assetIDs) == 0 {
 		return statuses, nil
 	}
 	// created_at alone is not a total order (see listTasks), so id breaks the
 	// tie; the first row reached for an asset_id is its latest task.
 	query := "SELECT asset_id, status FROM file_transfer_tasks" +
 		" WHERE requested_by = ? AND asset_type = ? AND purpose = ? AND asset_id IN (" +
-		placeholders(len(materialIDs)) + ")" +
+		placeholders(len(assetIDs)) + ")" +
 		" ORDER BY created_at DESC, id DESC"
-	args := make([]any, 0, 2+len(materialIDs))
-	args = append(args, userID, model.AssetMaterial, model.PurposeUserDownload)
-	for _, id := range materialIDs {
+	args := make([]any, 0, 2+len(assetIDs))
+	args = append(args, userID, kind, model.PurposeUserDownload)
+	for _, id := range assetIDs {
 		args = append(args, id)
 	}
 	rows, err := db.Raw(query, args...).Rows()
@@ -598,7 +602,7 @@ func latestUserDownloadStatuses(db *gorm.DB, userID identity.UserID, materialIDs
 		return nil, err
 	}
 	defer rows.Close()
-	seen := make(map[int64]struct{}, len(materialIDs))
+	seen := make(map[int64]struct{}, len(assetIDs))
 	for rows.Next() {
 		var assetID int64
 		var status string

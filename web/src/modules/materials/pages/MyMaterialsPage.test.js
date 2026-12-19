@@ -6,7 +6,7 @@ const source = readFileSync(new URL('./MyMaterialsPage.vue', import.meta.url), '
 describe('my materials page', () => {
   it('shows performance as content and never sends metric range filters', () => {
     expect(source).toContain("{ colKey: 'metrics', title: '内容表现'")
-    expect(source).toContain('<MaterialPerformance :material="row" />')
+    expect(source).toContain('<MaterialPerformance :material="row" compact />')
     expect(source).not.toContain('MaterialMetricFilters')
     expect(source).not.toContain('metricRangeParams')
   })
@@ -36,9 +36,8 @@ describe('my materials page', () => {
   it('defaults to published_at descending and lets ID/time columns toggle the order', () => {
     expect(source).toContain("const sortBy = ref('published_at')")
     expect(source).toContain("const sortOrder = ref('desc')")
-    expect(source).toContain("{ colKey: 'id', title: '素材 ID', width: 80, sorter: true }")
-    expect(source).toContain("{ colKey: 'published_at', title: '发布时间', width: 155, sorter: true }")
-    expect(source).toContain("{ colKey: 'added_at', title: '加入时间', width: 155, sorter: true }")
+    expect(source).toContain("{ colKey: 'id', title: '素材 ID', width: 96, sorter: true }")
+    expect(source).toContain("{ colKey: 'published_at', title: '发布时间', width: 144, sorter: true }")
     expect(source).toContain("sortBy.value = sort?.sortBy || 'published_at'")
     expect(source).toContain("sortOrder.value = sort?.descending === false ? 'asc' : 'desc'")
     expect(source).toContain('@sort-change="changeSort"')
@@ -46,10 +45,8 @@ describe('my materials page', () => {
   })
 
   // 筛选栏有一个「文件状态」下拉；过滤函数若只看搜索词，这个控件会安静地什么都不做。
-  // 状态筛选由 /my-materials 的 video_status 参数完成，页面不再对返回行二次过滤，
-  // 但控件必须与请求参数接线。
-  it('sends the file status filter it renders to the server', () => {
-    expect(source).toContain('video_status: statusFilter.value')
+  it('filters by download status across pages', () => {
+    expect(source).toContain('download_status: statusFilter.value')
     expect(source).toContain('v-model="statusFilter"')
     expect(source).not.toContain('row.video_status !== statusFilter.value')
   })
@@ -117,17 +114,10 @@ describe('my materials page', () => {
     expect(source).not.toContain('>更多<')
   })
 
-  /**
-   * 「本机那份文件还在不在」是这一页唯一读本机的能力，它必须落在 Desktop 桥上的**批量**
-   * 查询里：`savedFileStates` 一次 invoke 问完所有已下载行。
-   *
-   * 只对 `downloaded` 的行取名字 —— 未下载的行没有文件名可问，问出来的是空。名字集合没变
-   * 就不重复扫（`measuredKey`），否则每次 `load()` 都白走一趟 IPC。
-   */
-  it('asks the desktop bridge once per changed set of downloaded file names', () => {
+  it('awaits material download facts before filtering', () => {
     expect(source).toContain('downloadedFileName(tasks.value, row.id)')
     expect(source).toContain('savedFileStates(')
-    expect(source).toContain('measuredKey')
+    expect(source.indexOf('await loadPresence(sequence)')).toBeLessThan(source.indexOf('await downloadPage('))
     // 浏览器里返回空表，presence 落到 unknown —— 不能把「读不到本机」画成「文件不在」。
     expect(source).toContain('filePresence(')
     expect(source).not.toContain('FILE_PRESENCE.absent')
@@ -148,21 +138,9 @@ describe('my materials page', () => {
     expect(source).not.toContain('进入后续生产')
   })
 
-  /**
-   * 规范 §7.2：使用状态与文件状态并排、不合并——同一个素材可以同时是「使用中 + 准备失败」，
-   * 压成一个混合状态最先丢掉的正是运营要做判断的那种组合。
-   *
-   * 类目收进「素材」格副行（与作者同格），不单独占列：它与素材识别信息说的是同一件事，
-   * 而列本身占了 100px。
-   */
-  it('carries 使用状态 next to 文件状态 and folds the category into the 素材 cell', () => {
-    expect(source).toContain("{ colKey: 'usage_status', title: '加入状态'")
-    expect(source.indexOf("{ colKey: 'usage_status'")).toBeGreaterThan(source.indexOf("{ colKey: 'video_status'"))
-    expect(source.indexOf("{ colKey: 'usage_status'")).toBeLessThan(source.indexOf("{ colKey: 'added_at'"))
-    expect(source).toContain("{ colKey: 'category'")
-    expect(source).toContain("row.usage_status === 'active' ? '已加入' : '已移出'")
-    expect(source).toContain('usageStatusTone(row.usage_status)')
-    // 副行是「类目 · 作者」。
+  it('keeps usage filtering and shows the category and media aspect in the list', () => {
+    expect(source).toContain('usage_status: usageStatusFilter.value')
+    expect(source).toContain('aspectLabel(row.aspect)')
     expect(source).toContain('categoryName(categories,row.category_id)')
     expect(source).toContain('row.author_name')
   })
@@ -210,7 +188,7 @@ describe('my materials page', () => {
     expect(materialAt).toBeGreaterThan(-1)
     expect(idAt, '素材 ID 列必须是第一业务列，且排在「素材」格之前').toBeLessThan(materialAt)
     // 走查反馈：ID 不带 # 前缀——运营要把这串数字复制去别处查，# 只会跟着被复制。
-    expect(source).toContain('<template #id="{ row }">{{ row.id }}</template>')
+    expect(source).toContain('<template #id="{ row }"><ResourceId :value="row.id" /></template>')
     expect(source).not.toContain('#{{ row.id }}')
     expect(source).toContain('MaterialCover')
     expect(source).toMatch(/<t-link[^>]*@click="openDetail\(row\)"/)
@@ -222,11 +200,9 @@ describe('my materials page', () => {
     expect(source).not.toContain('formatBytes(row.video_size_bytes)')
   })
 
-  // 走查四轮：两页共用同一条行形状与同一个列名。「视频状态」只描述源视频文件的准备
-  // 进度，叫「文件状态」才不会和并不存在的素材业务状态混起来。
   it('uses the same 素材 cell and 文件状态 column name as the library', () => {
     expect(source).toContain('<template #material="{ row }">')
-    expect(source).toContain("{ colKey: 'video_status', title: '视频状态'")
+    expect(source).toContain("{ colKey: 'video_status', title: '下载状态'")
     expect(source).not.toContain("title: '文件状态'")
     for (const gone of ["title: '封面'", "title: '标题'", "title: '来源平台'"]) {
       expect(source, `不该再有 ${gone} 列`).not.toContain(gone)
@@ -250,8 +226,7 @@ describe('my materials page', () => {
     expect(cell).not.toContain('video_status')
     expect(cell).toContain('materialVideoState(row, localPresence(row))')
     expect(cell).toContain('materialVideoState(row, localPresence(row))')
-    // 下载状态与素材云侧状态不合并：video_status 那四档仍是服务端筛选参数，不参与本格。
-    expect(source).toContain('video_status: statusFilter.value')
+    expect(source).toContain('download_status: statusFilter.value')
     expect(source).not.toContain('row.video_status')
   })
 

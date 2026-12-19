@@ -1,8 +1,6 @@
 package repository
 
 import (
-	"strconv"
-
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	"gorm.io/gorm"
 )
@@ -16,10 +14,9 @@ func CoverReclaimEligible(tx *gorm.DB, id int64) (bool, error) {
 	if err != nil || activeBatches != 0 {
 		return false, err
 	}
-	key := strconv.FormatInt(id, 10)
-	attempts := tx.Model(&model.Attempt{}).Select("publication_id").Where("JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.space_cover_file_id'))=?", key, key, key)
+	attempts := attemptsUsingCover(tx, id).Select("publication_id")
 	var tasks []model.Task
-	err = tx.Where("cover_file_id=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_file_id'))=? OR id IN (?)", id, key, key, attempts).Limit(2).Find(&tasks).Error
+	err = tasksUsingCover(tx, id).Or("id IN (?)", attempts).Limit(2).Find(&tasks).Error
 	if err != nil || len(tasks) != 1 {
 		return false, err
 	}

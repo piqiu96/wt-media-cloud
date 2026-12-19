@@ -166,3 +166,15 @@ func TestDouyinCrawlerBatchURLChunksNumericIDsAndKeepsShortURLFallback(t *testin
 		t.Fatalf("result=%+v shortCalls=%d", result, shortCalls)
 	}
 }
+
+func TestDouyinDimensionsUseVideoOnly(t *testing.T) {
+	video := map[string]any{"cover": map[string]any{"width": 640, "height": 360}}
+	item := map[string]any{"aweme_id": "123", "video": video}
+	if got := normalizeDouyinItem(item); got["video_width"] != 0 || got["video_height"] != 0 {
+		t.Fatalf("unexpected dimensions from cover: %v", got)
+	}
+	video["width"], video["height"] = 1080, 1920
+	if got := normalizeDouyinItem(item); got["video_width"] != 1080 || got["video_height"] != 1920 {
+		t.Fatalf("missing video dimensions: %v", got)
+	}
+}

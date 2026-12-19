@@ -6,8 +6,8 @@ import ResourceFieldHelp from '../../../shared/ui/resource/ResourceFieldHelp.vue
 import ResourceReorderActions from '../../../shared/ui/resource/ResourceReorderActions.vue'
 import { draggedKey, reorderItems } from '../reorder.js'
 import { preserveDraftScroll } from '../preserveDraftScroll.js'
-import { OUTPUT_PLATFORMS, newSetting, copySetting, visibleFormFields } from '../strategySettings.js'
-const props = defineProps({ teamId: Number, assets: Object, modelValue: { type: Array, required: true }, fields: { type: Array, default: () => [] }, errors: { type: Object, default: () => ({}) } })
+import { OUTPUT_PLATFORMS, newSetting, copySetting } from '../strategySettings.js'
+const props = defineProps({ aspect: String, teamId: Number, assets: Object, modelValue: { type: Array, required: true }, fields: { type: Array, default: () => [] }, errors: { type: Object, default: () => ({}) } })
 const emit = defineEmits(['update:modelValue', 'asset'])
 const root = ref(null)
 const dropTarget = ref(null)
@@ -49,14 +49,14 @@ function remove(index) { if (props.modelValue.length > 1) update(props.modelValu
           <div class="strategy-setting__field"><t-checkbox-group v-model="group.platforms" :options="OUTPUT_PLATFORMS" /><p v-if="errors[group.key]?.platforms" class="strategy-setting__error">{{ errors[group.key].platforms }}</p></div>
         </t-form-item>
         <t-form-item required-mark><template #label>每条素材生成份数<ResourceFieldHelp label="每条素材生成份数" content="每条素材按本组设置生成的份数；适用平台数量不影响份数。" /></template>
-          <div class="strategy-setting__field"><t-input-number v-model="group.copies" :min="1" :max="20" suffix="份" theme="column" :status="errors[group.key]?.copies ? 'error' : undefined" /><p v-if="errors[group.key]?.copies" class="strategy-setting__error">{{ errors[group.key].copies }}</p></div>
+          <div class="strategy-setting__field"><t-input-number v-model="group.copies" :min="1" :max="20" suffix="份" theme="normal" :status="errors[group.key]?.copies ? 'error' : undefined" /><p v-if="errors[group.key]?.copies" class="strategy-setting__error">{{ errors[group.key].copies }}</p></div>
         </t-form-item>
         <div class="strategy-setting__subtitle">模板参数</div>
-        <t-form-item v-for="field in visibleFormFields(fields)" :key="field.key" :class="{'strategy-setting__full': field.resource_type}" :required-mark="field.required">
+        <t-form-item v-for="field in fields" :key="field.key" :class="{'strategy-setting__full': field.resource_type}" :required-mark="field.required">
           <template #label><span>{{ field.label }} <ResourceFieldHelp v-if="field.description" :label="field.label" :content="field.description" /></span></template>
           <div class="strategy-setting__field">
-            <ComposeVideoAssetPicker v-if="field.resource_type" v-model="group.params[field.key]" :kind="field.resource_type" :team-id="teamId" :assets="assets" @asset="emit('asset', $event)" />
-            <t-input-number v-else-if="['integer', 'number'].includes(field.type)" v-model="group.params[field.key]" :min="field.minimum" :max="field.maximum" :decimal-places="field.type === 'integer' ? 0 : undefined" theme="column" :status="errors[group.key]?.[field.key] ? 'error' : undefined" />
+            <ComposeVideoAssetPicker :aspect="aspect" v-if="field.resource_type" v-model="group.params[field.key]" :kind="field.resource_type" :team-id="teamId" :assets="assets" @asset="emit('asset', $event)" />
+            <t-input-number v-else-if="['integer', 'number'].includes(field.type)" v-model="group.params[field.key]" :min="field.minimum" :max="field.maximum" :decimal-places="field.type === 'integer' ? 0 : undefined" theme="normal" :status="errors[group.key]?.[field.key] ? 'error' : undefined" />
             <t-switch v-else-if="field.type === 'boolean'" v-model="group.params[field.key]" />
             <t-input v-else v-model="group.params[field.key]" :type="field.format === 'uri' ? 'url' : 'text'" :placeholder="field.format === 'uri' ? '填写 HTTPS 地址' : `请输入${field.label}`" :status="errors[group.key]?.[field.key] ? 'error' : undefined" />
             <p v-if="errors[group.key]?.[field.key]" class="strategy-setting__error">{{ errors[group.key][field.key] }}</p>
@@ -69,7 +69,7 @@ function remove(index) { if (props.modelValue.length > 1) update(props.modelValu
 </template>
 <style scoped>
 .strategy-settings { display: grid; gap: 12px; }
-.strategy-settings__add { justify-self: start; }
+.strategy-settings__add { width: 100%; border-style: dashed; }
 .strategy-setting { padding: 20px; border: 1px solid var(--wt-border); border-radius: var(--wt-radius-md); overflow-anchor: none; }
 .strategy-setting.is-drop-target { border-color: var(--wt-primary); }
 .strategy-setting__subtitle { grid-column: 1 / -1; padding-top: 20px; border-top: 1px solid var(--wt-border); color: var(--wt-text-primary); font-weight: 500; }

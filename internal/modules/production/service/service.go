@@ -415,19 +415,13 @@ func (s *Service) ListMyMaterials(actor identityservice.PublicUser) ([]model.Mat
 	return visible, nil
 }
 
-// downloadStatusOf maps a raw user_download task status to the user-facing
-// download lifecycle. pending and running are one bucket on purpose (the user
-// ruled "排队到传输都算下载中"), and failed/cancelled are one bucket too
-// ("准备失败和本地下载失败都属于下载失败"). Any other value — or no value at
-// all — leaves the field empty and the UI falls back to the material's
-// video_status.
 func downloadStatusOf(raw string) string {
 	switch transfermodel.Status(raw) {
 	case transfermodel.StatusPending, transfermodel.StatusRunning:
 		return "downloading"
 	case transfermodel.StatusSuccess:
 		return "downloaded"
-	case transfermodel.StatusFailed, transfermodel.StatusCancelled:
+	case transfermodel.StatusFailed:
 		return "failed"
 	default:
 		return ""

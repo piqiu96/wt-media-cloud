@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canQueueOutputDownload, canDownloadOutput, outputDownloadState, outputTitle, outputVideoState } from './outputManagement.js'
+import { canQueueOutputDownload, canDownloadOutput, outputDownloadState, outputTitle } from './outputManagement.js'
 
 const task = (status, extra = {}) => ({
   asset_type: 'composite_output', asset_id: 59, execution_scope: 'local_agent',
@@ -12,12 +12,13 @@ describe('output management facts', () => {
     expect(outputTitle({ material_id: 161 }, '现素材', '现策略')).toBe('—')
   })
 
-  it('only reports downloaded after the desktop confirms the file exists', () => {
+  it('uses successful transfers on Web and checks local presence on Desktop', () => {
+    expect(outputDownloadState([], 59, null, false, 'downloaded').key).toBe('downloaded')
     expect(outputDownloadState([], 59, null, false).key).toBe('not_downloaded')
     expect(outputDownloadState([task('running')], 59, null, true).key).toBe('downloading')
     expect(outputDownloadState([task('failed')], 59, null, true).key).toBe('failed')
-    expect(outputDownloadState([task('success')], 59, null, false).key).toBe('unverified')
-    expect(outputDownloadState([task('success')], 59, { presence: 'absent' }, true).key).toBe('missing')
+    expect(outputDownloadState([task('success')], 59, null, false).key).toBe('downloaded')
+    expect(outputDownloadState([task('success')], 59, { presence: 'absent' }, true).key).toBe('not_downloaded')
     expect(outputDownloadState([task('success')], 59, { presence: 'present_current', directory: '/saved' }, true).key).toBe('downloaded')
   })
 
@@ -28,18 +29,12 @@ describe('output management facts', () => {
   })
 
   it('only lets actionable rows enter bulk download selection', () => {
-    for (const key of ['not_downloaded', 'failed', 'missing']) expect(canQueueOutputDownload({ key })).toBe(true)
+    for (const key of ['not_downloaded', 'failed']) expect(canQueueOutputDownload({ key })).toBe(true)
     for (const key of ['downloaded', 'downloading', 'unverified', 'unknown']) expect(canQueueOutputDownload({ key })).toBe(false)
   })
-  it('projects verified object and device facts separately without inventing availability', () => {
-    expect(outputVideoState({video:{status:'unknown'}},{key:'unverified'}).label).toBe('—')
-    expect(outputVideoState({video:{status:'ready'}},{key:'unverified'}).label).toBe('可用')
-    expect(outputVideoState({video:{status:'failed'}},{key:'downloaded'}).label).toBe('可用')
-    expect(outputVideoState({video:{status:'ready'}},{key:'downloading'}).label).toBe('下载中')
-    expect(outputVideoState({video:{status:'ready'}},{key:'failed',reason:'连接中断'})).toMatchObject({label:'失败',reason:'连接中断'})
+  it('resets cancelled downloads and respects access', () => {
+    expect(outputDownloadState([task('cancelled')],59,null,true).key).toBe('not_downloaded')
     expect(canDownloadOutput({actions:{download:false}},{key:'not_downloaded'})).toBe(false)
-    expect(canDownloadOutput({actions:{download:true}},{key:'unverified'})).toBe(false)
-    expect(canDownloadOutput({actions:{download:true}},{key:'missing'})).toBe(true)
   })
 
 })

@@ -1,4 +1,4 @@
-import { coverCropRect, encodeCoverCrop } from './coverCrop.js';
+import { coverCropRect } from './coverCrop.js';
 import { coverCropMatches, coverProfileProblem, coverRenderInput, coverResultMatches, publicationCoverSlot } from './coverPreparation.js';
 
 const slotWrites = new Map();
@@ -32,13 +32,18 @@ export function publicationCropRect(bitmap, profile, platform, position) {
   return rect;
 }
 
-export async function encodeCenteredCover(files, source, profile, platform, signal) {
-  const bitmap = await readCoverBitmap(files, source, signal);
-  try {
-    return await encodeCoverCrop(bitmap, publicationCropRect(bitmap, profile, platform), profile.aspect);
-  } finally {
-    bitmap.close();
-  }
+export function directCover(source, profile, platform, position) {
+  const id = String(source.file_id || source.id);
+  const file = { ...source, id, file_id: id };
+  delete file.crop;
+  if (!coverProfileProblem(file, profile, platform)) return file;
+  const { x, y } = position || { x: 0.5, y: 0.5 };
+  publicationCropRect(source.metadata || source, profile, platform, { x, y });
+  return { ...file, crop: { source_file_id: id, x, y }, origin: source.output_id ? 'cropped_output' : 'publication_crop' };
+}
+
+export function cropPreviewStyle(crop) {
+  return crop ? { objectFit: 'cover', objectPosition: `${crop.x * 100}% ${crop.y * 100}%` } : {};
 }
 
 function templateMatches(template, profile, category, platform) {

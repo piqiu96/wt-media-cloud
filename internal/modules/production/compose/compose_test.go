@@ -60,7 +60,7 @@ for a in "$@"; do
 done
 spec=$(cat "$input" 2>/dev/null)
 case "$spec" in
-	*ENCODEFAIL*) echo "encode error" >&2; exit 1;;
+	*ENCODEFAIL*) echo "Invalid argument https://secret.example/?token=secret /tmp/video" >&2; exit 1;;
 	*NOWRITE*) exit 0;;
 	*OUTNOVIDEO*) echo "hasvideo=0" > "$output"; exit 0;;
 	*OUTSHORT*) echo "duration=1" > "$output"; exit 0;;
@@ -107,7 +107,7 @@ func cutRequest(inputPath string) Request {
 	return Request{
 		TemplateCode:    "fixture_cut",
 		TemplateVersion: 1,
-		Params:          json.RawMessage(`{"start_seconds": 5, "end_seconds": 12}`),
+		Params:          json.RawMessage(`{"clip_from": 5, "clip_to": 12}`),
 		InputPath:       inputPath,
 	}
 }
@@ -211,7 +211,7 @@ func TestRunRejectsParamsOutsideTheSchemaBeforeTouchingTools(t *testing.T) {
 	defer runDir.Release()
 
 	request := cutRequest(input)
-	request.Params = json.RawMessage(`{"start_seconds": 5, "end_seconds": 12, "intro": "/tmp/intro.mp4"}`)
+	request.Params = json.RawMessage(`{"clip_from": 5, "clip_to": 12, "intro": "/tmp/intro.mp4"}`)
 	if _, err := runner.Run(context.Background(), runDir, request); err == nil {
 		t.Fatal("Run() = nil error, want a rejection for schema-external params")
 	}
@@ -248,7 +248,7 @@ func TestRunRejectsAFailingOrDefectiveEncode(t *testing.T) {
 		spec      string
 		wantInErr string
 	}{
-		{"encode-exits-nonzero", "duration=30 ENCODEFAIL", "encode error"},
+		{"encode-exits-nonzero", "duration=30 ENCODEFAIL", "Invalid argument"},
 		{"no-output-written", "duration=30 NOWRITE", "output file"},
 		{"output-has-no-video", "duration=30 OUTNOVIDEO", "video"},
 		{"output-too-short", "duration=30 OUTSHORT", "duration"},

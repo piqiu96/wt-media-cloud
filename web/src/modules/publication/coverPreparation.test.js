@@ -68,6 +68,10 @@ it("only adopts a complete artifact for the same frozen input and request", () =
   };
   const input = coverRenderInput(config, output, "row", "4");
   expect(coverResultMatches(result, input)).toBe(true);
+  const candidate = coverRenderInput({ ...config, background_file_id: "82" }, output, "row", "4");
+  expect(candidate.background_file_id).toBe("82");
+  expect(coverResultMatches(result, candidate)).toBe(false);
+  expect(coverResultMatches({ ...result, snapshot: { ...result.snapshot, background_file_id: "82" } }, candidate)).toBe(true);
   expect(coverResultMatches(result, { ...input, title: "修改后的标题" })).toBe(
     false,
   );
@@ -109,7 +113,7 @@ it('selects the exact ratio and accepted format across image-library pages',asyn
  const selected=await selectMatchingCover(client,'1',{aspect:[4,3]},'bilibili');
  expect(selected.file_id).toBe('3');
  expect(calls.map(c=>c.page)).toEqual([1,2]);
- expect(calls.every(c=>c.aspect==='landscape')).toBe(true);
+ expect(calls.every(c=>!c.aspect)).toBe(true);
 });
 
 

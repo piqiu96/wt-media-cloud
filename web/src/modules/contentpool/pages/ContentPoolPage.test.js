@@ -103,7 +103,7 @@ describe('content pool page', () => {
     expect(source).toContain(':scroll="tableScroll"')
     expect(source).toContain('col.width ?? col.minWidth ?? 0')
     const block = source.slice(source.indexOf('const columns = ['), source.indexOf('const tableScroll = computed'))
-    expect([...block.matchAll(/\bwidth:\s*(\d+)/g)]).toHaveLength(10)
+    expect([...block.matchAll(/\bwidth:\s*(\d+)/g)]).toHaveLength(11)
     expect(block).toContain('opColumnWidth(')
     expect(block).not.toContain('minWidth:')
   })

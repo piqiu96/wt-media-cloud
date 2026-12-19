@@ -65,6 +65,10 @@ export function capturePublicationDraft(
         }, space_cover_file_id: text(form.content.space_cover_file_id),
         ...(form.content.space_cover_render ? { space_cover_render: captureCoverReference(form.content.space_cover_render) } : {}) } : {}),
         description: text(form.content.description),
+        ...Object.fromEntries(['cover_crop', 'portrait_cover_crop', 'space_cover_crop'].flatMap(field => {
+          const crop = form.content[field];
+          return crop ? [[field, { source_file_id: text(crop.source_file_id), x: crop.x, y: crop.y }]] : [];
+        })),
         cover_file_id: text(form.content.cover_file_id),
         portrait_cover_file_id: text(form.content.portrait_cover_file_id),
         ...(form.content.portrait_cover_render

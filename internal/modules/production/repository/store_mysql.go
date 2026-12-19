@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ type CreateUsageInput struct {
 }
 
 type MaterialFilter struct {
+	Aspect                                                                                     media.Aspect
 	UsageStatus                                                                                string
 	Page, PageSize                                                                             int
 	StrategyID                                                                                 int64
@@ -72,7 +74,7 @@ type MaterialUsageRelation struct {
 	CreatedAt  time.Time
 }
 
-const materialProjectionColumns = `m.id, m.team_id, s.category_id, m.source_content_id, s.platform_content_id, m.title, s.source_url, s.platform, s.author_name, s.cover_url, s.author_home_url, s.view_count, s.like_count, s.favorite_count, s.comment_count, s.share_count, s.published_at, m.video_status, m.status, m.source_object_key, m.video_size_bytes, m.video_sha256, m.video_media_json, m.video_error, m.video_prepared_at, m.created_at, m.updated_at, m.created_by, s.metrics_updated_at, s.cover_thumbnail_key`
+const materialProjectionColumns = `m.id, m.team_id, s.category_id, m.source_content_id, s.platform_content_id, m.title, s.source_url, s.platform, s.aspect, s.author_name, s.cover_url, s.author_home_url, s.view_count, s.like_count, s.favorite_count, s.comment_count, s.share_count, s.published_at, m.video_status, m.status, m.source_object_key, m.video_size_bytes, m.video_sha256, m.video_media_json, m.video_error, m.video_prepared_at, m.created_at, m.updated_at, m.created_by, s.metrics_updated_at, s.cover_thumbnail_key`
 
 // FindMaterial returns the material readiness projection only within the
 // caller's team boundary. Category-range filtering is applied by the Service.
@@ -120,6 +122,10 @@ func materialConditions(filter MaterialFilter) ([]string, []any) {
 	if filter.TeamID != nil {
 		conditions = append(conditions, "m.team_id = ?")
 		args = append(args, *filter.TeamID)
+	}
+	if filter.Aspect != "" {
+		conditions = append(conditions, "s.aspect = ?")
+		args = append(args, filter.Aspect)
 	}
 	if filter.Platform != "" {
 		conditions = append(conditions, "s.platform = ?")
@@ -614,6 +620,7 @@ func markVideoRepreparing(db *gorm.DB, teamID identity.TeamID, materialID int64,
 // key, is a row that says `ready` about a video nobody can fetch. Collecting them
 // here is what lets the write refuse an incomplete set.
 type VideoFacts struct {
+	Aspect    media.Aspect
 	ObjectKey string
 	SizeBytes int64
 	SHA256    string
@@ -645,7 +652,7 @@ func MarkVideoReady(teamID identity.TeamID, materialID int64, facts VideoFacts, 
 	return markVideoReady(database.DB(), teamID, materialID, facts, now)
 }
 
-const markVideoReadySQL = `UPDATE materials SET video_status = 'ready', source_object_key = ?, video_size_bytes = ?, video_sha256 = ?, video_media_json = ?, video_error = '', video_prepared_at = ?, updated_at = ? WHERE id = ? AND team_id = ?`
+const markVideoReadySQL = `UPDATE materials m JOIN source_contents sc ON sc.id=m.source_content_id SET m.video_status = 'ready', source_object_key = ?, video_size_bytes = ?, video_sha256 = ?, video_media_json = ?, video_error = '', video_prepared_at = ?, m.updated_at = ?, sc.aspect=? WHERE m.id = ? AND m.team_id = ?`
 
 func markVideoReady(db *gorm.DB, teamID identity.TeamID, materialID int64, facts VideoFacts, now time.Time) (bool, error) {
 	if teamID <= 0 || materialID <= 0 {
@@ -654,11 +661,11 @@ func markVideoReady(db *gorm.DB, teamID identity.TeamID, materialID int64, facts
 	if err := validateVideoFacts(facts); err != nil {
 		return false, err
 	}
-	result := db.Exec(markVideoReadySQL, strings.TrimSpace(facts.ObjectKey), facts.SizeBytes, strings.ToLower(strings.TrimSpace(facts.SHA256)), mediaJSON(facts.Media), now, now, materialID, teamID)
+	result := db.Exec(markVideoReadySQL, strings.TrimSpace(facts.ObjectKey), facts.SizeBytes, strings.ToLower(strings.TrimSpace(facts.SHA256)), mediaJSON(facts.Media), now, now, facts.Aspect, materialID, teamID)
 	if result.Error != nil {
 		return false, result.Error
 	}
-	return result.RowsAffected == 1, nil
+	return result.RowsAffected > 0, nil
 }
 
 // MarkVideoNotPrepared takes the readiness projection back to `not_downloaded`
@@ -801,7 +808,7 @@ func scanMaterial(row rowScanner, material *model.Material) error {
 	var materialStatus string
 	var mediaJSON []byte
 	var createdBy int64
-	if err := row.Scan(&material.ID, &teamID, &categoryID, &material.SourceContentID, &platformContentID, &material.Title, &sourceURL, &material.Platform, &authorName, &coverURL, &authorHomeURL, &material.ViewCount, &material.LikeCount, &material.FavoriteCount, &material.CommentCount, &material.ShareCount, &publishedAt, &status, &materialStatus, &objectKey, &size, &sha256, &mediaJSON, &videoError, &preparedAt, &material.CreatedAt, &material.UpdatedAt, &createdBy, &metricsUpdatedAt, &coverThumbKey); err != nil {
+	if err := row.Scan(&material.ID, &teamID, &categoryID, &material.SourceContentID, &platformContentID, &material.Title, &sourceURL, &material.Platform, &material.Aspect, &authorName, &coverURL, &authorHomeURL, &material.ViewCount, &material.LikeCount, &material.FavoriteCount, &material.CommentCount, &material.ShareCount, &publishedAt, &status, &materialStatus, &objectKey, &size, &sha256, &mediaJSON, &videoError, &preparedAt, &material.CreatedAt, &material.UpdatedAt, &createdBy, &metricsUpdatedAt, &coverThumbKey); err != nil {
 		return err
 	}
 	if metricsUpdatedAt.Valid {

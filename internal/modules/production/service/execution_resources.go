@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"io"
 	"math/rand"
 	"os"
@@ -107,6 +108,8 @@ func resolveFileResource(ctx context.Context, id int64) (frozenResource, error) 
 
 // prepareResources handles declarations, immutable facts and lease ownership.
 // Rendering style and timeline math stay entirely inside the executor.
+var errAspectMismatch = errors.New("素材画幅与合成策略不一致")
+
 func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.ComposeTask, nodeID int64, plan executor.Plan, inputPath, runDir string) (map[string]string, json.RawMessage, error) {
 	requests, err := plan.Resources(task.TechnicalConfig)
 	if err != nil {
@@ -128,6 +131,9 @@ func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.
 		source, err := inspectResource(ctx, deps, inputPath)
 		if err != nil {
 			return nil, nil, err
+		}
+		if media.ClassifyDisplayAspect(source.DisplayWidth, source.DisplayHeight, source.Width, source.Height) != task.Aspect {
+			return nil, nil, errAspectMismatch
 		}
 		material, found, err := deps.Materials.FindMaterial(task.MaterialID)
 		if err != nil {
@@ -167,7 +173,7 @@ func prepareResources(ctx context.Context, deps ComposeExecutorDeps, task model.
 				return nil, nil, errors.New("frozen resource order changed")
 			}
 		} else if request.PoolIndexKey != "" {
-			expected, err = choosePoolResource(ctx, deps.Store, request.PoolIndexKey, task.RandomSeed)
+			expected, err = choosePoolResource(ctx, deps.Store, request.PoolIndexKey, task.RandomSeed, task.Aspect)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -250,7 +256,7 @@ func inspectResource(ctx context.Context, deps ComposeExecutorDeps, path string)
 	}
 	return executor.MediaInput{}, errors.New("resource inspector is not configured")
 }
-func choosePoolResource(ctx context.Context, store storage.Store, key string, seed int64) (frozenResource, error) {
+func choosePoolResource(ctx context.Context, store storage.Store, key string, seed int64, aspect media.Aspect) (frozenResource, error) {
 	// This is a current configuration key, not an old stored logical reference.
 	// Resolve it explicitly before reads so legacy material routing cannot move
 	// the newly published slice index back to the retiring bucket.
@@ -280,6 +286,16 @@ func choosePoolResource(ctx context.Context, store storage.Store, key string, se
 	if len(raw) > 4*1024*1024 || json.Unmarshal(raw, &index) != nil || index.Version != 1 || len(index.Clips) == 0 {
 		return frozenResource{}, errors.New("ending pool is empty or invalid")
 	}
+	matching := index.Clips[:0]
+	for _, clip := range index.Clips {
+		if clip.Aspect == aspect {
+			matching = append(matching, clip)
+		}
+	}
+	if len(matching) == 0 {
+		return frozenResource{}, fmt.Errorf("片尾库没有匹配 %s 的切片", aspect)
+	}
+	index.Clips = matching
 	sort.Slice(index.Clips, func(i, j int) bool { return index.Clips[i].Location < index.Clips[j].Location })
 	clip := index.Clips[rand.New(rand.NewSource(seed)).Intn(len(index.Clips))]
 	if clip.Location == "" || len(clip.SHA256) != 64 || clip.Size <= 0 {

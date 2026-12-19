@@ -2,9 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,8 +15,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/infra/database"
 	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
-	"github.com/wt-media/wt-media-cloud/internal/jobs"
-	"github.com/wt-media/wt-media-cloud/internal/modules/production/repository"
 )
 
 // These gated tests run the real compose-worker binary against the local MySQL,
@@ -307,114 +302,7 @@ func TestLiveComposeWorkerHonorsRetryDeadlineAcrossRestart(t *testing.T) {
 		t.Fatalf("retry formal output missing: %v", err)
 	}
 	t.Cleanup(func() { _ = storage.Get().Remove(t.Context(), outputKey) })
-	stagingKey := fmt.Sprintf("compose-staging/%d/2/output.mp4", taskID)
-	if _, err := storage.Get().Stat(t.Context(), stagingKey); !errors.Is(err, storage.ErrObjectNotFound) {
-		t.Fatalf("retry staging object survived: err=%v", err)
-	}
 	t.Logf("task %d held attempt 1 across worker restart, then completed attempt 2 at %s", taskID, outputKey)
-}
-
-func TestLiveComposeStagingCleanupRecoversStorageFailure(t *testing.T) {
-	_, requestKey := liveWorkerSetup(t)
-	config.MustInitializeRuntimePaths()
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := storage.Initialize(cfg.Storage.ObjectStorage, cfg.Credentials.ObjectStorage); err != nil {
-		t.Skipf("object storage not reachable: %v", err)
-	}
-	t.Cleanup(func() { _ = storage.Close() })
-	taskID := cloneSuccessfulTask(t, requestKey+"-cleanup")
-	if err := database.DB().Exec(`UPDATE compose_tasks SET status = 'failed', attempt_count = 1, error_code = 'storage_error' WHERE id = ?`, taskID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := database.DB().Exec(`INSERT INTO compose_task_attempts (task_id, attempt, source, outcome, error_code, created_at, updated_at) VALUES (?, 1, 'auto', 'failed', 'storage_error', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`, taskID).Error; err != nil {
-		t.Fatal(err)
-	}
-	key := fmt.Sprintf("compose-staging/%d/1/output.mp4", taskID)
-	body := []byte("orphaned staged output")
-	if err := storage.Get().Put(t.Context(), key, bytes.NewReader(body), int64(len(body)), "video/mp4"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = storage.Get().Remove(t.Context(), key) })
-	store := repository.ComposeTaskStore{}
-	if err := jobs.CleanComposeStaging(t.Context(), store, func(context.Context, string) error { return errors.New("temporary storage outage") }); err == nil {
-		t.Fatal("fault injection did not report cleanup failure")
-	}
-	var count int
-	if err := database.DB().Raw(`SELECT COUNT(*) FROM compose_task_attempts WHERE task_id = ? AND attempt = 1 AND staging_cleaned_at IS NULL`, taskID).Row().Scan(&count); err != nil || count != 1 {
-		t.Fatalf("failed cleanup lost retry marker: count=%d err=%v", count, err)
-	}
-	if _, err := storage.Get().Stat(t.Context(), key); err != nil {
-		t.Fatalf("fault injection removed object unexpectedly: %v", err)
-	}
-	if err := jobs.CleanComposeStaging(t.Context(), store, storage.Get().Remove); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := storage.Get().Stat(t.Context(), key); !errors.Is(err, storage.ErrObjectNotFound) {
-		t.Fatalf("staged object survived recovery: %v", err)
-	}
-	var cleaned sql.NullTime
-	if err := database.DB().Raw(`SELECT staging_cleaned_at FROM compose_task_attempts WHERE task_id = ? AND attempt = 1`, taskID).Row().Scan(&cleaned); err != nil || !cleaned.Valid {
-		t.Fatalf("recovered deletion was not recorded: cleaned=%v err=%v", cleaned, err)
-	}
-	t.Logf("staging cleanup for task %d recovered after injected storage failure", taskID)
-}
-
-func TestLiveComposeUncertainReviewEnablesStagingCleanup(t *testing.T) {
-	_, requestKey := liveWorkerSetup(t)
-	config.MustInitializeRuntimePaths()
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := storage.Initialize(cfg.Storage.ObjectStorage, cfg.Credentials.ObjectStorage); err != nil {
-		t.Skipf("object storage not reachable: %v", err)
-	}
-	t.Cleanup(func() { _ = storage.Close() })
-	taskID := cloneSuccessfulTask(t, requestKey+"-uncertain-cleanup")
-	var actorID int64
-	if err := database.DB().Raw(`SELECT created_by FROM compose_tasks WHERE id = ?`, taskID).Row().Scan(&actorID); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = database.DB().Exec(`DELETE FROM audit_logs WHERE target_type = 'compose_task' AND target_id = ? AND action = 'compose_task.resolve_uncertain'`, strconv.FormatInt(taskID, 10)).Error
-		_ = database.DB().Exec(`DELETE FROM compose_uncertain_reviews WHERE task_id = ?`, taskID).Error
-	})
-	if err := database.DB().Exec(`UPDATE compose_tasks SET status = 'failed', attempt_count = 1, error_code = 'execution_uncertain' WHERE id = ?`, taskID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := database.DB().Exec(`INSERT INTO compose_task_attempts (task_id, attempt, source, outcome, error_code, created_at, updated_at) VALUES (?, 1, 'auto', 'failed', 'execution_uncertain', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`, taskID).Error; err != nil {
-		t.Fatal(err)
-	}
-	key := fmt.Sprintf("compose-staging/%d/1/output.mp4", taskID)
-	body := []byte("staging from uncertain execution")
-	if err := storage.Get().Put(t.Context(), key, bytes.NewReader(body), int64(len(body)), "video/mp4"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = storage.Get().Remove(t.Context(), key) })
-	store := repository.ComposeTaskStore{}
-	if err := jobs.CleanComposeStaging(t.Context(), store, storage.Get().Remove); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := storage.Get().Stat(t.Context(), key); err != nil {
-		t.Fatalf("unreviewed object was removed: %v", err)
-	}
-	if _, changed, err := store.ResolveUncertain(taskID, actorID, "已在旧 Worker 节点核对 FFmpeg 进程停止且数据库无成片"); err != nil || !changed {
-		t.Fatalf("review changed=%v err=%v", changed, err)
-	}
-	if err := jobs.CleanComposeStaging(t.Context(), store, storage.Get().Remove); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := storage.Get().Stat(t.Context(), key); !errors.Is(err, storage.ErrObjectNotFound) {
-		t.Fatalf("reviewed staging object survived: %v", err)
-	}
-	var cleaned sql.NullTime
-	if err := database.DB().Raw(`SELECT staging_cleaned_at FROM compose_task_attempts WHERE task_id = ? AND attempt = 1`, taskID).Row().Scan(&cleaned); err != nil || !cleaned.Valid {
-		t.Fatalf("reviewed attempt cleanup marker: %v err=%v", cleaned, err)
-	}
-	t.Logf("reviewed uncertain task %d allowed only its old staging key to be removed", taskID)
 }
 
 func TestLiveComposeWorkerConfirmsACancelWhileWaitingForInput(t *testing.T) {
@@ -567,8 +455,8 @@ func TestLiveComposeWorkerQuarantinesAnExpiredLeaseAtStartup(t *testing.T) {
 			t.Fatal(err)
 		}
 		if status == "failed" {
-			if errorCode != "execution_uncertain" {
-				t.Fatalf("an expired lease must be quarantined, got error %q", errorCode)
+			if errorCode != "worker_interrupted" {
+				t.Fatalf("an expired lease must be retryable, got error %q", errorCode)
 			}
 			break
 		}
@@ -582,5 +470,5 @@ func TestLiveComposeWorkerQuarantinesAnExpiredLeaseAtStartup(t *testing.T) {
 	if attempts != 1 {
 		t.Fatalf("the expired attempt must read failed: %d", attempts)
 	}
-	t.Logf("startup recovery quarantined task %d as execution_uncertain without requeueing", taskID)
+	t.Logf("startup recovery failed task %d as worker_interrupted without requeueing", taskID)
 }

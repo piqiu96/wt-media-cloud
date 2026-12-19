@@ -163,7 +163,7 @@ func retryReplicationRows(tx *gorm.DB, batchID, actorID int64, taskIDs []int64, 
 		return err
 	}
 	var seen int
-	var uncertain int64
+	var hardFailure int64
 	var failed []int64
 	for rows.Next() {
 		var taskID int64
@@ -175,8 +175,8 @@ func retryReplicationRows(tx *gorm.DB, batchID, actorID int64, taskIDs []int64, 
 		}
 		seen++
 		if status == model.ComposeTaskFailed {
-			if code == "execution_uncertain" {
-				uncertain = taskID
+			if !model.RetryableComposeError(code) {
+				hardFailure = taskID
 			} else {
 				failed = append(failed, taskID)
 			}
@@ -189,8 +189,8 @@ func retryReplicationRows(tx *gorm.DB, batchID, actorID int64, taskIDs []int64, 
 	if seen != len(taskIDs) {
 		return ErrNotFound
 	}
-	if uncertain != 0 {
-		return fmt.Errorf("%w: task %d requires execution review", ErrReplicationTaskNotRetryable, uncertain)
+	if hardFailure != 0 {
+		return fmt.Errorf("%w: task %d cannot be retried", ErrReplicationTaskNotRetryable, hardFailure)
 	}
 	for _, taskID := range failed {
 		ok, err := retryComposeTask(tx, taskID, actorID, "compose_task.retry", now)

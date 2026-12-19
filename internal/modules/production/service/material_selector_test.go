@@ -12,7 +12,7 @@ func TestMaterialSelectorPinsOwnerTeamCategoryButUsageViewer(t *testing.T) {
 	svc := NewService(store, nil, nil)
 	owner := int64(9)
 	svc.selectorStrategy = func(int64) (model.ComposeStrategy, bool, error) {
-		return model.ComposeStrategy{ID: 7, TeamID: 2, CategoryID: 3, OperatorID: &owner, Status: "enabled"}, true, nil
+		return model.ComposeStrategy{ID: 7, Aspect: "landscape", TeamID: 2, CategoryID: 3, OperatorID: &owner, Status: "enabled"}, true, nil
 	}
 	svc.operators = func() ([]identity.PublicUser, error) {
 		team := identity.TeamID(2)
@@ -23,7 +23,7 @@ func TestMaterialSelectorPinsOwnerTeamCategoryButUsageViewer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TeamID == nil || *got.TeamID != 2 || got.CategoryID != 3 || got.OwnerID != 9 || got.UserID != 1 {
+	if got.TeamID == nil || *got.TeamID != 2 || got.CategoryID != 3 || got.Aspect != "landscape" || got.OwnerID != 9 || got.UserID != 1 {
 		t.Fatalf("filter=%+v", got)
 	}
 	for _, bad := range []repository.MaterialFilter{{StrategyID: 7, OperatorID: 8}, {OperatorID: 9}, {StrategyID: 7, OperatorID: 9, CategoryID: 4}} {
@@ -185,7 +185,7 @@ func TestMaterialSelectorMyPageUsesOwnerRelationsAndActorSuccessFacts(t *testing
 func TestNormalMyMaterialPagePreservesRemovedRelationsAndOwnDownloads(t *testing.T) {
 	svc, store, transfers, actor := selectorFixture()
 	store.usages = []model.MaterialUsage{{MaterialID: 42, UserID: actor.ID, Status: model.MaterialUsageRemoved}}
-	transfers.downloadStatuses = map[int64]string{42: "downloaded"}
+	transfers.downloadStatuses = map[int64]string{42: "success"}
 	page, err := svc.ListMyMaterialPage(actor, repository.MaterialFilter{})
 	if err != nil {
 		t.Fatal(err)

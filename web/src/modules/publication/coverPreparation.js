@@ -1,6 +1,8 @@
+import { coverCropRect } from './coverCrop.js';
+
 export function publicationCoverSlot(platform, profile) {
-  if (platform === 'bilibili') return profile.key === 'horizontal' ? 'bilibili-feed' : 'bilibili-space';
-  return profile.key === 'horizontal' ? 'baidu-landscape' : 'baidu-portrait';
+  if (platform === 'bilibili') return profile.key === 'landscape' ? 'bilibili-feed' : 'bilibili-space';
+  return profile.key === 'landscape' ? 'baidu-landscape' : 'baidu-portrait';
 }
 
 export function coverRenderInput(config, output, rowKey, revision) {
@@ -27,6 +29,7 @@ export function coverRenderInput(config, output, rowKey, revision) {
       if (!output?.id || !output?.thumbnail?.file_id)
         throw new Error("成片没有可用封面，请从图片库选择底图");
       input.background_output_id = String(output.id);
+      if (config.background_file_id) input.background_file_id = String(config.background_file_id);
     }
     if (config.background_crop) input.background_crop = { ...config.background_crop };
   }
@@ -60,6 +63,7 @@ export function coverResultMatches(result, input) {
     s.published_revision === input.expected_published_revision &&
     s.title === input.title &&
     coverCropMatches(s.background_crop, input.background_crop) &&
+    (!input.background_file_id || String(s.background_file_id) === input.background_file_id) &&
     (!input.background_output_id ||
       String(s.background_output_id) === input.background_output_id) &&
     (!input.background_image_asset_id ||
@@ -101,6 +105,7 @@ export function coverConfigFromReference(ref, snapshot) {
       ref.background_image_asset_id === "0"
         ? ""
         : ref.background_image_asset_id,
+    ...(ref.background_output_id !== "0" && snapshot?.background_file_id && { background_file_id: String(snapshot.background_file_id) }),
     ...(snapshot?.background_crop && { background_crop: { ...snapshot.background_crop } }),
   };
 }
@@ -135,17 +140,25 @@ export function coverMatchesProfile(file, profile, platform = 'baidu') {
 }
 
 export async function selectMatchingCover(client, category, profile, platform) {
-  let general = null;
+  let general = null, croppable = null;
   for (let page = 1; page <= 1000; page++) {
     const result = await client.listImageAsset({ usage: 'cover', enabled: true, category_id: category,
-      aspect: profile.aspect[0] > profile.aspect[1] ? 'landscape' : 'portrait', page, page_size: 100 });
+      page, page_size: 100 });
     if (!Array.isArray(result?.items) || !Number.isSafeInteger(Number(result.total))) throw new Error('图片列表返回不完整');
     for (const file of result.items) {
-      if (!file.file_id || !file.resource_path || !coverMatchesProfile(file, profile, platform)) continue;
+      if (!file.file_id || !file.resource_path) continue;
+      if (!coverMatchesProfile(file, profile, platform)) {
+        const metadata = file.metadata || file;
+        if (!croppable && metadata.width >= profile.aspect[0] && metadata.height >= profile.aspect[1]) {
+          const rect = coverCropRect(metadata.width, metadata.height, profile.aspect);
+          if (!coverProfileProblem({ ...rect, format: 'jpeg' }, profile, platform)) croppable = file;
+        }
+        continue;
+      }
       if ((file.category_ids || []).map(String).includes(String(category))) return file;
       if (!(file.category_ids || []).length && !general) general = file;
     }
-    if (page * 100 >= result.total) return general;
+    if (page * 100 >= result.total) return general || croppable;
     if (!result.items.length) throw new Error('图片列表分页不完整，请重试');
   }
   throw new Error('符合规格的图片未能完整核实，请从图片库手动选择');

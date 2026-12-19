@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"io"
 	"strconv"
 
@@ -68,7 +69,7 @@ func ListImageAsset(_ context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	f := repository.Filter{Search: c.Query("search"), Usage: c.Query("usage"), CategoryID: c.Query("category_id"), Aspect: c.Query("aspect"), Source: c.Query("source"), Page: 1, PageSize: 20}
+	f := repository.Filter{Search: c.Query("search"), Usage: c.Query("usage"), CategoryID: c.Query("category_id"), Aspect: media.Aspect(c.Query("aspect")), Source: c.Query("source"), Page: 1, PageSize: 20}
 	for name, target := range map[string]*int{"page": &f.Page, "page_size": &f.PageSize} {
 		if raw := c.Query(name); raw != "" {
 			v, e := strconv.Atoi(raw)

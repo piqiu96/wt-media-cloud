@@ -23,7 +23,7 @@ import { metricValue, metricsForWork, workFormats } from './workMetrics.js'
 import { useOperationsList } from './useOperationsList.js'
 import './operations-ui.css'
 
-const props = defineProps({ db: Object, actor: Object, route: Object, persist: Function, production: Object })
+const props = defineProps({ db: Object, actor: Object, route: Object, persist: Function })
 const emit = defineEmits(['navigate'])
 const works = computed(() => worksList(props.db, props.actor))
 const focus = ref(null), detailOpen = ref(false), addOpen = ref(false), interact = ref(false), replication = ref(false)
@@ -176,6 +176,6 @@ async function observe(days) {
       <t-button :disabled="observing" @click="show(focused, 'replication')">爆款复刻</t-button>
     </template>
   </ResourceOverlay>
-  <ReplicationComposer v-model:visible="replication" :work="focused" :db="db" :actor="actor" :production="production" :persist="persist" @created="navigate('replications', { replicationId: $event.id })" />
+  <ReplicationComposer v-model:visible="replication" :work="focused" :db="db" :actor="actor" :persist="persist" @created="navigate('replications', { replicationId: $event.id })" />
   <InteractionComposer v-model:visible="interact" :work-ids="[focus]" :works="works" :db="db" :actor="actor" :persist="persist" @created="navigate('interaction-tasks', $event.length === 1 ? { interactionTaskId: $event[0].id } : {})" />
 </template>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strconv"
 	"strings"
 	"time"
@@ -76,6 +77,7 @@ func parseMaterialListFilter(c *hertzapp.RequestContext) (repository.MaterialFil
 		return repository.MaterialFilter{}, errors.New("category_id 无效")
 	}
 	filter := repository.MaterialFilter{
+		Aspect:      media.Aspect(c.Query("aspect")),
 		UsageStatus: strings.TrimSpace(c.Query("usage_status")),
 		Search:      strings.TrimSpace(c.Query("search")),
 		Platform:    strings.TrimSpace(c.Query("platform")),
@@ -83,6 +85,9 @@ func parseMaterialListFilter(c *hertzapp.RequestContext) (repository.MaterialFil
 		VideoStatus: strings.TrimSpace(c.Query("video_status")),
 		SortBy:      strings.TrimSpace(c.Query("sort_by")),
 		SortOrder:   strings.TrimSpace(c.Query("sort_order")),
+	}
+	if filter.Aspect != "" && !media.ValidAssetAspect(filter.Aspect) {
+		return filter, errors.New("aspect 无效")
 	}
 	if filter.Platform != "" && filter.Platform != "douyin" {
 		return repository.MaterialFilter{}, errors.New("platform 无效")

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strings"
 
 	mysql "github.com/go-sql-driver/mysql"
@@ -16,9 +17,10 @@ var ErrNotFound = errors.New("image asset not found")
 var ErrConflict = errors.New("image asset revision or registration conflict")
 
 type Filter struct {
-	Search, Usage, CategoryID, CategoryMode, Aspect, Source string
-	Enabled                                                 *bool
-	Page, PageSize, MinWidth, MinHeight                     int
+	Search, Usage, CategoryID, CategoryMode, Source string
+	Aspect                                          media.Aspect
+	Enabled                                         *bool
+	Page, PageSize, MinWidth, MinHeight             int
 }
 type Store struct{ DB *gorm.DB }
 
@@ -131,11 +133,11 @@ func (s Store) List(sc model.Scope, f Filter) ([]model.ImageAsset, int64, error)
 		q = q.Where("JSON_UNQUOTE(JSON_EXTRACT(f.metadata_json, '$.source'))=?", f.Source)
 	}
 	switch f.Aspect {
-	case "landscape":
+	case media.AspectLandscape:
 		q = q.Where(width + ">" + height)
-	case "portrait":
+	case media.AspectPortrait:
 		q = q.Where(width + "<" + height)
-	case "square":
+	case media.AspectSquare:
 		q = q.Where(width + "=" + height)
 	}
 	var total int64

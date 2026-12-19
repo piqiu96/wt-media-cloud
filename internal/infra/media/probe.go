@@ -26,9 +26,10 @@ import (
 // completeness is the size and hash check's job, and a probe that failed here
 // would be reporting a settled question as an open one.
 type Media struct {
-	Container  string `json:"container"`
-	Brand      string `json:"brand,omitempty"`
-	DurationMS int64  `json:"duration_ms"`
+	DisplayWidth, DisplayHeight float64 `json:"-"`
+	Container                   string  `json:"container"`
+	Brand                       string  `json:"brand,omitempty"`
+	DurationMS                  int64   `json:"duration_ms"`
 
 	HasVideo   bool   `json:"has_video"`
 	VideoCodec string `json:"video_codec,omitempty"`

@@ -1,3 +1,4 @@
+import {downloadBadge} from '../transfer/downloadStatus.js'
 // API bounds are start-inclusive/end-exclusive in the user's local calendar.
 export function publishedRangeParams(range) {
   if (!Array.isArray(range) || !range[0] || !range[1]) return {}
@@ -20,11 +21,6 @@ export function metricLabel(row, key) {
   return row.metric_presence?.[key] === false || row[key] === null || row[key] === undefined ? '—' : Number(row[key]).toLocaleString('zh-CN')
 }
 
-// Source readiness and this device's download are separate facts; the badge
-// presents the current actionable state without inventing local-file presence.
 export function materialVideoState(row, presence = null) {
-  if (row.download_status === 'downloaded' && ['present_current', 'present_elsewhere'].includes(presence?.presence)) return { label: '可用', tone: 'success' }
-  if (row.download_status === 'downloading') return { label: '下载中', tone: 'info' }
-  if (row.download_status === 'failed') return { label: '失败', tone: 'danger' }
-  return ({ not_downloaded: { label: '待准备', tone: 'neutral' }, downloading: { label: '准备中', tone: 'info' }, ready: { label: '可用', tone: 'success' }, failed: { label: '失败', tone: 'danger' } })[row.video_status] || { label: '—', tone: 'neutral' }
+  return downloadBadge(row.download_status, typeof presence === 'string' ? presence : presence?.presence)
 }

@@ -62,7 +62,15 @@ func (s *ComposeTaskService) ListPage(actor identity.PublicUser, input ListCompo
 	return out, err
 }
 func (s *ComposeTaskService) ListBatches(actor identity.PublicUser, input ListComposeTasksInput) (repository.ComposeBatchPage, error) {
+	status := input.Status
+	input.Status = ""
 	f, err := composeTaskFilter(actor, input)
+	switch status {
+	case "", "pending", "running", "success", "partial_failed", "failed", "cancelled":
+		f.Status = model.ComposeTaskStatus(status)
+	default:
+		return repository.ComposeBatchPage{}, ErrComposeTaskInvalid
+	}
 	if err != nil {
 		return repository.ComposeBatchPage{}, err
 	}
@@ -106,13 +114,6 @@ func (s *ComposeTaskService) GetBatch(actor identity.PublicUser, id int64) (Comp
 		retrySkipped, cancelSkipped, err = details.BatchActionSkips(id)
 		if err != nil {
 			return ComposeBatchDetail{}, err
-		}
-	}
-	if actor.Role != identity.RoleAdmin && actor.Role != identity.RoleSeniorOperator {
-		retry = 0
-		retrySkipped = []repository.ComposeActionSkip{}
-		if b.Counts.Total() > 0 {
-			retrySkipped = append(retrySkipped, repository.ComposeActionSkip{Reason: "无操作权限", Count: b.Counts.Total()})
 		}
 	}
 	decorated, err := s.decorateBatchNames([]model.ComposeTaskBatch{b})
@@ -167,9 +168,7 @@ func (s *ComposeTaskService) Bulk(actor identity.PublicUser, input ComposeBulkIn
 		task, err := s.Get(actor, id)
 		if err == nil {
 			if retry {
-				if actor.Role != identity.RoleAdmin && actor.Role != identity.RoleSeniorOperator {
-					err = ErrComposeTaskForbidden
-				} else if task.Status != model.ComposeTaskCancelled && (task.Status != model.ComposeTaskFailed || task.ErrorCode == "execution_uncertain") {
+				if task.Status != model.ComposeTaskFailed || !model.RetryableComposeError(task.ErrorCode) {
 					err = ErrComposeTaskNotRetryable
 				}
 			} else if task.Status != model.ComposeTaskPending && (task.Status != model.ComposeTaskRunning || task.CancelRequested) {

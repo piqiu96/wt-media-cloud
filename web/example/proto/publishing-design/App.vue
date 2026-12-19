@@ -20,12 +20,9 @@ import PublishingExecutionSettings from './PublishingExecutionSettings.vue';
 import PlanPage from './PlanPage.vue';
 import {prototypeSession,currentPrototypeUser} from './prototypeSession.js';
 import {formatDateTime} from '../../../src/shared/utils/datetime.js';
-import ProductionPage from './ProductionPage.vue';
-import {loadProduction} from './production/loader.js';
-import {syncProductionResources,productionPublication,publishingPlatform} from './production/bridge.js';
 import { reconcileExecutionGroup } from "./batchExecutionSettings.js";
 import { addExecutionReviewScenarios, addPlanReviewScenarios } from "./scenarios.js";
-import {navigationGroups,productionPages,operationURL,readOperationRoute,updateOperationURL,preservePlanReview} from './routes.js';
+import {navigationGroups,operationURL,readOperationRoute,updateOperationURL,preservePlanReview} from './routes.js';
 import {
   ref,
   shallowRef,
@@ -269,14 +266,6 @@ onMounted(async () => {
     loadError.value = e.message || "任务记录暂时无法读取";
     return;
   }
-  productionContext.value = await loadProduction({
-    sync: (production,actor) => syncProductionResources(db,production,actor),
-    publication: (id,platform) => productionPublication(db,id,platform),
-    navigate,
-    taskDetail: id => view(db.tasks.find(t=>t.id===id)),
-    publish: publishOutputs,
-  });
-  productionContext.value.sync();
   hydrated.value = true;
   if (operationsPage.value) {
     refreshOperationsSamples(db, operationsActor.value);
@@ -314,10 +303,8 @@ const taskMetricItems = computed(() => {
 });
 function selectTaskMetric(status) { filterStatus.value = status; appliedFilters.status = status; pageNo.value = 1; }
 provide('publishing-editor-pages', editorPages);
-const productionContext=shallowRef(null);
 const operationsRoute = ref(readOperationRoute(new URL(location.href)));
 const page=ref(operationsRoute.value.page), pageNo=ref(1), size=ref(10);
-const isProduction=computed(()=>productionPages.includes(page.value));
 const sceneBook = computed(() => miningPages.find(book => book.id === page.value));
 function reflectMiningSection({ book, scene }) {
   if (!sceneBook.value?.scene) return;
@@ -349,29 +336,12 @@ const localEnabled=computed(()=>currentPrototypeUser().role!=='管理员'&&new U
 function applyAccountSceneIdentity(){const params=new URLSearchParams(location.search);if(isAccountPage.value&&(params.get('review')==='account'||params.get('role')==='admin'))prototypeSession.actor=params.get('role')==='admin'?'周予宁':'陈小雨'}
 applyAccountSceneIdentity();
 
-async function publishOutputs(ids,platform){
-  productionContext.value.sync();
-  const resources=ids.map(id=>db.assets.find(a=>a.sourceOutputId===id));
-  if(resources.some(a=>!a)){toast('部分成片尚未同步，请重试');return;}
-  const targetPlatform=publishingPlatform(platform);
-  if(!await persistNow())return;
-  const returnURL=operationURL('outputs');
-  await navigate(ids.length===1?'tasks':'batches');await nextTick();
-  if(ids.length===1)await quickRef.value?.open({...resources[0],assetId:resources[0].id,platform:targetPlatform,returnURL});
-  else await composerRef.value?.open({assetIds:resources.map(a=>a.id),platform:targetPlatform,returnURL});
-}
 let closingForNavigation=false;
 async function navigate(p, updateURL = true, destinationURL = null, replaceDestination = true) {
   if(isAccountPage.value&&accountRef.value&&!(await accountRef.value.confirmLeave()))return false;
   if(page.value==='plans'){
     if(!(await planRef.value?.confirmLeave()))return false;
     if(!await persistNow())return false;
-  }
-  const C=window.CP;
-  if(isProduction.value&&C?.dialogs.length){
-    if(C.dialogs.some(d=>d.minePending?.())){toast('下载演示处理中，请先完成本次过程');return false;}
-    if(C.dialogs.some(d=>d.dirty)&&!(await productionContext.value.confirmLeave()))return false;
-    productionContext.value.closeAll();
   }
   if (editorPages.value.length) {
     closingForNavigation=true;
@@ -380,7 +350,6 @@ async function navigate(p, updateURL = true, destinationURL = null, replaceDesti
     closingForNavigation=false;
     if (editorPages.value.length) return false;
   }
-  if(isProduction.value)productionContext.value?.sync();
   if(destinationURL)history[replaceDestination?'replaceState':'pushState'](null,'',destinationURL);
   page.value = p;
   if (operationsPages[p]) {
@@ -426,9 +395,7 @@ async function changePrototypeActor(name){
  if(name===prototypeSession.actor)return;
  if(isAccountPage.value&&accountRef.value&&!(await accountRef.value.confirmLeave()))return;
  if(page.value==='plans' && !(await planRef.value?.confirmLeave()))return;
- if(isProduction.value&&window.CP?.dialogs.length){if(!(await productionContext.value.confirmLeave()))return;productionContext.value.closeAll();}
  prototypeSession.actor=name;
- if(isProduction.value){productionContext.value.actor=name;productionContext.value.sync();await nextTick();productionContext.value.render();}
 }
 const names={...Object.fromEntries(navigationGroups.flatMap(g=>g.pages).map(p=>[p.id,p.label])),personal:'我的账号'};
 const query = ref(""),
@@ -1609,13 +1576,12 @@ function cloneTask(t) {
       >
       <PersonalSettingsPage v-if="isAccountPage" :key="page+prototypeSession.actor+accountSceneKey" :page="page" ref="accountRef" @navigate="navigateContext" />
       <PlanPage v-if="page === 'plans' && hydrated" :db="db" :persist="persistNow" :commit-plan-change="commitPlanChange" :plan-review="planReview" :key="prototypeSession.actor" ref="planRef" @navigate="navigateContext" @view-change="value=>planPageView=value" />
-      <ProductionPage v-if="isProduction && productionContext" :context="productionContext" :page="page" />
       <template v-if="sceneBook">
         <div class="breadcrumbs">内容挖掘 / {{ sceneBook.label }}</div>
         <MiningBook :book="sceneBook" :scene="operationsRoute.miningScene" @navigate="reflectMiningSection" />
       </template>
       <component v-if="operationsPage" :is="operationsPage" :db="db" :actor="operationsActor"
-        :route="operationsRoute" :persist="persistNow" v-bind="['works', 'replications'].includes(page) ? { production: productionContext } : {}" @navigate="navigateContext" />
+        :route="operationsRoute" :persist="persistNow" @navigate="navigateContext" />
       <t-button v-if="page === 'batches' && operationsRoute.fromReplicationId && db.operations.replications.some(item => item.id === operationsRoute.fromReplicationId && item.batchId === operationsRoute.batchId)"
         variant="text" @click="navigateContext(operationURL('replications', { replicationId: operationsRoute.fromReplicationId }))">返回复刻任务</t-button>
       <div v-if="taskDetailPage" class="breadcrumbs" aria-label="当前位置">内容运营 / 发布任务 / 详情</div>
@@ -1632,7 +1598,7 @@ function cloneTask(t) {
 
       </PublishingTaskPage>
       <CoverTemplateManager v-if="page === 'templates' && hydrated" :db="db" :persist="commitTemplates" />
-      <template v-if="!sceneBook && !operationsPage && !isAccountPage && !isProduction && page !== 'plans' && page !== 'templates' && !taskDetailPage && !batchDetailOpen">
+      <template v-if="!sceneBook && !operationsPage && !isAccountPage && page !== 'plans' && page !== 'templates' && !taskDetailPage && !batchDetailOpen">
         <div class="breadcrumbs">
           <span>{{ page === "images" ? "运营工具" : "内容运营" }} / {{ names[page] }}</span>
         </div>
@@ -1679,7 +1645,7 @@ function cloneTask(t) {
         @edit-task="taskMenu($event, 'edit')"
         @preview="openPreview"
       />
-      <ResourceCard class="resource-list-panel" v-if="!sceneBook && !operationsPage && !isAccountPage && !isProduction && page !== 'plans' && page !== 'batches' && page !== 'templates'" v-show="!taskDetailPage && !batchDetailOpen">
+      <ResourceCard class="resource-list-panel" v-if="!sceneBook && !operationsPage && !isAccountPage && page !== 'plans' && page !== 'batches' && page !== 'templates'" v-show="!taskDetailPage && !batchDetailOpen">
         <ResourceFilterBar :class="{'operations-tool-filters': page === 'images'}">
           <label class="wt-filter-field wt-filter-field--wide"
             ><span class="wt-filter-field__label">{{ page === 'tasks' ? '综合搜索' : '名称' }}</span
@@ -2077,7 +2043,6 @@ function cloneTask(t) {
       :db="db"
       :persist="persistNow"
       @preview="openPreview"
-      @return-source="navigate('outputs')"
       @created="onCreated"
     />
     <PublishComposer
@@ -2088,7 +2053,6 @@ function cloneTask(t) {
       :persist="persistNow"
       @edit="editRow"
       @preview="openPreview"
-      @return-source="navigate('outputs')"
       @created="onCreated"
       @closed="returnAfterConfiguration"
     />

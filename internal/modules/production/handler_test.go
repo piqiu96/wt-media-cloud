@@ -74,17 +74,6 @@ func TestComposeStrategyRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
-func TestUncertainReviewRoutesRequireAuthentication(t *testing.T) {
-	engine := server.New()
-	RegisterRoutes(engine)
-	for _, method := range []string{consts.MethodPost} {
-		response := ut.PerformRequest(engine.Engine, method, "/api/v1/compose-tasks/42/uncertain-review", nil)
-		if response.Result().StatusCode() != consts.StatusUnauthorized {
-			t.Fatalf("%s uncertain-review status = %d, want 401", method, response.Result().StatusCode())
-		}
-	}
-}
-
 // The two "not found" outcomes in this module are different answers to the user,
 // and this mapping is the only place that decides which errcode carries them.
 //
@@ -486,7 +475,7 @@ func TestComposeTaskFailurePayloadsCarryTheFrozenErrcodes(t *testing.T) {
 	// The service leaves Message empty for a conflict on purpose: the sentence
 	// has to come from the mapping table, or a five-item batch would answer in
 	// two different voices.
-	if body.Data.Failed[2].Errcode != 15219 || body.Data.Failed[2].Error != "compose_task_conflict" || body.Data.Failed[2].Message != "素材已有制作记录，请确认再次制作" {
+	if body.Data.Failed[2].Errcode != 15219 || body.Data.Failed[2].Error != "compose_task_conflict" || body.Data.Failed[2].Message != "合成任务请求冲突，请勿使用相同请求键提交不同内容" {
 		t.Fatalf("failed[2] = %+v", body.Data.Failed[2])
 	}
 }
@@ -550,7 +539,6 @@ func TestComposeOutputRoutesRequireAuthentication(t *testing.T) {
 	}{
 		{consts.MethodGet, "/api/v1/compose-outputs"},
 		{consts.MethodGet, "/api/v1/compose-outputs/5"},
-		{consts.MethodGet, "/api/v1/compose-output-materials"},
 		{consts.MethodGet, "/api/v1/compose-outputs/5/video-url"},
 		{consts.MethodPost, "/api/v1/compose-outputs/5/downloads"},
 	} {

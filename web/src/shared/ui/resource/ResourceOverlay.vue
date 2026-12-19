@@ -43,7 +43,7 @@ function focusInside() {
 function trapTab(event) {
  if(!props.visible||!isTop.value||higherModal())return
  // Let an open TDesign dropdown consume Escape before closing its parent.
- if(event.key==='Escape'&&(focusRoot()?.querySelector('.t-select-input--popup-visible')||[...document.querySelectorAll('.t-popup')].some(node=>node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none')))return
+ if(event.key==='Escape'&&(focusRoot()?.querySelector('.t-select-input--popup-visible')||[...document.querySelectorAll('.t-popup:not(.t-tooltip)')].some(node=>node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none')))return
  if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();if(!props.busy&&props.escClosable)close();return}
  if(event.key!=='Tab')return
  // TDesign dropdowns are teleported; let their own keyboard controller finish.
@@ -154,8 +154,8 @@ function close() {
 .resource-overlay__footer > :deep(.t-button) { margin-inline-start: 0; }
 .resource-overlay__body :deep(.t-descriptions__label) { color: var(--wt-text-tertiary); }
 .resource-overlay__body :deep(.t-descriptions__content) { overflow-wrap: anywhere; }
-:global(.resource-overlay-context .t-dialog__position) { padding: 16px; height: 100%; }
-:global(.resource-overlay-dialog) { padding: 0; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border-radius: var(--wt-radius-dialog); box-shadow: var(--wt-shadow-popup); }
+:global(.resource-overlay-context .t-dialog__position) { padding: 24px 16px; height: 100%; }
+:global(.resource-overlay-dialog) { padding: 0; max-height: calc(100dvh - 64px); display: flex; flex-direction: column; border-radius: var(--wt-radius-dialog); box-shadow: var(--wt-shadow-popup); }
 :global(.resource-overlay-dialog .t-dialog__header) { flex-shrink: 0; margin: 0; min-height: 52px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; border-bottom: 1px solid var(--wt-color-border-subtle); font-size: var(--wt-font-size-dialog); line-height: var(--wt-line-height-dialog); font-weight: 500; }
 :global(.resource-overlay-dialog .t-dialog__header-content) { font-size: inherit; line-height: inherit; font-weight: inherit; }
 :global(.resource-overlay-dialog .t-dialog__body) { padding: 20px; overflow: auto; min-height: 0; background: var(--wt-bg-card); }

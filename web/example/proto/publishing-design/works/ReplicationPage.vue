@@ -24,7 +24,7 @@ import { accountName, approveReduced, canEditTask, canSeeTask, captureMaterial, 
 import { replicationAccounts } from './replicationAccounts.js'
 import { useOperationsList } from './useOperationsList.js'
 
-const props = defineProps({ db: Object, actor: Object, route: Object, persist: Function, production: Object })
+const props = defineProps({ db: Object, actor: Object, route: Object, persist: Function })
 const emit = defineEmits(['navigate'])
 const detail = computed(() => Boolean(props.route.replicationId || props.route.invalidDetail))
 const task = computed(() => props.db.operations.replications.find(item => item.id === props.route.replicationId && canSeeTask(item, props.actor)))
@@ -79,7 +79,7 @@ watch(() => task.value?.id, () => {
   previewOpen.value = false
   accountOpen.value = false
 })
-const library = computed(() => (props.production?.replicationMaterials() || []).map(material => ({ label: material.title, value: material.id })))
+const library = computed(() => props.db.assets.map(material => ({ label: material.title, value: material.id })))
 function go(name, options, action) { if (!detail.value) list.remember(); emit('navigate', operationURL(name, options), action) }
 function openAccounts() {
   const eligible = new Set(accountOptions.value.map(account => account.value))

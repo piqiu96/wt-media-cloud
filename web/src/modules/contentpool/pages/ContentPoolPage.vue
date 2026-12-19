@@ -1,4 +1,5 @@
 <script setup>
+import { aspectLabel, MEDIA_ASPECTS } from '../../../shared/utils/mediaAspect.js'
 import '../mining.css'
 import ContentDiscoveryPage from './ContentDiscoveryPage.vue'
 import ContentCoverPlaceholder from '../components/ContentCoverPlaceholder.vue'
@@ -39,6 +40,7 @@ const loading = ref(false)
 const error = ref('')
 const search = ref(route.query.search ? String(route.query.search) : '')
 const contentID = ref(route.query.content_id ? String(route.query.content_id) : '')
+const aspect = ref('')
 const platform = ref('')
 const sourceType = ref('')
 // 关联跳转须能定位已处理内容；普通进入默认待处理。
@@ -77,6 +79,7 @@ const columns = [
   { colKey: 'row-select', type: 'multiple', width: 48, fixed: 'left' },
   { colKey: 'id', title: 'ID', width: 70, sorter: true },
   { colKey: 'title', title: '内容 / 作者', width: 280 },
+  { colKey: 'aspect', title: '画幅方向', width: 94 },
   { colKey: 'platform', title: '平台', width: 80 },
   { colKey: 'category', title: '类目', width: 100 },
   { colKey: 'interaction', title: '互动', width: 130 },
@@ -104,7 +107,7 @@ async function load({ quiet = false } = {}) {
   if (!quiet) loading.value = true
   if (!quiet) error.value = ''
   try {
-    const result = await client.list({ search: search.value.trim(), content_id: contentID.value.trim() || undefined, platform: platform.value, source_type: sourceType.value, status: isLibrary.value ? 'material_created' : status.value, team_id: teamFilter.value || undefined, category_ids: categoryFilter.value.length ? categoryFilter.value : undefined, strategy_id: strategyFilter.value || undefined, crawl_task_id: taskFilter.value || undefined, material_id: materialFilter.value || undefined, published_from: publishedRange.value?.[0] || undefined, published_to: publishedRange.value?.[1] || undefined, sort_by: sortBy.value, sort_order: sortOrder.value })
+    const result = await client.list({ search: search.value.trim(), content_id: contentID.value.trim() || undefined, aspect: aspect.value, platform: platform.value, source_type: sourceType.value, status: isLibrary.value ? 'material_created' : status.value, team_id: teamFilter.value || undefined, category_ids: categoryFilter.value.length ? categoryFilter.value : undefined, strategy_id: strategyFilter.value || undefined, crawl_task_id: taskFilter.value || undefined, material_id: materialFilter.value || undefined, published_from: publishedRange.value?.[0] || undefined, published_to: publishedRange.value?.[1] || undefined, sort_by: sortBy.value, sort_order: sortOrder.value })
     rows.value = Array.isArray(result) ? result : []
     if (!quiet) pagination.value.current = 1
   } catch (e) {
@@ -119,7 +122,7 @@ useAutoRefresh(() => load({ quiet: true }), {
 })
 
 function reset() {
-  search.value = ''; contentID.value = ''; platform.value = ''; sourceType.value = ''; status.value = 'pending'; strategyFilter.value = ''; taskFilter.value = ''; materialFilter.value = ''; publishedRange.value = []; teamFilter.value = ''; categoryFilter.value = defaultCategoryIDs()
+  search.value = ''; contentID.value = ''; aspect.value = ''; platform.value = ''; sourceType.value = ''; status.value = 'pending'; strategyFilter.value = ''; taskFilter.value = ''; materialFilter.value = ''; publishedRange.value = []; teamFilter.value = ''; categoryFilter.value = defaultCategoryIDs()
   load()
 }
 
@@ -354,7 +357,8 @@ function openImageViewer(url) {
         <ResourceFilterBar>
             <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">综合搜索</span><t-input v-model="search" clearable placeholder="标题、内容 ID、作者" /></label>
             <label class="wt-filter-field"><span class="wt-filter-field__label">类目</span><BusinessSelect kind="category" filter v-model="categoryFilter" multiple clearable><t-option v-for="category in enabledCategoryOptions" :key="category.id" :value="category.id" :label="category.name" /></BusinessSelect></label>
-            <label class="wt-filter-field"><span class="wt-filter-field__label">平台</span><t-select v-model="platform" clearable placeholder="全部"><t-option v-for="option in MINING_PLATFORM_OPTIONS" :key="option.value" :value="option.value" :label="option.label" /></t-select></label>
+            <label class="wt-filter-field"><span class="wt-filter-field__label">画幅方向</span><t-select v-model="aspect" :options="MEDIA_ASPECTS" clearable placeholder="全部" /></label>
+          <label class="wt-filter-field"><span class="wt-filter-field__label">平台</span><t-select v-model="platform" clearable placeholder="全部"><t-option v-for="option in MINING_PLATFORM_OPTIONS" :key="option.value" :value="option.value" :label="option.label" /></t-select></label>
             <label v-if="!isLibrary" class="wt-filter-field"><span class="wt-filter-field__label">处理状态</span><t-select v-model="status" clearable placeholder="全部"><t-option value="pending" label="待处理" /><t-option value="material_created" label="已转素材" /><t-option value="ignored" label="已忽略" /></t-select></label>
             <label class="wt-filter-field"><span class="wt-filter-field__label">发布时间</span><ResourceDateRange v-model="publishedRange" /></label>
             <label class="wt-filter-field"><span class="wt-filter-field__label">来源方式</span><t-select v-model="sourceType" clearable placeholder="全部"><t-option value="link" label="ID/链接发现" /><t-option value="search" label="关键词发现" /><t-option value="author" label="博主发现" /><t-option value="strategy" label="挖掘策略" /></t-select></label>
@@ -381,6 +385,7 @@ function openImageViewer(url) {
                 </div>
               </div>
             </template>
+            <template #aspect="{ row }"><t-tag v-if="row.aspect" variant="light">{{ aspectLabel(row.aspect) }}</t-tag><span v-else>—</span></template>
             <template #platform="{ row }">{{ platformLabel(row.platform) }}</template>
             <template #category="{ row }">{{ categoryName(row.category_id) }}</template>
             <template #interaction="{ row }"><MetricList :items="interactionLabel(row)" /></template>

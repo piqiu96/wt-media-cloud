@@ -34,6 +34,7 @@ var fakeSourceBytes = []byte("fake-source-video-bytes")
 // the append guard: a terminal write closes the attempt, and a closed attempt
 // takes no more steps.
 type lifecycleFake struct {
+	logs          []model.ComposeLog
 	find          []model.ComposeTask // popped from the front by Find
 	commitErr     error
 	progressOK    bool
@@ -65,6 +66,10 @@ func (f *lifecycleFake) RenewComposeLease(int64, int64, int, time.Duration) (boo
 	return true, nil
 }
 
+func (f *lifecycleFake) AppendComposeLog(_, _ int64, _ int, entry model.ComposeLog) error {
+	f.logs = append(f.logs, entry)
+	return nil
+}
 func (f *lifecycleFake) ReportComposeProgress(_, _ int64, _ int, stage string, progress int) (bool, error) {
 	f.progress = append(f.progress, fmt.Sprintf("%s:%d", stage, progress))
 	return f.progressOK, nil
@@ -166,15 +171,6 @@ func (s *storeFake) Put(_ context.Context, key string, body io.Reader, size int6
 	return nil
 }
 
-func (s *storeFake) Copy(_ context.Context, sourceKey, destinationKey string) error {
-	body, ok := s.objects[sourceKey]
-	if !ok {
-		return errors.New("no such object " + sourceKey)
-	}
-	s.objects[destinationKey] = append([]byte(nil), body...)
-	return nil
-}
-
 func (s *storeFake) Remove(_ context.Context, key string) error {
 	delete(s.objects, key)
 	return nil
@@ -195,6 +191,12 @@ type statSizeStore struct {
 	size int64
 }
 
+func (s statSizeStore) PutImmutable(ctx context.Context, key string, body io.Reader, size int64, kind, digest string) error {
+	if s.size != size {
+		return storage.ErrObjectSizeMismatch
+	}
+	return s.storeFake.PutImmutable(ctx, key, body, size, kind, digest)
+}
 func (s statSizeStore) Stat(ctx context.Context, key string) (storage.ObjectInfo, error) {
 	info, err := s.storeFake.Stat(ctx, key)
 	if err != nil {
@@ -227,6 +229,11 @@ type runnerStub struct {
 
 func (r *runnerStub) Run(_ context.Context, runDir *compose.RunDir, request compose.Request) (compose.Output, error) {
 	r.requests = append(r.requests, request)
+	if request.Started != nil {
+		request.Started(900)
+		request.Progress(23)
+		request.Progress(24)
+	}
 	path := runDir.Path() + "/output.mp4"
 	if err := os.WriteFile(path, r.output, 0o644); err != nil {
 		return compose.Output{}, err
@@ -271,14 +278,16 @@ func attemptFixture(t *testing.T) (ComposeExecutorDeps, *lifecycleFake, *storeFa
 	t.Cleanup(func() { _ = runDir.Release() })
 	deps := ComposeExecutorDeps{
 		RemoveThumbnail: func(context.Context, model.ComposeTask, int64) error { return nil },
-		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) { return 123, nil },
-		Tasks:           lifecycle, Materials: materials, Registry: registry, Store: store,
+		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, compose.Output) ([]model.CoverCandidate, error) {
+			return []model.CoverCandidate{{FileID: 123, Origin: "output_material_cover"}}, nil
+		},
+		Tasks: lifecycle, Materials: materials, Registry: registry, Store: store,
 		Runner: runner, GrantTTL: time.Minute, Client: memClient(store),
 	}
 	task := model.ComposeTask{
 		ID: 77, TeamID: 7, CategoryID: 1, TriggerType: "manual", MaterialID: 42, MaterialUsageID: ptrInt64(9),
 		StrategyID: 3, TemplateCode: "fixture_cut", TemplateVersion: 1,
-		ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":1}`),
+		ConfigSnapshot: json.RawMessage(`{"clip_from":0,"clip_to":1}`),
 		Status:         model.ComposeTaskRunning, ClaimedNodeID: nodePtr(9),
 		AttemptCount: 1, MaxAttempts: 3, CreatedBy: 11,
 	}
@@ -287,13 +296,25 @@ func attemptFixture(t *testing.T) (ComposeExecutorDeps, *lifecycleFake, *storeFa
 
 func nodePtr(id int64) *int64 { return &id }
 
+type observedStore struct{ *storeFake }
+
+func (s observedStore) PutObserved(ctx context.Context, key string, body io.Reader, size int64, kind, digest string, observer storage.UploadObserver) error {
+	if err := s.PutImmutable(ctx, key, body, size, kind, digest); err != nil {
+		return err
+	}
+	observer.Part(size, size)
+	observer.Uploaded(time.Second, size)
+	observer.Verified(50 * time.Millisecond)
+	return nil
+}
 func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	deps, lifecycle, store, runner, task, runDir := attemptFixture(t)
+	deps.Store = observedStore{store}
 	outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil)
 	if outcome != ComposeAttemptSuccess {
 		t.Fatalf("outcome=%s progress=%v failed=%v released=%v", outcome, lifecycle.progress, lifecycle.failed, lifecycle.released)
 	}
-	if len(runner.requests) != 1 || string(runner.requests[0].Params) != `{"start_seconds":0,"end_seconds":1}` {
+	if len(runner.requests) != 1 || string(runner.requests[0].Params) != `{"clip_from":0,"clip_to":1}` {
 		t.Fatalf("runner must execute the snapshot, got %+v", runner.requests)
 	}
 	staged, err := os.ReadFile(runner.requests[0].InputPath)
@@ -303,6 +324,16 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if lifecycle.committed == nil {
 		t.Fatal("no output committed")
 	}
+	var events []string
+	for _, entry := range lifecycle.logs {
+		if entry.TS.IsZero() || entry.Level != "info" || entry.Stage == "" {
+			t.Fatal(entry)
+		}
+		events = append(events, entry.Event)
+	}
+	if got := strings.Join(events, ","); got != "task.claimed,resources.ready,ffmpeg.start,ffmpeg.done,upload.done,upload.stat_verified,covers.done" {
+		t.Fatal(got)
+	}
 	out := lifecycle.committed
 	if out.TaskID != 77 || out.MaterialID != 42 || usageIDValue(out.MaterialUsageID) != 9 || out.TemplateCode != "fixture_cut" || out.TemplateVersion != 1 {
 		t.Fatalf("committed=%+v", out)
@@ -310,23 +341,23 @@ func TestAttemptRunsAndCommitsVerifiedOutput(t *testing.T) {
 	if out.Name == "" {
 		t.Fatal("new output name missing")
 	}
-	if out.ObjectKey != "media-ku/finalVideo/55.mp4" || out.PublishStatus != "pending_publish" {
+	if out.ObjectKey != "media-ku/finalVideo/55_"+storage.DigestOf([]byte("composed-output-bytes"))+".mp4" || out.PublishStatus != "pending_publish" {
 		t.Fatalf("committed=%+v key=%s", out, lifecycle.committedKey)
 	}
 	sum := sha256.Sum256([]byte("composed-output-bytes"))
 	if out.SHA256 != hex.EncodeToString(sum[:]) || out.FileSizeBytes != int64(len("composed-output-bytes")) {
 		t.Fatalf("storage facts drifted: %+v", out)
 	}
-	if string(out.Media) != `{"duration_ms":900,"height":1920,"thumbnail_file_id":"123","width":1080}` {
+	if string(out.Media) != `{"aspect":"portrait","cover_candidates":[{"file_id":"123","origin":"output_material_cover","frame_ms":0}],"duration_ms":900,"height":1920,"thumbnail_file_id":"123","width":1080}` {
 		t.Fatalf("media=%s", out.Media)
 	}
-	if _, ok := store.objects["media-ku/finalVideo/55.mp4"]; !ok {
+	if _, ok := store.objects["media-ku/finalVideo/55_"+storage.DigestOf([]byte("composed-output-bytes"))+".mp4"]; !ok {
 		t.Fatal("formal object missing")
 	}
 	if _, ok := store.objects["compose-staging/77/1/output.mp4"]; ok {
 		t.Fatal("staging object survived the commit")
 	}
-	want := []string{"validating_input:10", "cutting:40", "uploading:80", "committing:90"}
+	want := []string{"validating_input:10", "cutting:20", "uploading:85", "committing:96"}
 	if strings.Join(lifecycle.progress, ",") != strings.Join(want, ",") {
 		t.Fatalf("progress=%v", lifecycle.progress)
 	}
@@ -397,8 +428,10 @@ func TestGuideAttemptProducesVerifiedOutputFromFrozenAddress(t *testing.T) {
 	address := "https://media.example.com/guide.mp4"
 	deps := ComposeExecutorDeps{
 		RemoveThumbnail: func(context.Context, model.ComposeTask, int64) error { return nil },
-		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, string) (int64, error) { return 123, nil },
-		Tasks:           lifecycle, Materials: materialsFake{byID: map[int64]model.Material{42: {ID: 42, TeamID: 7, VideoStatus: model.VideoReady, SourceObjectKey: fakeSourceKey}}},
+		CreateThumbnail: func(context.Context, model.ComposeTask, model.Material, int64, string, compose.Output) ([]model.CoverCandidate, error) {
+			return []model.CoverCandidate{{FileID: 123, Origin: "output_material_cover"}}, nil
+		},
+		Tasks: lifecycle, Materials: materialsFake{byID: map[int64]model.Material{42: {ID: 42, TeamID: 7, VideoStatus: model.VideoReady, SourceObjectKey: fakeSourceKey}}},
 		Registry: registry, Store: store, Runner: &compose.Runner{FFmpegPath: ffmpeg, FFprobePath: ffprobe, Registry: registry}, GrantTTL: time.Minute, Client: memClient(store),
 		FetchGuide: func(_ context.Context, got, path string) error {
 			if got != address {
@@ -412,8 +445,11 @@ func TestGuideAttemptProducesVerifiedOutputFromFrozenAddress(t *testing.T) {
 	if outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); outcome != ComposeAttemptSuccess {
 		t.Fatalf("outcome=%s failed=%v released=%v", outcome, lifecycle.failed, lifecycle.released)
 	}
-	formal := store.objects["media-ku/finalVideo/55.mp4"]
-	if len(formal) == 0 || lifecycle.committed == nil || lifecycle.committed.TemplateCode != "fixture_resource" {
+	if lifecycle.committed == nil {
+		t.Fatal("missing commit")
+	}
+	formal := store.objects[lifecycle.committed.ObjectKey]
+	if len(formal) == 0 || lifecycle.committed.ObjectKey != "media-ku/finalVideo/55_"+storage.DigestOf(formal)+".mp4" || lifecycle.committed.TemplateCode != "fixture_resource" {
 		t.Fatal("verified formal output missing")
 	}
 	if output, err := exec.Command(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1", filepath.Join(runDir.Path(), "output.mp4")).CombinedOutput(); err != nil || !bytes.Contains(output, []byte("4.0")) {
@@ -749,7 +785,7 @@ func TestAttemptClassifiesGuideDownloadFailure(t *testing.T) {
 
 func TestAttemptFailsOnSnapshotRejectionBeforeAnyBytesMove(t *testing.T) {
 	deps, lifecycle, _, runner, task, runDir := attemptFixture(t)
-	task.ConfigSnapshot = json.RawMessage(`{"start_seconds":5}`)
+	task.ConfigSnapshot = json.RawMessage(`{"clip_from":5}`)
 	if outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); outcome != ComposeAttemptFailed {
 		t.Fatalf("outcome=%s", outcome)
 	}
@@ -782,7 +818,7 @@ func TestAttemptCleansOrphansWhenCommitLosesTheRow(t *testing.T) {
 	if outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); outcome != ComposeAttemptLeaseLost {
 		t.Fatalf("outcome=%s", outcome)
 	}
-	for _, key := range []string{"media-ku/finalVideo/55.mp4", "compose-staging/77/1/output.mp4"} {
+	for _, key := range []string{"media-ku/finalVideo/55_" + storage.DigestOf([]byte("composed-output-bytes")) + ".mp4", "compose-staging/77/1/output.mp4"} {
 		if _, ok := store.objects[key]; ok {
 			t.Fatalf("orphan %s survived", key)
 		}
@@ -801,7 +837,7 @@ func TestAttemptKeepsFormalObjectWhenCommitOutcomeIsUnknown(t *testing.T) {
 	if got := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil); got != ComposeAttemptLeaseLost {
 		t.Fatalf("outcome=%s", got)
 	}
-	if _, ok := store.objects["media-ku/finalVideo/55.mp4"]; !ok {
+	if _, ok := store.objects["media-ku/finalVideo/55_"+storage.DigestOf([]byte("composed-output-bytes"))+".mp4"]; !ok {
 		t.Fatal("unknown commit outcome must preserve the possibly committed object")
 	}
 }
@@ -888,4 +924,24 @@ func (s *storeFake) PutImmutable(ctx context.Context, key string, body io.Reader
 }
 func (s putFailingStore) PutImmutable(ctx context.Context, key string, body io.Reader, size int64, kind, digest string) error {
 	return s.Put(ctx, key, body, size, kind)
+}
+
+func TestRotatedSourceMismatchFailsBeforeRender(t *testing.T) {
+	deps, lifecycle, _, runner, task, runDir := attemptFixture(t)
+	task.Aspect = "landscape"
+	task.RandomSeed = 1
+	task.TechnicalConfig = json.RawMessage(`{}`)
+	deps.InspectResource = func(context.Context, string) (executor.MediaInput, error) {
+		return executor.MediaInput{Width: 1920, Height: 1080, DisplayWidth: 1080, DisplayHeight: 1920}, nil
+	}
+	outcome := RunComposeAttempt(context.Background(), deps, task, 9, runDir, nil)
+	if outcome != ComposeAttemptFailed || len(lifecycle.failed) != 1 || !strings.HasPrefix(lifecycle.failed[0], "aspect_mismatch|") || len(lifecycle.released) != 0 || len(runner.requests) != 0 {
+		t.Fatalf("outcome=%s failed=%v released=%v renders=%d", outcome, lifecycle.failed, lifecycle.released, len(runner.requests))
+	}
+}
+
+func TestProgressThrottle(t *testing.T) {
+	if progressDue(1, 3*time.Second) || progressDue(3, time.Second) || !progressDue(2, 2*time.Second) {
+		t.Fatal("progress requires two points and two seconds")
+	}
 }

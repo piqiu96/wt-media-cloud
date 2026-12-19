@@ -1,19 +1,14 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"image"
-	"image/color"
-	"image/jpeg"
 	"strings"
 	"testing"
 
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
-	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	"github.com/wt-media/wt-media-cloud/internal/modules/image/render"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
@@ -310,31 +305,5 @@ func TestReplicationBatchGenerationUsesSingleCallAndInheritsSourceTopics(t *test
 		repo.batch.Config.Candidates[1].Content.Description != "第二版兜底高燃思路" ||
 		repo.batch.Config.Candidates[0].Content.Topics != "#三角洲行动" {
 		t.Fatalf("unexpected candidates = %+v", repo.batch.Config.Candidates)
-	}
-}
-
-func TestEncodeCenterCroppedCoverJPEGMeetsPlatformSlotSpecs(t *testing.T) {
-	src := image.NewRGBA(image.Rect(0, 0, 1080, 1920))
-	for y := 0; y < 1920; y++ {
-		for x := 0; x < 1080; x++ {
-			src.Set(x, y, color.RGBA{R: 30, G: 80, B: 160, A: 255})
-		}
-	}
-	for _, slotName := range []string{"baidu-landscape", "baidu-portrait", "bilibili-feed", "bilibili-space"} {
-		spec, ok := files.PublicationCoverSlot(slotName)
-		if !ok {
-			t.Fatalf("missing slot %s", slotName)
-		}
-		encoded, err := encodeCenterCroppedCoverJPEG(src, spec)
-		if err != nil {
-			t.Fatalf("slot %s encode failed: %v", slotName, err)
-		}
-		cfg, err := jpeg.DecodeConfig(bytes.NewReader(encoded))
-		if err != nil {
-			t.Fatalf("slot %s decode failed: %v", slotName, err)
-		}
-		if cfg.Width*spec.Height != cfg.Height*spec.Width || cfg.Width < spec.MinWidth || cfg.Height < spec.MinHeight || cfg.Width > 1920 || cfg.Height > 1920 {
-			t.Fatalf("slot %s got %dx%d", slotName, cfg.Width, cfg.Height)
-		}
 	}
 }

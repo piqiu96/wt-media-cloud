@@ -154,7 +154,7 @@ onBeforeUnmount(() => controller?.abort());
       <template v-else-if="mode === 'cover'">
         <t-radio-group v-model="method" aria-label="封面来源" :options="[{value:'output',label:'成片自带图'},{value:'library',label:'图片库现成封面'},{value:'template',label:'模板合成'}]" />
         <p v-if="method === 'output'" class="batch-cover-rule">自动取每条成片自带封面图，并按平台比例居中裁齐。</p>
-        <p v-else-if="method === 'library'" class="batch-cover-rule">按每条候选所属类目，自动从图片库匹配同比例封面。</p>
+        <p v-else-if="method === 'library'" class="batch-cover-rule">按类目优先匹配同比例封面，缺少时从图片库选图居中裁切。</p>
         <template v-else-if="method === 'template'">
           <p class="batch-cover-rule">按下方模板与每条候选的封面短标题批量合成封面。</p>
           <div v-for="profile in profiles" :key="profile.key" class="batch-cover-row">

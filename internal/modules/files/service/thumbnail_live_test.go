@@ -64,10 +64,10 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 		pic := image.NewRGBA(image.Rect(0, 0, 480, 640))
 		draw.Draw(pic, pic.Bounds(), image.NewUniform(fill), image.Point{}, draw.Src)
 		var data bytes.Buffer
-		if err := jpeg.Encode(&data, pic, nil); err != nil {
+		if err := png.Encode(&data, pic); err != nil {
 			t.Fatal(err)
 		}
-		saved, err := svc.SavePublicationCrop(ctx, actor, "ae4dc726-c92e-419d-83ee-b97bd33850ca", "baidu-portrait", &data)
+		saved, err := svc.SavePublicationArtwork(ctx, actor, "ae4dc726-c92e-419d-83ee-b97bd33850ca", "baidu-portrait", data.Bytes(), model.ImageMetadata{RenderInputHash: "hash", RenderVersion: "test", RenderInput: []byte(`{}`)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 			t.Fatal(err)
 		}
 		var metadata model.ImageMetadata
-		if err := json.Unmarshal(file.MetadataJSON, &metadata); err != nil || metadata.Width != 480 || metadata.Height != 640 || metadata.OriginType != "publication_crop" {
+		if err := json.Unmarshal(file.MetadataJSON, &metadata); err != nil || metadata.Width != 480 || metadata.Height != 640 || metadata.OriginType != "publication_template" {
 			t.Fatalf("stored cover metadata unavailable: %+v %v", metadata, err)
 		}
 		return file
@@ -152,6 +152,51 @@ func TestLivePublicationThumbnailReplacementAndOriginalReclaim(t *testing.T) {
 	decoded, err := webp.Decode(body)
 	if err != nil || decoded.Bounds().Dy() != 320 {
 		t.Fatalf("historical thumbnail cannot be decoded at expected size: %v", err)
+	}
+}
+
+func TestLivePublicationAbandonedCropRemoval(t *testing.T) {
+	if os.Getenv("WT_MEDIA_TEST_LIVE_DB") != "1" {
+		t.Skip("requires local MySQL; modifies a disposable schema")
+	}
+	db := lifecycleDatabase(t)
+	repo := repository.Store{DB: db, CheckReferences: func(*gorm.DB, int64) error { return nil }}
+	objects := &lifecycleObjects{memoryObjects{contents: map[string]string{}}}
+	svc := &Service{Repo: repo, Objects: objects, Bucket: "wt-media", MaxBytes: PublicationCoverMaxBytes}
+	actor := identity.PublicUser{ID: 1, Role: identity.RoleOperator, Status: identity.UserStatusEnabled}
+	ctx := t.Context()
+	spec, _ := PublicationCoverSlot("baidu-portrait")
+	var data bytes.Buffer
+	if err := jpeg.Encode(&data, image.NewRGBA(image.Rect(0, 0, 480, 640)), nil); err != nil {
+		t.Fatal(err)
+	}
+	file, err := svc.storeCrop(ctx, actor, spec, data.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.generateThumbnail(ctx, repo, file); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -7)
+	if ids, err := repo.AbandonedCoverIDs(ctx, 0, cutoff); err != nil || len(ids) != 0 {
+		t.Fatalf("fresh crop selected: %v %v", ids, err)
+	}
+	if err := db.Model(&model.File{}).Where("id=?", file.ID).UpdateColumn("updated_at", cutoff.Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := repo.AbandonedCoverIDs(ctx, 0, cutoff); err != nil || len(ids) != 1 || ids[0] != file.ID {
+		t.Fatalf("expired crop missing: %v %v", ids, err)
+	}
+	deleted, err := repo.BeginAbandonedCoverDelete(ctx, file.ID, cutoff)
+	if err != nil || deleted.ThumbnailKey == nil {
+		t.Fatalf("mark crop with thumbnail: %v", err)
+	}
+	if err := svc.purgeDeleted(ctx, deleted); err != nil {
+		t.Fatal(err)
+	}
+	var count int64
+	if err := db.Unscoped().Model(&model.File{}).Where("id=?", file.ID).Count(&count).Error; err != nil || count != 0 || len(objects.contents) != 0 {
+		t.Fatalf("remaining rows=%d objects=%d err=%v", count, len(objects.contents), err)
 	}
 }
 

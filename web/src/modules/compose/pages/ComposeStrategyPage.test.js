@@ -46,9 +46,9 @@ describe('compose strategy page', () => {
 
   it('shows the template with other basic strategy filters', () => {
     const bar = source.slice(source.indexOf('<ResourceFilterBar>'), source.indexOf('</ResourceFilterBar>'))
-    for (const field of ['策略名称', '类目', '合成模板', '状态']) expect(bar).toContain(field)
+    for (const field of ['策略名称', '类目', '合成模板', '画幅方向', '状态']) expect(bar).toContain(field)
     const labels = [...bar.matchAll(/wt-filter-field__label">([^<]+)</g)].map((match) => match[1])
-    expect(labels).toEqual(['综合搜索', '类目', '合成模板', '状态'])
+    expect(labels).toEqual(['综合搜索', '类目', '合成模板', '画幅方向', '状态'])
     expect(bar).not.toContain('wt-advanced-filters')
     expect(bar.indexOf('wt-filter-actions')).toBeGreaterThan(bar.lastIndexOf('wt-filter-field'))
   })
@@ -87,10 +87,10 @@ describe('compose strategy page', () => {
 
   // 批次结果归集（CHG-20261015-095）：统计由服务端 GROUP BY 给出，页面不二次
   // 推算；批次按运行记录的计划时间懒加载，部分失败要能逐素材看到。
-  it('reads unified paged runs and navigates only through the actual batch ID', () => {
+  it('reads unified paged runs and opens a summary for the actual batch ID', () => {
     expect(source).toContain('client.listStrategyRuns(strategyID, params)')
     expect(source).toContain('if (!run.batch_id) return')
-    expect(source).toContain('batch_id: String(run.batch_id)')
+    expect(source).toContain('client.getComposeTaskBatch(run.batch_id)')
     expect(source).not.toContain('client.listStrategyRunTasks')
     expect(source).not.toContain('client.listStrategyRunHistory')
     const columns = source.slice(source.indexOf('const runColumns = ['), source.indexOf('const runTableScroll'))

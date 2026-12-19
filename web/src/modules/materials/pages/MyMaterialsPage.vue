@@ -1,9 +1,14 @@
 <script setup>
+import {downloadOptions,downloadPage} from '../../transfer/downloadStatus.js'
 import MaterialUsageDialog from '../components/MaterialUsageDialog.vue'
 import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue'
 import ResourceDateRange from '../../../shared/ui/resource/ResourceDateRange.vue'
 import '../../compose/production.css'
 import BusinessSelect from '../../../shared/ui/fields/BusinessSelect.vue'
+import { formatDurationMs } from '../../../shared/utils/units.js'
+import { aspectLabel } from '../../../shared/utils/mediaAspect.js'
+import ResourceId from '../../../shared/ui/resource/ResourceId.vue'
+import ResourceNameLink from '../../../shared/ui/resource/ResourceNameLink.vue'
 import MaterialPerformance from '../components/MaterialPerformance.vue'
 import { publishedRangeParams, materialVideoState } from '../materialFilters.js'
 import { opColumnWidth } from '../../../shared/ui/resource/opColumnWidth.js'
@@ -21,13 +26,9 @@ import ResourceStatusBadge from '../../../shared/ui/resource/ResourceStatusBadge
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { useAutoRefresh } from '../../../shared/utils/useAutoRefresh.js'
 import {
-  VIDEO_STATUSES,
   MY_USAGE_FILTERS, TEAM_USAGE_FILTERS, myUsageLabel, usageSummary,
   downloadActionLabel,
   categoryName,
-  usageStatusTone,
-  videoStatusLabel,
-  videoStatusTone,
 } from '../labels.js'
 import { localDownloadReason } from '../../transfer/localDownloadEligibility.js'
 import { createSessionClient } from '../../../shared/api/session.js'
@@ -58,30 +59,28 @@ const statusFilter = ref('')
 const usageVisible=ref(false),usageMaterial=ref(null)
 function openUsage(row){usageMaterial.value=row;usageVisible.value=true}
 const categoryFilters = ref([]), publishedRange = ref([])
-const myUsageFilter = ref('unused'), teamUsageFilter = ref(''), usageStatusFilter = ref('active')
+const myUsageFilter = ref(''), teamUsageFilter = ref(''), usageStatusFilter = ref('active')
 const sortBy = ref('published_at')
 const sortOrder = ref('desc')
 const categories = ref([])
 const detailVisible = ref(false)
 const detail = ref(null)
 const detailLoading = ref(false)
-const pagination = ref({ current: 1, pageSize: 20 })
+const pagination = ref({ current: 1, pageSize: 10 })
 const selectedRowKeys = ref([])
 const batchLoading = ref(false)
 
 // Selection is keyed by the personal relation; all asset and usage facts remain separate.
 const columns = [
-  { colKey: 'row-select', type: 'multiple', width: 44, checkProps: ({ row }) => ({ disabled: Boolean(downloadReason.value) || !canSelectForDownload(row) || batchLoading.value }) },
-  { colKey: 'id', title: '素材 ID', width: 80, sorter: true },
+  { colKey: 'row-select', type: 'multiple', fixed: 'left', width: 44, checkProps: ({ row }) => ({ disabled: Boolean(downloadReason.value) || !canSelectForDownload(row) || batchLoading.value }) },
+  { colKey: 'id', title: '素材 ID', width: 96, sorter: true },
   { colKey: 'material', title: '素材 / 作者', width: 280 },
-  { colKey: 'category', title: '类目', width: 100 },
-  { colKey: 'published_at', title: '发布时间', width: 155, sorter: true },
+  { colKey: 'category', title: '类目', width: 108 },
   { colKey: 'metrics', title: '内容表现', width: 250 },
-  { colKey: 'my_usage', title: '我的使用', width: 100 },
-  { colKey: 'team_usage', title: '团队使用', width: 150 },
-  { colKey: 'video_status', title: '视频状态', width: 100 },
-  { colKey: 'usage_status', title: '加入状态', width: 100 },
-  { colKey: 'added_at', title: '加入时间', width: 155, sorter: true },
+  { colKey: 'video_status', title: '下载状态', width: 124 },
+  { colKey: 'my_usage', title: '我的使用', width: 108 },
+  { colKey: 'team_usage', title: '团队使用', width: 158 },
+  { colKey: 'published_at', title: '发布时间', width: 144, sorter: true },
   { colKey: 'op', title: '操作', width: opColumnWidth(['详情','重新下载','放弃'], {variant:'text',primary:true}), fixed: 'right' },
 ]
 
@@ -123,44 +122,14 @@ function cellSubline(row) {
 // 「我读不到」写成「文件不在」。
 const tasks = ref([])
 const presence = ref({})
-// 这张 presence 表是为哪个文件名集合量出来的。集合没变就不问第二遍。
-let measuredKey = null
-
-/**
- * 只有**已下载**的行才需要这一问：名字从下载任务表里挑（`downloadedFileName` 只认本机、
- * `user_download`、成功过、报了文件名的那一条），在不在由 Desktop 在已知保存位置里量。
- * 没有已下载的行时连任务表都不读 —— 这一页平时不发多余请求。
- */
-async function loadPresence() {
-  const downloaded = rows.value.filter((row) => row.download_status === 'downloaded')
-  if (downloaded.length === 0) {
-    measuredKey = null
-    tasks.value = []
-    presence.value = {}
-    return
-  }
-  try {
-    const data = await transferClient.listTasks({ limit: 200 })
-    tasks.value = Array.isArray(data) ? data : []
-  } catch {
-    tasks.value = []
-  }
-  const names = downloaded
-    .map((row) => downloadedFileName(tasks.value, row.id))
-    .filter((name) => typeof name === 'string' && name.trim())
-  const key = names.slice().sort().join('\n')
-  if (key === measuredKey) return
-  measuredKey = key
-  if (!key) {
-    presence.value = {}
-    return
-  }
-  try {
-    presence.value = await savedFileStates(names)
-  } catch {
-    // 问不到就退回「没查过」：界面上与不查完全一样（那颗「重新下载」不出现），不打扰运营。
-    presence.value = {}
-  }
+async function loadPresence(sequence) {
+  const data = await transferClient.listTasks({ limit: 200 })
+  const recent = (Array.isArray(data) ? data : data.items || []).filter(task => task.asset_type === 'material')
+  const names = [...new Set(recent.map(task => downloadedFileName(recent, task.asset_id)).filter(Boolean))]
+  const states = await savedFileStates(names)
+  if (sequence !== loadSequence) return
+  tasks.value = recent
+  presence.value = states
 }
 
 function localPresence(row) {
@@ -170,7 +139,7 @@ function localPresence(row) {
 
 // 走查七轮起，列表不再只返回使用中的关系，已放弃的行也在（并且可以就地恢复）。
 function reset() {
-  myUsageFilter.value = 'unused'
+  myUsageFilter.value = ''
   teamUsageFilter.value = ''
   usageStatusFilter.value = 'active'
   categoryFilters.value = (currentUser.value?.category_ids || []).filter(id => categories.value.some(row => row.id === id))
@@ -193,10 +162,16 @@ async function load({ quiet = false, keepPage = false, applyFilters = false } = 
   if (!quiet) loading.value = true
   if (!quiet) error.value = ''
   try {
-    const draft = { category_ids: categoryFilters.value.join(','), ...publishedRangeParams(publishedRange.value), my_usage: myUsageFilter.value, team_usage: teamUsageFilter.value, usage_status: usageStatusFilter.value, page: pagination.value.current, page_size: pagination.value.pageSize, search: search.value.trim(), video_status: statusFilter.value, sort_by: sortBy.value, sort_order: sortOrder.value }
+    const draft = { category_ids: categoryFilters.value.join(','), ...publishedRangeParams(publishedRange.value), my_usage: myUsageFilter.value, team_usage: teamUsageFilter.value, usage_status: usageStatusFilter.value, page: pagination.value.current, page_size: pagination.value.pageSize, search: search.value.trim(), download_status: statusFilter.value, sort_by: sortBy.value, sort_order: sortOrder.value }
     if (applyFilters || !appliedQuery.value) appliedQuery.value = JSON.parse(JSON.stringify(draft))
     const params = { ...appliedQuery.value, page: pagination.value.current, page_size: pagination.value.pageSize, sort_by: sortBy.value, sort_order: sortOrder.value }
-    const data = await client.listMyMaterials(params)
+    const {download_status,...request} = params
+    await loadPresence(sequence)
+    if (sequence !== loadSequence) return
+    const data = await downloadPage(query => {
+      if (sequence !== loadSequence) throw new Error('查询已更新')
+      return client.listMyMaterials(query)
+    }, request, download_status, usage => fileStatus(toRows([usage])[0]))
     if (sequence !== loadSequence) return
     rows.value = toRows(data.items || [])
     total.value = data.total || 0
@@ -206,7 +181,6 @@ async function load({ quiet = false, keepPage = false, applyFilters = false } = 
   } finally {
     if (!quiet && sequence === loadSequence) loading.value = false
   }
-  await loadPresence()
 }
 
 useAutoRefresh(() => load({ quiet: true }), {
@@ -250,6 +224,7 @@ async function openDetail(row) {
 }
 
 async function giveUp(row) {
+  if (!await feedback.confirmWarning({ title: '放弃素材', message: `确定放弃使用「${row.title || row.id}」吗？放弃后可在列表中恢复。`, confirmText: '放弃', danger: true })) return
   try {
     // 真 204：http.js 对 204 直接返回 null，所以这里没有 body 可读，也不该去读。
     await client.removeUsage(row.usage_id)
@@ -333,37 +308,28 @@ onMounted(() => {
           <label class="wt-filter-field compose-date-filter"><span class="wt-filter-field__label">发布时间</span><ResourceDateRange v-model="publishedRange" value-type="YYYY-MM-DD" clearable /></label>
 <label class="wt-filter-field"><span class="wt-filter-field__label">团队使用</span><t-select v-model="teamUsageFilter" :options="TEAM_USAGE_FILTERS" clearable placeholder="全部" /></label>
 <label class="wt-filter-field"><span class="wt-filter-field__label">加入状态</span><t-select v-model="usageStatusFilter" :options="[{value:'active',label:'已加入'},{value:'removed',label:'已移出'}]" clearable placeholder="全部" /></label>
-<label class="wt-filter-field"><span class="wt-filter-field__label">视频状态</span><t-select v-model="statusFilter" clearable placeholder="全部"><t-option v-for="status in VIDEO_STATUSES" :key="status" :value="status" :label="videoStatusLabel(status)" /></t-select></label>
+<label class="wt-filter-field"><span class="wt-filter-field__label">下载状态</span><t-select v-model="statusFilter" :options="downloadOptions" clearable placeholder="全部" /></label>
 <div class="wt-filter-actions"><t-button theme="primary" @click="load({ applyFilters: true })">查询</t-button><t-button class="wt-secondary-button" variant="outline" @click="reset">重置</t-button></div>
         </ResourceFilterBar>
         <ResourceSelectionToolbar :count="selectedRowKeys.length" unit="条素材" @clear="selectedRowKeys=[]"><t-tooltip :content="downloadReason" :disabled="!downloadReason"><span><t-button variant="outline" :loading="batchLoading" :disabled="Boolean(downloadReason)" @click="batchDownload">下载（{{ selectedRowKeys.length }}）</t-button></span></t-tooltip></ResourceSelectionToolbar>
         <div class="table-scroll-wrap resource-data-table">
           <t-table class="wt-resource-table" :data="pagedRows" :columns="columns" row-key="usage_id" hover size="small" :scroll="tableScroll" :sort="{ sortBy, descending: sortOrder === 'desc' }" @sort-change="changeSort" v-model:selected-row-keys="selectedRowKeys" empty="暂无符合条件的素材">
-            <template #id="{ row }">{{ row.id }}</template>
-            <!-- 封面、标题与「类目 · 作者」合成一格（走查七轮起副行是这两样；素材库那一页
-                 的副行仍是来源平台）。标题就是去来源平台的入口，蓝色可点；没有落地页的
-                 素材退回普通文本。 -->
+            <template #id="{ row }"><ResourceId :value="row.id" /></template>
             <template #material="{ row }">
               <div class="material-cell">
                 <MaterialCover class="material-cell__cover" :url="row.cover_url" />
                 <div class="material-cell__text">
                   <t-link theme="primary" class="material-title" :title="row.title || '未命名素材'" @click="openDetail(row)">{{ row.title || '未命名素材' }}</t-link>
                   <span class="material-cell__source">{{ cellSubline(row) }}</span>
+                  <span class="material-cell__source">{{ aspectLabel(row.aspect) }} {{ row.media_summary?.duration_ms ? formatDurationMs(row.media_summary.duration_ms) : '' }}</span>
                 </div>
               </div>
             </template>
             <template #category="{row}">{{ categoryName(categories,row.category_id) }}</template>
             <template #my_usage="{row}">{{ myUsageLabel(row.my_usage) }}</template>
-            <template #team_usage="{row}"><t-link theme="primary" @click="openUsage(row)">{{ usageSummary(row) }}</t-link></template>
-            <template #metrics="{row}"><MaterialPerformance :material="row" /></template>
+            <template #team_usage="{row}"><ResourceNameLink v-if="currentUser?.role !== 'operator' && row.usage?.operator_count" behavior="preview" @click="openUsage(row)">{{ usageSummary(row) }}</ResourceNameLink><t-tag v-else-if="usageSummary(row) !== '—'" variant="light">{{ usageSummary(row) }}</t-tag><span v-else>—</span></template>
+            <template #metrics="{row}"><MaterialPerformance :material="row" compact /></template>
             <template #video_status="{ row }"><ResourceStatusBadge :tone="fileStatus(row).tone" :label="fileStatus(row).label" /></template>
-            <!-- 有值渲染值，没值画 —；两条分支不能合成一条带默认值的（缺值兜底成「使用中」
-                 就是替服务端宣布一条它没说过关系）。 -->
-            <template #usage_status="{ row }">
-              <ResourceStatusBadge v-if="row.usage_status" :tone="usageStatusTone(row.usage_status)" :label="row.usage_status === 'active' ? '已加入' : '已移出'" />
-              <template v-else>—</template>
-            </template>
-            <template #added_at="{ row }">{{ formatDateTime(row.added_at) }}</template>
             <template #published_at="{ row }">{{ formatDateTime(row.published_at) }}</template>
             <!-- CHG-069 任务 23：按钮由「使用状态 × 下载状态」矩阵驱动（任务状态与业务状态
                  严格隔离），每行最多 3 颗全部平铺（规范 §5.6）。已放弃只给恢复；使用中按

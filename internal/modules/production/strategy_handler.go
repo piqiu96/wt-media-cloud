@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"io"
 	"strconv"
 	"strings"
@@ -43,7 +44,7 @@ func decodeStrategyBody(c *hertzapp.RequestContext, dst any) bool {
 }
 
 func parseStrategyListQuery(c *hertzapp.RequestContext) (productionservice.ComposeStrategyListQuery, error) {
-	query := productionservice.ComposeStrategyListQuery{Page: 1, PageSize: 20, Search: strings.TrimSpace(c.Query("search")), Status: strings.TrimSpace(c.Query("status"))}
+	query := productionservice.ComposeStrategyListQuery{Aspect: media.Aspect(c.Query("aspect")), Page: 1, PageSize: 20, Search: strings.TrimSpace(c.Query("search")), Status: strings.TrimSpace(c.Query("status"))}
 	categoryID, err := parseOptionalCategoryID(c.Query("category_id"))
 	if err != nil {
 		return query, fmt.Errorf("%w: category_id", productionservice.ErrStrategyInvalid)

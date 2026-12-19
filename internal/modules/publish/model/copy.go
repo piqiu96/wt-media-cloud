@@ -8,6 +8,10 @@ type PublicationCopy struct {
 	Content           CopyContent `json:"content"`
 }
 type CopyContent struct {
+	CoverCrop         *CoverCrop `json:"cover_crop,omitempty"`
+	PortraitCoverCrop *CoverCrop `json:"portrait_cover_crop,omitempty"`
+	SpaceCoverCrop    *CoverCrop `json:"space_cover_crop,omitempty"`
+
 	Title               string           `json:"title,omitempty"`
 	Bilibili            *BilibiliContent `json:"bilibili,omitempty"`
 	Description         string           `json:"description"`

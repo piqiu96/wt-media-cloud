@@ -45,6 +45,36 @@ describe('operations files', () => {
     } finally { setSessionToken('') }
   })
 
+  it('reloads the image once when WebKit rejects a cached response without CORS headers', async () => {
+    const resource_path = 'https://wt-media.bucket.example/cover.png'
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('Load failed'))
+      .mockResolvedValueOnce(new Response('fresh image'))
+    const { signal } = new AbortController()
+    const bytes = await createFilesClient({ fetch }).readImage({ resource_path }, { signal })
+    expect(new TextDecoder().decode(bytes)).toBe('fresh image')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenNthCalledWith(2, resource_path, {
+      method: 'GET', mode: 'cors', credentials: 'omit', signal, cache: 'reload',
+    })
+  })
+
+  it('stops after one reload and skips retries for cancellations and HTTP errors', async () => {
+    const file = { resource_path: 'https://wt-media.bucket.example/cover.png' }
+    const fetch = vi.fn().mockRejectedValue(new TypeError('Load failed'))
+    const client = createFilesClient({ fetch })
+    await expect(client.readImage(file)).rejects.toThrow('Load failed')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    fetch.mockClear()
+    const controller = new AbortController()
+    const pending = client.readImage(file, { signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toThrow()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    fetch.mockClear().mockResolvedValueOnce(new Response(null, { status: 403 }))
+    await expect(client.readImage(file)).rejects.toThrow('图片读取失败（403）')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('supports direct HTTPS URLs for images and Cloud resource paths for videos', () => {
     const client = createFilesClient({ base: 'https://cloud.example/api/v1' })
     const videoPath = '/api/v1/file-resources/' + 'a'.repeat(64)

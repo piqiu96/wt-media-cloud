@@ -55,15 +55,15 @@ export function contentIssues(form) {
     if (!['内容无需标注', '含AI生成内容', '含虚构演绎内容', '内容含营销信息', '个人观点，仅供参考', '内容为转载'].includes(options.statement)) issues.push({ field: 'declaration', message: '请按内容事实选择创作声明' });
     if (options.statement === '内容为转载' && (!options.source?.trim() || options.source.length > 200 || options.rights_reserved)) issues.push({ field: 'source', message: '转载须填写200字以内来源说明，不能同时声明自制权利' });
     if (!['public', 'private'].includes(options.visibility)) issues.push({ field: 'visibility', message: '请选择可见范围' });
-    if (!content.space_cover_file_id || content.space_cover_file_id === '0') issues.push({ field: 'space', message: '请选择或生成16:9个人空间封面' });
+    if (!content.space_cover_crop && (!content.space_cover_file_id || content.space_cover_file_id === '0')) issues.push({ field: 'space', message: '请选择或生成16:9个人空间封面' });
   } else {
   if (!String(content.description || "").trim()) issues.push({ field: "text", message: "请填写发布标题" });
   else if (publicationTextLength(content.description,content.topics)>50) issues.push({ field: "text", message: "百度发布标题与话题合计不能超过50字（含分隔空格），请缩短后再确认" });
-  if (!content.cover_file_id) issues.push({ field: "cover", message: "请选择发布封面" });
-  if (!content.portrait_cover_file_id) issues.push({ field: "portrait", message: "请选择或生成3:4竖版封面" });
+  if (!content.cover_crop && !content.cover_file_id) issues.push({ field: "cover", message: "请选择发布封面" });
+  if (!content.portrait_cover_crop && !content.portrait_cover_file_id) issues.push({ field: "portrait", message: "请选择或生成3:4竖版封面" });
   if (!content.declaration) issues.push({ field: "declaration", message: "请按内容事实选择创作声明" });
   }
-  if (form.platform === 'bilibili' && (!content.cover_file_id || content.cover_file_id === '0')) issues.push({ field: 'cover', message: '请选择4:3首页推荐封面' });
+  if (form.platform === 'bilibili' && !content.cover_crop && (!content.cover_file_id || content.cover_file_id === '0')) issues.push({ field: 'cover', message: '请选择4:3首页推荐封面' });
   if (!content.confirmed) issues.push({ field: "confirmation", message: "请核对并确认当前文案、封面和声明" });
   return issues;
 }

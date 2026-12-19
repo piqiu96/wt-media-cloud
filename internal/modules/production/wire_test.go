@@ -89,34 +89,34 @@ func readyMaterial() model.Material {
 	prepared := time.Date(2026, 9, 27, 8, 0, 0, 0, time.UTC)
 	selectable := true
 	return model.Material{
-		Selectable:      &selectable,
-		SelectionReason: "source_unavailable",
-		StrategyHistory: &model.ComposeMaterialState{MaterialID: 7, SuccessCount: 2},
-		MetricPresence:  map[string]bool{"view_count": true, "like_count": true, "favorite_count": true},
-		SourceObjectKey: "private-material-object-key",
-		ID:              7,
-		TeamID:          3,
-		CategoryID:      &category,
-		SourceContentID: 42,
+		Selectable:        &selectable,
+		SelectionReason:   "source_unavailable",
+		StrategyHistory:   &model.ComposeMaterialState{MaterialID: 7, SuccessCount: 2},
+		MetricPresence:    map[string]bool{"view_count": true, "like_count": true, "favorite_count": true},
+		SourceObjectKey:   "private-material-object-key",
+		ID:                7,
+		TeamID:            3,
+		CategoryID:        &category,
+		SourceContentID:   42,
 		PlatformContentID: "7123456789012345678",
-		MetricsUpdatedAt: &published,
-		Title:           "一条素材",
-		SourceURL:       "https://example.invalid/video/42",
-		Platform:        "douyin",
-		AuthorName:      author,
-		CoverURL:        "https://example.invalid/cover/42.jpg",
-		AuthorHomeURL:   "https://example.invalid/author/42",
-		ViewCount:       12000,
-		LikeCount:       72313,
-		FavoriteCount:   882,
-		CommentCount:    4028,
-		ShareCount:      8323,
-		PublishedAt:     &published,
-		Status:          model.MaterialAvailable,
-		VideoStatus:     model.VideoReady,
-		UsageStatus:     model.MaterialUsageActive,
-		AddedAt:         &added,
-		MyUsage:         model.MaterialMyUsageUsed,
+		MetricsUpdatedAt:  &published,
+		Title:             "一条素材",
+		SourceURL:         "https://example.invalid/video/42",
+		Platform:          "douyin",
+		AuthorName:        author,
+		CoverURL:          "https://example.invalid/cover/42.jpg",
+		AuthorHomeURL:     "https://example.invalid/author/42",
+		ViewCount:         12000,
+		LikeCount:         72313,
+		FavoriteCount:     882,
+		CommentCount:      4028,
+		ShareCount:        8323,
+		PublishedAt:       &published,
+		Status:            model.MaterialAvailable,
+		VideoStatus:       model.VideoReady,
+		UsageStatus:       model.MaterialUsageActive,
+		AddedAt:           &added,
+		MyUsage:           model.MaterialMyUsageUsed,
 		Usage: &model.MaterialUsageSummary{
 			OutputCount:   2,
 			OperatorCount: 1,
@@ -144,9 +144,8 @@ func TestMaterialBodyMarshalsExactlyTheFrozenPropertySet(t *testing.T) {
 		t.Fatal("contract has no Material schema")
 	}
 	want := schemaPropertyNames(schema.Properties)
-	// Existing 31 properties plus the four optional authorized selector projections.
-	if len(want) != 37 {
-		t.Fatalf("Material declares %d properties, want 37: %v", len(want), want)
+	if len(want) != 38 {
+		t.Fatalf("Material declares %d properties, want 38: %v", len(want), want)
 	}
 
 	if got := marshalledKeys(t, readyMaterial()); !reflect.DeepEqual(got, want) {
@@ -286,7 +285,7 @@ func TestComposeTemplateBodyMatchesContract(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ComposeTemplate schema")
 	}
-	if got, want := marshalledKeys(t, model.ComposeTemplate{DefaultParams:map[string]any{"start_seconds":0}}), schemaPropertyNames(schema.Properties); !reflect.DeepEqual(got, want) {
+	if got, want := marshalledKeys(t, model.ComposeTemplate{DefaultParams: map[string]any{"clip_from": 0}}), schemaPropertyNames(schema.Properties); !reflect.DeepEqual(got, want) {
 		t.Errorf("ComposeTemplate keys = %v, contract = %v", got, want)
 	}
 }
@@ -338,24 +337,8 @@ func TestTheComposeTaskAttemptResponseMatchesTheOpenAPISchema(t *testing.T) {
 	if got, want := base, sortedCopy(parsed.Components.Schemas.ComposeTaskAttempt.Required); !reflect.DeepEqual(got, want) {
 		t.Fatalf("base attempt keys=%v required=%v", got, want)
 	}
-	if slices.Contains(base, "uncertain_review") {
-		t.Fatal("unreviewed or ordinary attempt leaked privileged evidence key")
-	}
-	reviewed := model.ComposeTaskAttempt{UncertainReview: &model.ComposeUncertainReview{Evidence: "independently checked old execution stopped"}}
-	if got, want := marshalledKeys(t, reviewed), schemaPropertyNames(schema); !reflect.DeepEqual(got, want) {
-		t.Fatalf("reviewed attempt keys=%v contract=%v", got, want)
-	}
-	body, err := json.Marshal(reviewed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		t.Fatal(err)
-	}
-	var review model.ComposeUncertainReview
-	if err := json.Unmarshal(fields["uncertain_review"], &review); err != nil || review.Evidence != reviewed.UncertainReview.Evidence {
-		t.Fatalf("privileged review did not survive projection: %+v %v", review, err)
+	if !reflect.DeepEqual(base, schemaPropertyNames(schema)) {
+		t.Fatal("attempt schema mismatch")
 	}
 }
 
@@ -674,79 +657,6 @@ func TestTheOutputDownloadEndpointIsInTheContract(t *testing.T) {
 	}
 }
 
-func TestUncertainReviewContractRequiresExplicitHumanVerification(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "cloud-api", "v1", "content-production.openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed struct {
-		Paths map[string]struct {
-			Get struct {
-				OperationID string `yaml:"operationId"`
-			} `yaml:"get"`
-			Post struct {
-				OperationID string               `yaml:"operationId"`
-				Responses   map[string]yaml.Node `yaml:"responses"`
-			} `yaml:"post"`
-		} `yaml:"paths"`
-		Components struct {
-			Schemas struct {
-				Input struct {
-					Required []string `yaml:"required"`
-				} `yaml:"ResolveComposeUncertainInput"`
-			} `yaml:"schemas"`
-		} `yaml:"components"`
-	}
-	if err := yaml.Unmarshal(content, &parsed); err != nil {
-		t.Fatal(err)
-	}
-	endpoint, ok := parsed.Paths["/api/v1/compose-tasks/{task_id}/uncertain-review"]
-	if !ok || endpoint.Get.OperationID != "" || endpoint.Post.OperationID != "resolveComposeUncertain" {
-		t.Fatalf("uncertain review operations absent or renamed: %+v", endpoint)
-	}
-	for _, status := range []string{"200", "400", "403", "404", "409"} {
-		if _, ok := endpoint.Post.Responses[status]; !ok {
-			t.Fatalf("resolve operation lacks %s response", status)
-		}
-	}
-	if got, want := sortedCopy(parsed.Components.Schemas.Input.Required), []string{"evidence", "no_output_committed", "old_execution_stopped"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("verification fields = %v, want %v", got, want)
-	}
-}
-
-func TestUncertainReviewBodiesMatchTheCloudContract(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "cloud-api", "v1", "content-production.openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed struct {
-		Components struct {
-			Schemas map[string]struct {
-				Properties map[string]yaml.Node `yaml:"properties"`
-			} `yaml:"schemas"`
-		} `yaml:"components"`
-	}
-	if err := yaml.Unmarshal(content, &parsed); err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range []struct {
-		name  string
-		value any
-	}{
-		{"ResolveComposeUncertainInput", productionservice.ResolveComposeUncertainInput{}},
-		{"ComposeUncertainReview", model.ComposeUncertainReview{}},
-		{"ComposeUncertainResolution", productionservice.ComposeUncertainResolution{}},
-	} {
-		schema, ok := parsed.Components.Schemas[item.name]
-		if !ok || len(schema.Properties) == 0 {
-			t.Fatalf("%s schema missing", item.name)
-		}
-		if got, want := marshalledKeys(t, item.value), schemaPropertyNames(schema.Properties); !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s body keys = %v, contract = %v", item.name, got, want)
-		}
-	}
-}
-
 func TestOrdinaryMaterialBodiesOmitSelectorContext(t *testing.T) {
 	base := model.Material{ID: 7, SourceObjectKey: "private-key"}
 	keys := marshalledKeys(t, base)
@@ -822,8 +732,6 @@ func TestOutputAssetFactsMatchBusinessContractAndHideStorageKeys(t *testing.T) {
 		{"ComposeOutputVideo", model.ComposeOutputVideo{}},
 		{"ComposeOutputActions", model.ComposeOutputActions{}},
 		{"ComposeOutputPage", repository.ComposeOutputPage{}},
-		{"ComposeOutputMaterial", repository.ComposeOutputMaterial{}},
-		{"ComposeOutputMaterialPage", repository.ComposeOutputMaterialPage{}},
 		{"ComposeOutputPublishing", productionservice.ComposeOutputPublishing{}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
@@ -872,7 +780,7 @@ func TestSourceOutputCreateContractKeepsTwoExclusiveCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	create := contract.Components.Schemas["CreateComposeTasks"]
-	if !slices.Equal(create.Required, []string{"name"}) || len(create.OneOf) != 2 {
+	if len(create.Required) != 0 || len(create.OneOf) != 2 {
 		t.Fatal("manual and source commands must each have their own required fields")
 	}
 	if got, want := marshalledKeys(t, productionservice.CreateComposeTasksInput{}), schemaPropertyNames(create.Properties); !slices.Equal(got, want) {
@@ -885,9 +793,6 @@ func TestSourceOutputCreateContractKeepsTwoExclusiveCommands(t *testing.T) {
 	}
 	if _, exists := contract.Paths["/api/v1/compose-outputs/{output_id}/archive"]; exists {
 		t.Fatal("archive has no approved product entry")
-	}
-	if _, exists := contract.Paths["/api/v1/compose-output-materials"]["get"]; !exists {
-		t.Fatal("material aggregation read is absent")
 	}
 }
 

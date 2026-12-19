@@ -1,4 +1,5 @@
 <script setup>
+import { MEDIA_ASPECTS, aspectLabel } from '../../../shared/utils/mediaAspect.js'
 import { computed, onMounted, ref } from "vue";
 import { createImageClient } from "../../../shared/api/image.js";
 import { createFilesClient } from "../../../shared/api/files.js";
@@ -327,9 +328,7 @@ onMounted(() => {
             v-model="filters.aspect"
             :options="[
               { label: '全部', value: '' },
-              { label: '横图', value: 'landscape' },
-              { label: '竖图', value: 'portrait' },
-              { label: '正方形', value: 'square' },
+              ...MEDIA_ASPECTS.map(({ value }) => ({ value, label: aspectLabel(value, 'image') })),
             ]"
         /></label>
         <div class="wt-filter-actions">

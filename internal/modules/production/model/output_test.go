@@ -9,7 +9,7 @@ import (
 
 func TestOutputNamesAreStableSafeAndBounded(t *testing.T) {
 	name := ComposeOutputName("素材标题", "短版")
-	if name != "素材标题 · 短版" {
+	if name != "素材标题（短版）" {
 		t.Fatal(name)
 	}
 	file := ComposeOutputFileName("../CON\\secret:\x00片", 42, ".mp4")
@@ -25,13 +25,13 @@ func TestOutputNamesAreStableSafeAndBounded(t *testing.T) {
 }
 
 func TestThumbnailReferencePreservesStringPrecisionAndRejectsUntrustedShape(t *testing.T) {
-	v := CompositeOutput{Media: json.RawMessage(`{"thumbnail_file_id":"9007199254740993"}`)}
-	if id, err := v.ThumbnailFileID(); err != nil || id != 9007199254740993 {
-		t.Fatalf("%d %v", id, err)
+	v := CompositeOutput{Media: json.RawMessage(`{"cover_candidates":[{"file_id":"9007199254740993"}],"thumbnail_file_id":"9007199254740993"}`)}
+	if err := v.ReadCovers(); err != nil || v.CoverCandidates[0].FileID != 9007199254740993 {
+		t.Fatalf("%v %v", v.CoverCandidates, err)
 	}
-	for _, raw := range []string{`{"thumbnail_file_id":9007199254740993}`, `{"thumbnail_file_id":"01"}`, `{"thumbnail_file_id":"-1"}`, `{"thumbnail_file_id":"9223372036854775808"}`} {
+	for _, raw := range []string{`{"cover_candidates":[{"file_id":"9007199254740993"}],"thumbnail_file_id":9007199254740993}`, `{"cover_candidates":[{"file_id":"9007199254740993"}],"thumbnail_file_id":"01"}`, `{"cover_candidates":[{"file_id":"9007199254740993"}],"thumbnail_file_id":"-1"}`, `{"cover_candidates":[{"file_id":"9007199254740993"}],"thumbnail_file_id":"9223372036854775808"}`} {
 		v.Media = json.RawMessage(raw)
-		if _, err := v.ThumbnailFileID(); err == nil {
+		if err := v.ReadCovers(); err == nil {
 			t.Fatal("invalid reference accepted", raw)
 		}
 	}

@@ -29,7 +29,7 @@ function command(action) {
     <ResourceSelectionToolbar :count="tasks.length" unit="条任务" :hint="tasks.length>200 ? '每次最多操作 200 条' : ''" @clear="!busy && emit('clear')"><t-button v-if="retryCount" size="small" variant="outline" class="wt-secondary-button" :disabled="tasks.length>200 || busy" @click="command('retry')">重试（{{ retryCount }}）</t-button><t-button v-if="cancelCount" size="small" variant="outline" class="wt-secondary-button wt-danger-button" :disabled="tasks.length>200 || busy" @click="command('cancel')">取消（{{ cancelCount }}）</t-button></ResourceSelectionToolbar>
     <FeedbackAlert v-if="error" theme="error" :message="error" />
     <FeedbackAlert v-if="result" :theme="result.failed || result.skipped ? 'warning':'success'" :message="bulkResultMessage(result,result.action)" />
-    <div v-if="result?.items?.some(row=>row.status!=='accepted')" class="task-selection-actions__results"><p v-for="row in result.items.filter(row=>row.status!=='accepted')" :key="row.task_id">任务 {{ row.task_id }} · {{ row.reason }}</p></div>
+    <div v-if="result?.items?.some(row=>row.status!=='accepted')" class="task-selection-actions__results"><p v-for="row in result.items.filter(row=>row.status!=='accepted')" :key="row.task_id">任务 {{ row.task_id }}，{{ row.reason }}</p></div>
   </div>
 </template>
 <style scoped>

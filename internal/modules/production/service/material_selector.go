@@ -65,6 +65,7 @@ func (s *Service) materialPageScope(actor identity.PublicUser, f repository.Mate
 		if !found || !canReadStrategy(actor, strategy) || strategy.Status != model.ComposeStrategyEnabled || strategy.OperatorID == nil {
 			return f, 0, ErrForbidden
 		}
+		f.Aspect = strategy.Aspect
 		if f.OperatorID <= 0 || f.OperatorID != *strategy.OperatorID {
 			return f, 0, ErrForbidden
 		}
@@ -174,7 +175,7 @@ func (s *Service) ListMyMaterialPage(actor identity.PublicUser, f repository.Mat
 	}
 	for _, m := range page.Items {
 		if row, ok := byMaterial[m.ID]; ok {
-			row.DownloadStatus = statuses[m.ID]
+			row.DownloadStatus = downloadStatusOf(statuses[m.ID])
 			material := byID[m.ID]
 			row.Material = &material
 			result.Items = append(result.Items, row)
@@ -269,7 +270,7 @@ func (s *Service) AddUsageForSelection(actor identity.PublicUser, id int64, sele
 	if err != nil {
 		return model.MaterialUsage{}, false, err
 	}
-	if material.TeamID != *f.TeamID || material.CategoryID == nil || *material.CategoryID != f.CategoryID {
+	if material.TeamID != *f.TeamID || material.CategoryID == nil || *material.CategoryID != f.CategoryID || material.Aspect != f.Aspect {
 		return model.MaterialUsage{}, false, ErrForbidden
 	}
 	available, _, err := s.materialSelectionAvailable(material)

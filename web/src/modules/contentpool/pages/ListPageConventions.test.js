@@ -16,7 +16,7 @@ const FILES = ['ContentPoolPage.vue', 'DiscoveryStrategiesPage.vue', 'CrawlTasks
 // 三张列表页的每一张表。数字是「列数」——写死是为了让分母可见：
 // 抽不到列或列数变了都会直接失败，而不是安静地变成一条空转的断言。
 const TABLES = [
-  { file: 'ContentPoolPage.vue', name: 'columns', count: 11 },
+  { file: 'ContentPoolPage.vue', name: 'columns', count: 12 },
   { file: 'ContentDiscoveryPage.vue', name: 'resultColumns', count: 11 },
   { file: 'DiscoveryStrategiesPage.vue', name: 'columns', count: 12 },
   { file: 'CrawlTasksPage.vue', name: 'columns', count: 10 },
@@ -41,9 +41,9 @@ describe('content pool list page conventions', () => {
   // 自己被改坏时页面一行业不用动 —— 这四条钉的是它的输出。
   it('formats timestamps to the minute and renders midnight as 00:xx', () => {
     // 用本地时间构造，避免断言依赖运行环境的时区。
-    expect(formatDateTime(new Date(2026, 8, 23, 16, 42, 54))).toBe('2026/9/23 16:42')
+    expect(formatDateTime(new Date(2026, 8, 23, 16, 42, 54))).toBe('2026/09/23 16:42')
     // hour12: false 在部分实现下会把午夜渲染成 24:05。
-    expect(formatDateTime(new Date(2026, 8, 23, 0, 5, 0))).toBe('2026/9/23 00:05')
+    expect(formatDateTime(new Date(2026, 8, 23, 0, 5, 0))).toBe('2026/09/23 00:05')
     // 最宽的一刻：150px 定宽按这个长度算的。
     expect(formatDateTime(new Date(2026, 11, 31, 23, 59, 59))).toBe('2026/12/31 23:59')
     expect(formatDateTime(null)).toBe('-')

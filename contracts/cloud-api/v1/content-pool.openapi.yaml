@@ -1,0 +1,30 @@
+openapi: 3.1.0
+info: {title: WT Media Content Pool, version: 2026.12.17.2}
+paths:
+  /api/v1/content-pool:
+    get:
+      parameters:
+        - {in: query, name: aspect, schema: {type: string, enum: [landscape, portrait, square]}}
+      responses:
+        '200':
+          description: Source content page
+          content:
+            application/json:
+              schema: {type: object, properties: {data: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/SourceContent'}}}}}}
+  /api/v1/content-pool/{id}:
+    get:
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Source content detail
+          content:
+            application/json:
+              schema: {type: object, properties: {data: {$ref: '#/components/schemas/SourceContent'}}}
+components:
+  schemas:
+    SourceContent:
+      type: object
+      required: [aspect]
+      properties:
+        aspect: {type: string, enum: ['', landscape, portrait, square]}

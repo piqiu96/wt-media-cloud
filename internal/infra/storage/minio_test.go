@@ -175,7 +175,6 @@ func TestEveryMethodRefusesAKeyThatCouldLeaveThePrefix(t *testing.T) {
 		"PresignGet": func() error { _, err := store.PresignGet(ctx, "../escape", time.Minute); return err },
 		"Stat":       func() error { _, err := store.Stat(ctx, "../escape"); return err },
 		"Put":        func() error { return store.Put(ctx, "../escape", strings.NewReader("x"), 1, "video/mp4") },
-		"Copy":       func() error { return store.Copy(ctx, "../escape", "materials/1/x.mp4") },
 		"Remove":     func() error { return store.Remove(ctx, "../escape") },
 	}
 	for name, call := range calls {

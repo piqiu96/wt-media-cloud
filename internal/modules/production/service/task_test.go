@@ -71,13 +71,6 @@ func (s *taskMemoryStore) RequestComposeCancel(taskID, _ int64, _ string) (bool,
 	return false, nil
 }
 
-// Retry mirrors the repository contract: a cancelled task, or a failed task
-// outside the uncertain outcome, is requeued — the fake flips status pending,
-// clears the failure code, keeps attempt_count, rebases the budget the way the
-// statement does (attempt_count + the automatic quota), and records the actor
-// for the audit assertion. The quota is the repository's own constant; this
-// double states the number rather than importing it, so a change to the quota
-// shows up as a red service test only where the number is actually observable.
 func (s *taskMemoryStore) Retry(item model.ComposeTask, actorID int64, _ string) (bool, error) {
 	if s.retryBlocked {
 		return false, nil
@@ -87,7 +80,7 @@ func (s *taskMemoryStore) Retry(item model.ComposeTask, actorID int64, _ string)
 			continue
 		}
 		status := s.tasks[i].Status
-		if status != model.ComposeTaskCancelled && (status != model.ComposeTaskFailed || s.tasks[i].ErrorCode == "execution_uncertain") {
+		if status != model.ComposeTaskFailed || !model.RetryableComposeError(s.tasks[i].ErrorCode) {
 			return false, nil
 		}
 		s.tasks[i].Status = model.ComposeTaskPending
@@ -123,7 +116,7 @@ func composeTaskFixture() (*ComposeTaskService, *taskMemoryStore, *strategyMemor
 	team := identity.TeamID(7)
 	definition := composefixture.Cut()
 	strategies := &strategyMemoryStore{
-		items:    []model.ComposeStrategy{{ID: 5, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "切段", OutputSettings: testSettings(json.RawMessage(`{"start_seconds":0,"end_seconds":10}`)), Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 9}},
+		items:    []model.ComposeStrategy{{ID: 5, TeamID: 7, CategoryID: 1, TemplateID: 3, TemplateVersion: 1, Name: "切段", OutputSettings: testSettings(json.RawMessage(`{"clip_from":0,"clip_to":10}`)), Status: "enabled", OperatorID: operatorIDPtr(9), CreatedBy: 9}},
 		template: model.ComposeTemplate{ID: 3, Code: definition.Code, Version: definition.Version, Schema: definition.Schema, ExecutorID: definition.ExecutorID, Status: "active"},
 	}
 	materials := &taskMaterialMemoryStore{items: []model.Material{
@@ -246,68 +239,36 @@ func statusIndex(status model.ComposeTaskStatus) int {
 	return 3
 }
 
-// M4-G / T-09: retry is senior-or-admin only, scoped by canRead, and takes a
-// cancelled task or any failure except the uncertain outcome — the uncertain
-// one has its own administrator review path and must not be re-run around it.
-func TestRetryComposeTaskRequiresSeniorRoleAndTakesEveryFailureButUncertain(t *testing.T) {
+func TestRetryComposeTaskRequiresRecoverableFailure(t *testing.T) {
 	svc, tasks, _, _, operator := composeTaskFixture()
 	team := identity.TeamID(7)
 	senior := identity.PublicUser{ID: 11, Role: identity.RoleSeniorOperator, Status: identity.UserStatusEnabled, TeamID: &team, CategoryIDs: []identity.CategoryID{1}}
-	failed := func(id int64, code string) model.ComposeTask {
-		return model.ComposeTask{ID: id, TeamID: 7, CategoryID: 1, Status: model.ComposeTaskFailed, ErrorCode: code, CreatedBy: 9}
+	tasks.tasks = []model.ComposeTask{{ID: 510, TeamID: 7, CategoryID: 1, Status: model.ComposeTaskFailed, ErrorCode: "worker_interrupted", CreatedBy: 9}}
+	stored, err := svc.Retry(operator, 510)
+	if err != nil || stored.Status != model.ComposeTaskPending {
+		t.Fatalf("owner: %+v %v", stored, err)
 	}
-
-	// A plain operator who can read the task is forbidden, not 404.
-	tasks.tasks = append(tasks.tasks, failed(510, "storage_error"))
-	if _, err := svc.Retry(operator, 510); !errors.Is(err, ErrComposeTaskForbidden) {
-		t.Fatalf("operator retry error = %v", err)
-	}
-
-	// input_missing used to need a brand new task; under the one-task-per-pair
-	// rule that is no longer possible, so the failed row itself is the way back.
-	tasks.tasks[0].ErrorCode = "input_missing"
-	stored, err := svc.Retry(senior, 510)
-	if err != nil || stored.Status != model.ComposeTaskPending || tasks.retriedBy != 11 {
-		t.Fatalf("input_missing must be retryable: stored=%+v err=%v", stored, err)
-	}
-	if tasks.tasks[0].ErrorCode != "" || tasks.tasks[0].MaxAttempts != tasks.tasks[0].AttemptCount+3 {
-		t.Fatalf("retry must clear the code and rebase the budget: %+v", tasks.tasks[0])
-	}
-
-	// The uncertain outcome is the one refusal left, and the row stays where it is.
 	tasks.tasks[0].Status = model.ComposeTaskFailed
-	tasks.tasks[0].ErrorCode = "execution_uncertain"
+	tasks.tasks[0].ErrorCode = "aspect_mismatch"
 	if _, err := svc.Retry(senior, 510); !errors.Is(err, ErrComposeTaskNotRetryable) {
-		t.Fatalf("uncertain execution must use administrator review: %v", err)
+		t.Fatal(err)
 	}
-	if tasks.tasks[0].Status != model.ComposeTaskFailed || tasks.tasks[0].ErrorCode != "execution_uncertain" {
-		t.Fatalf("refused retry must not move the row: %+v", tasks.tasks[0])
-	}
-
-	// A cancelled task is retryable whatever its error code says — 取消不看码.
 	tasks.tasks[0].Status = model.ComposeTaskCancelled
-	tasks.tasks[0].ErrorCode = ""
-	stored, err = svc.Retry(senior, 510)
-	if err != nil || stored.Status != model.ComposeTaskPending || tasks.retriedBy != 11 {
-		t.Fatalf("cancelled retry: stored=%+v err=%v", stored, err)
+	tasks.tasks[0].ErrorCode = "storage_error"
+	if _, err := svc.Retry(senior, 510); !errors.Is(err, ErrComposeTaskNotRetryable) {
+		t.Fatal(err)
 	}
-
 	// A task that is neither cancelled nor failed has no retry entry.
 	tasks.tasks[0].Status = model.ComposeTaskRunning
 	if _, err := svc.Retry(senior, 510); !errors.Is(err, ErrComposeTaskNotRetryable) {
 		t.Fatalf("running task retry error = %v", err)
 	}
 
-	// Concurrent double-click: the loser sees a row that is already pending,
-	// which is the state the winner asked for, so it answers the task instead
-	// of an error (the refused-retry-with-pending-row branch).
 	tasks.tasks[0].Status = model.ComposeTaskPending
-	tasks.retryBlocked = true
-	stored, err = svc.Retry(senior, 510)
-	if err != nil || stored.Status != model.ComposeTaskPending {
-		t.Fatalf("pending row after a concurrent retry: stored=%+v err=%v", stored, err)
+	if _, err := svc.Retry(senior, 510); !errors.Is(err, ErrComposeTaskNotRetryable) {
+		t.Fatal(err)
 	}
-	tasks.retryBlocked = false
+	tasks.tasks[0].Status = model.ComposeTaskFailed
 	tasks.tasks[0].Status = model.ComposeTaskFailed
 	tasks.tasks[0].ErrorCode = "storage_error"
 	stored, err = svc.Retry(senior, 510)
@@ -407,6 +368,22 @@ func TestComposeTaskOperatorMineKeepsLegacyCreatorRowsVisible(t *testing.T) {
 	}
 }
 
+func TestRetryAndCancelReturnOperatorName(t *testing.T) {
+	svc, tasks, _, _, actor := composeTaskFixture()
+	actor.Nickname = "运营甲"
+	actor.Username = "运营甲"
+	svc.operators = func() ([]identity.PublicUser, error) { return []identity.PublicUser{actor}, nil }
+	tasks.tasks = []model.ComposeTask{{ID: 510, TeamID: 7, CategoryID: 1, OperatorID: ptrInt64(9), Status: model.ComposeTaskFailed, ErrorCode: "worker_interrupted", CreatedBy: 9}}
+	retried, err := svc.Retry(actor, 510)
+	if err != nil || retried.OperatorName != "运营甲" {
+		t.Fatal(retried.OperatorName, err)
+	}
+	cancelled, err := svc.Cancel(actor, 510)
+	if err != nil || cancelled.OperatorName != "运营甲" {
+		t.Fatal(cancelled.OperatorName, err)
+	}
+}
+
 func TestComposeTaskListRefusesForeignOperatorFilters(t *testing.T) {
 	svc, _, _, _, actor := composeTaskFixture()
 	for _, input := range []ListComposeTasksInput{
@@ -417,23 +394,6 @@ func TestComposeTaskListRefusesForeignOperatorFilters(t *testing.T) {
 	} {
 		if _, err := svc.List(actor, input); !errors.Is(err, ErrComposeTaskForbidden) {
 			t.Fatalf("input=%+v err=%v", input, err)
-		}
-	}
-}
-
-func TestAttemptReviewEvidenceFollowsReviewRole(t *testing.T) {
-	owner := int64(8)
-	team := identity.TeamID(2)
-	task := model.ComposeTask{ID: 1, TeamID: 2, CategoryID: 3, OperatorID: &owner}
-	for _, role := range []identity.Role{identity.RoleOperator, identity.RoleSeniorOperator, identity.RoleAdmin} {
-		store := &taskMemoryStore{tasks: []model.ComposeTask{task}, attempts: []model.ComposeTaskAttempt{{ID: 9, TaskID: 1, Attempt: 1, UncertainReview: &model.ComposeUncertainReview{Evidence: "private review evidence"}}}}
-		svc := NewComposeTaskService(store, nil)
-		items, err := svc.ListAttempts(identity.PublicUser{ID: 8, TeamID: &team, CategoryIDs: []identity.CategoryID{3}, Role: role, Status: identity.UserStatusEnabled}, 1)
-		if err != nil || len(items) != 1 {
-			t.Fatalf("%s %v", role, err)
-		}
-		if (items[0].UncertainReview != nil) != (role != identity.RoleOperator) {
-			t.Fatalf("evidence visibility %s", role)
 		}
 	}
 }

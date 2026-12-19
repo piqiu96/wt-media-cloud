@@ -29,5 +29,5 @@ export function stepMetricsText(step) {
   // 摘要只显示前 8 位：它的用处是「两次是不是同一个文件」，不是给人抄。
   const digest = String(metrics.sha256 || '')
   if (digest) parts.push(`sha256 ${digest.slice(0, 8)}…`)
-  return parts.join(' · ')
+  return parts.join('，')
 }

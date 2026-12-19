@@ -17,7 +17,7 @@ export function outputRemakeSeed(detail, templates = []) {
 }
 
 export function outputRemakeBody(detail, name, seed, draft) {
-  return { name: name.trim(), source_output_id: detail.output.id, remake_confirmed: true, setting_overrides: groupOverridePayload(seed.strategy.output_settings, draft, settingFields(seed.template.schema)) }
+  return { name: name.trim(), source_output_id: detail.output.id, setting_overrides: groupOverridePayload(seed.strategy.output_settings, draft, settingFields(seed.template.schema)) }
 }
 
 export async function submitOutputRemake(detail, body, { materialsClient, composeClient, submission = {} }) {
@@ -26,9 +26,4 @@ export async function submitOutputRemake(detail, body, { materialsClient, compos
     if (submission.key === body.request_key) submission.materialAccepted = true
   }
   return composeClient.createComposeTasks(body)
-}
-
-export function remakeTaskName(name) {
-  const suffix = ' · 再次制作'
-  return Array.from(name || '成片').slice(0, 60 - Array.from(suffix).length).join('') + suffix
 }

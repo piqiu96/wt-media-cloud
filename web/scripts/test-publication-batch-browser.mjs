@@ -27,8 +27,6 @@ const libraryCover = { id: "904", file_id: "905", name: "合成现成封面", wi
   metadata: { width: 1280, height: 720 }, category_ids: [category.id],
   resource_path: "/api/v1/file-resources/" + "c".repeat(64) };
 const coverPng = await createFixtureCoverPng(page);
-const portraitPath = "/api/v1/file-resources/" + "d".repeat(64);
-const cropRequests = [];
 
 function readiness(input) {
   const included = input.config.candidates;
@@ -53,20 +51,14 @@ await page.route("**/api/v1/**", async route => {
   const resource = url.pathname;
   const method = request.method();
   function send(data) { return route.fulfill({ json: packet(data) }); }
-  if (resource === portraitPath && cropRequests.length) {
-    return route.fulfill({ contentType: "image/jpeg", body: cropRequests.at(-1).bytes });
-  }
   if (resource.includes("/file-resources/") || resource.endsWith("/thumbnail")) {
     return route.fulfill({ contentType: "image/png", body: coverPng });
-  }
-  if (resource === "/api/v1/files/publication-cover-crop" && method === "POST") {
-    const form = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
-    cropRequests.push({ slot: form.get("slot"), bytes: Buffer.from(await form.get("file").arrayBuffer()) });
-    return send({ id: "910", resource_path: portraitPath, metadata: { width: 540, height: 720, format: "jpeg" } });
   }
   const input = request.postDataJSON();
   recordedCalls.push({ resource, method, params, input });
   switch (resource) {
+    case "/api/v1/files/905": return send({ ...libraryCover, id: "905" });
+    case "/api/v1/files/907": return send({ ...outputs[0].thumbnail, id: "907" });
     case "/api/v1/auth/me": return send(actor);
     case "/api/v1/categories": return send([category,secondCategory]);
     case "/api/v1/publication/platform-rules": return send({revision:"1",platforms:[{platform:"baidu",name:"百家号",enabled:true}]});
@@ -176,7 +168,7 @@ try {
   await autoRow.getByText(outputs[0].material_title, { exact: true }).waitFor();
   await autoRow.getByRole("button", { name: /^预览横版封面/ }).waitFor();
   await autoRow.getByRole("button", { name: /^预览竖版封面/ }).waitFor();
-  assert.deepEqual(cropRequests.map(crop => crop.slot), ["baidu-portrait"]);
+  assert.ok(!recordedCalls.some(call => call.method === "POST" && call.resource.startsWith("/api/v1/files")));
   await auditPageUI(page, { name: "publication-batch-prefilled-content" });
   for (const title of ["发布内容", "发布账号", "发布成片", "配置状态"])
     await contentTable
@@ -193,7 +185,7 @@ try {
     .getByText("待完善", { exact: true })
     .click();
   await button("查询").click();
-  assert.equal(await contentTable.locator("tbody tr").count(), 2);
+  assert.equal(await contentTable.locator("tbody tr").count(), 1);
   await button("重置").click();
   assert.equal(
     await page.evaluate(
@@ -248,12 +240,12 @@ try {
   await page.locator('[aria-label="发布文案"] textarea, textarea[aria-label="发布文案"]').fill("手动保留文案");
   const drawer = page.getByRole("dialog", { name: "编辑发布内容", exact: true });
   const coverPanel = drawer.getByTestId("publication-cover-panel");
-  const horizontal = coverPanel.getByTestId("publication-cover-horizontal");
-  await horizontal.getByRole("button", { name: "从图片库更换", exact: true }).click();
+  const landscape = coverPanel.getByTestId("publication-cover-landscape");
+  await landscape.getByRole("button", { name: "从图片库更换", exact: true }).click();
   const imagePicker = page.getByRole("dialog", { name: "选择发布封面", exact: true });
   await imagePicker.getByRole("button", { name: new RegExp(libraryCover.name) }).click();
   await imagePicker.waitFor({ state: "hidden" });
-  await horizontal.getByRole("img").waitFor();
+  await landscape.getByRole("img").waitFor();
   await auditPageUI(page, { name: "publication-batch-drawer-cover" });
   await drawer.getByRole("button", { name: "保存并下一条", exact: true }).click();
   await drawer.getByText(outputs[1].name, { exact: true }).waitFor();
@@ -270,7 +262,7 @@ try {
     (await setting.locator(".t-input-number, .t-input").first().boundingBox()).width));
   assert.equal(widths.length, 4);
   assert.ok(Math.max(...widths) - Math.min(...widths) < 2, `Execution settings must be equal width: ${widths}`);
-  assert.equal(await page.locator(".batch-editor table").count(), 0);
+  await page.locator(".batch-review-issues table").waitFor();
   await button("保存草稿").click();
   await heading("发布批次").waitFor();
   const savedRow = page.getByRole("row").filter({ hasText: "浏览器批次" });
@@ -280,7 +272,7 @@ try {
   assert.equal(await page.getByText("批次尚未开始，正式发布任务 0 条。", { exact: true }).count(), 0);
   assert.equal(saved.config.candidates[0].content.description, "手动保留文案");
   assert.equal(saved.config.candidates[0].content.cover_file_id, libraryCover.file_id);
-  assert.equal(saved.config.candidates[0].content.portrait_cover_file_id, "910");
+  assert.deepEqual(saved.config.candidates[0].content.portrait_cover_crop, { source_file_id: "907", x: 0.5, y: 0.5 });
   assert.equal(saved.targets[0].target_count, 2);
   const originalRowKey = saved.config.candidates[0].row_key;
   assert.equal(recordedCalls.filter(call => call.method === "POST" && call.resource === "/api/v1/publication-batch").length, 1);
@@ -298,10 +290,10 @@ try {
   await tableRows().filter({hasText:outputs[1].name}).getByRole("button",{name:"更换成片",exact:true}).click();
   await page.getByRole('dialog',{name:'选择成片',exact:true}).getByRole('row').filter({hasText:spareOutput.name}).getByRole('button',{name:'选择',exact:true}).click();
   await tableRows().filter({hasText:spareOutput.name}).getByRole('button',{name:'移出',exact:true}).click();
-  await page.locator(".resource-feedback-dialog").getByRole("button", { name: "移除" }).click();
+  await tableRows().filter({hasText:spareOutput.name}).waitFor({state:"hidden"});
   await next();
   await next();
-  await page.getByText(`${category.name}缺少 1 条候选`, { exact: true }).waitFor();
+  await page.getByRole("row").filter({ hasText: category.name }).getByText("缺少 1 条候选", { exact: true }).waitFor();
   await button("保存草稿").click();
   await heading("发布批次").waitFor();
   assert.equal(saved.config.candidates.length, 1);

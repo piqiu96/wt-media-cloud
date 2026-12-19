@@ -57,7 +57,7 @@ func TestLiveStrategyRulesRoundTripAndImmediateRun(t *testing.T) {
 	}
 	rules := []model.ComposePriorityRule{{Priority: 1, Action: "match", Logic: "all", Conditions: []model.ComposeCondition{{Field: "like_count", Operator: "gte", Value: json.RawMessage(`0`)}}}}
 	rulesJSON, _ := json.Marshal(rules)
-	strategy := model.ComposeStrategy{TeamID: teamID, CategoryID: categoryID, OperatorID: &operatorID, TemplateID: templateID, TemplateVersion: 1, Name: "本机事务验证", Config: json.RawMessage(`{"start_seconds":0,"end_seconds":10}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: rules, RulesJSON: rulesJSON, SingleLimit: 1, DailyLimit: 1, Status: model.ComposeStrategyEnabled, CreatedBy: userID, UpdatedBy: userID}
+	strategy := model.ComposeStrategy{TeamID: teamID, CategoryID: categoryID, OperatorID: &operatorID, TemplateID: templateID, TemplateVersion: 1, Name: "本机事务验证", Config: json.RawMessage(`{"clip_from":0,"clip_to":10}`), ExecutionMode: model.ComposeExecutionManual, PriorityRules: rules, RulesJSON: rulesJSON, SingleLimit: 1, DailyLimit: 1, Status: model.ComposeStrategyEnabled, CreatedBy: userID, UpdatedBy: userID}
 	stored, err := createComposeStrategyAudited(tx, strategy, "compose_strategy.create", time.Now().UTC())
 	if err != nil || stored.ID == 0 || len(stored.PriorityRules) != 1 || stored.PriorityRules[0].Priority != 1 {
 		t.Fatalf("strategy readback=%+v err=%v", stored, err)

@@ -1,14 +1,8 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	_ "image/gif"
-	"image/jpeg"
-	_ "image/png"
-	"io"
 	"slices"
 
 	"github.com/google/uuid"
@@ -20,8 +14,6 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/publish/model"
 	work "github.com/wt-media/wt-media-cloud/internal/modules/work/service"
 	"github.com/wt-media/wt-media-cloud/internal/shared/platform"
-	xdraw "golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
 )
 
 func renderReplicationCovers(ctx context.Context, a identity.PublicUser, in ReplicationBatchInput, row *model.BatchCandidate) error {
@@ -87,40 +79,16 @@ func renderReplicationDirectCovers(ctx context.Context, a identity.PublicUser, i
 	if err != nil {
 		return err
 	}
-	reader, err := fileService.Objects.Open(ctx, f.ObjectLocation())
-	if err != nil {
-		return err
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(reader, fileService.MaxBytes+1))
-	reader.Close()
-	if readErr != nil {
-		return readErr
-	}
-	if int64(len(raw)) > fileService.MaxBytes {
-		return files.ErrTooLarge
-	}
-	src, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return fmt.Errorf("%w: 成片封面无法解码", ErrInvalid)
-	}
 	slots, ok := files.PlatformCoverSlots(in.Platform)
 	if !ok {
 		return ErrInvalid
 	}
-	draftKey, err := uuid.NewRandom()
+	center := render.BackgroundCrop{X: .5, Y: .5}
+	results, err := fileService.MaterializePublicationCrops(ctx, a, []files.PublicationCrop{{Source: f, Slot: slots[0], BackgroundCrop: center}, {Source: f, Slot: slots[1], BackgroundCrop: center}})
 	if err != nil {
 		return err
 	}
-	for i, slot := range slots {
-		spec, _ := files.PublicationCoverSlot(slot)
-		encoded, err := encodeCenterCroppedCoverJPEG(src, spec)
-		if err != nil {
-			return err
-		}
-		saved, err := fileService.SavePublicationCrop(ctx, a, draftKey.String(), slot, bytes.NewReader(encoded))
-		if err != nil {
-			return err
-		}
+	for i, saved := range results {
 		if err := assignReplicationCover(in.Platform, i, saved.ID, nil, &row.Content); err != nil {
 			return err
 		}
@@ -142,50 +110,6 @@ func assignReplicationCover(p string, slotIndex int, fileID int64, ref *model.Co
 		return ErrInvalid
 	}
 	return nil
-}
-
-func encodeCenterCroppedCoverJPEG(src image.Image, spec files.CoverSlot) ([]byte, error) {
-	b := src.Bounds()
-	sw, sh := b.Dx(), b.Dy()
-	if sw <= 0 || sh <= 0 || spec.Width <= 0 || spec.Height <= 0 {
-		return nil, ErrInvalid
-	}
-	cropW, cropH := sw, sh
-	if int64(sw)*int64(spec.Height) > int64(sh)*int64(spec.Width) {
-		cropW = sh * spec.Width / spec.Height
-	} else if int64(sw)*int64(spec.Height) < int64(sh)*int64(spec.Width) {
-		cropH = sw * spec.Height / spec.Width
-	}
-	cropW = max(1, cropW)
-	cropH = max(1, cropH)
-	x0 := b.Min.X + (sw-cropW)/2
-	y0 := b.Min.Y + (sh-cropH)/2
-	srcRect := image.Rect(x0, y0, x0+cropW, y0+cropH)
-
-	minUnits := 1
-	if spec.MinWidth > 0 {
-		minUnits = max(minUnits, (spec.MinWidth+spec.Width-1)/spec.Width)
-	}
-	if spec.MinHeight > 0 {
-		minUnits = max(minUnits, (spec.MinHeight+spec.Height-1)/spec.Height)
-	}
-	maxUnits := min(files.PublicationCoverMaxEdge/spec.Width, files.PublicationCoverMaxEdge/spec.Height)
-	units := cropW / spec.Width
-	if units < minUnits {
-		units = minUnits
-	}
-	if units > maxUnits {
-		units = maxUnits
-	}
-	dstW, dstH := units*spec.Width, units*spec.Height
-	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, srcRect, xdraw.Over, nil)
-
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 90}); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 func fitReplicationCover(doc render.Document, widthRatio, heightRatio, minimumUnits int) render.Document {

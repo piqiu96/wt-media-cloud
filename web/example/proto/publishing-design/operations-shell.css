@@ -14,8 +14,7 @@ body:has(.publish-shell) {
 .publish-shell main.publish-main {
   padding-top: calc(var(--operations-header-height) + var(--operations-content-gap));
 }
-.publish-shell .publish-main .breadcrumbs,
-.publish-shell .production-page .production-context {
+.publish-shell .publish-main .breadcrumbs {
   position: fixed;
   z-index: 100;
   top: 0;
@@ -48,13 +47,13 @@ body:has(.publish-shell) {
 }
 @media(max-width:900px) {
   .publish-shell { --operations-content-gap: 20px; }
-  .publish-shell .publish-main .breadcrumbs, .publish-shell .production-page .production-context { padding-inline: 20px; }
+  .publish-shell .publish-main .breadcrumbs { padding-inline: 20px; }
 }
 @media(max-width:680px) {
   body:has(.publish-shell) { --operations-sidebar-width: 0px; }
   .publish-shell { --operations-header-height: 56px; }
-  .publish-shell .publish-main .breadcrumbs, .publish-shell .production-page .production-context { padding-inline: 56px 16px; }
+  .publish-shell .publish-main .breadcrumbs { padding-inline: 56px 16px; }
 }
 
-.publish-shell .publish-main .breadcrumbs, .publish-shell .production-page .production-context { padding-right: 220px; }
-@media(max-width:680px){.publish-shell .publish-main .breadcrumbs,.publish-shell .production-page .production-context{padding-right:160px}}
+.publish-shell .publish-main .breadcrumbs { padding-right: 220px; }
+@media(max-width:680px){.publish-shell .publish-main .breadcrumbs{padding-right:160px}}

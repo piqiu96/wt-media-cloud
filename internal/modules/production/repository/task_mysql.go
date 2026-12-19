@@ -126,6 +126,18 @@ func composeTaskInsertWithAudit(tx *gorm.DB, item *model.ComposeTask, action str
 	return appendComposeTaskAudit(tx, *item, action, actorID, now)
 }
 
+type TaskLabel struct {
+	ID                                                 int64
+	MaterialTitle, BatchName, OutputName, StrategyName string
+	ThumbnailID                                        int64
+}
+
+func (ComposeTaskStore) TaskLabels(ids []int64) ([]TaskLabel, error) {
+	var labels []TaskLabel
+	err := database.DB().Raw(`SELECT t.id,s.name strategy_name,m.title material_title,b.name batch_name,o.name output_name, CAST(o.media_json->>'$.thumbnail_file_id' AS UNSIGNED) thumbnail_id
+ FROM compose_tasks t LEFT JOIN compose_strategies s ON s.id=t.compose_strategy_id JOIN materials m ON m.id=t.material_id LEFT JOIN compose_task_batches b ON b.id=t.batch_id LEFT JOIN composite_outputs o ON o.id=t.composite_output_id WHERE t.id IN ?`, ids).Scan(&labels).Error
+	return labels, err
+}
 func (ComposeTaskStore) Find(id int64) (model.ComposeTask, bool, error) {
 	return findComposeTask(database.DB(), id)
 }
@@ -157,7 +169,7 @@ func (ComposeTaskStore) ListAttempts(taskID int64) ([]model.ComposeTaskAttempt, 
 }
 
 func listComposeTaskAttempts(db *gorm.DB, taskID int64) ([]model.ComposeTaskAttempt, error) {
-	rows, err := db.Raw(`SELECT id, task_id, attempt, source, started_at, finished_at, outcome, stage, error_code, error_message, steps_json, created_at, updated_at, uncertain_review_actor_id, uncertain_review_evidence, uncertain_reviewed_at FROM compose_task_attempts WHERE task_id = ? ORDER BY attempt ASC`, taskID).Rows()
+	rows, err := db.Raw(`SELECT id, task_id, attempt, source, started_at, finished_at, outcome, stage, error_code, error_message, steps_json, created_at, updated_at, logs_json FROM compose_task_attempts WHERE task_id = ? ORDER BY attempt ASC`, taskID).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -167,14 +179,14 @@ func listComposeTaskAttempts(db *gorm.DB, taskID int64) ([]model.ComposeTaskAtte
 		var item model.ComposeTaskAttempt
 		var started, finished sql.NullTime
 		var steps []byte
-		var reviewActor sql.NullInt64
-		var reviewEvidence sql.NullString
-		var reviewedAt sql.NullTime
-		if err := rows.Scan(&item.ID, &item.TaskID, &item.Attempt, &item.Source, &started, &finished, &item.Outcome, &item.Stage, &item.ErrorCode, &item.ErrorMessage, &steps, &item.CreatedAt, &item.UpdatedAt, &reviewActor, &reviewEvidence, &reviewedAt); err != nil {
+		var logs []byte
+		if err := rows.Scan(&item.ID, &item.TaskID, &item.Attempt, &item.Source, &started, &finished, &item.Outcome, &item.Stage, &item.ErrorCode, &item.ErrorMessage, &steps, &item.CreatedAt, &item.UpdatedAt, &logs); err != nil {
 			return nil, err
 		}
-		if reviewedAt.Valid && reviewActor.Valid {
-			item.UncertainReview = &model.ComposeUncertainReview{ID: item.ID, TaskID: item.TaskID, Attempt: item.Attempt, ActorUserID: reviewActor.Int64, Evidence: reviewEvidence.String, CreatedAt: reviewedAt.Time}
+		if len(logs) > 0 {
+			if err := json.Unmarshal(logs, &item.Logs); err != nil {
+				return nil, err
+			}
 		}
 		if started.Valid {
 			item.StartedAt = &started.Time

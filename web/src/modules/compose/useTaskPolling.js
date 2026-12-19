@@ -4,7 +4,7 @@ import { getCurrentInstance, onUnmounted, ref } from 'vue'
 // 一个定时器都不留（§三十九：不产生重复 timer、不叠加请求、卸载即停）。
 //
 // 列表与详情各持一份实例，互不干扰——详情打开时它是任务自己的读数，不该跟着列表走。
-export const POLL_INTERVAL_MS = 5000
+export const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'running'])
 
 /** 这个状态还处在执行中吗（排队中/处理中）。 */

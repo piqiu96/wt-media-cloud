@@ -13,18 +13,18 @@ import (
 func manualSourceFacts() (model.CompositeOutput, model.ComposeTask) {
 	owner := int64(9)
 	output := model.CompositeOutput{ID: 91, TaskID: 71, TeamID: 7, CategoryID: 2, OperatorID: &owner, MaterialID: 42, StrategyID: 5, TemplateCode: "basic_cut", TemplateVersion: 1}
-	task := model.ComposeTask{ID: 71, TeamID: 7, CategoryID: 2, OperatorID: &owner, MaterialID: 42, StrategyID: 5, TemplateCode: "basic_cut", TemplateVersion: 1, Status: model.ComposeTaskSuccess, SettingKey: "original", SettingName: "原始设置", PlatformsJSON: json.RawMessage(`["bilibili"]`), ConfigSnapshot: json.RawMessage(`{"start_seconds":0,"end_seconds":3}`)}
+	task := model.ComposeTask{ID: 71, TeamID: 7, CategoryID: 2, OperatorID: &owner, MaterialID: 42, StrategyID: 5, TemplateCode: "basic_cut", TemplateVersion: 1, Status: model.ComposeTaskSuccess, SettingKey: "original", SettingName: "原始设置", PlatformsJSON: json.RawMessage(`["bilibili"]`), ConfigSnapshot: json.RawMessage(`{"clip_from":0,"clip_to":3}`)}
 	return output, task
 }
 
 func TestManualSourceUsesExactlyOriginalSettingOnce(t *testing.T) {
 	output, task := manualSourceFacts()
 	setting, err := ManualSourceSetting(output, task)
-	if err != nil || setting.Key != "original" || setting.Name != "原始设置" || setting.Copies != 1 || len(setting.Platforms) != 1 || setting.Params["end_seconds"] != float64(3) {
+	if err != nil || setting.Key != "original" || setting.Name != "原始设置" || setting.Copies != 1 || len(setting.Platforms) != 1 || setting.Params["clip_to"] != float64(3) {
 		t.Fatalf("setting=%+v err=%v", setting, err)
 	}
-	setting.Params["end_seconds"] = 99
-	if string(task.ConfigSnapshot) != `{"start_seconds":0,"end_seconds":3}` {
+	setting.Params["clip_to"] = 99
+	if string(task.ConfigSnapshot) != `{"clip_from":0,"clip_to":3}` {
 		t.Fatal("source snapshot mutated")
 	}
 }
@@ -54,7 +54,7 @@ func TestManualSourceRejectsIncompleteOrMismatchedHistory(t *testing.T) {
 
 func TestManualSourceStrategyMayChangeGroupsButNotAssignment(t *testing.T) {
 	output, _ := manualSourceFacts()
-	strategy := model.ComposeStrategy{ID: output.StrategyID, TeamID: output.TeamID, CategoryID: output.CategoryID, OperatorID: output.OperatorID, Status: model.ComposeStrategyEnabled, Config: json.RawMessage(`{"end_seconds":999}`)}
+	strategy := model.ComposeStrategy{ID: output.StrategyID, TeamID: output.TeamID, CategoryID: output.CategoryID, OperatorID: output.OperatorID, Status: model.ComposeStrategyEnabled, Config: json.RawMessage(`{"clip_to":999}`)}
 	if err := ValidateManualSourceStrategy(output, strategy); err != nil {
 		t.Fatal(err)
 	}

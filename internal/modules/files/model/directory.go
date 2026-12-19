@@ -1,5 +1,7 @@
 package model
 
+import "github.com/wt-media/wt-media-cloud/internal/infra/media"
+
 const (
 	FilesPrefix       = "file-ku/files/"
 	UploadPrefix      = FilesPrefix + "upload/"
@@ -10,12 +12,13 @@ const (
 )
 
 type Directory struct {
-	FilterTeam int64  `json:"-"`
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Type       string `json:"type,omitempty"`
-	Parent     string `json:"parent,omitempty"`
-	Prefix     string `json:"-"`
+	Aspect     media.Aspect `json:"-"`
+	FilterTeam int64        `json:"-"`
+	ID         string       `json:"id"`
+	Label      string       `json:"label"`
+	Type       string       `json:"type,omitempty"`
+	Parent     string       `json:"parent,omitempty"`
+	Prefix     string       `json:"-"`
 }
 
 func Directories() []Directory {

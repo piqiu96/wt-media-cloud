@@ -308,8 +308,11 @@ paths:
                           cover_file_id: {$ref: '#/components/schemas/ID'}
                           portrait_cover_file_id: {$ref: '#/components/schemas/ID'}
                           space_cover_file_id: {$ref: '#/components/schemas/ID'}
+                          cover_crop: {$ref: '#/components/schemas/CoverCrop'}
                           cover_render: {$ref: '#/components/schemas/CoverRender'}
+                          portrait_cover_crop: {$ref: '#/components/schemas/CoverCrop'}
                           portrait_cover_render: {$ref: '#/components/schemas/CoverRender'}
+                          space_cover_crop: {$ref: '#/components/schemas/CoverCrop'}
                           space_cover_render: {$ref: '#/components/schemas/CoverRender'}
         '409': {description: 'Stale revision or state that cannot be reused.'}
 components:
@@ -318,8 +321,21 @@ components:
   schemas:
     OutputCandidate:
       type: object
-      required: [id, composite_output_id, occupied, occupancy_status]
+      required: [aspect, cover_candidates, id, composite_output_id, occupied, occupancy_status]
       properties:
+        aspect: {type: string, enum: [landscape, portrait, square]}
+        cover_candidates:
+          type: array
+          items:
+            type: object
+            required: [file_id, origin, frame_ms, resource_path, width, height]
+            properties:
+              file_id: {type: string}
+              origin: {type: string, enum: [output_material_cover, output_auto_frame]}
+              frame_ms: {type: integer}
+              resource_path: {type: string}
+              width: {type: integer}
+              height: {type: integer}
         id: {type: integer}
         composite_output_id: {$ref: '#/components/schemas/ID'}
         occupied: {type: boolean, description: True for either occupancy level.}
@@ -490,7 +506,15 @@ components:
         attempt_id: {$ref: '#/components/schemas/ID'}
         task_revision: {$ref: '#/components/schemas/ID'}
     ID: {type: string, pattern: '^[1-9][0-9]*$'}
-    # Formal generated artifacts require matching cover_render even after the original template is disabled.
+    CoverCrop:
+      type: object
+      additionalProperties: false
+      description: Normalized crop position on the original. Mutually exclusive with the slot render. The server fills the file ID on save and retains these coordinates.
+      required: [source_file_id, x, y]
+      properties:
+        source_file_id: {$ref: '#/components/schemas/ID'}
+        x: {type: number, minimum: 0, maximum: 1}
+        y: {type: number, minimum: 0, maximum: 1}
     CoverRender:
       type: object
       additionalProperties: false
@@ -553,13 +577,20 @@ components:
     BilibiliContent:
       type: object
       additionalProperties: false
-      required: [title, description, cover_file_id, space_cover_file_id, bilibili, confirmed]
+      required: [title, description, bilibili, confirmed]
+      allOf:
+        - anyOf: [{required: [cover_file_id]}, {required: [cover_crop]}]
+        - anyOf: [{required: [space_cover_file_id]}, {required: [space_cover_crop]}]
+        - not: {required: [cover_crop, cover_render]}
+        - not: {required: [space_cover_crop, space_cover_render]}
       properties:
         title: {type: string, minLength: 1, maxLength: 80}
         description: {type: string, maxLength: 2000}
         cover_file_id: {$ref: '#/components/schemas/ID'}
+        cover_crop: {$ref: '#/components/schemas/CoverCrop'}
         cover_render: {$ref: '#/components/schemas/CoverRender'}
         space_cover_file_id: {$ref: '#/components/schemas/ID'}
+        space_cover_crop: {$ref: '#/components/schemas/CoverCrop'}
         space_cover_render: {$ref: '#/components/schemas/CoverRender'}
         portrait_cover_file_id: {type: string, const: '0', description: Legacy serialization field; never a Bilibili resource.}
         topics: {type: string, const: ''}
@@ -585,11 +616,18 @@ components:
       type: object
       additionalProperties: false
       description: Baidu description plus one separating space plus nonempty topics must fit 50 Unicode characters. Never truncate confirmed text.
-      required: [description, cover_file_id, portrait_cover_file_id, declaration, confirmed]
+      required: [description, declaration, confirmed]
+      allOf:
+        - anyOf: [{required: [cover_file_id]}, {required: [cover_crop]}]
+        - anyOf: [{required: [portrait_cover_file_id]}, {required: [portrait_cover_crop]}]
+        - not: {required: [cover_crop, cover_render]}
+        - not: {required: [portrait_cover_crop, portrait_cover_render]}
       properties:
         description: {type: string, minLength: 1, maxLength: 50}
+        portrait_cover_crop: {$ref: '#/components/schemas/CoverCrop'}
         portrait_cover_render: {$ref: '#/components/schemas/CoverRender'}
         portrait_cover_file_id: {$ref: '#/components/schemas/ID'}
+        cover_crop: {$ref: '#/components/schemas/CoverCrop'}
         cover_render: {$ref: '#/components/schemas/CoverRender'}
         cover_file_id: {$ref: '#/components/schemas/ID'}
         topics: {type: string, maxLength: 200}

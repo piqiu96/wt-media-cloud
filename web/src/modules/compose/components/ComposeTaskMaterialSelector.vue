@@ -1,4 +1,5 @@
 <script setup>
+import { aspectLabel } from '../../../shared/utils/mediaAspect.js'
 import ResourceFilterBar from '../../../shared/ui/resource/ResourceFilterBar.vue'
 import ResourceDateRange from '../../../shared/ui/resource/ResourceDateRange.vue'
 import { computed, ref, watch } from 'vue'
@@ -42,7 +43,7 @@ async function load({applyFilters=false}={}) {
   if (!props.visible || onlySelected.value) { syncKeys(); return }
   const request = ++sequence
   loading.value = true; error.value = ''
-  const params = { strategy_id: props.context.strategy_id, operator_id: props.context.operator_id, page: pagination.value.current, page_size: pagination.value.pageSize, search: criteria.search, my_usage: criteria.my_usage, team_usage: criteria.team_usage, sort_by: sort.value.sortBy, sort_order: sort.value.descending ? 'desc':'asc' }
+  const params = { aspect: props.context.aspect, strategy_id: props.context.strategy_id, operator_id: props.context.operator_id, page: pagination.value.current, page_size: pagination.value.pageSize, search: criteria.search, my_usage: criteria.my_usage, team_usage: criteria.team_usage, sort_by: sort.value.sortBy, sort_order: sort.value.descending ? 'desc':'asc' }
   try {
     Object.assign(params, publishedRangeParams(criteria.published))
     for (const key of ['view_count_min','view_count_max','like_count_min','like_count_max','favorite_count_min','favorite_count_max']) if (criteria[key] !== null && criteria[key] !== '') params[key] = criteria[key]
@@ -74,11 +75,11 @@ async function confirm() {
 <template>
   <ResourceOverlay :visible="visible" title="选择素材" :width="1240" :busy="busy" @close="close">
     <div class="material-selector wt-resource-page resource-visual-approved production-page">
-      <p class="material-selector__context">负责人：{{ context.operator_name || context.operator_id }} · 团队 {{ context.team_name || context.team_id }} · 类目 {{ context.category_name || context.category_id }}</p>
+      <p class="material-selector__context">负责人：{{ context.operator_name || context.operator_id }}，团队 {{ context.team_name || context.team_id }}，类目 {{ context.category_name || context.category_id }}</p>
       <t-tabs v-model="source" @change="pagination.current=1;load()"><t-tab-panel value="mine" label="我的素材" /><t-tab-panel value="library" label="素材库" /></t-tabs>
 
       <FeedbackAlert v-if="error" theme="error" :message="error" />
-      <div v-if="failures.length" class="material-selector__failures"><p v-for="row in failures" :key="row.id">{{ row.title || `素材 ${row.id}` }} · {{ row.selection_error }}</p></div>
+      <div v-if="failures.length" class="material-selector__failures"><p v-for="row in failures" :key="row.id">{{ row.title || `素材 ${row.id}` }}，{{ row.selection_error }}</p></div>
       <ResourceFilterBar>
         <label class="wt-filter-field wt-filter-field--wide"><span class="wt-filter-field__label">综合搜索</span><t-input v-model="filters.search" clearable placeholder="名称 / 作者 / ID" @enter="query" /></label>
         <label class="wt-filter-field material-selector__date"><span class="wt-filter-field__label">发布时间</span><ResourceDateRange v-model="filters.published" value-type="YYYY-MM-DD" clearable /></label>
@@ -90,7 +91,7 @@ async function confirm() {
       </ResourceFilterBar>
       <div class="material-selector__selection"><span>匹配 {{ total }} 条</span><t-checkbox v-model="onlySelected" @change="changeSelectedOnly">只看已选</t-checkbox></div>
       <ResourceSelectionToolbar :count="selectedRows.length" unit="条素材" @clear="selectedMap = {}; syncKeys()" />
-      <t-loading :loading="loading" :show-overlay="true"><div class="table-scroll-wrap resource-data-table resource-embedded-table"><t-table class="wt-resource-table" :data="shownRows" :columns="columns" row-key="id" :selected-row-keys="pageKeys" :sort="sort" :scroll="tableScroll" size="small" hover @select-change="select" @sort-change="changeSort" empty="暂无符合条件的素材"><template #material="{row}"><div class="material-selector__material"><MaterialCover :url="row.cover_url" /><div class="material-selector__text"><strong :title="row.title">{{ row.title || '未命名素材' }}</strong><span>{{ row.author_name || '—' }}</span></div></div></template><template #published_at="{row}">{{ formatDateTime(row.published_at) }}</template><template #view_count="{row}">{{ metricLabel(row,'view_count') }}</template><template #like_count="{row}">{{ metricLabel(row,'like_count') }}</template><template #favorite_count="{row}">{{ metricLabel(row,'favorite_count') }}</template><template #my_usage="{row}">{{ row.my_usage === 'used' ? '已使用' : row.my_usage === 'unused' ? '未使用' : '—' }}</template><template #team_usage="{row}">{{ metric(row.usage?.output_count) }} 个成片</template><template #reason="{row}"><span>{{ row.selectable ? '' : selectionReason(row.selection_reason) }}</span><template v-if="row.strategy_history?.active_count">本策略有 {{ row.strategy_history.active_count }} 个进行中任务</template></template></t-table></div></t-loading>
+      <t-loading :loading="loading" :show-overlay="true"><div class="table-scroll-wrap resource-data-table resource-embedded-table"><t-table class="wt-resource-table" :data="shownRows" :columns="columns" row-key="id" :selected-row-keys="pageKeys" :sort="sort" :scroll="tableScroll" size="small" hover @select-change="select" @sort-change="changeSort" empty="暂无符合条件的素材"><template #material="{row}"><div class="material-selector__material"><MaterialCover :url="row.cover_url" /><div class="material-selector__text"><span :title="row.title">{{ row.title || '未命名素材' }}</span><span>{{ row.author_name || '—' }}，{{ aspectLabel(row.aspect) }}</span></div></div></template><template #published_at="{row}">{{ formatDateTime(row.published_at) }}</template><template #view_count="{row}">{{ metricLabel(row,'view_count') }}</template><template #like_count="{row}">{{ metricLabel(row,'like_count') }}</template><template #favorite_count="{row}">{{ metricLabel(row,'favorite_count') }}</template><template #my_usage="{row}">{{ row.my_usage === 'used' ? '已使用' : row.my_usage === 'unused' ? '未使用' : '—' }}</template><template #team_usage="{row}">{{ metric(row.usage?.output_count) }} 个成片</template><template #reason="{row}"><span>{{ row.selectable ? '' : selectionReason(row.selection_reason) }}</span><template v-if="row.strategy_history?.active_count">本策略有 {{ row.strategy_history.active_count }} 个进行中任务</template></template></t-table></div></t-loading>
       <div class="pagination-bar"><t-pagination :show-jumper="false" v-model:current="pagination.current" v-model:pageSize="pagination.pageSize" :total="onlySelected ? selectedRows.length : total" :page-size-options="[10,20,50]" @current-change="load" @page-size-change="query" /></div>
     </div>
     <template #footer><t-button class="wt-secondary-button" variant="outline" :disabled="busy" @click="close">取消</t-button><t-button theme="primary" :disabled="!selectedRows.length" :loading="busy" @click="confirm">使用所选（{{ selectedRows.length }}）</t-button></template>
@@ -111,8 +112,8 @@ async function confirm() {
 .material-selector__selection { margin-bottom:0; }
 .material-selector__material { display:flex; gap:10px; align-items:center; }
 .material-selector__text,.material-selector__metrics { display:grid;gap:4px;min-width:0; }
-.material-selector__text strong { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400; }
-.material-selector__text span,.material-selector__metrics span+span { color:var(--wt-text-tertiary);font-size:12px; }
+.material-selector__text > span:first-child { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400; }
+.material-selector__text span:not(:first-child),.material-selector__metrics span+span { color:var(--wt-text-tertiary);font-size:12px; }
 .material-selector .filter-bar > .material-selector__date { flex:0 0 320px; min-width:280px; max-width:100%; }
 .material-selector__failures { max-height:130px; overflow:auto; font-size:12px; color:var(--wt-text-secondary); }
 </style>

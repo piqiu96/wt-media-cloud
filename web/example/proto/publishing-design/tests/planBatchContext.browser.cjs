@@ -100,12 +100,12 @@ test('plan resource gap uses the common notice with table spacing and accurate g
  }
 });
 
-test('shared upper area stays fixed across publishing, tools and production pages',async t=>{
+test('shared upper area stays fixed across publishing, tools pages',async t=>{
  const p=await pageFor(t),db=seed();await planFixture(db);await attachStore(p,db);
  const ready=db.batches.find(b=>b.planId==='PL-202611-004');
- for(const route of ['publishing/plans','publishing/batches','publishing/tasks','tools/images','tools/templates','production/materials','production/outputs','publishing/plans/PL-202611-004','publishing/plans/new','publishing/batches/'+ready.id,'publishing/tasks/'+db.tasks.find(t=>t.batchId===ready.id).id]){
+ for(const route of ['publishing/plans','publishing/batches','publishing/tasks','tools/images','tools/templates','publishing/plans/PL-202611-004','publishing/plans/new','publishing/batches/'+ready.id,'publishing/tasks/'+db.tasks.find(t=>t.batchId===ready.id).id]){
   await p.goto(base+'/example/operations/'+route);
-  const header=p.locator('.publish-main:visible .breadcrumbs:visible, .publish-main:visible .production-context:visible').first();await header.waitFor();
+  const header=p.locator('.publish-main:visible .breadcrumbs:visible').first();await header.waitFor();
   await p.evaluate(()=>{document.body.style.minHeight='2400px';window.scrollTo(0,0)});
   const before=await header.boundingBox();await p.evaluate(()=>window.scrollTo(0,400));const after=await header.boundingBox();
   assert.ok(Math.abs(before.y)<=1&&Math.abs(after.y)<=1,route+' upper area must remain fixed');

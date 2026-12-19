@@ -25,6 +25,7 @@ const STATUS_MAP = {
   scheduled: { tone: 'info', label: '已定时待公开' },
   awaiting_human: { tone: 'warning', label: '等待人工' },
   uncertain: { tone: 'warning', label: '结果待确认' },
+  partial_failed: { tone: 'warning', label: '部分失败' },
   partial_success: { tone: 'warning', label: '部分成功' },
   interrupted: { tone: 'warning', label: '已中断' },
   paused: { tone: 'warning', label: '已暂停' },

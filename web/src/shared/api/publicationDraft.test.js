@@ -7,7 +7,7 @@ import {
 beforeEach(async () => {
   await resetPublicationDraftSession({ tauri: false });
 });
-it("keeps Web input in application memory, isolated by user, without native or browser persistence", async () => {
+it("isolates Web input by user without invoking Desktop", async () => {
   const invokeImpl = vi.fn();
   const first = createPublicationDraftClient({
     userId: "9",
@@ -205,4 +205,26 @@ it("keeps plan input on native recovery dismiss and uses the read revision on ex
   expect(
     (await readPlanDraftChoice(client, async () => "restart")).payload,
   ).toBe(null);
+});
+
+it("persists coordinates, falls back on quota errors and clears only this user", async () => {
+  const data = new Map();
+  const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+  vi.stubGlobal("localStorage", storage);
+  try {
+    const client = createPublicationDraftClient({ userId: "8", tauri: false });
+    const key = "wt_pub_draft:8:task";
+    data.set("wt_pub_draft:9:task", "other");
+    await client.get();
+    const payload = { cover_crop: { source_file_id: "4", x: 0, y: 1 } };
+    await client.save(payload);
+    expect(JSON.parse(data.get(key))).toMatchObject({ revision: "1", schema_version: 1, payload });
+    storage.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+    await client.save({ title: "new" });
+    expect((await client.get({ reload: true })).payload.title).toBe("new");
+    expect(client.persistent).toBe(false);
+    await resetPublicationDraftSession({ tauri: false });
+    expect(data.has(key)).toBe(false);
+    expect(data.get("wt_pub_draft:9:task")).toBe("other");
+  } finally { vi.unstubAllGlobals(); }
 });

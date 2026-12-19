@@ -23,11 +23,9 @@ schemas:
   AdPIPEndingV2Config:
     type: object
     additionalProperties: false
-    required: [ad_video_file_id, start_seconds, end_seconds, max_duration_seconds, ad_start_min_seconds, ad_start_max_seconds, ad_pip_width, transition_seconds]
+    required: [ad_video_file_id, max_duration_seconds, ad_start_min_seconds, ad_start_max_seconds, ad_pip_width, transition_seconds]
     properties:
       ad_video_file_id: {type: integer, minimum: 1, resource_type: video, title: 广告视频, editable: false, description: 从视频库选择广告视频，以前景画中画播放；无音轨时该段静音。}
-      start_seconds: {type: number, minimum: 0}
-      end_seconds: {type: number, minimum: 0, description: "Zero selects automatic source end."}
       max_duration_seconds: {type: number, minimum: 1, maximum: 86400}
       ad_start_min_seconds: {type: number, minimum: 0}
       ad_start_max_seconds: {type: number, minimum: 0}
@@ -35,8 +33,9 @@ schemas:
       transition_seconds: {type: number, minimum: 0, maximum: 1}
   ComposeStrategy:
     type: object
-    required: [id, team_id, category_id, operator_id, operator_name, name, compose_template_id, compose_template_version, config, output_settings, execution_mode, schedule, priority_rules, single_limit, daily_limit, next_run_at, status, created_at, updated_at]
+    required: [aspect, id, team_id, category_id, operator_id, operator_name, name, compose_template_id, compose_template_version, config, output_settings, execution_mode, schedule, priority_rules, single_limit, daily_limit, next_run_at, status, created_at, updated_at]
     properties:
+      aspect: {type: string, enum: [landscape, portrait]}
       video_assets:
         type: object
         readOnly: true
@@ -296,7 +295,12 @@ schemas:
       setting_name: {type: string, description: "Frozen output setting name; empty on legacy tasks."}
       copy_index: {type: integer, minimum: 0, description: "One-based copy number for new tasks; zero on historical rows."}
       platforms: {type: [array, 'null'], items: {type: string, enum: [bilibili, baidu, xiaohongshu]}, description: "Frozen target platform labels; null on legacy tasks."}
-      display_name: {type: string, description: "Creation-time material title and strategy name; empty for legacy tasks that cannot be safely reconstructed."}
+      display_name: {type: string}
+      strategy_name: {type: string}
+      material_title: {type: string}
+      batch_name: {type: string}
+      output_name: {type: string}
+      output_thumbnail_url: {type: string}
       team_id: {type: integer, format: int64}
       category_id: {type: integer, format: int64, minimum: 1}
       operator_id: {type: [integer, 'null'], format: int64, description: "The strategy's operator at creation time, frozen on the task; null on historical rows, never backfilled from created_by."}
@@ -329,6 +333,7 @@ schemas:
     description: Material projection, successful-output use facts and optional authorized selection metadata. Unknown optional values
       are not fabricated.
     required:
+    - aspect
     - id
     - team_id
     - source_content_id
@@ -346,6 +351,7 @@ schemas:
     - updated_at
     - created_by
     properties:
+      aspect: {type: string, enum: ['', landscape, portrait, square]}
       id: {type: integer, format: int64}
       team_id: {type: integer, format: int64}
       source_content_id: {type: integer, format: int64}
@@ -395,7 +401,7 @@ schemas:
       last_error: {type: string, description: 最近一次准备没有错误时该键不出现。}
       video_prepared_at: {type: string, format: date-time, description: 尚未有一次通过校验的准备时该键不出现。}
       selectable: {type: boolean, description: Selector eligibility; prior successful or unfinished tasks do not automatically prevent
-          a new confirmed production.}
+          a new production.}
       selection_reason: {type: string, description: Source or material refusal reason when selection is unavailable.}
       strategy_history: {ref: ComposeMaterialState}
       metric_presence:
@@ -431,7 +437,7 @@ schemas:
       user_id: {type: integer, format: int64}
       status: {type: string, enum: [active, removed]}
       download_status: {type: string, enum: [downloading, downloaded, failed], description: 该用户在这条素材上的下载生命周期，按「最新一条 user_download 任务」派生
-          （pending/running→downloading；success→downloaded；failed/cancelled→failed）， 与素材云侧 `video_status` 正交。从未下载过时该键不出现。}
+          （pending/running→downloading；success→downloaded；failed→failed；cancelled→未下载）， 与素材云侧 `video_status` 正交。从未下载或已取消时该键不出现。}
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
       removed_at: {type: string, format: date-time, description: 关系仍是 active 时该键不出现。}
@@ -477,7 +483,7 @@ schemas:
         minimum: 0}, failed: {type: integer, minimum: 0}}
   ComposeTaskAttempt:
     type: object
-    required: [id, compose_task_id, attempt, source, started_at, outcome, stage, error_code, error_message, steps, created_at, updated_at,
+    required: [id, compose_task_id, attempt, source, started_at, outcome, stage, error_code, error_message, steps, logs_json, created_at, updated_at,
       finished_at]
     properties:
       id: {type: integer, format: int64}
@@ -496,8 +502,18 @@ schemas:
           allowlisted metrics only — never a source address, a storage key, a local path or raw FFmpeg output.', items: {ref: ComposeTaskAttemptStep}}
       created_at: {type: string, format: date-time}
       updated_at: {type: string, format: date-time}
-      uncertain_review: {ref: ComposeUncertainReview, description: Only admins and same-team senior operators receive the recorded review
-          event and evidence; omitted for ordinary operators. At most one per attempt.}
+      logs_json:
+        type: array
+        maxItems: 80
+        items:
+          type: object
+          required: [ts, level, stage, event, detail]
+          properties:
+            ts: {type: string, format: date-time}
+            level: {type: string}
+            stage: {type: string}
+            event: {type: string}
+            detail: {type: object, description: Sanitized execution metrics and diagnostics.}
   ComposeTaskAttemptStep:
     type: object
     additionalProperties: false
@@ -520,17 +536,6 @@ schemas:
       sha256: {type: string, description: Digest of the verified output; 64 lowercase hex characters.}
       output_duration_ms: {type: integer, format: int64, minimum: 1, description: Duration of the composed output the executor reported.}
       output_id: {type: integer, format: int64, minimum: 1, description: Row id of the composite output committed by this step.}
-  ComposeUncertainReview:
-    type: object
-    additionalProperties: false
-    required: [id, compose_task_id, attempt, actor_user_id, evidence, created_at]
-    properties:
-      id: {type: integer, format: int64}
-      compose_task_id: {type: integer, format: int64}
-      attempt: {type: integer, minimum: 1, description: The uncertain attempt reviewed before manual retry.}
-      actor_user_id: {type: integer, format: int64}
-      evidence: {type: string, description: 'Reviewer''s verification note, not automated proof.'}
-      created_at: {type: string, format: date-time}
   ComposeMaterialState:
     type: object
     additionalProperties: false
@@ -553,6 +558,8 @@ schemas:
     type: object
     additionalProperties: false
     required:
+    - aspect
+    - cover_candidates
     - id
     - team_id
     - category_id
@@ -568,6 +575,8 @@ schemas:
     - sha256
     - media
     - publish_status
+    - platform_statuses
+    - download_status
     - created_by
     - created_at
     - updated_at
@@ -584,6 +593,19 @@ schemas:
     - actions
     - thumbnail
     properties:
+      aspect: {type: string, enum: [landscape, portrait, square]}
+      cover_candidates:
+        type: array
+        items:
+          type: object
+          required: [file_id, origin, frame_ms, resource_path, width, height]
+          properties:
+            file_id: {type: string}
+            origin: {type: string, enum: [output_material_cover, output_auto_frame]}
+            frame_ms: {type: integer}
+            resource_path: {type: string}
+            width: {type: integer}
+            height: {type: integer}
       id:
         type: integer
         format: int64
@@ -691,9 +713,11 @@ schemas:
           - bilibili
           - baidu
           - xiaohongshu
+      download_status: {type: string, enum: ['', downloading, downloaded, failed], description: Latest user download for the current viewer.}
+      platform_statuses: {type: [object, 'null'], additionalProperties: {type: string, enum: [unarranged, arranged, published]}}
       thumbnail:
         type: [object, 'null']
-        description: Actual final-video first-frame PNG, never source art or a placeholder.
+        description: Preview of the selected output cover.
         required: [file_id, resource_path, width, height]
         properties:
           file_id: {type: string, pattern: '^[1-9][0-9]*$'}
@@ -797,6 +821,9 @@ schemas:
           created_at:
             type: string
             format: date-time
+          display_name: {type: string}
+          batch_name: {type: string}
+          template_name: {type: string}
           batch_id:
             type:
             - integer
@@ -871,7 +898,6 @@ schemas:
     properties:
       available:
         type: boolean
-        const: false
       reason:
         type: string
       platforms:
@@ -922,72 +948,6 @@ schemas:
         type: integer
         minimum: 1
         maximum: 100
-  ComposeOutputMaterial:
-    type: object
-    additionalProperties: false
-    required:
-    - material_id
-    - material_title
-    - author_name
-    - category_id
-    - output_count
-    - strategies
-    - latest_created_at
-    properties:
-      material_id:
-        type: integer
-        format: int64
-      material_title:
-        type: string
-      author_name:
-        type: string
-      category_id:
-        type: integer
-        format: int64
-      output_count:
-        type: integer
-        minimum: 1
-      strategies:
-        type: array
-        items:
-          type: object
-          additionalProperties: false
-          required:
-          - id
-          - name
-          properties:
-            id:
-              type: integer
-              format: int64
-            name:
-              type: string
-      latest_created_at:
-        type: string
-        format: date-time
-  ComposeOutputMaterialPage:
-    type: object
-    additionalProperties: false
-    required:
-    - items
-    - total
-    - page
-    - page_size
-    properties:
-      items:
-        type: array
-        items:
-          ref: ComposeOutputMaterial
-      total:
-        type: integer
-        minimum: 0
-      page:
-        type: integer
-        minimum: 1
-      page_size:
-        type: integer
-        minimum: 1
-        maximum: 100
-
   ComposeStrategyPage:
     type: object
     additionalProperties: false

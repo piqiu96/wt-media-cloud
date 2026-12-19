@@ -4,14 +4,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { emptyBatch } from '../batchPreparation.js';
 import Workspace from './BatchCandidateWorkspace.vue';
 
-const { validate, readImage, savePublicationCrop, encodeCoverCrop, toast } = vi.hoisted(() => ({
-  validate: vi.fn(), readImage: vi.fn(), savePublicationCrop: vi.fn(), encodeCoverCrop: vi.fn(),
+const { validate, readImage, toast } = vi.hoisted(() => ({
+  validate: vi.fn(), readImage: vi.fn(),
   toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
 vi.mock('../../../shared/api/publication.js',()=>({createPublicationBatchClient:()=>({validate}),createPublicationClient:()=>({})}));
-vi.mock('../../../shared/api/files.js', () => ({ createFilesClient: () => ({ readImage, savePublicationCrop }) }));
+vi.mock('../../../shared/api/files.js', () => ({ createFilesClient: () => ({ readImage }) }));
 vi.mock('../../../shared/ui/feedback/index.js', () => ({ feedback: { toast } }));
-vi.mock('../coverCrop.js', async importOriginal => ({ ...await importOriginal(), encodeCoverCrop }));
 afterEach(() => vi.unstubAllGlobals());
 
 async function setup(extra = {}) {
@@ -40,29 +39,22 @@ it('confirms every valid row in one click and reports invalid rows without requi
 });
 
 it.each([
-  { platform: 'baidu', slot: 'baidu-portrait', width: 540, cover: '10', secondary: 'portrait_cover_file_id', second: '11', title: 'description' },
-  { platform: 'bilibili', slot: 'bilibili-feed', width: 960, cover: '11', secondary: 'space_cover_file_id', second: '10', title: 'title' },
+  { platform: 'baidu', slot: 'baidu-portrait', width: 540, cover: '10', secondary: 'portrait_cover_file_id', second: undefined, title: 'description' },
+  { platform: 'bilibili', slot: 'bilibili-feed', width: 960, cover: undefined, secondary: 'space_cover_file_id', second: '10', title: 'title' },
 ])('writes the source title and both $platform cover ratios together on one candidate', async fixture => {
   const { form, state, catalog, emit } = await setup({ preparedSources: new Set(), coverDraftKey: () => 'draft-key' });
   const thumbnail = { file_id: '10', width: 1280, height: 720, resource_path: '/thumbnail' };
   catalog.outputs.set('a', { ...catalog.outputs.get('a'), thumbnail, name: '合成文件名', material_title: '素材原题' });
   form.platform = fixture.platform;
   form.config.candidates[0].content = { declaration: '无需声明' };
-  const close = vi.fn();
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1280, height: 720, close })));
-  const jpeg = new Blob(['crop'], { type: 'image/jpeg' });
-  readImage.mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
-  encodeCoverCrop.mockResolvedValueOnce(jpeg);
-  savePublicationCrop.mockClear().mockResolvedValueOnce({
-    id: '11', resource_path: '/cropped', metadata: { width: fixture.width, height: 720, format: 'jpeg' },
-  });
   await state.prepareDefaults();
   await state.prepareDefaults();
-  expect(savePublicationCrop).toHaveBeenCalledExactlyOnceWith('draft-key', fixture.slot, jpeg);
-  expect(close).toHaveBeenCalledOnce();
+  expect(readImage).not.toHaveBeenCalled();
+  const field = fixture.platform === 'baidu' ? 'portrait_cover_crop' : 'cover_crop';
+  expect(form.config.candidates[0].content[field]).toEqual({ source_file_id: '10', x: 0.5, y: 0.5 });
   expect(form.config.candidates[0]).toMatchObject({
     input_revision: '1',
-    content: { [fixture.title]: '素材原题', cover_file_id: fixture.cover, [fixture.secondary]: fixture.second, confirmed: false },
+    content: { [fixture.title]: '素材原题', ...(fixture.cover ? { cover_file_id: fixture.cover } : { [fixture.secondary]: fixture.second }), confirmed: false },
   });
   expect(emit.mock.calls.filter(([event]) => event === 'changed')).toHaveLength(1);
   expect(form.config.candidates[1].content.description).toBe('标题');

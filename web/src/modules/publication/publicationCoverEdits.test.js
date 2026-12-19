@@ -12,9 +12,9 @@ it('prefers category templates even across pages and keeps other platforms and r
       : [specificTemplate, { ...portraitTemplate, id: '4', published_revision: 0 }],
     total: 101,
   }));
-  const profiles = [{ key: 'horizontal', aspect: [16, 9] }, { key: 'portrait', aspect: [3, 4] }];
+  const profiles = [{ key: 'landscape', aspect: [16, 9] }, { key: 'portrait', aspect: [3, 4] }];
   const result = await selectPublicationTemplates({ listCoverTemplate }, { category: '9', platform: 'baidu', profiles });
-  expect(result.horizontal.map(row => row.id)).toEqual(['3', '1']);
+  expect(result.landscape.map(row => row.id)).toEqual(['3', '1']);
   expect(result.portrait).toEqual([portraitTemplate]);
 });
 
@@ -47,7 +47,7 @@ it('centres pixel-exact crops and applies the existing platform minima', () => {
   expect(() => publicationCropRect({ width: 710, height: 400 }, { aspect: [3, 4] }, 'baidu')).toThrow('414×552');
 });
 
-const profiles = [{ key: 'horizontal', aspect: [16, 9] }, { key: 'portrait', aspect: [3, 4] }];
+const profiles = [{ key: 'landscape', aspect: [16, 9] }, { key: 'portrait', aspect: [3, 4] }];
 const configs = Object.fromEntries(profiles.map((profile, index) => [profile.key, {
   template_id: String(index + 1), published_revision: 2, title: '短标题', background_mode: 'business', background_source: 'output',
 }]));
@@ -71,7 +71,7 @@ describe('paired renders', () => {
     const client = renderer();
     const { results, errors } = await renderPublicationCovers(client, settings);
     expect(errors).toEqual({});
-    expect(Object.keys(results)).toEqual(['horizontal', 'portrait']);
+    expect(Object.keys(results)).toEqual(['landscape', 'portrait']);
     expect(client.renderCover.mock.calls.map(([input]) => [input.publication_slot, input.preview_only, input.expected_render_input_hash])).toEqual([
       ['baidu-landscape', true, undefined], ['baidu-portrait', true, undefined],
       ['baidu-landscape', false, '1'.repeat(64)], ['baidu-portrait', false, '2'.repeat(64)],
@@ -94,7 +94,7 @@ describe('paired renders', () => {
     client.renderCover.mockImplementation(input => input.template_id === '2' && !input.preview_only
       ? Promise.reject(new Error('私有存储不可用')) : render(input));
     const { results, errors } = await renderPublicationCovers(client, settings);
-    expect(Object.keys(results)).toEqual(['horizontal']);
+    expect(Object.keys(results)).toEqual(['landscape']);
     expect(errors).toEqual({ portrait: '私有存储不可用' });
   });
 

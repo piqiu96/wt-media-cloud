@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,7 +53,7 @@ type PublicationBatchConfig struct {
 
 func (c PublicationBatchConfig) WithDefaults() PublicationBatchConfig {
 	if c.MaxCandidates == 0 {
-		c.MaxCandidates = 1000
+		c.MaxCandidates = 50
 	}
 	if c.MaxConcurrency == 0 {
 		c.MaxConcurrency = 20
@@ -269,8 +270,9 @@ type FFmpegConfig struct {
 // concurrency settings join here in M4-C5; the workspace root is the one the
 // M4-C4 verification runs already need.
 type ComposeConfig struct {
-	Worker    ComposeWorkerConfig
-	Templates map[string]ComposeTemplateDefaults
+	Worker         ComposeWorkerConfig
+	RenderDefaults map[string]any                     `toml:"render_defaults"`
+	Templates      map[string]ComposeTemplateDefaults `toml:"templates"`
 }
 
 type ComposeTemplateDefaults struct {
@@ -489,7 +491,7 @@ func LoadFromDir(root string) (Config, error) {
 	if err := requiredTOML(filepath.Join(root, "scheduler", "compose.toml"), &cfg.Compose.Worker); err != nil {
 		return Config{}, err
 	}
-	if err := optionalTOML(filepath.Join(root, "compose", "templates.toml"), &cfg.Compose.Templates); err != nil {
+	if err := optionalTOML(filepath.Join(root, "compose", "templates.toml"), &cfg.Compose); err != nil {
 		return Config{}, err
 	}
 	if err := requiredTOML(filepath.Join(root, "media", "ffmpeg.toml"), &cfg.Media.FFmpeg); err != nil {
@@ -850,6 +852,7 @@ func clone(source Config) Config {
 		style := &cloned.AIPrompt.Publish.Copywriting.Styles[index]
 		style.Platforms = slices.Clone(style.Platforms)
 	}
+	cloned.Compose.RenderDefaults = maps.Clone(source.Compose.RenderDefaults)
 	if source.Compose.Templates != nil {
 		raw, _ := json.Marshal(source.Compose.Templates)
 		cloned.Compose.Templates = nil

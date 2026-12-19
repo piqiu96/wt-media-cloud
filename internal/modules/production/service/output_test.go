@@ -250,7 +250,7 @@ func TestGetComposeOutputDetailTracesSources(t *testing.T) {
 	operator := identity.PublicUser{ID: 9, Role: identity.RoleOperator, Status: identity.UserStatusEnabled, TeamID: &team, CategoryIDs: []identity.CategoryID{1}}
 	store := &outputMemoryStore{outputs: []model.CompositeOutput{outputFixture(1)}}
 	traces := &outputTraceFakes{material: model.Material{ID: 42, Title: "素材甲"}, usage: model.MaterialUsage{ID: 9, Status: "active"}, strategy: model.ComposeStrategy{ID: 3, Name: "策略"}}
-	tasks := &outputTaskFake{task: model.ComposeTask{ID: 55, Status: model.ComposeTaskSuccess, ConfigSnapshot: []byte(`{"start_seconds":0,"end_seconds":1}`)}}
+	tasks := &outputTaskFake{task: model.ComposeTask{ID: 55, Status: model.ComposeTaskSuccess, ConfigSnapshot: []byte(`{"clip_from":0,"clip_to":1}`)}}
 	svc := newOutputService(store, traces, tasks, &outputLinkerFake{})
 
 	detail, err := svc.Get(operator, 1)

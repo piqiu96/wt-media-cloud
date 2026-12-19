@@ -170,16 +170,16 @@ describe('library usage dimensions', () => {
         operators: [{ id: 9, name: '张三', output_count: 8 }, { id: 11, name: '李四', output_count: 4 }],
       },
     }
-    expect(usageSummary(row)).toBe('成片 12 · 使用 2 人')
+    expect(usageSummary(row)).toBe('2 人 12 成片')
     // 名单只进弹窗；摘要不因为读不到姓名就改口。
-    expect(usageSummary({ usage: { output_count: 12, operator_count: 2 } })).toBe('成片 12 · 使用 2 人')
+    expect(usageSummary({ usage: { output_count: 12, operator_count: 2 } })).toBe('2 人 12 成片')
     expect(usageOperators(row).map((operator) => operator.name)).toEqual(['张三', '李四'])
     expect(usageOperators({ usage: { output_count: 12, operator_count: 2 } })).toEqual([])
   })
 
   // 历史成片没有负责人：只写成片数，不写「负责人未记录」，也没有第二行。
   it('writes only the output count when no operator is known', () => {
-    expect(usageSummary({ usage: { output_count: 3, operator_count: 0 } })).toBe('成片 3')
+    expect(usageSummary({ usage: { output_count: 3, operator_count: 0 } })).toBe('3 成片')
     expect(usageSummary({ usage: { output_count: 0, operator_count: 0 } })).toBe('—')
     // 没有 usage 与「usage 是 0」是两件事，但页面都只能画 —。
     expect(usageSummary({})).toBe('—')

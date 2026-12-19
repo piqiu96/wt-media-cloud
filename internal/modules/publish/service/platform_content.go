@@ -26,6 +26,9 @@ func platformTextLength(p, value string) int {
 }
 
 func contentValidFor(p string, c model.Content) bool {
+	if !validCrops(p, c) {
+		return false
+	}
 	rule, ok := platformRule(p)
 	if !ok || !rule.Enabled {
 		return false
@@ -34,10 +37,10 @@ func contentValidFor(p string, c model.Content) bool {
 	case platform.Baidu:
 		return c.Title == "" && c.Bilibili == nil && c.SpaceCoverFileID == 0 && c.SpaceCoverRender == nil &&
 			strings.TrimSpace(c.Description) != "" && publicationTextLength(c.Description, c.Topics) <= rule.DescriptionMaxLength &&
-			c.CoverFileID > 0 && c.PortraitCoverFileID > 0 && slices.Contains(rule.StatementOptions, c.Declaration) &&
+			(c.CoverFileID > 0 || c.CoverCrop != nil) && (c.PortraitCoverFileID > 0 || c.PortraitCoverCrop != nil) && slices.Contains(rule.StatementOptions, c.Declaration) &&
 			utf8.RuneCountInString(c.Topics) <= baiduTopicsMaxLength && c.Confirmed
 	case platform.Bilibili:
-		if c.Bilibili == nil || !c.Confirmed || c.CoverFileID <= 0 || c.SpaceCoverFileID <= 0 || c.PortraitCoverFileID != 0 || c.PortraitCoverRender != nil ||
+		if c.Bilibili == nil || !c.Confirmed || c.CoverFileID <= 0 && c.CoverCrop == nil || c.SpaceCoverFileID <= 0 && c.SpaceCoverCrop == nil || c.PortraitCoverFileID != 0 || c.PortraitCoverRender != nil ||
 			c.Topics != "" || c.Declaration != "" || strings.TrimSpace(c.Title) == "" || strings.ContainsAny(c.Title, "\r\n") ||
 			platformTextLength(p, c.Title) > rule.TitleMaxLength || platformTextLength(p, c.Description) > rule.DescriptionMaxLength {
 			return false

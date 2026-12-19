@@ -67,11 +67,6 @@ func (f *outputPagingFake) Page(_ context.Context, filter repository.ComposeOutp
 	f.filter = filter
 	return repository.ComposeOutputPage{Items: append([]model.CompositeOutput{}, f.outputs...), Total: int64(len(f.outputs)), Page: p, PageSize: n}, nil
 }
-func (f *outputPagingFake) MaterialPage(_ context.Context, filter repository.ComposeOutputFilter, p, n int) (repository.ComposeOutputMaterialPage, error) {
-	f.calls++
-	f.filter = filter
-	return repository.ComposeOutputMaterialPage{Items: []repository.ComposeOutputMaterial{}, Page: p, PageSize: n}, nil
-}
 func (f *outputPagingFake) OriginalTemplate(string, uint32) (model.ComposeTemplate, bool, error) {
 	return f.template, f.template.Code != "", nil
 }
@@ -84,16 +79,12 @@ func TestOutputEmptyCategoriesShortCircuitBeforeRepository(t *testing.T) {
 	if err != nil || len(page.Items) != 0 || repo.calls != 0 {
 		t.Fatalf("page=%+v err=%v calls=%d", page, err, repo.calls)
 	}
-	aggregate, err := s.MaterialPage(context.Background(), actor, ListComposeOutputsInput{})
-	if err != nil || len(aggregate.Items) != 0 || repo.calls != 0 {
-		t.Fatalf("aggregate=%+v err=%v calls=%d", aggregate, err, repo.calls)
-	}
 }
 func TestOutputTraceUsesOriginalSnapshotAndSafeOriginalSchema(t *testing.T) {
 	o := outputFixture(1)
-	repo := &outputPagingFake{outputMemoryStore: outputMemoryStore{outputs: []model.CompositeOutput{o}}, template: model.ComposeTemplate{Code: "fixture_cut", Version: 1, Schema: json.RawMessage(`{"type":"object","properties":{"guide_video_url":{"type":"string","default":"https://secret.example/guide","editable":false},"end_seconds":{"type":"number","editable":true}}}`)}}
-	traces := &outputTraceFakes{strategy: model.ComposeStrategy{ID: 3, Name: "策略", Config: json.RawMessage(`{"end_seconds":999,"guide_video_url":"https://current.secret"}`)}}
-	task := &outputTaskFake{task: model.ComposeTask{ID: 55, Status: model.ComposeTaskSuccess, ConfigSnapshot: json.RawMessage(`{"end_seconds":2,"guide_video_url":"https://original.secret"}`), SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["baidu"]`)}}
+	repo := &outputPagingFake{outputMemoryStore: outputMemoryStore{outputs: []model.CompositeOutput{o}}, template: model.ComposeTemplate{Code: "fixture_cut", Version: 1, Schema: json.RawMessage(`{"type":"object","properties":{"guide_video_url":{"type":"string","default":"https://secret.example/guide","editable":false},"clip_to":{"type":"number","editable":true}}}`)}}
+	traces := &outputTraceFakes{strategy: model.ComposeStrategy{ID: 3, Name: "策略", Config: json.RawMessage(`{"clip_to":999,"guide_video_url":"https://current.secret"}`)}}
+	task := &outputTaskFake{task: model.ComposeTask{ID: 55, Status: model.ComposeTaskSuccess, ConfigSnapshot: json.RawMessage(`{"clip_to":2,"guide_video_url":"https://original.secret"}`), SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["baidu"]`)}}
 	s := NewComposeOutputService(repo, traces, traces, traces, task, &verifyingOutputLink{exists: true}, &stubTransfers{})
 	detail, err := s.Get(identity.PublicUser{ID: 1, Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}, 1)
 	if err != nil {
@@ -103,7 +94,7 @@ func TestOutputTraceUsesOriginalSnapshotAndSafeOriginalSchema(t *testing.T) {
 	if bytes.Contains(wire, []byte("secret")) || bytes.Contains(wire, []byte("999")) {
 		t.Fatalf("mutable or private data leaked: %s", wire)
 	}
-	if !bytes.Contains(wire, []byte(`"end_seconds":2`)) || detail.Trace.ComposeTask.SettingKey != "original" || detail.Trace.Publishing.Available {
+	if !bytes.Contains(wire, []byte(`"clip_to":2`)) || detail.Trace.ComposeTask.SettingKey != "original" || detail.Trace.Publishing.Available {
 		t.Fatalf("detail=%s", wire)
 	}
 }
@@ -121,7 +112,7 @@ func TestOutputVideoFilterReadsSavedStatusWithoutCheckingObjects(t *testing.T) {
 		t.Fatalf("page=%+v filter=%+v err=%v", page, repo.filter, err)
 	}
 	input.VideoStatus = "failed"
-	if _, err = s.MaterialPage(context.Background(), actor, input); err != nil || repo.filter.VideoStatus != "failed" || link.checks != 0 {
+	if _, err = s.Page(context.Background(), actor, input); err != nil || repo.filter.VideoStatus != "failed" || link.checks != 0 {
 		t.Fatalf("filter=%+v checks=%d err=%v", repo.filter, link.checks, err)
 	}
 }
@@ -157,7 +148,7 @@ func TestRemakeRequiresExecutableOriginalParamsAndIgnoresMissingOutputObject(t *
 	for _, tc := range []struct {
 		params string
 		remake bool
-	}{{`{"start_seconds":0,"end_seconds":2}`, true}, {`{}`, false}} {
+	}{{`{"clip_from":0,"clip_to":2}`, true}, {`{}`, false}} {
 		o := outputFixture(1)
 		o.Video.Status = "failed"
 		task := model.ComposeTask{ID: o.TaskID, TeamID: o.TeamID, CategoryID: o.CategoryID, OperatorID: o.OperatorID, MaterialID: o.MaterialID, StrategyID: o.StrategyID, TemplateCode: o.TemplateCode, TemplateVersion: o.TemplateVersion, SettingKey: "original", SettingName: "原组", PlatformsJSON: json.RawMessage(`["bilibili"]`), ConfigSnapshot: json.RawMessage(tc.params), Status: model.ComposeTaskSuccess}
@@ -197,5 +188,22 @@ func TestOutputPagePreservesPersistedAssetFileName(t *testing.T) {
 	page, err := svc.Page(context.Background(), identity.PublicUser{ID: 1, Role: identity.RoleAdmin, Status: identity.UserStatusEnabled}, ListComposeOutputsInput{})
 	if err != nil || len(page.Items) != 1 || page.Items[0].FileName != output.FileName {
 		t.Fatalf("page=%+v err=%v", page, err)
+	}
+}
+
+type publicationFake struct{ ComposeOutputRepository }
+
+func (publicationFake) Publications(context.Context, []int64) ([]repository.OutputPublication, error) {
+	return []repository.OutputPublication{{OutputID: 1, Platform: "baidu", Published: true}, {OutputID: 1, Platform: "baidu"}, {OutputID: 1, Platform: "bilibili"}}, nil
+}
+func TestIndependentOutputPublicationStatuses(t *testing.T) {
+	svc := ComposeOutputService{outputs: publicationFake{}}
+	items := []model.CompositeOutput{{ID: 1, Platforms: []string{"baidu", "bilibili", "xiaohongshu"}}, {ID: 2, Platforms: []string{"baidu"}, PublishStatus: "published"}}
+	if err := svc.projectOutputFacts(context.Background(), 3, items); err != nil {
+		t.Fatal(err)
+	}
+	states := items[0].PlatformStatuses
+	if states["baidu"] != "published" || states["bilibili"] != "arranged" || states["xiaohongshu"] != "unarranged" || items[1].PlatformStatuses["baidu"] != "unarranged" {
+		t.Fatal(items)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/wt-media/wt-media-cloud/internal/config"
 	"github.com/wt-media/wt-media-cloud/internal/modules/production/executor"
+	"maps"
 )
 
 // The package catalog defaults to released executors. Tests can supply minimal
@@ -18,11 +19,14 @@ func templateDefaults(def executor.Definition) (map[string]any, json.RawMessage,
 	if !required {
 		return nil, nil, nil
 	}
-	values, ok := config.Get().Compose.Templates[def.Code]
+	cfg := config.Get().Compose
+	values, ok := cfg.Templates[def.Code]
 	if !ok {
 		return nil, nil, fmt.Errorf("render defaults missing for %s", def.Code)
 	}
-	raw, err := json.Marshal(values.Render)
+	render := maps.Clone(cfg.RenderDefaults)
+	maps.Copy(render, values.Render)
+	raw, err := json.Marshal(render)
 	if err == nil {
 		err = validator.ValidateDefaults(raw)
 	}

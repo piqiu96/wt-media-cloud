@@ -9,7 +9,7 @@ import ResourceRowActions from '../../../shared/ui/resource/ResourceRowActions.v
 import { formatDateTime } from '../../../shared/utils/datetime.js'
 import { assetText } from '../strategySettings.js'
 
-const props = defineProps({ modelValue: Number, kind: String, teamId: Number, assets: Object })
+const props = defineProps({ aspect: String, modelValue: Number, kind: String, teamId: Number, assets: Object })
 const emit = defineEmits(['update:modelValue', 'asset'])
 const files = createFilesClient()
 const images = createImageClient()
@@ -46,7 +46,7 @@ async function load(current = 1) {
   try {
     const params = { search: search.value.trim(), page: current, page_size: 10 }
     const data = video.value
-      ? await files.listVideos({ ...params, team_id: props.teamId })
+      ? await files.listVideos({ ...params, aspect: props.aspect, team_id: props.teamId })
       : await images.listImageAsset(params)
     if (request !== sequence) return
     rows.value = data.items.map(row => ({ ...row, ...row.metadata, filename: row.filename || row.name }))

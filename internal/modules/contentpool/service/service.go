@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"strings"
 	"time"
 
@@ -82,7 +83,7 @@ func (s *contentService) createSource(actor identityservice.PublicUser, input dt
 	if input.MetricsUpdatedAt != nil && (input.MetricsUpdatedAt.IsZero() || input.MetricsUpdatedAt.After(now)) {
 		return model.SourceContent{}, ErrInvalidInput
 	}
-	item, err := s.store.CreateSource(model.SourceContent{TeamID: *team, CategoryID: input.CategoryID, Platform: strings.TrimSpace(input.Platform), PlatformContentID: strings.TrimSpace(input.PlatformContentID), Title: input.Title, Description: input.Description, CoverURL: input.CoverURL, SourceURL: input.SourceURL, AuthorID: input.AuthorID, AuthorSecUID: input.AuthorSecUID, AuthorUID: input.AuthorUID, AuthorHomeURL: input.AuthorHomeURL, AuthorName: input.AuthorName, SourceType: input.SourceType, StrategyID: input.StrategyID, CrawlTaskID: input.CrawlTaskID, LikeCount: input.LikeCount, FavoriteCount: input.FavoriteCount, ViewCount: input.ViewCount, CommentCount: input.CommentCount, ShareCount: input.ShareCount, MetricsUpdatedAt: input.MetricsUpdatedAt, PublishedAt: input.PublishedAt, AuditNote: input.AuditNote, Status: model.StatusPending, CreatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}, raw)
+	item, err := s.store.CreateSource(model.SourceContent{Aspect: media.ClassifyAspect(input.VideoWidth, input.VideoHeight), TeamID: *team, CategoryID: input.CategoryID, Platform: strings.TrimSpace(input.Platform), PlatformContentID: strings.TrimSpace(input.PlatformContentID), Title: input.Title, Description: input.Description, CoverURL: input.CoverURL, SourceURL: input.SourceURL, AuthorID: input.AuthorID, AuthorSecUID: input.AuthorSecUID, AuthorUID: input.AuthorUID, AuthorHomeURL: input.AuthorHomeURL, AuthorName: input.AuthorName, SourceType: input.SourceType, StrategyID: input.StrategyID, CrawlTaskID: input.CrawlTaskID, LikeCount: input.LikeCount, FavoriteCount: input.FavoriteCount, ViewCount: input.ViewCount, CommentCount: input.CommentCount, ShareCount: input.ShareCount, MetricsUpdatedAt: input.MetricsUpdatedAt, PublishedAt: input.PublishedAt, AuditNote: input.AuditNote, Status: model.StatusPending, CreatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}, raw)
 	if errors.Is(err, ErrDuplicate) {
 		return model.SourceContent{}, ErrDuplicate
 	}

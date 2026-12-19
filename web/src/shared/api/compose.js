@@ -5,7 +5,7 @@ export function createComposeClient({ base = '/api/v1', fetch = globalThis.fetch
   const api = createApiClient({ base, fetchImpl: fetch })
   return {
     listTemplates() { return api.get('/compose-templates') },
-    listStrategies(filters = {}) { return api.get('/compose-strategies', { search: filters.search, category_id: filters.category_id, template_id: filters.template_id, status: filters.status, team_id: filters.team_id, operator_id: filters.operator_id, page: filters.page, page_size: filters.page_size }) },
+    listStrategies(filters = {}) { return api.get('/compose-strategies', { aspect: filters.aspect, search: filters.search, category_id: filters.category_id, template_id: filters.template_id, status: filters.status, team_id: filters.team_id, operator_id: filters.operator_id, page: filters.page, page_size: filters.page_size }) },
     // 管理员创建策略时要选目标团队；高级运营的团队由服务端固定。
     listTeams() { return api.get('/operation-teams') },
     // 类目列表用于展示映射和筛选/创建表单下拉，与素材/内容池页共用同一端点。
@@ -32,16 +32,12 @@ export function createComposeClient({ base = '/api/v1', fetch = globalThis.fetch
     listComposeTasks(params) { return api.get('/compose-tasks', params) },
     getComposeTask(id) { return api.get(`/compose-tasks/${id}`) },
     cancelComposeTask(id) { return api.post(`/compose-tasks/${id}/cancel`) },
-    // 执行记录与人工重试（CHG-20261013-089）：attempts 沿任务 scope 读，retry 受理已取消
-    // 与除 execution_uncertain 以外的失败；其余状态由服务端 409 compose_task_not_retryable 拒绝。
     listComposeTaskAttempts(id) { return api.get(`/compose-tasks/${id}/attempts`) },
     retryComposeTask(id) { return api.post(`/compose-tasks/${id}/retry`) },
-    resolveComposeUncertain(id, input) { return api.post(`/compose-tasks/${id}/uncertain-review`, input) },
     // 我的成片（CHG-20261013-084）：publish_status 筛选由服务端读 query；video-url
     // 是短时预签名，每次预览现取，客户端不做缓存。
     listComposeOutputs(params) { return api.get('/compose-outputs', params) },
     getComposeOutput(id) { return api.get(`/compose-outputs/${id}`) },
-    listComposeOutputMaterials(params) { return api.get('/compose-output-materials', params) },
     getComposeOutputVideoUrl(id) { return api.get(`/compose-outputs/${id}/video-url`) },
     // 成片下载（CHG-20261013-085）：与素材 createDownload 同一个 202 语义与同一个
     // Desktop 前置（本机 Agent 必须持有执行凭证）。挂在 compose client 上是因为路由在

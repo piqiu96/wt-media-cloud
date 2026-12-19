@@ -87,3 +87,7 @@ var (
 	_ GrantIssuer = unavailableGrants{}
 	_ GrantIssuer = objectStorageGrants{}
 )
+
+func LatestOutputDownloadStatuses(userID identityservice.UserID, ids []int64) (map[int64]string, error) {
+	return repository.LatestOutputDownloadStatuses(userID, ids)
+}

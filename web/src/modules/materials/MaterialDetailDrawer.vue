@@ -1,4 +1,6 @@
 <script setup>
+import ResourceId from '../../shared/ui/resource/ResourceId.vue'
+import ResourceNameLink from '../../shared/ui/resource/ResourceNameLink.vue'
 import { feedback } from '../../shared/ui/feedback/index.js'
 // 素材详情抽屉，素材库与我的素材共用一份。行内只放识别信息（封面、ID、标题、文件状态），
 // 其余在这里；云端视频地址不随素材 body 返回，点击「打开云端视频」时才向
@@ -20,7 +22,8 @@ import { materialVideoState } from './materialFilters.js'
 import ResourceStatusBadge from '../../shared/ui/resource/ResourceStatusBadge.vue'
 import { formatDateTime } from '../../shared/utils/datetime.js'
 import { platformLabel } from '../../shared/utils/platforms.js'
-import { formatBytes } from '../../shared/utils/units.js'
+import { formatBytes, formatDurationMs } from '../../shared/utils/units.js'
+import { aspectLabel } from '../../shared/utils/mediaAspect.js'
 import MaterialCover from './components/MaterialCover.vue'
 import MaterialPerformance from './components/MaterialPerformance.vue'
 import MaterialUsageDialog from './components/MaterialUsageDialog.vue'
@@ -63,10 +66,6 @@ const transfer = createFileTransferClient()
 const join = computed(() => joinStatus(props.material))
 const usageVisible = ref(false)
 watch(() => props.visible, visible => { if (!visible) usageVisible.value = false })
-async function copyPlatformID() {
-  try { await navigator.clipboard.writeText(props.material.platform_content_id); feedback.toast.success('已复制') }
-  catch { feedback.toast.error('复制失败，请手动复制') }
-}
 // 本机那一份：扫描结果里的一条（`{ name, directory, presence, bytes }`），没量到就是
 // `null`。名字也在里面 —— 「打开目录」按下去那一刻要把它送出去。
 const localFile = ref(null)
@@ -99,7 +98,8 @@ function deriveDownloadStatus(tasks, assetId) {
     if (task?.purpose !== 'user_download') continue
     if (task?.status === 'pending' || task?.status === 'running') return 'downloading'
     if (task?.status === 'success') return 'downloaded'
-    if (task?.status === 'failed' || task?.status === 'cancelled') return 'failed'
+    if (task?.status === 'cancelled') return 'not_downloaded'
+    if (task?.status === 'failed') return 'failed'
     return ''
   }
   return ''
@@ -221,19 +221,27 @@ async function openDirectory() {
 
 <template>
   <ResourceOverlay :visible="visible" title="素材详情" kind="drawer" :width="800"
-    :footer="(mode === 'readonly' && showPageLink) || (mode === 'mine' && downloadStatus === 'downloading' && !!activeTransferTask)" @update:visible="$emit('update:visible', $event)">
+    :footer="(mode === 'readonly' && showPageLink) || (mode === 'mine' && ['not_downloaded','failed'].includes(fileStatus.key))" @update:visible="$emit('update:visible', $event)">
     <FeedbackAlert v-if="error" theme="error" :message="error" />
     <t-button v-if="error" variant="text" @click="$emit('retry')">重试</t-button>
     <t-loading :loading="loading" :show-overlay="true">
       <div v-if="material" class="detail-workspace">
         <section class="detail-hero">
           <MaterialCover class="detail-cover" :url="material.cover_url" />
-          <h3>{{ material.title || '未命名素材' }}</h3>
+          <div class="detail-hero__meta">
+            <h3>{{ material.title || '未命名素材' }}</h3>
+            <div class="detail-hero__tags">
+              <t-tag v-if="material.platform" size="small" variant="light">{{ platformLabel(material.platform) }}</t-tag>
+              <t-tag v-if="material.aspect" size="small" variant="light">{{ aspectLabel(material.aspect) }}</t-tag>
+              <t-tag v-if="material.media_summary?.duration_ms" size="small" variant="light">{{ formatDurationMs(material.media_summary.duration_ms) }}</t-tag>
+              <span v-if="material.author_name" class="detail-hero__author">{{ material.author_name }}</span>
+            </div>
+          </div>
         </section>
         <ResourceSection title="基本信息"><ResourceDescriptions>
           <t-descriptions-item label="素材 ID">{{ material.id }}</t-descriptions-item>
           <t-descriptions-item label="平台">{{ platformLabel(material.platform) }}</t-descriptions-item>
-          <t-descriptions-item label="平台作品 ID"><span>{{ material.platform_content_id || '—' }}</span><t-button v-if="material.platform_content_id" size="small" variant="text" aria-label="复制平台作品 ID" @click="copyPlatformID"><CopyIcon /></t-button></t-descriptions-item>
+          <t-descriptions-item label="平台作品 ID"><ResourceId :value="material.platform_content_id" label="平台作品 ID" /></t-descriptions-item>
           <t-descriptions-item label="类目">{{ categoryName(categories, material.category_id) }}</t-descriptions-item>
           <t-descriptions-item label="作者"><a v-if="material.author_home_url" class="wt-primary-link" :href="material.author_home_url" target="_blank" rel="noopener noreferrer">{{ material.author_name || '作者主页' }}</a><template v-else>{{ material.author_name || '—' }}</template></t-descriptions-item>
           <t-descriptions-item label="发布时间">{{ formatDateTime(material.published_at) }}</t-descriptions-item>
@@ -246,10 +254,10 @@ async function openDirectory() {
           <t-descriptions-item :label="mode === 'mine' ? '使用状态' : '加入状态'"><template v-if="mode === 'mine'"><ResourceStatusBadge v-if="material.usage_status" :tone="usageStatusTone(material.usage_status)" :label="usageStatusLabel(material.usage_status)" /><template v-else>—</template></template><ResourceStatusBadge v-else :tone="join.tone" :label="join.label" /></t-descriptions-item>
           <t-descriptions-item label="我的使用"><ResourceStatusBadge :tone="myUsageTone(material.my_usage)" :label="myUsageLabel(material.my_usage)" /></t-descriptions-item>
           <t-descriptions-item v-if="mode === 'mine'" label="加入时间">{{ material.added_at ? formatDateTime(material.added_at) : '—' }}</t-descriptions-item>
-          <t-descriptions-item label="团队使用" full><t-link v-if="usageOutputCount(material)" theme="primary" @click="usageVisible = true">{{ usageSummary(material) }}</t-link><template v-else>—</template></t-descriptions-item>
+          <t-descriptions-item label="团队使用"><ResourceNameLink v-if="usageOutputCount(material)" behavior="preview" @click="usageVisible = true">{{ usageSummary(material) }}</ResourceNameLink><template v-else>—</template></t-descriptions-item>
         </ResourceDescriptions></ResourceSection>
         <ResourceSection title="视频文件"><ResourceDescriptions>
-          <t-descriptions-item label="视频状态"><ResourceStatusBadge :tone="fileStatus.tone" :label="fileStatus.label" /></t-descriptions-item>
+          <t-descriptions-item v-if="mode==='mine'" label="下载状态"><ResourceStatusBadge :tone="fileStatus.tone" :label="fileStatus.label" /></t-descriptions-item>
           <t-descriptions-item label="文件大小">{{ formatBytes(material.video_size_bytes) }}</t-descriptions-item>
           <t-descriptions-item label="视频文件"><a v-if="material.video_status === 'ready'" class="wt-primary-link" href="#" @click.prevent="openCloudVideo">打开视频</a><template v-else>—</template></t-descriptions-item>
         </ResourceDescriptions>
@@ -266,10 +274,11 @@ async function openDirectory() {
               <t-progress v-if="activeRow.showBar" theme="line" :percentage="activeRow.progress.percent" :label="false" />
               <p class="detail-download__meta">
                 <span>{{ activeRow.sizeText }}</span>
-                <span v-if="activeRow.rateText">· {{ activeRow.rateText }}</span>
-                <span v-if="activeRow.etaText">· 预计 {{ activeRow.etaText }}</span>
+                <span v-if="activeRow.rateText">，{{ activeRow.rateText }}</span>
+                <span v-if="activeRow.etaText">，预计 {{ activeRow.etaText }}</span>
               </p>
             </div>
+      <t-button v-if="mode === 'mine' && downloadStatus === 'downloading' && activeTransferTask" class="wt-secondary-button" variant="outline" :disabled="cancelRequested" @click="cancelDownload">{{ cancelRequested ? '正在取消…' : '取消下载' }}</t-button>
 
           </div>
           <!-- 本机那一份在哪个文件夹里。这一行说的是磁盘上的文件，与上面那条云端地址
@@ -290,7 +299,7 @@ async function openDirectory() {
 
     <template #footer>
       <t-button v-if="mode === 'readonly' && showPageLink" class="wt-secondary-button" variant="outline" @click="$emit('go-page', material)">前往素材页面</t-button>
-      <t-button v-if="mode === 'mine' && downloadStatus === 'downloading' && activeTransferTask" class="wt-secondary-button" variant="outline" :disabled="cancelRequested" @click="cancelDownload">{{ cancelRequested ? '正在取消…' : '取消下载' }}</t-button>
+      <t-button v-if="mode==='mine' && material?.usage_status!=='removed' && ['not_downloaded','failed'].includes(fileStatus.key)" theme="primary" :disabled="!!downloadReason" :title="downloadReason" @click="emit('download',material)">{{downloadActionLabel(fileStatus.key)}}</t-button>
     </template>
   </ResourceOverlay>
   <MaterialUsageDialog v-model:visible="usageVisible" :material="material" />
@@ -300,9 +309,12 @@ async function openDirectory() {
 .detail-download-reason { color: var(--wt-text-secondary); font-size: 12px; }
 .detail-workspace { display: flex; flex-direction: column; gap: 28px; }
 .detail-workspace :deep(.resource-section) { margin-top: 0; }
-.detail-hero { display: flex; gap: 16px; align-items: center; }
-.detail-cover { width: 42px; height: 52px; flex-shrink: 0; }
+.detail-hero { display: flex; gap: 16px; align-items: flex-start; }
+.detail-cover { width: 112px; height: 68px; flex-shrink: 0; border-radius: var(--wt-radius-md); overflow: hidden; }
+.detail-hero__meta { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .detail-hero h3 { margin: 0; color: var(--wt-text-primary); font-size: 16px; font-weight: 500; line-height: 24px; overflow-wrap: anywhere; }
+.detail-hero__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.detail-hero__author { color: var(--wt-text-tertiary); font-size: 12px; }
 .detail-error { margin: 12px 0 0; color: var(--wt-danger); font-size: 13px; line-height: 1.5; }
 /* 整行铺开而不是塞进四列网格：目录可能很长，截断掉的恰好是「在哪个盘的哪个文件夹」。
    与上面那行网格用一条虚线分开，同 `.detail-usage` 的做法。 */

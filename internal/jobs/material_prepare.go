@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wt-media/wt-media-cloud/internal/config"
 	"io"
 	"os"
 	"path/filepath"
@@ -156,7 +157,7 @@ type Preparer struct {
 	// Probe reads what the downloaded bytes declare about themselves, and is
 	// `media.Probe` in production. It is a field because "the file was written and
 	// the probe refused it" is one of the matrix's rows.
-	Probe func(io.ReaderAt, int64) (media.Media, error)
+	Probe func(context.Context, *os.File, int64) (media.Media, error)
 	Now   func() time.Time
 	Log   PrepareLog
 }
@@ -264,7 +265,7 @@ func (p *Preparer) run(ctx context.Context, task transfermodel.Task) {
 	// behind is a file a later attempt could mistake for a whole one.
 	defer os.RemoveAll(download.dir)
 
-	probed, err := p.probeFile(download.path, download.size)
+	probed, err := p.probeFile(ctx, download.path, download.size)
 	if err != nil {
 		// The bytes are what the source served and the probe would not read them, so
 		// nothing about them is verified. The probe's own message is the detail.
@@ -514,13 +515,13 @@ func (p *Preparer) copyBody(ctx context.Context, task transfermodel.Task, body i
 // The handle is not held across the upload: `Put` reopens the file by path, so
 // keeping one open would only be a descriptor whose lifetime has to be got right
 // on every path out of here.
-func (p *Preparer) probeFile(path string, size int64) (media.Media, error) {
+func (p *Preparer) probeFile(ctx context.Context, path string, size int64) (media.Media, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return media.Media{}, fmt.Errorf("reopen the staged file for probing: %w", err)
 	}
 	defer file.Close()
-	return p.Probe(file, size)
+	return p.Probe(ctx, file, size)
 }
 
 // commit uploads the locally verified source directly to its immutable material
@@ -544,43 +545,22 @@ func (p *Preparer) commit(ctx context.Context, task transfermodel.Task, path str
 	}
 	defer file.Close()
 	if err := storage.PutImmutable(ctx, p.Store, formalKey, file, size, "video/"+extension, digest); err != nil {
-		return producerepo.VideoFacts{}, fmt.Errorf("%w: %v", errStagingFailed, err)
-	}
-	if err := p.confirm(ctx, formalKey, size); err != nil {
-		return producerepo.VideoFacts{}, fmt.Errorf("%w: %v", errCommitVerify, err)
+		kind := errStagingFailed
+		if errors.Is(err, storage.ErrObjectSizeMismatch) {
+			kind = errCommitVerify
+		}
+		return producerepo.VideoFacts{}, fmt.Errorf("%w: %w", kind, err)
 	}
 	mediaJSON, err := json.Marshal(probed)
 	if err != nil {
 		return producerepo.VideoFacts{}, fmt.Errorf("encode the probe's reading: %w", err)
 	}
 	return producerepo.VideoFacts{
-		ObjectKey: formalKey,
+		Aspect: media.ClassifyDisplayAspect(probed.DisplayWidth, probed.DisplayHeight, probed.Width, probed.Height), ObjectKey: formalKey,
 		SizeBytes: size,
 		SHA256:    digest,
 		Media:     mediaJSON,
 	}, nil
-}
-
-func (p *Preparer) put(ctx context.Context, path, key string, size int64, extension string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("reopen the staged file for upload: %w", err)
-	}
-	defer file.Close()
-	// The content type is built from the same container the key's suffix is, so the
-	// two cannot disagree about what was uploaded.
-	return p.Store.Put(ctx, key, file, size, "video/"+extension)
-}
-
-func (p *Preparer) confirm(ctx context.Context, key string, size int64) error {
-	info, err := p.Store.Stat(ctx, key)
-	if err != nil {
-		return fmt.Errorf("read back %s: %w", key, err)
-	}
-	if info.Size != size {
-		return fmt.Errorf("%s holds %d bytes, but %d were uploaded", key, info.Size, size)
-	}
-	return nil
 }
 
 // failTask records the terminal failure, and only under the row's own guards:
@@ -808,9 +788,20 @@ func NewPreparer() *Preparer {
 		Details:   platformMediaAddresses{},
 		Materials: productionProjection{},
 		Transfers: transferQueue{},
-		Probe:     media.Probe,
-		Now:       time.Now,
-		Log:       jobLog{},
+		Probe: func(ctx context.Context, file *os.File, size int64) (media.Media, error) {
+			probed, err := media.Probe(file, size)
+			if err != nil {
+				return probed, err
+			}
+			info, err := media.ProbeFile(ctx, config.Get().Media.FFmpeg.FFprobePath, file.Name())
+			if err != nil {
+				return probed, err
+			}
+			probed.DisplayWidth, probed.DisplayHeight = info.DisplayWidth, info.DisplayHeight
+			return probed, nil
+		},
+		Now: time.Now,
+		Log: jobLog{},
 	}
 }
 

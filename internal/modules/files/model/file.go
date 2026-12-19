@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"net/url"
 	"strings"
 	"time"
@@ -85,7 +86,19 @@ type Scope struct {
 	OwnerID, TeamID int64
 }
 
+func (file File) VideoAspect() media.Aspect {
+	if file.Type != "video" {
+		return ""
+	}
+	var metadata VideoMetadata
+	if json.Unmarshal(file.MetadataJSON, &metadata) != nil {
+		return ""
+	}
+	return media.ClassifyAspect(metadata.Width, metadata.Height)
+}
+
 type FileView struct {
+	Aspect            media.Aspect    `json:"aspect,omitempty"`
 	Metadata          json.RawMessage `json:"metadata,omitempty"`
 	ID                int64           `json:"id"`
 	Name              string          `json:"name"`

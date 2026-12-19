@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/storage"
 	"time"
 
 	"github.com/wt-media/wt-media-cloud/internal/modules/files/model"
@@ -28,7 +30,7 @@ func (s Store) SavePublicationCover(ctx context.Context, seed model.File, digest
 		if current.UploadedAt != nil {
 			var previous model.ImageMetadata
 			if current.SHA256 == digest && json.Unmarshal(current.MetadataJSON, &previous) == nil && previous.OriginType == metadata.OriginType && previous.RenderInputHash == metadata.RenderInputHash {
-				return nil
+				return protectCurrentCover(tx, current)
 			}
 			if err := (Store{DB: tx, CheckReferences: s.CheckReferences}).References(current.ID); err != nil {
 				return err
@@ -45,7 +47,12 @@ func (s Store) SavePublicationCover(ctx context.Context, seed model.File, digest
 		if err := updatePublicationCover(tx, next); err != nil {
 			return err
 		}
-		if obsolete.Location != "" {
+		if err := protectCurrentCover(tx, next); err != nil {
+			return err
+		}
+		if obsolete.Location == "" || obsolete.Location == next.ObjectLocation() {
+			obsolete = ReplacedObject{}
+		} else {
 			if err := tx.Create(&obsolete).Error; err != nil {
 				return err
 			}
@@ -53,7 +60,10 @@ func (s Store) SavePublicationCover(ctx context.Context, seed model.File, digest
 		current = next
 		return nil
 	})
-	return current, obsolete, err
+	if err != nil {
+		return model.File{}, ReplacedObject{}, err
+	}
+	return current, obsolete, nil
 }
 
 func updatePublicationCover(tx *gorm.DB, file model.File) error {
@@ -85,11 +95,19 @@ func ReplaceSavedPublicationCover(tx *gorm.DB, current, replacement model.File) 
 	if err := updatePublicationCover(tx, current); err != nil {
 		return model.File{}, err
 	}
+	if err := protectCurrentCover(tx, current); err != nil {
+		return model.File{}, err
+	}
+	if obsolete[0].Location == "" || obsolete[0].Location == current.ObjectLocation() {
+		obsolete = obsolete[1:]
+	}
+	if len(obsolete) == 0 {
+		return current, nil
+	}
 	return current, tx.Create(&obsolete).Error
 }
 
 // ReplacedObject names an immutable object superseded by a committed file update.
-// Its unique object key is never selected by future uploads.
 type ReplacedObject struct {
 	ID        int64
 	FileID    int64
@@ -105,6 +123,38 @@ func (s Store) ReplacedObjects(ctx context.Context, after int64, size int) ([]Re
 	return items, err
 }
 
-func (s Store) ForgetReplacedObject(ctx context.Context, id int64) error {
-	return s.DB.WithContext(ctx).Delete(&ReplacedObject{}, id).Error
+func protectCurrentCover(tx *gorm.DB, current model.File) error {
+	return tx.Where("file_id=? AND location=?", current.ID, current.ObjectLocation()).Delete(&ReplacedObject{}).Error
+}
+
+func (s Store) RemoveReplacedObject(ctx context.Context, item ReplacedObject, remove func() error) error {
+	bucket, key, err := storage.ObjectLocationParts(item.Location)
+	if err != nil {
+		return err
+	}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		lock := clause.Locking{Strength: "UPDATE"}
+		var owner model.File
+		if err := tx.Clauses(lock).Select("id").Where("id=?", item.FileID).Take(&owner).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var pending ReplacedObject
+		err := tx.Clauses(lock).Where("id=? AND file_id=? AND location=?", item.ID, item.FileID, item.Location).Take(&pending).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&model.File{}).Where("bucket_key=? AND (object_key=? OR thumbnail_key=?)", bucket, key, key).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			if err := remove(); err != nil {
+				return err
+			}
+		}
+		return tx.Delete(&pending).Error
+	})
 }

@@ -276,8 +276,8 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 		if source.ClipsJSON == nil {
 			clips := []model.Clip{}
 			for i := 0; i < ClipCount(c.Info.Duration, profile.ClipSeconds, profile.MaxClips); i++ {
-				name := source.Basename + "_" + strconv.Itoa(i+1) + ".mp4"
-				output := filepath.Join(directory, name)
+				stem := source.Basename + "_" + strconv.Itoa(i+1)
+				output := filepath.Join(directory, stem+".mp4")
 				start := float64(i) * profile.ClipSeconds
 				if e = s.ffmpeg(ctx, "-ss", fmt.Sprint(start), "-i", filepath.Join(directory, "source.mp4"), "-t", fmt.Sprint(profile.ClipSeconds), "-map", "0:v:0", "-map", "0:a:0", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1", "-c:v", "libx264", "-crf", strconv.Itoa(profile.CRF), "-preset", profile.Preset, "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-map_metadata", "-1", output); e != nil {
 					return e
@@ -296,7 +296,7 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 				if e != nil {
 					return e
 				}
-				ref, e := s.Store.Reference(path.Join(s.Config.Prefix, name))
+				ref, e := s.Store.Reference(clipKey(s.Config.Prefix, stem, digest))
 				if e != nil {
 					return e
 				}
@@ -309,7 +309,7 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 				if e != nil {
 					return e
 				}
-				clips = append(clips, model.Clip{SourceID: c.SourceID, Title: source.Basename, Location: ref, Start: start, Duration: info.Duration, Size: n, SHA256: digest})
+				clips = append(clips, model.Clip{Width: info.Width, Height: info.Height, Aspect: media.ClassifyDisplayAspect(info.DisplayWidth, info.DisplayHeight, info.Width, info.Height), SourceID: c.SourceID, Title: source.Basename, Location: ref, Start: start, Duration: info.Duration, Size: n, SHA256: digest})
 			}
 			if len(clips) == 0 {
 				return errors.New("source no longer has a complete clip")
@@ -331,7 +331,7 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 			}
 			index.Clips = append(index.Clips, clips...)
 		}
-		// Ready rows already passed full immutable-upload read-back. Rebuilding
+		// Ready rows already passed immutable upload size verification. Rebuilding
 		// this projection must not download the growing library on every append.
 		// The explicit verify operation audits all object bytes; composition also
 		// checks the selected resource against its frozen digest before use.
@@ -355,6 +355,10 @@ func (s Service) Publish(ctx context.Context, directory string, decision Decisio
 	})
 	return index, err
 }
+func clipKey(prefix, stem, digest string) string {
+	return path.Join(prefix, storage.ContentKey(stem, digest, "mp4"))
+}
+
 func VerifyClip(ctx context.Context, store storage.ImmutableStore, clip model.Clip) error {
 	body, err := store.Open(ctx, clip.Location)
 	if err != nil {

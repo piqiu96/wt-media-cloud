@@ -8,7 +8,7 @@ import (
 )
 
 func TestDynamicTaskProjectionPreservesSeedAndHidesLocations(t *testing.T) {
-	task := ComposeTask{RandomSeed: 9223372036854775806, TechnicalConfig: json.RawMessage(`{"private":"s3://wt-media/pool/index.json"}`), ConfigSnapshot: json.RawMessage(`{"intro_video_url":"https://secret.example/intro","ad_video_url":"http://localhost/api/v1/file-resources/secret","start_seconds":0}`), ExecutionManifest: json.RawMessage(`{"source":{"name":"source","location":"s3://wt-media/material/3.mp4","sha256":"abc","size":9,"media":{"duration":30}},"resources":[{"name":"intro","location":"https://secret.example/video","sha256":"def","size":10,"media":{"duration":8}}],"timeline":{"duration":49.2,"segments":[]}}`)}
+	task := ComposeTask{RandomSeed: 9223372036854775806, TechnicalConfig: json.RawMessage(`{"private":"s3://wt-media/pool/index.json"}`), ConfigSnapshot: json.RawMessage(`{"intro_video_url":"https://secret.example/intro","ad_video_url":"http://localhost/api/v1/file-resources/secret","clip_from":0}`), ExecutionManifest: json.RawMessage(`{"source":{"name":"source","location":"s3://wt-media/material/3.mp4","sha256":"abc","size":9,"media":{"duration":30}},"resources":[{"name":"intro","location":"https://secret.example/video","sha256":"def","size":10,"media":{"duration":8}}],"timeline":{"duration":49.2,"segments":[]}}`)}
 	raw, err := json.Marshal(task)
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestDynamicTaskProjectionPreservesSeedAndHidesLocations(t *testing.T) {
 func TestComposeTaskAPIProjectionDoesNotExposeRawExecutionErrors(t *testing.T) {
 	for _, value := range []any{
 		ComposeTask{ErrorCode: "storage_error", ErrorMessage: "signed=https://storage.example/object?token=secret"},
-		ComposeTaskAttempt{ErrorCode: "execution_uncertain", ErrorMessage: "ffmpeg -i /private/source.mp4 token=secret"},
+		ComposeTaskAttempt{ErrorCode: "worker_interrupted", ErrorMessage: "ffmpeg -i /private/source.mp4 token=secret"},
 	} {
 		encoded, err := json.Marshal(value)
 		if err != nil {

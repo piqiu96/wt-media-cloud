@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
 	"math/big"
 	"reflect"
 	"sort"
@@ -63,11 +64,11 @@ type UsageInput struct {
 	Enabled          *bool  `json:"enabled"`
 }
 type SelectInput struct {
-	Usage      string `json:"usage"`
-	CategoryID string `json:"category_id"`
-	MinWidth   int    `json:"min_width"`
-	MinHeight  int    `json:"min_height"`
-	Aspect     string `json:"aspect"`
+	Usage      string       `json:"usage"`
+	CategoryID string       `json:"category_id"`
+	MinWidth   int          `json:"min_width"`
+	MinHeight  int          `json:"min_height"`
+	Aspect     media.Aspect `json:"aspect"`
 }
 
 func Wired() *Service {
@@ -189,6 +190,7 @@ func withImageMetadata(v model.ImageAsset) (model.ImageAsset, error) {
 	if metadata.Preview {
 		return v, ErrInvalid
 	}
+	v.Aspect = media.ClassifyAspect(metadata.Width, metadata.Height)
 	v.Width, v.Height, v.Format = metadata.Width, metadata.Height, metadata.Format
 	file := filemodel.File{
 		ID:            v.FileID,
@@ -340,7 +342,7 @@ func validateFilter(f repository.Filter) error {
 	if f.Usage != "" && f.Usage != "cover" && f.Usage != "background" {
 		return ErrInvalid
 	}
-	if f.Aspect != "" && f.Aspect != "landscape" && f.Aspect != "portrait" && f.Aspect != "square" {
+	if f.Aspect != "" && !media.ValidAssetAspect(f.Aspect) {
 		return ErrInvalid
 	}
 	return nil

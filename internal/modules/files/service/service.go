@@ -79,6 +79,9 @@ func Wired() (*Service, error) {
 			return "", "", media.Info{}, fmt.Errorf("%w: 文件无法读取", ErrInvalid)
 		}
 		kind, contentType, err := verifiedType(info, ext)
+		if kind == "video" {
+			info.Width, info.Height = int(info.DisplayWidth), int(info.DisplayHeight)
+		}
 		return kind, contentType, info, err
 	}}, nil
 }
@@ -198,7 +201,7 @@ func (s *Service) view(f model.File) (model.FileView, error) {
 	} else if f.ResourceToken != "" {
 		resourcePath = ResourcePath(f.ResourceToken)
 	}
-	return model.FileView{Metadata: f.MetadataJSON, PublicURL: publicURL, ThumbnailURL: thumbnailURL, ID: f.ID, Name: f.Name, Filename: f.Name + "." + f.Extension, Type: f.Type, ContentType: f.ContentType, SizeBytes: f.SizeBytes, SHA256: f.SHA256, OwnerID: f.OwnerID, OwnerName: f.OwnerName, TeamID: f.TeamID, TeamName: f.TeamName, CreatedAt: f.CreatedAt, ResourcePath: resourcePath, OriginalReclaimed: f.OriginalRemovalPending || f.ReclaimedObjectKey != nil}, nil
+	return model.FileView{Aspect: f.VideoAspect(), Metadata: f.MetadataJSON, PublicURL: publicURL, ThumbnailURL: thumbnailURL, ID: f.ID, Name: f.Name, Filename: f.Name + "." + f.Extension, Type: f.Type, ContentType: f.ContentType, SizeBytes: f.SizeBytes, SHA256: f.SHA256, OwnerID: f.OwnerID, OwnerName: f.OwnerName, TeamID: f.TeamID, TeamName: f.TeamName, CreatedAt: f.CreatedAt, ResourcePath: resourcePath, OriginalReclaimed: f.OriginalRemovalPending || f.ReclaimedObjectKey != nil}, nil
 }
 
 func (s *Service) Read(actor identity.PublicUser, id int64) (model.File, error) {
@@ -230,8 +233,11 @@ func (s *Service) List(actor identity.PublicUser, kind, search string, page, siz
 	return s.ListDirectory(actor, "all", kind, search, page, size)
 }
 
-func (s *Service) ListVideos(actor identity.PublicUser, team int64, search string, page, size int) ([]model.FileView, int64, error) {
-	return s.list(actor, model.Directory{FilterTeam: team, ID: "video-library", Type: "video"}, "video", search, page, size)
+func (s *Service) ListVideos(actor identity.PublicUser, team int64, aspect media.Aspect, search string, page, size int) ([]model.FileView, int64, error) {
+	if aspect != "" && !media.ValidAssetAspect(aspect) {
+		return nil, 0, ErrInvalid
+	}
+	return s.list(actor, model.Directory{Aspect: aspect, FilterTeam: team, ID: "video-library", Type: "video"}, "video", search, page, size)
 }
 
 func (s *Service) DeleteVideo(ctx context.Context, actor identity.PublicUser, id int64) error {
@@ -403,9 +409,7 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 			imageMetadata.FileOrigin = provenance.FileOrigin
 			if imageMetadata.OriginType == "" {
 				imageMetadata.OriginType = "publication_template"
-				if provenance.RenderVersion == "output-thumbnail.v1" {
-					imageMetadata.OriginType = "output_first_frame"
-				} else if provenance.Preview {
+				if provenance.Preview {
 					imageMetadata.OriginType = "template_preview"
 				}
 			}
@@ -446,8 +450,8 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 			prefix = model.FilesPrefix
 		}
 	}
-	randSuffix := hex.EncodeToString(token[:6])
-	key := fmt.Sprintf("%s%d_%s.%s", prefix, f.ID, randSuffix, ext)
+	f.SizeBytes, f.SHA256 = size, hex.EncodeToString(hash.Sum(nil))
+	key := storage.ContentKey(fmt.Sprintf("%s%d", prefix, f.ID), f.SHA256, ext)
 	location, err := storage.Reference(s.Objects, key)
 	if err != nil {
 		return model.FileView{}, err
@@ -462,7 +466,6 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 	if err := s.Repo.SetLocation(f.ID, f.BucketKey, f.ObjectKey); err != nil {
 		return model.FileView{}, err
 	}
-	f.SizeBytes, f.SHA256 = size, hex.EncodeToString(hash.Sum(nil))
 	if provenance != nil {
 		f.ReferenceFileIDs = append([]int64(nil), provenance.ReferenceFileIDs...)
 	}
@@ -477,13 +480,6 @@ func (s *Service) upload(ctx context.Context, actor identity.PublicUser, name, o
 	// Ready response: the server may have committed even when the reply was lost.
 	if err := s.Objects.PutImmutable(ctx, f.ObjectLocation(), local, size, contentType, f.SHA256); err != nil {
 		return model.FileView{}, fmt.Errorf("upload file %d: %w", f.ID, err)
-	}
-	info, err := s.Objects.Stat(ctx, f.ObjectLocation())
-	if err != nil {
-		return model.FileView{}, err
-	}
-	if info.Size != size {
-		return model.FileView{}, errors.New("uploaded file size verification failed")
 	}
 	f.UploadedAt = &now
 	if err := s.Repo.Ready(f); err != nil {
@@ -553,6 +549,10 @@ func (s *Service) PurgeDeletedFile(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	return s.purgeDeleted(ctx, f)
+}
+
+func (s *Service) purgeDeleted(ctx context.Context, f model.File) error {
 	if f.DeletedAt == nil || f.ObjectLocation() == "" {
 		return ErrInvalid
 	}
@@ -565,7 +565,7 @@ func (s *Service) PurgeDeletedFile(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	return s.Repo.Delete(id)
+	return s.Repo.Delete(f.ID)
 }
 
 // ResolveToken is also the in-process resource provider used by composition:
@@ -638,6 +638,24 @@ func (s *Service) SavedReference(id int64) (model.File, error) {
 	return f, err
 }
 
+func SavedThumbnailURLs(db *gorm.DB, ids []int64) (map[int64]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := (repository.Store{DB: db}).SavedFiles(ids)
+	if err != nil {
+		return nil, err
+	}
+	urls := make(map[int64]string, len(rows))
+	for _, file := range rows {
+		url := ThumbnailURL(file)
+		if url == "" {
+			url = AccessPath(file)
+		}
+		urls[file.ID] = url
+	}
+	return urls, nil
+}
 func ReadSavedReference(db *gorm.DB, id int64) (model.File, error) {
 	return (&Service{Repo: repository.Store{DB: db}}).SavedReference(id)
 }
@@ -645,7 +663,7 @@ func ReadSavedReference(db *gorm.DB, id int64) (model.File, error) {
 // ResourcePath returns the file provider-owned stable access path.
 func ResourcePath(token string) string { return "/api/v1/file-resources/" + token }
 
-func LockTeamVideos(tx *gorm.DB, team int64, ids []int64) error {
+func LockTeamVideos(tx *gorm.DB, team int64, ids []int64, aspect media.Aspect) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -662,6 +680,9 @@ func LockTeamVideos(tx *gorm.DB, team int64, ids []int64) error {
 	for _, file := range rows {
 		if file.TeamID == nil || *file.TeamID != team {
 			return ErrForbidden
+		}
+		if file.VideoAspect() != aspect {
+			return ErrInvalid
 		}
 	}
 	return nil

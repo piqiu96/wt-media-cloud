@@ -7,7 +7,7 @@ function update(key, value) { emit('update:modelValue', { ...props.modelValue, [
 <template>
   <label v-for="field in fields" :key="field.key" class="material-metric-filter">
     <span class="wt-filter-field__label">{{ field.label }}</span>
-    <div><t-input-number theme="column" :model-value="modelValue[`${field.key}_min`]" :min="0" placeholder="最小值" @update:model-value="update(`${field.key}_min`, $event)" /><span>至</span><t-input-number theme="column" :model-value="modelValue[`${field.key}_max`]" :min="0" placeholder="最大值" @update:model-value="update(`${field.key}_max`, $event)" /></div>
+    <div><t-input-number theme="normal" :model-value="modelValue[`${field.key}_min`]" :min="0" placeholder="最小值" @update:model-value="update(`${field.key}_min`, $event)" /><span>至</span><t-input-number theme="normal" :model-value="modelValue[`${field.key}_max`]" :min="0" placeholder="最大值" @update:model-value="update(`${field.key}_max`, $event)" /></div>
   </label>
 </template>
 <style scoped>

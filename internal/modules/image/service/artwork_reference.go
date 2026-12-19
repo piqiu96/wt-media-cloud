@@ -14,7 +14,7 @@ import (
 
 // Resolve business input through its owning service; callers cannot substitute a file ID.
 func (s *ArtworkService) backgroundFile(a identity.PublicUser, d render.Document, in ArtworkInput) (fileID int64, assetID uint64, outputID int64, err error) {
-	if in.BackgroundOutputID < 0 {
+	if in.BackgroundOutputID < 0 || in.BackgroundFileID != 0 && in.BackgroundOutputID == 0 {
 		return 0, 0, 0, ErrInvalid
 	}
 	switch d.BackgroundMode {
@@ -45,6 +45,14 @@ func (s *ArtworkService) backgroundFile(a identity.PublicUser, d render.Document
 			}
 			if output.Output.ID != in.BackgroundOutputID || output.Output.Thumbnail == nil || output.Output.Thumbnail.FileID <= 0 {
 				return 0, 0, 0, fmt.Errorf("%w: 成片没有可用封面，请从图片库选择底图", ErrInvalid)
+			}
+			if in.BackgroundFileID != 0 {
+				for _, candidate := range output.Output.CoverCandidates {
+					if candidate.FileID == in.BackgroundFileID {
+						return candidate.FileID, 0, in.BackgroundOutputID, nil
+					}
+				}
+				return 0, 0, 0, ErrInvalid
 			}
 			return output.Output.Thumbnail.FileID, 0, in.BackgroundOutputID, nil
 		}

@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"github.com/wt-media/wt-media-cloud/internal/infra/media"
+	"time"
+)
 
 type Profile struct {
 	ClipSeconds float64 `json:"clip_seconds"`
@@ -9,13 +12,16 @@ type Profile struct {
 	Preset      string  `json:"preset"`
 }
 type Clip struct {
-	SourceID string  `json:"source_id"`
-	Title    string  `json:"title"`
-	Location string  `json:"location"`
-	Start    float64 `json:"start"`
-	Duration float64 `json:"duration"`
-	Size     int64   `json:"size"`
-	SHA256   string  `json:"sha256"`
+	Width    int          `json:"width"`
+	Height   int          `json:"height"`
+	Aspect   media.Aspect `json:"aspect"`
+	SourceID string       `json:"source_id"`
+	Title    string       `json:"title"`
+	Location string       `json:"location"`
+	Start    float64      `json:"start"`
+	Duration float64      `json:"duration"`
+	Size     int64        `json:"size"`
+	SHA256   string       `json:"sha256"`
 }
 type Index struct {
 	Version int    `json:"version"`

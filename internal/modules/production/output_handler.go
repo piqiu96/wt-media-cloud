@@ -46,12 +46,6 @@ func writeComposeOutputError(c *hertzapp.RequestContext, err error) {
 }
 
 func ListComposeOutputs(ctx context.Context, c *hertzapp.RequestContext) {
-	listOutputPage(ctx, c, false)
-}
-func ListComposeOutputMaterials(ctx context.Context, c *hertzapp.RequestContext) {
-	listOutputPage(ctx, c, true)
-}
-func listOutputPage(ctx context.Context, c *hertzapp.RequestContext, materials bool) {
 	current, ok := actor(c)
 	if !ok {
 		return
@@ -104,12 +98,7 @@ func listOutputPage(ctx context.Context, c *hertzapp.RequestContext, materials b
 			input.CategoryIDs = append(input.CategoryIDs, id)
 		}
 	}
-	var items any
-	if materials {
-		items, err = productionservice.ListComposeOutputMaterials(ctx, current, input)
-	} else {
-		items, err = productionservice.ListComposeOutputPage(ctx, current, input)
-	}
+	items, err := productionservice.ListComposeOutputPage(ctx, current, input)
 	if err != nil {
 		writeComposeOutputError(c, err)
 		return

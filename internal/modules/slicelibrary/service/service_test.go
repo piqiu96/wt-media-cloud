@@ -7,6 +7,7 @@ import (
 	"github.com/wt-media/wt-media-cloud/internal/modules/slicelibrary/model"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,5 +66,13 @@ func TestPublishCannotExtendReviewedRange(t *testing.T) {
 func TestLongAudioCannotMakeShortVideoUsable(t *testing.T) {
 	if got := UsableDuration(media.Info{Duration: 60, VideoDuration: 2, AudioDuration: 60}); got != 2 {
 		t.Fatalf("audio expanded video: %g", got)
+	}
+}
+
+func TestClipKeySeparatesRenderedContent(t *testing.T) {
+	for _, digest := range []string{strings.Repeat("a", 64), strings.Repeat("b", 64)} {
+		if got := clipKey("file-ku/video-slices/", "ending_1", digest); got != "file-ku/video-slices/ending_1_"+digest+".mp4" {
+			t.Fatalf("unexpected clip key %q", got)
+		}
 	}
 }

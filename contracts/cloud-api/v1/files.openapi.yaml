@@ -36,30 +36,24 @@ paths:
         '400': {description: "Missing/invalid name, empty or unsupported/unreadable media."}
         '413': {description: Upload exceeds the configured limit.}
         '503': {description: Storage or persistence failed; no upload success claimed.}
-  /api/v1/files/publication-cover-crop:
-    post:
-      operationId: savePublicationCoverCrop
+  /api/v1/files/videos:
+    get:
+      operationId: listFileVideos
       security: [{sessionCookie: []}, {desktopSessionToken: []}]
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [draft_key, slot, file]
-              properties:
-                draft_key: {type: string, format: uuid}
-                slot: {type: string, enum: [baidu-landscape, baidu-portrait, bilibili-feed, bilibili-space]}
-                file: {type: string, format: binary, description: JPEG within the selected slot aspect and 5 MiB.}
+      parameters:
+        - {in: query, name: aspect, schema: {type: string, enum: [landscape, portrait, square]}}
+        - {in: query, name: team_id, schema: {type: integer, minimum: 1}}
+        - {in: query, name: search, schema: {type: string, maxLength: 100}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
       responses:
-        '200': {description: Verified private OperationsFile. An unreferenced draft slot keeps its file ID.}
-        '409': {description: This file has a saved reference and can no longer be replaced in the draft slot.}
-        '503': {description: Private storage or persistence unavailable.}
+        '200': {description: Scoped registered videos in the same page shape as GET /files.}
   /api/v1/video-library:
     get:
       operationId: listVideoLibrary
       security: [{sessionCookie: []}, {desktopSessionToken: []}]
       parameters:
+        - {in: query, name: aspect, schema: {type: string, enum: [landscape, portrait, square]}}
         - {in: query, name: team_id, schema: {type: integer, minimum: 1}}
         - {in: query, name: search, schema: {type: string, maxLength: 100}}
         - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
@@ -208,6 +202,7 @@ components:
       type: object
       required: [id, name, filename, type, content_type, size_bytes, sha256, owner_id, created_at, resource_path, public_url]
       properties:
+        aspect: {type: string, enum: [landscape, portrait, square]}
         metadata:
           type: object
           description: Known origin and inspected media dimensions and format, when applicable.
@@ -217,7 +212,7 @@ components:
             format: {type: string}
             duration: {type: number, description: Video duration in seconds}
             source: {type: string, enum: [upload, render]}
-            origin_type: {type: string, enum: [upload, publication_template, template_preview, output_first_frame, output_material_cover, publication_crop]}
+            origin_type: {type: string, enum: [upload, publication_template, template_preview, output_auto_frame, output_material_cover, publication_crop]}
             origin_note: {type: string}
         deleted_at: {type: [string, 'null'], format: date-time, description: Logical deletion time; non-null files cannot be selected or accessed and allow DELETE retry.}
         id: {type: integer, format: int64}

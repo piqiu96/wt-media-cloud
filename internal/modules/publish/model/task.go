@@ -1,9 +1,35 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"time"
 )
+
+type CoverCrop struct {
+	SourceFileID int64   `json:"source_file_id,string"`
+	X            float64 `json:"x"`
+	Y            float64 `json:"y"`
+}
+
+func (crop *CoverCrop) UnmarshalJSON(data []byte) error {
+	var input struct {
+		SourceFileID int64    `json:"source_file_id,string"`
+		X            *float64 `json:"x"`
+		Y            *float64 `json:"y"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return err
+	}
+	if input.X == nil || input.Y == nil || input.SourceFileID <= 0 {
+		return errors.New("incomplete cover crop")
+	}
+	*crop = CoverCrop{SourceFileID: input.SourceFileID, X: *input.X, Y: *input.Y}
+	return nil
+}
 
 type CoverRender struct {
 	TemplateID             uint64 `json:"template_id,string"`
@@ -15,6 +41,9 @@ type CoverRender struct {
 }
 
 type Content struct {
+	CoverCrop           *CoverCrop       `json:"cover_crop,omitempty"`
+	PortraitCoverCrop   *CoverCrop       `json:"portrait_cover_crop,omitempty"`
+	SpaceCoverCrop      *CoverCrop       `json:"space_cover_crop,omitempty"`
 	PortraitCoverFileID int64            `json:"portrait_cover_file_id,string"`
 	PortraitCoverRender *CoverRender     `json:"portrait_cover_render,omitempty"`
 	CoverRender         *CoverRender     `json:"cover_render,omitempty"`

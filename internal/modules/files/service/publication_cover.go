@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image/jpeg"
 	"image/png"
-	"io"
 	"regexp"
 	"time"
 
@@ -43,7 +41,7 @@ func (e *CoverDimensionsError) Unwrap() error { return ErrInvalid }
 
 type publicationCoverStore interface {
 	SavePublicationCover(context.Context, model.File, string, model.ImageMetadata, func(model.File) (model.File, error)) (model.File, repository.ReplacedObject, error)
-	ForgetReplacedObject(context.Context, int64) error
+	RemoveReplacedObject(context.Context, repository.ReplacedObject, func() error) error
 }
 
 type CoverSlot struct {
@@ -80,17 +78,6 @@ func PublicationCoverSlot(slot string) (CoverSlot, bool) {
 	}
 }
 
-func (s *Service) SavePublicationCrop(ctx context.Context, actor identity.PublicUser, draftKey, slot string, body io.Reader) (model.FileView, error) {
-	if _, ok := PublicationCoverSlot(slot); !ok {
-		return model.FileView{}, ErrInvalid
-	}
-	data, err := io.ReadAll(io.LimitReader(body, PublicationCoverMaxBytes+1))
-	if err != nil {
-		return model.FileView{}, err
-	}
-	return s.savePublicationCover(ctx, actor, draftKey, slot, data, model.ImageMetadata{Format: "jpeg", Source: "crop", FileOrigin: model.FileOrigin{OriginType: "publication_crop"}})
-}
-
 // SavePublicationArtwork accepts only provider-rendered PNG bytes and provenance.
 func (s *Service) SavePublicationArtwork(ctx context.Context, actor identity.PublicUser, draftKey, slot string, data []byte, metadata model.ImageMetadata) (model.FileView, error) {
 	if metadata.RenderInputHash == "" || metadata.RenderVersion == "" || !json.Valid(metadata.RenderInput) || metadata.Preview {
@@ -114,24 +101,12 @@ func (s *Service) savePublicationCover(ctx context.Context, actor identity.Publi
 	if len(data) > PublicationCoverMaxBytes {
 		return model.FileView{}, ErrTooLarge
 	}
-	readConfig := jpeg.DecodeConfig
-	if metadata.Format == "png" {
-		readConfig = png.DecodeConfig
-	}
-	info, err := readConfig(bytes.NewReader(data))
+	info, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || info.Width <= 0 || info.Height <= 0 || info.Width*spec.Height != info.Height*spec.Width {
 		return model.FileView{}, ErrInvalid
 	}
 	if info.Width < spec.MinWidth || info.Height < spec.MinHeight {
 		return model.FileView{}, &CoverDimensionsError{spec.MinWidth, spec.MinHeight}
-	}
-	if metadata.Format == "jpeg" {
-		if info.Width > PublicationCoverMaxEdge || info.Height > PublicationCoverMaxEdge {
-			return model.FileView{}, ErrInvalid
-		}
-		if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
-			return model.FileView{}, ErrInvalid
-		}
 	}
 	metadata.Width, metadata.Height, metadata.OriginNote = info.Width, info.Height, spec.Label
 	repo, ok := s.Repo.(publicationCoverStore)
@@ -139,42 +114,14 @@ func (s *Service) savePublicationCover(ctx context.Context, actor identity.Publi
 		return model.FileView{}, errors.New("publication cover repository unavailable")
 	}
 	slotID := storage.DigestOf([]byte(fmt.Sprintf("%d/%s/%s", actor.ID, draftKey, slot)))
-	random := make([]byte, 48)
-	if _, err := rand.Read(random); err != nil {
-		return model.FileView{}, err
-	}
-	token := hex.EncodeToString(random[:32])
-	objectSuffix := hex.EncodeToString(random[32:])
-	now := time.Now().UTC()
-	seed := model.File{OwnerID: int64(actor.ID), Name: "发布封面 · " + spec.Label, Type: "image", Extension: metadata.Format, ContentType: "image/" + metadata.Format, ResourceToken: token, PublicationCoverSlot: &slotID, CreatedAt: now, UpdatedAt: now}
-	if actor.TeamID != nil {
-		team := int64(*actor.TeamID)
-		seed.TeamID = &team
-	}
-	digest := sha256.Sum256(data)
-	expected := hex.EncodeToString(digest[:])
-	rawMetadata, err := json.Marshal(metadata)
+	seed, err := coverSeed(actor, spec, metadata)
 	if err != nil {
 		return model.FileView{}, err
 	}
-	f, obsolete, err := repo.SavePublicationCover(ctx, seed, expected, metadata, func(current model.File) (model.File, error) {
-		expectedKey := fmt.Sprintf("%s%d/%s.%s", model.PublicationPrefix, current.ID, objectSuffix, seed.Extension)
-		location, err := storage.Reference(s.Objects, expectedKey)
-		if err != nil {
-			return current, err
-		}
-		bucket, key, err := storage.ObjectLocationParts(location)
-		if err != nil || bucket != s.Bucket || key != expectedKey {
-			return current, errors.New("publication cover storage bucket mismatch")
-		}
-		if err := s.Objects.PutImmutable(ctx, location, bytes.NewReader(data), int64(len(data)), seed.ContentType, expected); err != nil {
-			return current, err
-		}
-		current.BucketKey, current.ObjectKey, current.SizeBytes = bucket, key, int64(len(data))
-		current.SHA256, current.MetadataJSON = expected, rawMetadata
+	seed.PublicationCoverSlot = &slotID
+	f, obsolete, err := repo.SavePublicationCover(ctx, seed, storage.DigestOf(data), metadata, func(current model.File) (model.File, error) {
 		current.Extension, current.ContentType = seed.Extension, seed.ContentType
-		current.UpdatedAt, current.UploadedAt, current.ThumbnailKey = now, &now, nil
-		return current, nil
+		return s.writeCover(ctx, current, data, metadata)
 	})
 	if err != nil {
 		return model.FileView{}, err
@@ -202,10 +149,12 @@ func (s *Service) ReadView(actor identity.PublicUser, id int64) (model.FileView,
 }
 
 func (s *Service) removeReplacedCover(ctx context.Context, repo publicationCoverStore, item repository.ReplacedObject) error {
-	if err := s.Objects.Remove(ctx, item.Location); err != nil && !errors.Is(err, storage.ErrObjectNotFound) {
-		return err
-	}
-	return repo.ForgetReplacedObject(ctx, item.ID)
+	return repo.RemoveReplacedObject(ctx, item, func() error {
+		if err := s.Objects.Remove(ctx, item.Location); err != nil && !errors.Is(err, storage.ErrObjectNotFound) {
+			return err
+		}
+		return nil
+	})
 }
 
 func ReplacedCoverSweep() func(context.Context) error {
@@ -242,4 +191,70 @@ func ReplacedCoverSweep() func(context.Context) error {
 		}
 		return failures
 	}
+}
+
+func coverSeed(actor identity.PublicUser, spec CoverSlot, metadata model.ImageMetadata) (model.File, error) {
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return model.File{}, err
+	}
+	token := hex.EncodeToString(random)
+	now := time.Now().UTC()
+	seed := model.File{OwnerID: int64(actor.ID), Name: "发布封面 · " + spec.Label, Type: "image", Extension: metadata.Format, ContentType: "image/" + metadata.Format, ResourceToken: token, CreatedAt: now, UpdatedAt: now}
+	if actor.TeamID != nil {
+		team := int64(*actor.TeamID)
+		seed.TeamID = &team
+	}
+	return seed, nil
+}
+
+func (s *Service) storeCrop(ctx context.Context, actor identity.PublicUser, spec CoverSlot, data []byte) (model.File, error) {
+	info, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return model.File{}, err
+	}
+	metadata := model.ImageMetadata{Width: info.Width, Height: info.Height, Format: "jpeg", Source: "crop", FileOrigin: model.FileOrigin{OriginType: "publication_crop", OriginNote: spec.Label}}
+	file, err := coverSeed(actor, spec, metadata)
+	if err != nil {
+		return model.File{}, err
+	}
+	if err = s.Repo.Insert(&file); err != nil {
+		return model.File{}, err
+	}
+	file, err = s.writeCover(ctx, file, data, metadata)
+	if err != nil {
+		return model.File{}, err
+	}
+	return file, s.Repo.Ready(file)
+}
+
+func (s *Service) writeCover(ctx context.Context, current model.File, data []byte, metadata model.ImageMetadata) (model.File, error) {
+	now := time.Now().UTC()
+	expected := storage.DigestOf(data)
+	rawMetadata, err := json.Marshal(metadata)
+	if err != nil {
+		return model.File{}, err
+	}
+	expectedKey := storage.ContentKey(fmt.Sprintf("%s%d", model.PublicationPrefix, current.ID), expected, current.Extension)
+	location, err := storage.Reference(s.Objects, expectedKey)
+	if err != nil {
+		return current, err
+	}
+	bucket, key, err := storage.ObjectLocationParts(location)
+	if err != nil || bucket != s.Bucket || key != expectedKey {
+		return current, errors.New("publication cover storage bucket mismatch")
+	}
+	if current.PublicationCoverSlot == nil {
+		if err := s.Repo.SetLocation(current.ID, bucket, key); err != nil {
+			return current, err
+		}
+	}
+	if err := s.Objects.PutImmutable(ctx, location, bytes.NewReader(data), int64(len(data)), current.ContentType, expected); err != nil {
+		return current, err
+	}
+	current.BucketKey, current.ObjectKey, current.SizeBytes = bucket, key, int64(len(data))
+	current.SHA256, current.MetadataJSON = expected, rawMetadata
+
+	current.UpdatedAt, current.UploadedAt, current.ThumbnailKey = now, &now, nil
+	return current, nil
 }

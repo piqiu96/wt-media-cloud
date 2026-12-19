@@ -34,8 +34,8 @@ export default defineComponent({
 </script>
 
 <style scoped>
-.resource-descriptions { --resource-description-label-width: 144px; min-width: 0; container-type: inline-size; }
-.resource-descriptions[data-compact="true"] { --resource-description-label-width: 128px; }
+.resource-descriptions { --resource-description-label-width: 108px; min-width: 0; container-type: inline-size; }
+.resource-descriptions[data-compact="true"] { --resource-description-label-width: 96px; }
 .resource-descriptions :deep(.t-descriptions__body) { width: 100%; }
 /* A full first row spans three cells in TDesign. Native fixed table layout
    then ignores later label widths. Explicit tracks keep both field pairs

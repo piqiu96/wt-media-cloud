@@ -7,7 +7,7 @@ import { createReplication, interactionActions, interactionPlatforms, isOwnWork 
 import { replicationAccounts } from './replicationAccounts.js'
 import { uidOf } from '../batchExecutionSettings.js'
 
-const props = defineProps({ visible: Boolean, work: Object, db: Object, actor: Object, persist: Function, production: Object })
+const props = defineProps({ visible: Boolean, work: Object, db: Object, actor: Object, persist: Function })
 const emit = defineEmits(['update:visible', 'created'])
 const form = reactive({}), error = ref(''), busy = ref(false)
 const ownAccounts = computed(() => props.db.accounts.filter(a => a.enabled && a.ownerId === props.actor.id && a.platform === form.platform))
@@ -19,7 +19,7 @@ const publishAccounts = computed(() => {
   return asOptions([...new Map(accounts.map(account => [uidOf(account), account])).values()])
 })
 const interactionAccounts = computed(() => asOptions(ownAccounts.value.filter(a => !form.publishAccountIds?.includes(a.id))))
-const strategies = computed(() => props.production?.replicationStrategies() || [])
+const strategies = computed(() => [{id:1,name:'教程通用引导',category:'剪辑教程'},{id:2,name:'游戏精彩时刻',category:'三角洲行动'}])
 const actions = interactionActions.map(action => ({ label: action, value: action }))
 watch(() => props.visible, visible => {
   if (!visible) return

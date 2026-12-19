@@ -70,17 +70,18 @@ const configs = computed(() => Object.fromEntries(coverProfiles.value.map(profil
   return [profile.key, { ...recipe, title: props.row.cover_title || "" }];
 })));
 const selectedCovers = computed(() => Object.fromEntries(coverProfiles.value.flatMap(profile => {
-  const fileId = props.row.content[profile.file];
+  const crop = props.row.content[profile.crop];
+  const fileId = crop?.source_file_id || props.row.content[profile.file];
   if (!fileId || fileId === "0") return [];
   const resource = props.covers[profile.key];
-  return [[profile.key, resource?.fileId === fileId ? resource : { fileId }]];
+  return [[profile.key, resource?.fileId === fileId ? { ...resource, crop } : { fileId, crop }]];
 })));
 function setRecipe(profile, config) {
   if (config.title !== (props.row.cover_title || "")) emit("edit", { cover_title: config.title });
   emit("recipe", profile.key, config);
 }
 function selectCover(profile, file) {
-  if (coverMatchesProfile(file, profile, props.platform)) {
+  if (file.crop || coverMatchesProfile(file, profile, props.platform)) {
     error.value = "";
     emit("cover", profile, file, undefined);
   } else {

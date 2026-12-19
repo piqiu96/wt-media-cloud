@@ -8,6 +8,7 @@ import { createRouter, createWebHistory } from "vue-router"
 // runner here has (`localSettingsWiring.test.js`).
 export const desktopRoutes = [
   { path: "/login", name: "Login", component: () => import("../../modules/auth/pages/LoginPage.vue") },
+  { path: "/task-logs/:kind/:id", name: "TaskLog", component: () => import("../../modules/tasklogs/TaskLogPage.vue") },
   {
     path: "/",
     component: () => import("../../layout/AppLayout.vue"),
