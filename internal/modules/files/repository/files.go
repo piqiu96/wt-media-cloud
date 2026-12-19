@@ -77,9 +77,20 @@ func (s Store) Rename(id int64, name string) error {
 
 // BeginDelete serializes reference creation and deletion on the file row.
 func (s Store) BeginDelete(id int64) error {
-	return s.DB.Transaction(func(tx *gorm.DB) error {
-		var f model.File
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND uploaded_at IS NOT NULL AND NOT original_removal_pending AND reclaimed_object_key IS NULL", id).First(&f).Error; err != nil {
+	_, err := s.beginDelete(id, nil)
+	return err
+}
+
+func (s Store) beginDelete(id int64, cutoff *time.Time) (model.File, error) {
+	var f model.File
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND NOT original_removal_pending AND reclaimed_object_key IS NULL", id)
+		if cutoff == nil {
+			query = query.Where("uploaded_at IS NOT NULL")
+		} else {
+			query = abandonedCovers(query, *cutoff)
+		}
+		if err := query.First(&f).Error; err != nil {
 			return missing(err)
 		}
 		if f.DeletedAt != nil {
@@ -88,8 +99,11 @@ func (s Store) BeginDelete(id int64) error {
 		if err := (Store{DB: tx, CheckReferences: s.CheckReferences}).References(id); err != nil {
 			return err
 		}
-		return tx.Model(&model.File{}).Where("id=?", id).Update("deleted_at", time.Now().UTC()).Error
+		now := time.Now().UTC()
+		f.DeletedAt = &now
+		return tx.Model(&model.File{}).Where("id=?", id).UpdateColumn("deleted_at", now).Error
 	})
+	return f, err
 }
 
 // References is also used for the read-only deletion dialog. BeginDelete repeats

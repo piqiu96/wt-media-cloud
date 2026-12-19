@@ -27,13 +27,6 @@ export function createFilesClient({ base = '/api/v1', fetch = globalThis.fetch }
   return {
     list(params) { return api.get('/files', params) },
     get(id) { return api.get(`/files/${id}`) },
-    savePublicationCrop(draftKey, slot, blob) {
-      const body = new FormData()
-      body.set('draft_key', draftKey)
-      body.set('slot', slot)
-      body.set('file', blob, 'publication-cover.jpeg')
-      return api.post('/files/publication-cover-crop', body)
-    },
     listTeams() { return api.get('/operation-teams') },
     listVideos(params) { return api.get('/video-library', params) },
     uploadVideo(name, file, teamId) {

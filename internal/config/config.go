@@ -53,7 +53,7 @@ type PublicationBatchConfig struct {
 
 func (c PublicationBatchConfig) WithDefaults() PublicationBatchConfig {
 	if c.MaxCandidates == 0 {
-		c.MaxCandidates = 1000
+		c.MaxCandidates = 50
 	}
 	if c.MaxConcurrency == 0 {
 		c.MaxConcurrency = 20

@@ -16,7 +16,7 @@ import (
 )
 
 func CoverReclaimSweep(eligible repository.CoverReclaimCheck) func(context.Context) error {
-	var cursor int64
+	var cursor, abandonedCursor int64
 	return func(ctx context.Context) error {
 		if !storage.Configured() {
 			return nil
@@ -25,7 +25,28 @@ func CoverReclaimSweep(eligible repository.CoverReclaimCheck) func(context.Conte
 		if err != nil {
 			return err
 		}
-		repo := repository.Store{DB: database.DB()}
+		repo := repository.Store{DB: database.DB(), CheckReferences: referenceCheck}
+		cutoffAbandoned := time.Now().UTC().AddDate(0, 0, -7)
+		ids, err := repo.AbandonedCoverIDs(ctx, abandonedCursor, cutoffAbandoned)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			abandonedCursor = 0
+		}
+		var failures error
+		for _, id := range ids {
+			abandonedCursor = id
+			runCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+			file, err := repo.BeginAbandonedCoverDelete(runCtx, id, cutoffAbandoned)
+			if err == nil {
+				err = s.purgeDeleted(runCtx, file)
+			}
+			cancel()
+			if err != nil && !errors.Is(err, repository.ErrInUse) && !errors.Is(err, repository.ErrNotFound) {
+				failures = errors.Join(failures, fmt.Errorf("purge abandoned cover %d: %w", id, err))
+			}
+		}
 		retentionDays := config.Get().Storage.ObjectStorage.EffectiveGeneratedCoverOriginalRetentionDays()
 		cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays)
 		items, err := repo.CoverReclaimCandidates(ctx, cursor, 8, cutoff)
@@ -34,9 +55,8 @@ func CoverReclaimSweep(eligible repository.CoverReclaimCheck) func(context.Conte
 		}
 		if len(items) == 0 {
 			cursor = 0
-			return nil
+			return failures
 		}
-		var failures error
 		for _, f := range items {
 			if err := ctx.Err(); err != nil {
 				return err

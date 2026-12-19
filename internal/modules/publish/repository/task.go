@@ -159,6 +159,11 @@ func (s Store) Edit(v model.Task, revision uint64) (model.Task, error) {
 		// Existing references already prevent deletion. Lock only newly selected
 		// files so independent edits do not serialize on an unchanged cover.
 		ids := []int64{}
+		for _, source := range cropSourceIDs(v.Content) {
+			if !slices.Contains(taskCoverIDs(old), source) {
+				ids = append(ids, source)
+			}
+		}
 		if v.CoverFileID != old.CoverFileID {
 			ids = append(ids, v.CoverFileID)
 		}
@@ -431,10 +436,29 @@ func FileReferenced(tx *gorm.DB, fileID int64) (bool, error) {
 	return publicationCoverReferenced(tx, fileID, 0, 0)
 }
 
+func tasksUsingCover(db *gorm.DB, id int64) *gorm.DB {
+	key := strconv.FormatInt(id, 10)
+	return db.Model(&model.Task{}).Where(`(cover_file_id=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.cover_crop.source_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_crop.source_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_crop.source_file_id'))=?)`, id, key, key, key, key, key)
+}
+
+func attemptsUsingCover(db *gorm.DB, id int64) *gorm.DB {
+	key := strconv.FormatInt(id, 10)
+	return db.Model(&model.Attempt{}).Where(`(JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.cover_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.portrait_cover_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.space_cover_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.cover_crop.source_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.portrait_cover_crop.source_file_id'))=? OR
+ JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.space_cover_crop.source_file_id'))=?)`, key, key, key, key, key, key)
+}
+
 func publicationCoverReferenced(tx *gorm.DB, fileID int64, exceptTask, exceptBatch uint64) (bool, error) {
 	var count int64
-	key := strconv.FormatInt(fileID, 10)
-	tasks := tx.Model(&model.Task{}).Where("(cover_file_id=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_file_id'))=?)", fileID, key, key)
+	tasks := tasksUsingCover(tx, fileID)
 	if exceptTask != 0 {
 		tasks = tasks.Where("id<>?", exceptTask)
 	}
@@ -442,7 +466,7 @@ func publicationCoverReferenced(tx *gorm.DB, fileID int64, exceptTask, exceptBat
 	if err != nil || count > 0 {
 		return count > 0, err
 	}
-	err = tx.Model(&model.Attempt{}).Where("JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.space_cover_file_id'))=?", strconv.FormatInt(fileID, 10), strconv.FormatInt(fileID, 10), strconv.FormatInt(fileID, 10)).Count(&count).Error
+	err = attemptsUsingCover(tx, fileID).Count(&count).Error
 	if err != nil || count > 0 {
 		return count > 0, err
 	}
@@ -459,10 +483,10 @@ func ListFileReference(db *gorm.DB, a identity.PublicUser, id int64) ([]FileRefe
 	out := []FileReference{}
 	var taskIDs, attemptIDs []uint64
 	allowed := (Store{DB: db}).query(Filter{Actor: a}).Select("id")
-	if e := db.Model(&model.Task{}).Where("id IN (?)", allowed).Where("cover_file_id=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.space_cover_file_id'))=?", id, strconv.FormatInt(id, 10), strconv.FormatInt(id, 10)).Pluck("id", &taskIDs).Error; e != nil {
+	if e := tasksUsingCover(db, id).Where("id IN (?)", allowed).Pluck("id", &taskIDs).Error; e != nil {
 		return nil, e
 	}
-	if e := db.Model(&model.Attempt{}).Where("publication_id IN (?)", allowed).Where("JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.portrait_cover_file_id'))=? OR JSON_UNQUOTE(JSON_EXTRACT(input_snapshot_json,'$.content.space_cover_file_id'))=?", strconv.FormatInt(id, 10), strconv.FormatInt(id, 10), strconv.FormatInt(id, 10)).Pluck("id", &attemptIDs).Error; e != nil {
+	if e := attemptsUsingCover(db, id).Where("publication_id IN (?)", allowed).Pluck("id", &attemptIDs).Error; e != nil {
 		return nil, e
 	}
 	for _, id := range taskIDs {
@@ -475,10 +499,24 @@ func ListFileReference(db *gorm.DB, a identity.PublicUser, id int64) ([]FileRefe
 	return append(out, batch...), err
 }
 
+func cropSourceIDs(content model.Content) []int64 {
+	var ids []int64
+	for _, crop := range []*model.CoverCrop{content.CoverCrop, content.PortraitCoverCrop, content.SpaceCoverCrop} {
+		if crop != nil && !slices.Contains(ids, crop.SourceFileID) {
+			ids = append(ids, crop.SourceFileID)
+		}
+	}
+	return ids
+}
 func taskCoverIDs(v model.Task) []int64 {
 	ids := []int64{v.CoverFileID}
+	for _, source := range cropSourceIDs(v.Content) {
+		if source != v.CoverFileID {
+			ids = append(ids, source)
+		}
+	}
 	for _, id := range []int64{v.Content.PortraitCoverFileID, v.Content.SpaceCoverFileID} {
-		if id > 0 && id != v.CoverFileID {
+		if id > 0 && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}

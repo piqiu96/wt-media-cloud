@@ -6,10 +6,7 @@ export const generationFields = {
   cover_title: "封面短标题",
 };
 
-export const coverProfiles = [
-  { key: "landscape", label: "横版封面 · 16:9", aspect: [16, 9], file: "cover_file_id", render: "cover_render" },
-  { key: "portrait", label: "竖版封面 · 3:4", aspect: [3, 4], file: "portrait_cover_file_id", render: "portrait_cover_render" },
-];
+export const coverProfiles = platformCoverProfiles('baidu');
 
 export const configurationLabels = { ready: "配置就绪", incomplete: "待完善" };
 export const executionLabels = { not_started: "未开始", running: "执行中", paused: "已暂停", stopping: "停止中", ended: "已结束", cancelled: "已取消" };
@@ -101,6 +98,7 @@ export function replaceCandidatePair(row, pair) {
   if (row.composite_output_id !== pair.composite_output_id || row.category_id !== pair.category_id) {
     for (const profile of [...coverProfiles, ...platformCoverProfiles('bilibili')]) {
       delete content[profile.file];
+      delete content[profile.crop];
       delete content[profile.render];
     }
   }

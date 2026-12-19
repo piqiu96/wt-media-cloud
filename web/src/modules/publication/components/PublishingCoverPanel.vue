@@ -6,8 +6,8 @@ import FormError from '../../../shared/ui/feedback/FormError.vue';
 import ResourceOverlay from '../../../shared/ui/resource/ResourceOverlay.vue';
 import PublishingCoverCrop from './PublishingCoverCrop.vue';
 import PublishingResourcePicker from './PublishingResourcePicker.vue';
-import { coverProfileProblem, emptyCoverConfig, publicationCoverSlot } from '../coverPreparation.js';
-import { encodeCenteredCover, recipeForTemplate, renderPublicationCovers, selectPublicationTemplates, writePublicationCover } from '../publicationCoverEdits.js';
+import { emptyCoverConfig, publicationCoverSlot } from '../coverPreparation.js';
+import { cropPreviewStyle, directCover, recipeForTemplate, renderPublicationCovers, selectPublicationTemplates } from '../publicationCoverEdits.js';
 
 const props = defineProps({
   profiles: { type: Array, required: true }, platform: { type: String, required: true },
@@ -22,7 +22,7 @@ const templates = ref({}), loadingTemplates = ref(false), templateError = ref(''
 const templateControls = ref(false), renderErrors = ref({}), directErrors = ref({});
 const library = ref(null), crop = ref(null), magnified = ref(null);
 const assetFiles = ref({}), directSources = ref({});
-const processing = ref(false), generating = ref(false), savingCrop = ref(false);
+const generating = ref(false);
 const attempted = new Set();
 let mounted = false, templateRequest, assetRequest, operation;
 
@@ -53,7 +53,7 @@ function selectCandidate(file) {
 const sourceKey = file => JSON.stringify([file?.file_id || file?.id, file?.sha256]);
 const context = computed(() => JSON.stringify([props.platform, props.category, props.draftKey, props.output?.id, sourceKey(outputCover.value), props.profiles.map(profile => [profile.key, profile.aspect]), strategy.value]));
 const templateContext = computed(() => JSON.stringify([props.platform, props.category, props.profiles.map(profile => [profile.key, profile.aspect]), strategy.value]));
-const busy = computed(() => processing.value || generating.value || savingCrop.value);
+const busy = computed(() => generating.value);
 const locked = computed(() => props.disabled || busy.value);
 const recipeContext = computed(() => JSON.stringify([context.value, configs.value]));
 const backgroundConfig = computed(() => props.profiles.map(activeRecipe).find(config => config.background_mode === 'business'));
@@ -138,50 +138,23 @@ function src(file) {
     return '';
   }
 }
-function asSelected(file, source) {
-  const id = String(file.id || file.file_id);
-  return { ...file, id, file_id: id, ...(source && { origin: source.output_id ? 'cropped_output' : 'publication_crop', output_id: source.output_id }) };
-}
 function startOperation() {
   const request = new AbortController();
   operation = request;
   return request;
 }
-async function prepareDirect(source, profiles, replace = false) {
-  if (!source || !profiles.length || locked.value || strategy.value !== 'image') return;
-  const key = context.value, request = startOperation();
-  const current = () => !request.signal.aborted && context.value === key && !props.disabled;
-  processing.value = true;
-  try {
-    await Promise.all(profiles.map(async profile => {
-      const expected = selectedCover(profile);
-      const stillCurrent = () => current() && sourceKey(expected) === sourceKey(selectedCover(profile));
-      attempted.add(profile.key);
-      delete directErrors.value[profile.key];
-      if (!replace && expected) return;
-      try {
-        let file = asSelected(source);
-        if (coverProfileProblem(source, profile, props.platform)) {
-          if (!props.draftKey || !source.resource_path) throw new Error('请选择可读取的封面图片');
-          const draft = props.draftKey, slot = publicationCoverSlot(props.platform, profile);
-          const blob = await encodeCenteredCover(files, source, profile, props.platform, request.signal);
-          const derived = await writePublicationCover(draft, slot, stillCurrent, () => files.savePublicationCrop(draft, slot, blob));
-          if (!stillCurrent()) return;
-          if (!derived?.id || !derived.resource_path) throw new Error('裁切封面未保存，请重试');
-          const problem = coverProfileProblem(derived, profile, props.platform);
-          if (problem) throw new Error(problem);
-          file = asSelected(derived, source);
-        }
-        if (!stillCurrent()) return;
-        directSources.value[profile.key] = source;
-        emit('selected', profile, file);
-      } catch (error) {
-        if (stillCurrent()) directErrors.value[profile.key] = error.message || '准备封面失败，请重试';
-      }
-    }));
-  } finally {
-    processing.value = false;
-    fillMissing();
+function prepareDirect(source, profiles, replace = false) {
+  if (!source || locked.value || strategy.value !== 'image') return;
+  for (const profile of profiles) {
+    if (!replace && selectedCover(profile)) continue;
+    attempted.add(profile.key);
+    delete directErrors.value[profile.key];
+    directSources.value[profile.key] = source;
+    try {
+      emit('selected', profile, directCover(source, profile, props.platform));
+    } catch (error) {
+      directErrors.value[profile.key] = error.message;
+    }
   }
 }
 function fillMissing() {
@@ -242,7 +215,8 @@ function templatePosition(profile) {
   return { x, y };
 }
 function previewStyle(profile) {
-  if (selectedCover(profile) || strategy.value !== 'template') return {};
+  if (strategy.value === 'image') return cropPreviewStyle(selectedCover(profile)?.crop);
+  if (selectedCover(profile)) return {};
   const document = chosenTemplate(profile)?.published_config;
   const { x, y } = templatePosition(profile);
   return {
@@ -252,13 +226,13 @@ function previewStyle(profile) {
 }
 function openCrop(profile) {
   const current = selectedCover(profile);
-  const source = directSources.value[profile.key] || (current?.output_id === outputCover.value?.output_id && outputCover.value) || current;
-  if (source?.resource_path) crop.value = { profile, source };
+  const source = directSources.value[profile.key] || current;
+  if (source?.resource_path) crop.value = { profile, source, initial: current?.crop };
 }
-function saveCrop(file) {
+function saveCrop(position, dimensions) {
   if (!crop.value) return;
   const { profile, source } = crop.value;
-  emit('selected', profile, asSelected(file, source));
+  emit('selected', profile, directCover({ ...dimensions, ...source }, profile, props.platform, position));
   crop.value = null;
 }
 function openTemplateCrop(profile) {
@@ -436,7 +410,7 @@ onBeforeUnmount(() => {
             @click="magnified = { src: src(previewFile(profile)), profile, style: previewStyle(profile) }">
             <img :src="src(previewFile(profile))" :alt="profile.label" :style="previewStyle(profile)" />
           </button>
-          <span v-else>{{ selectedCover(profile) ? '预览暂不可用' : processing ? '正在准备封面' : '未选择封面' }}</span>
+          <span v-else>{{ selectedCover(profile) ? '预览暂不可用' : '未选择封面' }}</span>
         </div>
         <div v-if="strategy === 'image'" class="cover-actions">
           <t-button v-if="selectedCover(profile)?.resource_path" theme="primary" variant="text" :disabled="locked" @click="openCrop(profile)">微调裁切</t-button>
@@ -459,8 +433,8 @@ onBeforeUnmount(() => {
     <PublishingResourcePicker v-if="library" visible kind="image" :usage="library.kind" :category="category" :platform="platform"
       :aspect="library.profile?.aspect" :crop-existing="library.kind === 'cover'" @selected="chooseImage" @update:visible="!$event && (library = null)" />
     <PublishingCoverCrop v-if="crop" :source="crop.source" :aspect="crop.profile.aspect" :draft-key="draftKey"
-      :slot="publicationCoverSlot(platform, crop.profile)" :position-only="Boolean(crop.position)" :initial-position="crop.position"
-      @close="crop = null" @saved="saveCrop" @adjusted="applyPosition" @busy-change="savingCrop = $event" />
+      :slot="publicationCoverSlot(platform, crop.profile)" :position-only="Boolean(crop.position)" :initial-position="crop.position || crop.initial"
+      @close="crop = null" @saved="saveCrop" @adjusted="applyPosition" />
     <ResourceOverlay v-if="magnified" visible title="预览封面" :width="800" :footer="false" @update:visible="!$event && (magnified = null)">
       <div class="cover-enlarged" :style="{ aspectRatio: magnified.profile.aspect.join('/') }">
         <img :src="magnified.src" :alt="magnified.profile.label" :style="magnified.style" />

@@ -330,7 +330,7 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 	if !primaryOK || !secondaryOK {
 		return nil, resources, ErrInvalid
 	}
-	for _, cover := range []struct {
+	for index, cover := range []struct {
 		id            int64
 		ref           *model.CoverRender
 		width, height int
@@ -340,6 +340,9 @@ func (s *Service) batchCandidateCovers(ctx context.Context, a identity.PublicUse
 		{row.Content.CoverFileID, row.Content.CoverRender, primarySpec.Width, primarySpec.Height, "cover_file_id", 0},
 		{secondaryID, secondaryRef, secondaryWidth, secondaryHeight, secondaryKey + "_file_id", secondaryCoverDigestIndex(p)},
 	} {
+		if cover.id == 0 && cropSlots(p, &row.Content)[index].crop != nil {
+			continue
+		}
 		if cover.id == 0 {
 			issues = append(issues, batchIssue(row, cover.field, "cover_missing", "请选择所需规格的封面"))
 			continue
@@ -426,7 +429,7 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 	ids := make([]int64, 0, len(in.Config.Candidates))
 	for _, row := range in.Config.Candidates {
 		_, targetExists := targets[row.CategoryID]
-		if !validBatchCandidate(row) || !validCandidatePlatform(in.Platform, row.Content) || !targetExists || rows[row.RowKey] || outputs[row.CompositeOutputID] || order[row.Order] {
+		if !validBatchCandidate(row) || !validCrops(in.Platform, row.Content) || !validCandidatePlatform(in.Platform, row.Content) || !targetExists || rows[row.RowKey] || outputs[row.CompositeOutputID] || order[row.Order] {
 			return checks, batchRowError(row, "", "candidate_invalid", "候选身份、顺序或数据结构无效", ErrInvalid)
 		}
 		rows[row.RowKey], outputs[row.CompositeOutputID], order[row.Order] = true, true, true
@@ -456,7 +459,9 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 			retained[row.RowKey] = row
 		}
 	}
-	for _, row := range in.Config.Candidates {
+	var plan cropPlan
+	var resourceIndices []int
+	for rowIndex, row := range in.Config.Candidates {
 		if err := ctx.Err(); err != nil {
 			return checks, err
 		}
@@ -516,18 +521,54 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 			checks.Issues = append(checks.Issues, batchIssue(row, "confirmed", "confirmation_required", "请确认当前内容"))
 		}
 		savedFiles := map[int64]bool{}
+		var previous model.Content
 		if old, found := retained[row.RowKey]; found && old.CategoryID == row.CategoryID {
+			if save {
+				previous = old.Content
+			}
 			savedFiles[old.Content.CoverFileID] = true
 			savedFiles[old.Content.PortraitCoverFileID] = true
 			savedFiles[old.Content.SpaceCoverFileID] = true
 		}
+		start := len(plan.requests)
+		content := &in.Config.Candidates[rowIndex].Content
+		if err := plan.prepare(ctx, s, a, in.Platform, row.CategoryID, content, previous); err != nil {
+			if !save && (batchResourceMissing(err) || errors.Is(err, ErrInvalid) || errors.Is(err, images.ErrInvalid)) {
+				checks.Issues = append(checks.Issues, batchIssue(row, "cover_file_id", "cover_invalid", "裁切源图不可用或尺寸不足"))
+				continue
+			}
+			return checks, err
+		}
+		row.Content = *content
 		issues, resources, err := s.batchCandidateCovers(ctx, a, in.Platform, row, savedFiles, save)
 		if err != nil {
 			return checks, err
 		}
 		checks.Issues = append(checks.Issues, issues...)
-		if resources.CoverResourcePath != "" || resources.PortraitCoverResourcePath != "" || resources.SpaceCoverResourcePath != "" {
+		for index := start; index < len(plan.requests); index++ {
+			resourceIndices = append(resourceIndices, len(checks.CoverResources))
+		}
+		if (save && start < len(plan.requests)) || resources.CoverResourcePath != "" || resources.PortraitCoverResourcePath != "" || resources.SpaceCoverResourcePath != "" {
 			checks.CoverResources = append(checks.CoverResources, resources)
+		}
+	}
+	if save && len(plan.requests) > 0 {
+		if err := plan.apply(ctx, s, a); err != nil {
+			return checks, err
+		}
+		for index, file := range plan.results {
+			resource := &checks.CoverResources[resourceIndices[index]]
+			switch plan.requests[index].Slot {
+			case "baidu-portrait":
+				resource.PortraitCoverResourcePath = files.AccessPath(file)
+				resource.CoverDigests[1] = file.SHA256
+			case "bilibili-space":
+				resource.SpaceCoverResourcePath = files.AccessPath(file)
+				resource.CoverDigests[2] = file.SHA256
+			default:
+				resource.CoverResourcePath = files.AccessPath(file)
+				resource.CoverDigests[0] = file.SHA256
+			}
 		}
 	}
 	if len(in.Config.Candidates) == 0 {
@@ -546,6 +587,7 @@ func (s *Service) checkBatch(ctx context.Context, a identity.PublicUser, in Batc
 }
 
 func (s *Service) ValidateBatch(ctx context.Context, a identity.PublicUser, in ValidateBatchInput) (model.BatchReadiness, error) {
+	in.Config.Candidates = slices.Clone(in.Config.Candidates)
 	if (in.BatchID == 0) != (in.ExpectedRevision == 0) {
 		return model.BatchReadiness{}, ErrInvalid
 	}
@@ -616,6 +658,7 @@ func (s *Service) CreateBatch(ctx context.Context, a identity.PublicUser, in Cre
 	if !errors.Is(err, ErrNotFound) {
 		return empty, err
 	}
+	in.Config.Candidates = slices.Clone(in.Config.Candidates)
 	readiness, err := s.checkBatch(ctx, a, in.BatchInput, nil, true)
 	if err != nil {
 		return empty, err
@@ -685,6 +728,7 @@ func (s *Service) EditBatch(ctx context.Context, a identity.PublicUser, id uint6
 	if !v.AllowsReplicationEdit(in.Targets, in.Config) {
 		return empty, replicationBatchPairError()
 	}
+	in.Config.Candidates = slices.Clone(in.Config.Candidates)
 	reconcileBatchConfirmations(v.Config.Candidates, in.Config.Candidates)
 	readiness, err := s.checkBatch(ctx, a, in.BatchInput, &v, true)
 	if err != nil {

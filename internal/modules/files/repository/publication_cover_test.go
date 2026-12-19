@@ -69,3 +69,21 @@ func TestSweepAfterCoverRollback(t *testing.T) {
 		}
 	}
 }
+
+func TestAbandonedCoverRechecksReferencesUnderLock(t *testing.T) {
+	store, mock := coverStore(t)
+	cutoff := time.Now().UTC().AddDate(0, 0, -7)
+	mock.ExpectQuery("SELECT .*operations_files.*updated_at < .*origin_type.*ORDER BY id ASC").WithArgs(0, model.PublicationPrefix+"%", cutoff, "publication_crop", "publication_template", 8).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+	ids, err := store.AbandonedCoverIDs(t.Context(), 0, cutoff)
+	if err != nil || len(ids) != 1 {
+		t.Fatal(ids, err)
+	}
+	store.CheckReferences = func(*gorm.DB, int64) error { return ErrInUse }
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT .*operations_files.*FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id", "updated_at"}).AddRow(7, cutoff.Add(-time.Hour)))
+	mock.ExpectQuery("SELECT .*video_asset").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectRollback()
+	if _, err := store.BeginAbandonedCoverDelete(t.Context(), ids[0], cutoff); err != ErrInUse {
+		t.Fatal(err)
+	}
+}

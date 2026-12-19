@@ -549,6 +549,10 @@ func (s *Service) PurgeDeletedFile(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	return s.purgeDeleted(ctx, f)
+}
+
+func (s *Service) purgeDeleted(ctx context.Context, f model.File) error {
 	if f.DeletedAt == nil || f.ObjectLocation() == "" {
 		return ErrInvalid
 	}
@@ -561,7 +565,7 @@ func (s *Service) PurgeDeletedFile(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	return s.Repo.Delete(id)
+	return s.Repo.Delete(f.ID)
 }
 
 // ResolveToken is also the in-process resource provider used by composition:

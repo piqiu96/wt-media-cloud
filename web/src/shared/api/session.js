@@ -25,12 +25,12 @@ export function createSessionClient({ base = '/api/v1', fetch = globalThis.fetch
     async updateProfile(nickname, avatarId) {
       return api.patch('/auth/me', { nickname, avatar_id: avatarId })
     },
-    async logout() {
+    async logout(userId) {
       try {
         return await api.post('/auth/logout')
       } finally {
         setSessionToken('')
-        await resetPublicationDraftSession()
+        await resetPublicationDraftSession({ userId })
       }
     },
   }

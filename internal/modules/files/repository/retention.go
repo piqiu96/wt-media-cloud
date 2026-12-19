@@ -62,3 +62,18 @@ func (s Store) FinishCoverReclaim(ctx context.Context, f model.File) error {
 		Where("id=? AND bucket_key=? AND object_key=? AND original_removal_pending", f.ID, f.BucketKey, f.ObjectKey).
 		Updates(map[string]any{"reclaimed_object_key": f.ObjectKey, "object_key": "", "original_removal_pending": false, "updated_at": time.Now().UTC()}).Error
 }
+
+func abandonedCovers(query *gorm.DB, cutoff time.Time) *gorm.DB {
+	return query.Where(`object_key LIKE ? AND updated_at < ? AND (uploaded_at IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(metadata_json,'$.origin_type')) IN ?)`, model.PublicationPrefix+"%", cutoff, []string{"publication_crop", "publication_template"})
+}
+
+func (store Store) AbandonedCoverIDs(ctx context.Context, cursor int64, cutoff time.Time) ([]int64, error) {
+	var ids []int64
+	query := store.DB.WithContext(ctx).Model(&model.File{}).Where("id>? AND NOT original_removal_pending", cursor)
+	err := abandonedCovers(query, cutoff).Order("id ASC").Limit(8).Pluck("id", &ids).Error
+	return ids, err
+}
+func (store Store) BeginAbandonedCoverDelete(ctx context.Context, id int64, cutoff time.Time) (model.File, error) {
+	store.DB = store.DB.WithContext(ctx)
+	return store.beginDelete(id, &cutoff)
+}

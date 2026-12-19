@@ -556,9 +556,10 @@ it.each([
   state.form.value.content.cover_file_id = '11';
   state.form.value.content[field] = '12';
   state.form.value.content.confirmed = true;
-  state.applyCoverSelection(state.secondaryProfile.value, { id: '14', resource_path: '/cropped', origin: 'publication_crop' });
+  state.applyCoverSelection(state.secondaryProfile.value, { id: '14', resource_path: '/original', origin: 'publication_crop', crop: { source_file_id: '14', x: 0, y: 1 } });
   expect(state.form.value.content.cover_file_id).toBe('11');
-  expect(state.form.value.content[field]).toBe('14');
+  expect(state.form.value.content[field]).toBeUndefined();
+  expect(state.draftPayload().form.content[`${prefix}_cover_crop`]).toEqual({ source_file_id: '14', x: 0, y: 1 });
   expect(state.form.value.content.confirmed).toBe(false);
   expect(state.draftPayload()[`${prefix}_image_asset_id`]).toBe('');
   expect(state.draftPayload()[`${prefix}_cover_origin`]).toBe('publication_crop');
@@ -786,9 +787,12 @@ it('restores a cropped primary cover from the same saved output', async () => {
   const input = task('D');
   services.chooseDraft.mockResolvedValue('continue');
   services.draft.get.mockResolvedValue({ payload: { form: input, cover_origin: 'cropped_output', cover_output_id: input.composite_output_id } });
-  services.files.get.mockResolvedValue({ id: '11', metadata: { origin_type: 'publication_crop', width: 1280, height: 720 } });
+  delete input.content.cover_file_id;
+  input.content.cover_crop = { source_file_id: '11', x: 0.7, y: 0.5 };
+  services.publication.outputs.mockResolvedValue({items:[{id:'10',occupied:false,thumbnail:{file_id:'11',width:1080,height:1440}}]});
   await state.openCreate();
-  expect(state.cover.value).toMatchObject({ id: '11', origin: 'cropped_output', output_id: '10' });
+  expect(state.cover.value).toMatchObject({ id: '11', origin: 'cropped_output', output_id: '10', crop: input.content.cover_crop });
+  expect(state.draftPayload().form.content.cover_crop).toEqual(input.content.cover_crop);
   expect(state.draftResourceIssue.value.cover).toBeUndefined();
 });
 

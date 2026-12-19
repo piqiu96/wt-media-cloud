@@ -1,4 +1,4 @@
-import { classifyAspect } from '../../shared/utils/mediaAspect.js';
+import { coverCropRect } from './coverCrop.js';
 
 export function publicationCoverSlot(platform, profile) {
   if (platform === 'bilibili') return profile.key === 'landscape' ? 'bilibili-feed' : 'bilibili-space';
@@ -140,17 +140,25 @@ export function coverMatchesProfile(file, profile, platform = 'baidu') {
 }
 
 export async function selectMatchingCover(client, category, profile, platform) {
-  let general = null;
+  let general = null, croppable = null;
   for (let page = 1; page <= 1000; page++) {
     const result = await client.listImageAsset({ usage: 'cover', enabled: true, category_id: category,
-      aspect: classifyAspect(...profile.aspect), page, page_size: 100 });
+      page, page_size: 100 });
     if (!Array.isArray(result?.items) || !Number.isSafeInteger(Number(result.total))) throw new Error('图片列表返回不完整');
     for (const file of result.items) {
-      if (!file.file_id || !file.resource_path || !coverMatchesProfile(file, profile, platform)) continue;
+      if (!file.file_id || !file.resource_path) continue;
+      if (!coverMatchesProfile(file, profile, platform)) {
+        const metadata = file.metadata || file;
+        if (!croppable && metadata.width >= profile.aspect[0] && metadata.height >= profile.aspect[1]) {
+          const rect = coverCropRect(metadata.width, metadata.height, profile.aspect);
+          if (!coverProfileProblem({ ...rect, format: 'jpeg' }, profile, platform)) croppable = file;
+        }
+        continue;
+      }
       if ((file.category_ids || []).map(String).includes(String(category))) return file;
       if (!(file.category_ids || []).length && !general) general = file;
     }
-    if (page * 100 >= result.total) return general;
+    if (page * 100 >= result.total) return general || croppable;
     if (!result.items.length) throw new Error('图片列表分页不完整，请重试');
   }
   throw new Error('符合规格的图片未能完整核实，请从图片库手动选择');

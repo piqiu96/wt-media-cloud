@@ -42,6 +42,7 @@ type Repository interface {
 	Edit(model.Task, uint64) (model.Task, error)
 }
 type Service struct {
+	MaterializeCrops   func(context.Context, identity.PublicUser, []files.PublicationCrop) ([]filemodel.File, error)
 	PlanExecutionRepo  PlanExecutionRepository
 	PlanRepo           PlanRepository
 	PlanResourceCounts func(context.Context, identity.PublicUser, string, int64) (BatchResource, error)
@@ -284,31 +285,13 @@ func (s *Service) prepareTask(ctx context.Context, a identity.PublicUser, in Cre
 	if !outputMatches(o, int64(*account.TeamID), in.CategoryID, in.Platform) || !outputReady(o) {
 		return model.Task{}, ErrInvalid
 	}
-	var cover filemodel.File
-	if saved && s.SavedFile != nil {
-		cover, err = s.SavedFile(ctx, in.Content.CoverFileID)
-	} else {
-		cover, err = s.File(ctx, a, in.Content.CoverFileID, in.CategoryID)
-	}
+	covers, err := s.prepareTaskCovers(ctx, a, in.Platform, in.CategoryID, in.CompositeOutputID, &in.Content, model.Content{}, saved)
 	if err != nil {
 		return model.Task{}, err
 	}
-	if cover.Type != "image" || cover.SizeBytes <= 0 || len(cover.SHA256) != 64 || previewCover(cover) {
-		return model.Task{}, ErrInvalid
-	}
-	if err := verifyPrimaryCover(in.Platform, cover); err != nil {
-		return model.Task{}, err
-	}
-	portrait, portraitSnapshot, err := s.prepareSecondaryCover(ctx, a, in.Platform, in.Content, in.CategoryID, in.CompositeOutputID, saved)
-	if err != nil {
-		return model.Task{}, err
-	}
-	coverSnapshot, err := verifyCoverRender(cover, in.Content, in.CompositeOutputID)
-	if err != nil {
-		return model.Task{}, err
-	}
-	snapshotValues := map[string]any{"cover_render": coverSnapshot, "account_name": account.PlatformName, "account_owner": account.UserName, "browser_profile_id": account.BrowserProfileID, "output_name": o.Name, "video_sha256": o.SHA256, "video_size": o.FileSizeBytes, "cover_sha256": cover.SHA256, "cover_name": cover.Name, "cover_resource_path": files.AccessPath(cover)}
-	setSecondaryCoverSnapshot(snapshotValues, in.Platform, portrait, portraitSnapshot)
+	cover := covers[0].file
+	snapshotValues := map[string]any{"cover_render": covers[0].snapshot, "account_name": account.PlatformName, "account_owner": account.UserName, "browser_profile_id": account.BrowserProfileID, "output_name": o.Name, "video_sha256": o.SHA256, "video_size": o.FileSizeBytes, "cover_sha256": cover.SHA256, "cover_name": cover.Name, "cover_resource_path": files.AccessPath(cover)}
+	setSecondaryCoverSnapshot(snapshotValues, in.Platform, covers[1].file, covers[1].snapshot)
 	snapshot, _ := json.Marshal(snapshotValues)
 	now := time.Now().UTC()
 	v := model.Task{TeamID: int64(*account.TeamID), OperatorID: int64(account.UserID), Platform: in.Platform, CategoryID: in.CategoryID, MediaAccountID: in.MediaAccountID, CompositeOutputID: in.CompositeOutputID, PlatformAccountUID: account.PlatformAccountID, CoverFileID: cover.ID, ResourceSnapshot: snapshot, Content: in.Content, Status: model.StatusPending, NotBefore: in.NotBefore, ScheduledPublishAt: normalizeScheduleTime(in.ScheduledPublishAt), Revision: 1, CreatedBy: int64(a.ID), RequestKey: in.RequestKey, CreatedAt: now, UpdatedAt: now}
@@ -329,40 +312,17 @@ func (s *Service) Edit(ctx context.Context, a identity.PublicUser, id uint64, in
 	if !contentValidFor(v.Platform, in.Content) || (in.ScheduledPublishAt.present && !validScheduleTime(in.ScheduledPublishAt.value)) {
 		return model.Task{}, ErrInvalid
 	}
-	var cover filemodel.File
-	if in.Content.CoverFileID == v.CoverFileID && s.SavedFile != nil {
-		cover, err = s.SavedFile(ctx, v.CoverFileID)
-	} else {
-		cover, err = s.File(ctx, a, in.Content.CoverFileID, v.CategoryID)
-	}
+	covers, err := s.prepareTaskCovers(ctx, a, v.Platform, v.CategoryID, v.CompositeOutputID, &in.Content, v.Content, false)
 	if err != nil {
 		return model.Task{}, err
 	}
-	if cover.Type != "image" || cover.SizeBytes <= 0 || len(cover.SHA256) != 64 || previewCover(cover) {
-		return model.Task{}, ErrInvalid
-	}
-	if err := verifyPrimaryCover(v.Platform, cover); err != nil {
-		return model.Task{}, err
-	}
-	secondaryID, _, _, _, _, ok := secondaryCover(v.Platform, in.Content)
-	oldSecondaryID, _, _, _, _, oldOK := secondaryCover(v.Platform, v.Content)
-	if !ok || !oldOK {
-		return model.Task{}, ErrInvalid
-	}
-	portrait, portraitSnapshot, err := s.prepareSecondaryCover(ctx, a, v.Platform, in.Content, v.CategoryID, v.CompositeOutputID, secondaryID == oldSecondaryID)
-	if err != nil {
-		return model.Task{}, err
-	}
-	coverSnapshot, err := verifyCoverRender(cover, in.Content, v.CompositeOutputID)
-	if err != nil {
-		return model.Task{}, err
-	}
+	cover := covers[0].file
 	var snapshot map[string]any
 	if err := json.Unmarshal(v.ResourceSnapshot, &snapshot); err != nil {
 		return model.Task{}, err
 	}
-	setSecondaryCoverSnapshot(snapshot, v.Platform, portrait, portraitSnapshot)
-	snapshot["cover_render"] = coverSnapshot
+	setSecondaryCoverSnapshot(snapshot, v.Platform, covers[1].file, covers[1].snapshot)
+	snapshot["cover_render"] = covers[0].snapshot
 	snapshot["cover_sha256"] = cover.SHA256
 	snapshot["cover_name"] = cover.Name
 	snapshot["cover_resource_path"] = files.AccessPath(cover)

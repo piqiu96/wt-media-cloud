@@ -129,7 +129,7 @@ function navigate(path) {
 
 async function logout() {
   try {
-    await sessionClient.logout()
+    await sessionClient.logout(currentUser.value?.id)
   } finally {
     currentUser.value = null
     router.replace('/login')

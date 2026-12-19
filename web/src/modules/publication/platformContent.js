@@ -4,9 +4,13 @@ export const isBilibili = platform => platform === 'bilibili';
 export const publicationTitle = (platform, content) => isBilibili(platform) ? content?.title || '' : content?.description || '';
 export const titleField = platform => isBilibili(platform) ? 'title' : 'description';
 export function publicationContentInput(platform, content) {
-  if (!isBilibili(platform)) return { ...content };
-  const allowed = ['title','description','bilibili','cover_file_id','space_cover_file_id','cover_render','space_cover_render','confirmed'];
-  return Object.fromEntries(Object.entries(content).filter(([field,value]) => allowed.includes(field) && (!field.endsWith('_file_id') || value && value !== '0')));
+  const input = { ...content };
+  for (const profile of platformCoverProfiles(platform)) {
+    if (input[profile.crop] && (!input[profile.file] || input[profile.file] === '0')) delete input[profile.file];
+  }
+  if (!isBilibili(platform)) return input;
+  const allowed = ['title','description','bilibili','cover_file_id','space_cover_file_id','cover_render','space_cover_render','cover_crop','space_cover_crop','confirmed'];
+  return Object.fromEntries(Object.entries(input).filter(([field,value]) => allowed.includes(field) && (!field.endsWith('_file_id') || value && value !== '0')));
 }
 export function initialPlatformContent(platform, rule) {
   if (!isBilibili(platform)) return { description: '', topics: '', declaration: rule?.defaults?.declaration || '无需声明', confirmed: false };
@@ -36,10 +40,10 @@ export function generationPatch(platform, content, field, value) {
 }
 export function platformCoverProfiles(platform) {
   return isBilibili(platform) ? [
-    { key: 'landscape', label: '首页推荐封面 · 4:3', aspect: [4, 3], file: 'cover_file_id', render: 'cover_render' },
-    { key: 'space', label: '个人空间封面 · 16:9', aspect: [16, 9], file: 'space_cover_file_id', render: 'space_cover_render' },
+    { key: 'landscape', label: '首页推荐封面 · 4:3', aspect: [4, 3], file: 'cover_file_id', render: 'cover_render', crop: 'cover_crop' },
+    { key: 'space', label: '个人空间封面 · 16:9', aspect: [16, 9], file: 'space_cover_file_id', render: 'space_cover_render', crop: 'space_cover_crop' },
   ] : [
-    { key: 'landscape', label: '横版封面 · 16:9', aspect: [16, 9], file: 'cover_file_id', render: 'cover_render' },
-    { key: 'portrait', label: '竖版封面 · 3:4', aspect: [3, 4], file: 'portrait_cover_file_id', render: 'portrait_cover_render' },
+    { key: 'landscape', label: '横版封面 · 16:9', aspect: [16, 9], file: 'cover_file_id', render: 'cover_render', crop: 'cover_crop' },
+    { key: 'portrait', label: '竖版封面 · 3:4', aspect: [3, 4], file: 'portrait_cover_file_id', render: 'portrait_cover_render', crop: 'portrait_cover_crop' },
   ];
 }

@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 
 const inputCache = new Map();
 let sessionGeneration = 0;
+let activeUser;
+const draftTypes = ["task", "batch", "plan"];
+const storageKey = (user, type) => `wt_pub_draft:${user}:${type}`;
 const nativeDesktop = () =>
   typeof window !== "undefined" && !!window.__TAURI_INTERNALS__;
 const clone = (value) =>
@@ -12,10 +15,17 @@ const identityChanged = () =>
   });
 
 export async function resetPublicationDraftSession({
+  userId = activeUser,
   tauri = nativeDesktop(),
   invokeImpl = invoke,
 } = {}) {
   sessionGeneration++;
+  if (!tauri && userId) {
+    for (const type of draftTypes) {
+      try { globalThis.localStorage?.removeItem(storageKey(userId, type)); } catch { continue; }
+    }
+  }
+  activeUser = undefined;
   inputCache.clear();
   if (tauri) await invokeImpl("local_publication_draft_deactivate");
 }
@@ -28,13 +38,15 @@ export function createPublicationDraftClient({
 }) {
   const user = String(userId ?? "");
   if (!/^[1-9][0-9]*$/.test(user)) throw identityChanged();
-  if (!["task", "batch", "plan"].includes(draftType)) throw new Error("不支持的续编类型");
+  if (!draftTypes.includes(draftType)) throw new Error("不支持的续编类型");
+  if (!tauri) activeUser = user;
   const typeArgs = draftType === "task" ? {} : { draft_type: draftType };
   const generation = sessionGeneration;
   const key = `${tauri ? "desktop" : "web"}:${user}:${draftType}`;
   if (!inputCache.has(key))
     inputCache.set(key, {
       loaded: false,
+      memoryOnly: false,
       value: {
         payload: null,
         revision: "0",
@@ -43,6 +55,29 @@ export function createPublicationDraftClient({
       },
     });
   const entry = inputCache.get(key);
+  const localKey = storageKey(user, draftType);
+  function readWeb() {
+    if (entry.memoryOnly) return entry.value;
+    try {
+      const raw = globalThis.localStorage?.getItem(localKey);
+      if (raw) return JSON.parse(raw);
+    } catch { entry.memoryOnly = true; }
+    return entry.value;
+  }
+  function writeWeb(payload) {
+    const value = { payload: clone(payload), schema_version: 1,
+      revision: String(BigInt(entry.value.revision) + 1n), saved_at: new Date().toISOString() };
+    if (!entry.memoryOnly) {
+      try {
+        if (payload == null) globalThis.localStorage.removeItem(localKey);
+        else globalThis.localStorage.setItem(localKey, JSON.stringify(value));
+      } catch {
+        entry.memoryOnly = true;
+        try { globalThis.localStorage?.removeItem(localKey); } catch { return value; }
+      }
+    }
+    return value;
+  }
   function guard() {
     if (generation !== sessionGeneration) throw identityChanged();
   }
@@ -62,7 +97,11 @@ export function createPublicationDraftClient({
     return clone(entry.value);
   }
   return {
-    persistent: tauri,
+    get persistent() {
+      if (tauri) return true;
+      try { return !entry.memoryOnly && !!globalThis.localStorage; } catch { return false; }
+    },
+    web: !tauri,
     async get({ reload = false } = {}) {
       guard();
       if (entry.loaded && !reload) return clone(entry.value);
@@ -71,12 +110,13 @@ export function createPublicationDraftClient({
           ? await invokeImpl("local_publication_draft_get", {
               args: { user_id: user, ...typeArgs },
             })
-          : entry.value,
+          : readWeb(),
       );
     },
     remember(payload) {
       guard();
-      entry.value.payload = clone(payload);
+      if (tauri) entry.value.payload = clone(payload);
+      else entry.value = writeWeb(payload);
     },
     async save(payload) {
       guard();
@@ -93,11 +133,7 @@ export function createPublicationDraftClient({
                 payload: clone(payload),
               },
             })
-          : {
-              ...entry.value,
-              revision: String(BigInt(entry.value.revision) + 1n),
-              saved_at: new Date().toISOString(),
-            },
+          : writeWeb(payload),
       );
     },
     async clear() {
@@ -108,12 +144,7 @@ export function createPublicationDraftClient({
           ? await invokeImpl("local_publication_draft_clear", {
               args: { user_id: user, ...typeArgs, expected_revision: entry.value.revision },
             })
-          : {
-              ...entry.value,
-              payload: null,
-              revision: String(BigInt(entry.value.revision) + 1n),
-              saved_at: new Date().toISOString(),
-            },
+          : writeWeb(null),
       );
     },
   };

@@ -325,7 +325,7 @@ function updateCoverResources(configuration, resources) {
     if (!row) continue;
     for (const profile of platformCoverProfiles(configuration.platform)) {
       const resource_path = entry[profile.file.replace("_file_id", "_resource_path")];
-      if (resource_path) {
+      if (resource_path && (view.value === "detail" || !row.content[profile.crop])) {
         const fileId = row.content[profile.file];
         const previous = coverFiles.value[row.row_key]?.[profile.key];
         coverFiles.value[row.row_key] = {
@@ -583,7 +583,23 @@ async function refresh() {
       }
     }
     const configuration = form.value;
+    const sources = new Map();
+    const previews = configuration.config.candidates.flatMap(row => platformCoverProfiles(configuration.platform).map(async profile => {
+      const crop = row.content[profile.crop];
+      const fileId = crop?.source_file_id || row.content[profile.file];
+      if (!fileId || fileId === "0" || (!crop && coverFiles.value[row.row_key]?.[profile.key]?.resource_path)) return;
+      if (!sources.has(fileId)) sources.set(fileId, files.get(fileId));
+      try {
+        const source = await sources.get(fileId);
+        if (run !== epoch) return;
+        const filesBySlot = coverFiles.value[row.row_key] ||= {};
+        filesBySlot[profile.key] = { ...source, fileId, crop };
+      } catch {
+        if (run === epoch) resourceError.value = "部分封面原图不可用，请重新选择";
+      }
+    }));
     await Promise.all([
+      ...previews,
       loadingCategories,
       catalog.hydrate(configuration.config, { owner: user.id, platform: configuration.platform })
         .catch(error => { if (run === epoch) resourceError.value = problem(error, "部分资源读取失败，已保留原配置"); }),
@@ -603,7 +619,7 @@ watch(() => form.value?.name, name => {
   if (name?.trim() && formError.value === "请填写批次名称") formError.value = "";
 });
 watch(() => JSON.stringify(payload()), () => {
-  if (!routeDraftReady || !form.value || !newDraft.value || newDraft.value.persistent || !dirty.value) return;
+  if (!routeDraftReady || !form.value || !newDraft.value || !newDraft.value.web || !dirty.value) return;
   try { newDraft.value.remember(snapshot(payload())); } catch (error) { draftError.value = problem(error, "暂存输入失败"); }
 });
 

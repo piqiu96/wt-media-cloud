@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	filemodel "github.com/wt-media/wt-media-cloud/internal/modules/files/model"
+	files "github.com/wt-media/wt-media-cloud/internal/modules/files/service"
 	identity "github.com/wt-media/wt-media-cloud/internal/modules/identity/service"
 	images "github.com/wt-media/wt-media-cloud/internal/modules/image/service"
 	accounts "github.com/wt-media/wt-media-cloud/internal/modules/mediaaccount/service"
@@ -289,4 +290,84 @@ func TestBatchReadinessKeepsOtherRowsWhenSelectedOutputBecomesUnreadable(t *test
 			t.Fatalf("masked dependency failure: %v", err)
 		}
 	})
+}
+
+func TestCropInputValidation(t *testing.T) {
+	content := model.Content{CoverCrop: &model.CoverCrop{SourceFileID: 1, X: .5, Y: .5}, PortraitCoverFileID: 22, Confirmed: true, Description: "测试", Declaration: "无需声明"}
+	if !contentValidFor("baidu", content) {
+		t.Fatal("missing formal ID blocked crop")
+	}
+	content.CoverRender = &model.CoverRender{}
+	if contentValidFor("baidu", content) {
+		t.Fatal("mixed render and crop accepted")
+	}
+	content.CoverRender = nil
+	content.CoverCrop.X = 1.01
+	if contentValidFor("baidu", content) {
+		t.Fatal("invalid position accepted")
+	}
+}
+
+func TestCropSaveAndReplay(t *testing.T) {
+	svc, actor, input := fixture()
+	input.Content.PortraitCoverFileID = 0
+	input.Content.PortraitCoverCrop = &model.CoverCrop{SourceFileID: 5, X: .25, Y: .5}
+	calls := 0
+	svc.MaterializeCrops = func(ctx context.Context, actor identity.PublicUser, requests []files.PublicationCrop) ([]filemodel.File, error) {
+		calls++
+		if len(requests) != 1 || requests[0].X != .25 || requests[0].Slot != "baidu-portrait" {
+			t.Fatal(requests)
+		}
+		result, err := svc.File(ctx, actor, 6, 1)
+		return []filemodel.File{result}, err
+	}
+	for range 2 {
+		task, err := svc.Create(t.Context(), actor, input)
+		if err != nil || task.Content.PortraitCoverFileID != 6 || task.Content.PortraitCoverCrop.X != .25 || calls != 1 {
+			t.Fatal(task, err, calls)
+		}
+	}
+
+	svc.SavedFile = func(ctx context.Context, id int64) (filemodel.File, error) { return svc.File(ctx, actor, id, 1) }
+	input.Content.Description = "修改文案"
+	edited, err := svc.Edit(t.Context(), actor, 1, EditInput{ExpectedRevision: 1, Content: input.Content})
+	if err != nil || edited.Content.PortraitCoverFileID != 6 || calls != 1 {
+		t.Fatal(edited, err, calls)
+	}
+}
+
+func TestBatchCropCheckBeforeSave(t *testing.T) {
+	svc, actor, input := fixture()
+	svc.Repo = batchOccupancyFixture{}
+	svc.BatchCategory = func(id identity.CategoryID) (identity.Category, bool, error) {
+		return identity.Category{ID: id, Enabled: true}, true, nil
+	}
+	input.Content.PortraitCoverFileID = 0
+	input.Content.PortraitCoverCrop = &model.CoverCrop{SourceFileID: 5, X: 0, Y: 1}
+	row := model.BatchCandidate{BatchPair: model.BatchPair{CategoryID: 1, MediaAccountID: 12, CompositeOutputID: 42}, RowKey: "row", InputRevision: "1", FieldRevisions: map[string]string{}, Content: input.Content}
+	batch := BatchInput{Platform: "baidu", Targets: []model.BatchTarget{{CategoryID: 1, TargetCount: 1}}, Config: model.BatchConfig{Candidates: []model.BatchCandidate{row}}, ExecutionSetting: model.BatchExecutionSetting{ConcurrencyLimit: 1, ExceptionTaskLimit: 1, BetweenGroupPolicy: "auto_continue"}}
+	calls := 0
+	svc.MaterializeCrops = func(ctx context.Context, actor identity.PublicUser, requests []files.PublicationCrop) ([]filemodel.File, error) {
+		calls++
+		if len(requests) != 1 || requests[0].Source.ID != 5 {
+			t.Fatal(requests)
+		}
+		result, err := svc.File(ctx, actor, 6, 1)
+		return []filemodel.File{result}, err
+	}
+	ready, err := svc.ValidateBatch(t.Context(), actor, ValidateBatchInput{BatchInput: batch})
+	if err != nil || !ready.Ready || calls != 0 {
+		t.Fatal(ready, err, calls)
+	}
+	ready, err = svc.checkBatch(t.Context(), actor, batch, nil, true)
+	if err != nil || !ready.Ready || calls != 1 || batch.Config.Candidates[0].Content.PortraitCoverFileID != 6 || ready.CoverResources[0].CoverDigests[1] == "" {
+		t.Fatal(ready, err, calls)
+	}
+	svc.File = func(context.Context, identity.PublicUser, int64, int64) (filemodel.File, error) {
+		return filemodel.File{}, files.ErrForbidden
+	}
+	ready, err = svc.ValidateBatch(t.Context(), actor, ValidateBatchInput{BatchInput: batch})
+	if err != nil || ready.Ready || calls != 1 {
+		t.Fatal(ready, err, calls)
+	}
 }

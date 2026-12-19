@@ -1,3 +1,4 @@
+import { directCover } from './publicationCoverEdits.js';
 import { generationInput, matchesCandidateField } from './batchPreparation.js';
 import { generationValues, parseBilibiliTags, platformCoverProfiles } from './platformContent.js';
 import { coverMatchesProfile, coverReference, coverRenderInput, coverResultMatches, publicationCoverSlot, selectMatchingCover } from './coverPreparation.js';
@@ -56,7 +57,7 @@ export async function generateBatchCopy({ rows, platform, fields, instruction, o
 }
 
 function coverStillCurrent(row, request, profile, template) {
-  return matchesCandidateField(row, request, profile.file) && matchesCandidateField(row, request, profile.render) &&
+  return matchesCandidateField(row, request, profile.crop) && matchesCandidateField(row, request, profile.file) && matchesCandidateField(row, request, profile.render) &&
     (!template || matchesCandidateField(row, request, 'cover_title'));
 }
 
@@ -70,9 +71,9 @@ export async function prepareBatchCovers({ rows, platform, method, configs, over
   const stock = new Map();
   for (const row of rows) {
     if (signal?.aborted) return;
-    const missing = profiles.filter(profile => overwrite || !row.content[profile.file] || row.content[profile.file] === '0');
+    const missing = profiles.filter(profile => overwrite || (!row.content[profile.crop] && (!row.content[profile.file] || row.content[profile.file] === '0')));
     if (!missing.length) continue;
-    const basis = generationInput(row, platform, ['cover_title', ...missing.flatMap(profile => [profile.file, profile.render])], '');
+    const basis = generationInput(row, platform, ['cover_title', ...missing.flatMap(profile => [profile.file, profile.render, profile.crop])], '');
     const output = outputFor(row);
     const specs = [];
     const covers = [];
@@ -88,9 +89,9 @@ export async function prepareBatchCovers({ rows, platform, method, configs, over
         const key = `${row.category_id}:${profile.key}`;
         if (method === 'library' && !stock.has(key)) stock.set(key, selectMatchingCover(image, row.category_id, profile, platform));
         const file = method === 'library' ? await stock.get(key) : output?.thumbnail;
-        if (!file?.file_id || !file.resource_path || !coverMatchesProfile(file, profile, platform)) throw new Error('没有符合规格的封面');
+        if (!file?.file_id || !file.resource_path) throw new Error('没有符合规格的封面');
         if (!coverStillCurrent(current(row.row_key), basis, profile, false)) throw new Error(changed);
-        covers.push({ profile, file });
+        covers.push({ profile, file: directCover(method === 'library' ? file : { ...file, format: 'png', output_id: row.composite_output_id, origin: 'output' }, profile, platform) });
       } catch (error) { report(row.row_key, `${profile.label} · ${error.message}`); }
     }
     if (covers.length && !signal?.aborted) apply(row.row_key, {}, covers.filter(({ profile }) => coverStillCurrent(current(row.row_key), basis, profile, false)));

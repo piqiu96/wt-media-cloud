@@ -36,6 +36,7 @@ func (s *RecoveryService) Copy(actor identity.PublicUser, id, revision uint64) (
 		content.CoverFileID = v.Content.CoverFileID
 		content.PortraitCoverFileID = v.Content.PortraitCoverFileID
 		content.SpaceCoverFileID = v.Content.SpaceCoverFileID
+		content.CoverCrop, content.PortraitCoverCrop, content.SpaceCoverCrop = v.Content.CoverCrop, v.Content.PortraitCoverCrop, v.Content.SpaceCoverCrop
 		content.CoverRender = v.Content.CoverRender
 		content.PortraitCoverRender = v.Content.PortraitCoverRender
 		content.SpaceCoverRender = v.Content.SpaceCoverRender

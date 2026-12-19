@@ -785,7 +785,7 @@ watch(
 watch(
   form,
   () => {
-    if (draft.value && !draft.value.persistent && !busy.value && form.value)
+    if (draft.value && draft.value.web && !busy.value && form.value)
       draft.value.remember({
         form: clone(form.value),
         pending: pendingCreate.value,

@@ -23,7 +23,7 @@ const profiles = platformCoverProfiles(platform);
 const configs = reactive(Object.fromEntries(profiles.map(row => [row.key, emptyCoverConfig()])));
 const covers = reactive({});
 const output = ref(null), busy = ref(false);
-const asset = token => '/api/v1/file-resources/' + token.repeat(64);
+const asset = token => 'https://fixture.invalid/api/v1/file-resources/' + token.repeat(64);
 window.fixture = { configs, covers, setOutput(id, width, height) {
   for (const key of Object.keys(covers)) delete covers[key];
   output.value = { id, thumbnail: { file_id: id + '000', width, height, resource_path: asset(id === '71' ? 'a' : 'b') } };
@@ -54,7 +54,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
   await isolatePublicationPage(page, base);
   page.setDefaultTimeout(12000);
-  const errors = [], calls = [], cropCalls = [], uploadedCrops = [];
+  const errors = [], calls = [];
   page.on('pageerror', error => errors.push(error.message));
   const b64 = await page.evaluate(() => {
     const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
@@ -75,37 +75,11 @@ try {
   }
   const resource = token => '/api/v1/file-resources/' + token.repeat(64);
   const templates = [[ '8', '横版模板', 1280, 720 ], ['9', '竖版模板', 720, 960]].map(([id, name, canvas_width, canvas_height]) => ({ id, name, canvas_width, canvas_height, enabled: true, published_revision: 1, category_ids: ['9'], published_config: { backgroundMode: 'business', imageFit: 'slice', imageAnchor: 'xMidYMid' } }));
-  let failCrop = true;
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     const send = data => route.fulfill({ json: { errcode: 0, data } });
-    if (pathname.includes('/file-resources/')) return route.fulfill({ contentType: 'image/png', body: image });
-    if (pathname.endsWith('/files/publication-cover-crop')) {
-      const form = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] } }).formData();
-      const slot = form.get('slot');
-      assert.equal(form.get('draft_key'), '24d7d89f-3a1e-4b87-8944-b68019c9f68c');
-      const jpeg = form.get('file');
-      assert.equal(jpeg.type, 'image/jpeg');
-      const bytes = Buffer.from(await jpeg.arrayBuffer()).toString('base64');
-      const cropped = await page.evaluate(async base64 => {
-        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], { type: 'image/jpeg' }));
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-        const context = canvas.getContext('2d');
-        context.drawImage(bitmap, 0, 0);
-        const [red, , blue] = context.getImageData(45, bitmap.height / 2, 1, 1).data;
-        const result = { width: bitmap.width, height: bitmap.height, leftBand: red > blue ? 'red' : 'blue' };
-        bitmap.close();
-        return result;
-      }, bytes);
-      cropCalls.push(slot);
-      uploadedCrops.push(cropped);
-      if (failCrop) { failCrop = false; return route.fulfill({ status: 400, json: { errcode: 400, message: '裁切保存失败' } }); }
-      return send({
-        id: '801', sha256: String(cropCalls.length).repeat(64), resource_path: resource('c'),
-        metadata: { width: cropped.width, height: cropped.height, format: 'jpeg' },
-      });
-    }
+    if (pathname.includes('/file-resources/')) return route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: image });
     if (pathname.endsWith('/categories')) return send([{ id: '9', name: '动作' }]);
     if (pathname.endsWith('/image-asset')) return send({ total: 1, items: [{
       id: '105', file_id: '106', name: '图片库横版', width: 1280, height: 720, format: 'png', category_ids: ['9'], resource_path: resource('e'),
@@ -125,14 +99,8 @@ try {
   });
   await page.goto(`${base}/__cover-fixture`);
   const portrait = page.getByTestId('publication-cover-portrait');
-  await portrait.getByText('裁切保存失败').waitFor();
-  assert.deepEqual(cropCalls, ['baidu-portrait']);
-  await portrait.getByRole('button', { name: '重试', exact: true }).click();
   await portrait.getByRole('button', { name: '微调裁切' }).waitFor();
-  assert.deepEqual(await page.evaluate(() => Object.values(window.fixture.covers).map(file => file.id)), ['71000', '801']);
-  assert.deepEqual(uploadedCrops, [
-    { width: 540, height: 720, leftBand: 'red' }, { width: 540, height: 720, leftBand: 'red' },
-  ]);
+  assert.deepEqual(await page.evaluate(() => window.fixture.covers.portrait.crop), { source_file_id: '71000', x: 0.5, y: 0.5 });
   await auditPageUI(page, { name: 'publication-cover-shared-direct' });
   await portrait.getByRole('button', { name: /预览竖版封面/ }).click();
   await page.getByRole('dialog', { name: '预览封面' }).waitFor();
@@ -140,9 +108,12 @@ try {
   await portrait.getByRole('button', { name: '微调裁切' }).click();
   const previousPreview = await portrait.locator('img').getAttribute('src');
   await moveCropFrame(page.getByRole('dialog', { name: '裁剪封面 · 3:4' }));
-  await page.waitForFunction(() => window.fixture.covers.portrait?.sha256 === '3'.repeat(64));
-  assert.notEqual(await portrait.locator('img').getAttribute('src'), previousPreview);
-  assert.deepEqual(uploadedCrops.at(-1), { width: 540, height: 720, leftBand: 'blue' });
+  await page.waitForFunction(() => window.fixture.covers.portrait.crop.x > 0.5);
+  assert.equal(await portrait.locator('img').getAttribute('src'), previousPreview);
+  const position = await page.evaluate(() => window.fixture.covers.portrait.crop.x);
+  await portrait.getByRole('button', { name: '微调裁切' }).click();
+  await page.getByRole('button', { name: '确认裁剪' }).click();
+  assert.equal(await page.evaluate(() => window.fixture.covers.portrait.crop.x), position);
   await page.getByTestId('publication-cover-landscape').getByRole('button', { name: '从图片库更换' }).click();
   const picker = page.getByRole('dialog', { name: '选择发布封面' });
   await picker.getByRole('button', { name: /图片库横版/ }).waitFor();
@@ -170,9 +141,7 @@ try {
   ]);
   await auditPageUI(page, { name: 'publication-cover-shared-template-generated' });
   await page.goto(`${base}/__cover-fixture?platform=bilibili`);
-  await page.waitForFunction(() => window.fixture.covers.landscape?.id === '801' && window.fixture.covers.space?.id === '71000');
-  assert.equal(cropCalls.at(-1), 'bilibili-feed');
-  assert.deepEqual(uploadedCrops.at(-1), { width: 960, height: 720, leftBand: 'red' });
+  await page.waitForFunction(() => window.fixture.covers.landscape?.crop?.source_file_id === '71000' && window.fixture.covers.space?.id === '71000');
   assert.deepEqual(errors, []);
-  console.log('PASS private crop and retry, both platform profile orders, 960px image grid selection, preview zoom, template defaults, drag, paired SSE confirmation, no unmocked API');
+  console.log('PASS local crop and readjustment, both platform profile orders, 960px image grid selection, preview zoom, template defaults, drag, paired SSE confirmation, no unmocked API');
 } finally { await browser?.close(); await server.close(); await rm(cached, { recursive: true, force: true }); }

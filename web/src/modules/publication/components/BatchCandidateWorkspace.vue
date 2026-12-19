@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { formatDurationMs } from "../../../shared/utils/units.js";
 import ResourceFilterBar from "../../../shared/ui/resource/ResourceFilterBar.vue";
 import ResourceCard from "../../../shared/ui/resource/ResourceCard.vue";
@@ -21,9 +21,8 @@ import { createFilesClient } from "../../../shared/api/files.js";
 import { feedback } from "../../../shared/ui/feedback/index.js";
 import { batchAccountName, batchOutputID, batchOutputName, batchOutputProblem } from "../useBatchResourceCatalog.js";
 import { batchInput, editCandidate, moveEntry, newCandidate, pairOf, replaceCandidatePair, reviewSelectedConfirmations, snapshot } from "../batchPreparation.js";
-import { coverConfigFromReference, coverMatchesProfile, coverProfileProblem, emptyCoverConfig, publicationCoverSlot } from "../coverPreparation.js";
-import { coverCropRect, encodeCoverCrop } from "../coverCrop.js";
-import { writePublicationCover } from "../publicationCoverEdits.js";
+import { coverConfigFromReference, emptyCoverConfig } from "../coverPreparation.js";
+import { directCover, cropPreviewStyle } from "../publicationCoverEdits.js";
 import { presentBatchIssues, localContentIssue } from "../batchIssuePresentation.js";
 import { usePublicationPlatforms } from '../usePublicationPlatforms.js';
 import { platformCoverProfiles, publicationTitle, titleField } from '../platformContent.js';
@@ -52,8 +51,6 @@ const replacingKey=ref('');
 const replacing=computed(()=>rows.value.find(row=>row.row_key===replacingKey.value));
 const pairError = ref("");
 const confirmationRows = ref({});
-const defaultsController = new AbortController();
-const preparingDefaults = ref(false);
 let previewSequence = 0;
 const resourceCategory=ref('');
 const activeResourceCategory=computed({get:()=>props.form.targets.some(t=>t.category_id===resourceCategory.value)?resourceCategory.value:props.form.targets[0]?.category_id,set:value=>{resourceCategory.value=value}});
@@ -113,7 +110,7 @@ const columns=computed(()=>[
 ]);
 function candidateCover(row, profile) {
   const file = props.coverFiles?.[row.row_key]?.[profile.key];
-  try { return file?.fileId === row.content[profile.file] && file.resource_path ? files.resourceURL(file) : null; }
+  try { return file?.fileId === (row.content[profile.crop]?.source_file_id || row.content[profile.file]) && file?.resource_path ? files.resourceURL(file) : null; }
   catch { return null; }
 }
 
@@ -288,7 +285,7 @@ function storeRecipe(profileKey, config) {
   const old = draft.recipes[profileKey] || (render ? coverConfigFromReference(render) : emptyCoverConfig());
   draft.recipes[profileKey] = config;
   const basis = ({ title, ...settings }) => JSON.stringify(settings);
-  if (render && basis(old) !== basis(config)) editDraft({ [profile.file]: undefined, [profile.render]: undefined });
+  if (old.method !== config.method || (render && basis(old) !== basis(config))) editDraft({ [profile.file]: undefined, [profile.render]: undefined, [profile.crop]: undefined });
 }
 function coverPatch(covers, previewFiles) {
   const patch = {};
@@ -296,7 +293,8 @@ function coverPatch(covers, previewFiles) {
     const id = String(file.file_id ?? file.id);
     if (!/^[1-9][0-9]*$/.test(id)) continue;
     if (render) patch.cover_title = render.title;
-    patch[profile.file] = id;
+    patch[profile.file] = file.crop ? undefined : id;
+    patch[profile.crop] = file.crop;
     patch[profile.render] = render;
     previewFiles[profile.key] = { ...file, fileId: id };
   }
@@ -324,84 +322,36 @@ function applyBulk(key, patch, covers) {
   edit(key, patch);
 }
 const missingCover = (row, profile) => (!row.content[profile.file] || row.content[profile.file] === "0") &&
-  !row.content[profile.render] && !row.field_revisions?.[profile.file];
+  !row.content[profile.crop] && !row.content[profile.render] && !row.field_revisions?.[profile.file];
 
-async function prepareDefaults() {
+function prepareDefaults() {
   if (!props.preparedSources || props.resourceOnly || props.reviewOnly || props.disabled) return;
   const platform = props.form.platform;
-  const work = rows.value.flatMap(row => {
+  const field = titleField(platform);
+  for (const row of rows.value) {
     const output = outputFor(row);
     const key = `${platform}:${row.row_key}:${row.composite_output_id}`;
-    if (!output || props.preparedSources.has(key)) return [];
-    return [{ row, output, key }];
-  });
-  if (!work.length) return;
-  const { signal } = defaultsController;
-  preparingDefaults.value = true;
-  emit("work", true);
-  try {
-    for (const { row, output, key } of work) {
-      if (signal.aborted) return;
-      const field = titleField(platform);
-      const source = output.thumbnail;
-      const missing = source?.file_id && source.resource_path ? coverProfiles.value.filter(profile => missingCover(row, profile)) : [];
-      const currentRow = () => {
-        const candidate = rows.value.find(item => item.row_key === row.row_key);
-        if (!signal.aborted && candidate?.input_revision === row.input_revision &&
-          candidate?.composite_output_id === row.composite_output_id) return candidate;
-      };
-      const stillMissing = profile => {
-        const candidate = currentRow();
-        return candidate && missingCover(candidate, profile);
-      };
-      let bitmap;
-      try {
-        const covers = [];
-        for (const profile of missing) {
-          if (!stillMissing(profile)) continue;
-          try {
-            let file = { ...source, origin: "output", output_id: row.composite_output_id };
-            if (!coverMatchesProfile({ ...source, format: "png" }, profile, platform)) {
-              if (!bitmap) bitmap = await createImageBitmap(new Blob([await files.readImage(source, { signal })]));
-              if (signal.aborted) return;
-              const crop = coverCropRect(bitmap.width, bitmap.height, profile.aspect);
-              const problem = coverProfileProblem({ ...crop, format: "jpeg" }, profile, platform);
-              if (problem) throw new Error(problem);
-              const blob = await encodeCoverCrop(bitmap, crop, profile.aspect);
-              if (signal.aborted) return;
-              const draft = props.coverDraftKey(row);
-              const slot = publicationCoverSlot(platform, profile);
-              const saved = await writePublicationCover(draft, slot, () => stillMissing(profile),
-                () => files.savePublicationCrop(draft, slot, blob));
-              if (!stillMissing(profile)) continue;
-              file = { ...saved, ...saved?.metadata, origin: "cropped_output", output_id: row.composite_output_id };
-              if (!file.id || !file.resource_path || !coverMatchesProfile(file, profile, platform))
-                throw new Error("裁切封面与发布规格不符");
-            }
-            covers.push({ profile, file });
-          } catch (error) {
-            if (stillMissing(profile)) recordBatchError(row.row_key, profile.key, `${profile.label} · ${error.message || "封面带入失败"}`);
-          }
+    if (!output || props.preparedSources.has(key)) continue;
+    const source = output.thumbnail;
+    const covers = [];
+    if (source?.file_id && source.resource_path) {
+      for (const profile of coverProfiles.value) {
+        if (!missingCover(row, profile)) continue;
+        try {
+          const file = directCover({ ...source, format: 'png', origin: 'output', output_id: row.composite_output_id }, profile, platform);
+          covers.push({ profile, file });
+        } catch (error) {
+          recordBatchError(row.row_key, profile.key, `${profile.label} · ${error.message || "封面带入失败"}`);
         }
-        const current = currentRow();
-        if (!current) continue;
-        const title = publicationTitleForOutput("", null, output);
-        const titlePatch = title && !publicationTitle(platform, current.content) && !current.field_revisions?.[field] ? { [field]: title } : {};
-        const applicable = covers.filter(({ profile }) => missingCover(current, profile));
-        // 按当前配对一次提交文案和双比例封面，期间人工填写的字段优先。
-        if (Object.hasOwn(titlePatch, field) || applicable.length) applyBulk(row.row_key, titlePatch, applicable);
-        props.preparedSources.add(key);
-      } finally {
-        bitmap?.close();
       }
     }
-  } finally {
-    preparingDefaults.value = false;
-    emit("work", false);
+    const title = publicationTitleForOutput("", null, output);
+    const titlePatch = title && !publicationTitle(platform, row.content) && !row.field_revisions?.[field] ? { [field]: title } : {};
+    if (Object.hasOwn(titlePatch, field) || covers.length) applyBulk(row.row_key, titlePatch, covers);
+    props.preparedSources.add(key);
   }
 }
 onMounted(prepareDefaults);
-onBeforeUnmount(() => defaultsController.abort());
 function recordBatchError(key, action, message) {
   const problems = batchErrors.value[key] || (batchErrors.value[key] = {});
   if (message) problems[action] = message;
@@ -546,7 +496,6 @@ async function saveInline() {
         <t-button v-if="pendingConfirmations" theme="primary" :loading="checking" :disabled="disabled || checking" @click="confirmAll">一键全部确认</t-button>
       </BatchContentActions>
 
-      <p v-if="preparingDefaults" role="status" class="batch-muted">正在带入成片封面</p>
       <t-tabs v-if="resourceOnly" v-model="activeResourceCategory"><t-tab-panel v-for="target in form.targets" :key="target.category_id" :value="target.category_id" :label="categoryName(target.category_id)+'（'+rows.filter(row=>row.category_id===target.category_id).length+'）'"/></t-tabs>
       <div ref="contentTable" class="table-scroll-wrap resource-data-table">
         <t-table class="wt-resource-table" :data="resourceOnly?resourceRows:filteredRows" :columns="resourceOnly?resourceColumns:columns" row-key="row_key" :selected-row-keys="selection" :reserve-selected-row-on-paginate="true" :pagination="resourceOnly?undefined:{current:page,pageSize,total:filteredRows.length,pageSizeOptions:[10,20,50],showJumper:false}" @page-change="value=>{page=value.current;pageSize=value.pageSize}"
@@ -565,8 +514,8 @@ async function saveInline() {
             <div v-else class="batch-content-identity">
               <div class="batch-cover-strip">
                 <template v-for="profile in coverProfiles" :key="profile.key">
-                  <button v-if="candidateCover(row, profile)" class="batch-cover-preview" type="button" :aria-label="'预览' + profile.label"
-                    @click="preview = {label:profile.label,image:true,url:candidateCover(row, profile)}"><img :src="candidateCover(row, profile)" :alt="profile.label" /></button>
+                  <button v-if="candidateCover(row, profile)" class="batch-cover-preview" :style="{width: `${Math.min(62, 38 * profile.aspect[0] / profile.aspect[1])}px`}" type="button" :aria-label="'预览' + profile.label"
+                    @click="preview = {label:profile.label,image:true,url:candidateCover(row, profile),crop:row.content[profile.crop],aspect:profile.aspect}"><img :style="cropPreviewStyle(row.content[profile.crop])" :src="candidateCover(row, profile)" :alt="profile.label" /></button>
                 </template>
                 <span v-if="!coverProfiles.some(profile=>candidateCover(row, profile))" class="batch-content-cover-placeholder">{{ row.content.cover_file_id && row.content.cover_file_id !== '0' ? '封面不可预览' : '未选封面' }}</span>
               </div>
@@ -670,7 +619,7 @@ async function saveInline() {
   <ResourceOverlay v-if="preview" visible :title="preview.label" :width="880" :footer="false" @update:visible="!$event && closePreview()">
     <template #alert><FeedbackAlert v-if="!preview.loading && preview.error" theme="error" :message="preview.error" /></template>
     <p v-if="preview.loading" role="status">正在读取成片</p>
-    <img v-else-if="!preview.error && preview.image && preview.url" :src="preview.url" class="batch-preview-image" alt="实际发布封面" @error="preview.error='封面暂时无法读取'"/>
+    <img v-else-if="!preview.error && preview.image && preview.url" :src="preview.url" :style="preview.crop && { ...cropPreviewStyle(preview.crop), aspectRatio:preview.aspect.join('/'), width:'100%', height:'auto', maxWidth:`${65 * preview.aspect[0] / preview.aspect[1]}vh` }" class="batch-preview-image" alt="实际发布封面" @error="preview.error='封面暂时无法读取'"/>
     <video v-else-if="!preview.error && preview.url" :src="preview.url" class="batch-preview-video" controls preload="metadata" @error="preview.error = '成片暂时无法读取'" />
   </ResourceOverlay>
 </template>

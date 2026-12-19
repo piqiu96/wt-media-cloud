@@ -23,7 +23,6 @@ func RegisterRoutes(h *server.Hertz) {
 	h.POST("/api/v1/video-library", UploadVideo)
 	h.DELETE("/api/v1/video-library/:file_id", DeleteVideo)
 	h.POST("/api/v1/files", Upload)
-	h.POST("/api/v1/files/publication-cover-crop", SavePublicationCrop)
 	h.GET("/api/v1/files/:file_id", Read)
 	h.GET("/api/v1/files/:file_id/usage", Usage)
 	h.PATCH("/api/v1/files/:file_id", Rename)

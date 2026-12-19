@@ -36,25 +36,6 @@ paths:
         '400': {description: "Missing/invalid name, empty or unsupported/unreadable media."}
         '413': {description: Upload exceeds the configured limit.}
         '503': {description: Storage or persistence failed; no upload success claimed.}
-  /api/v1/files/publication-cover-crop:
-    post:
-      operationId: savePublicationCoverCrop
-      security: [{sessionCookie: []}, {desktopSessionToken: []}]
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [draft_key, slot, file]
-              properties:
-                draft_key: {type: string, format: uuid}
-                slot: {type: string, enum: [baidu-landscape, baidu-portrait, bilibili-feed, bilibili-space]}
-                file: {type: string, format: binary, description: JPEG within the selected slot aspect and 5 MiB.}
-      responses:
-        '200': {description: Verified private OperationsFile. An unreferenced draft slot keeps its file ID.}
-        '409': {description: This file has a saved reference and can no longer be replaced in the draft slot.}
-        '503': {description: Private storage or persistence unavailable.}
   /api/v1/files/videos:
     get:
       operationId: listFileVideos

@@ -468,7 +468,7 @@ components:
       properties:
         accounts:
           type: array
-          description: Instance candidate input bound (default 1000).
+          description: Instance candidate input bound (default 50).
           items:
             type: object
             additionalProperties: false
@@ -476,8 +476,8 @@ components:
             properties:
               media_account_id: {$ref: '#/components/schemas/ID'}
               limit: {type: integer, minimum: 1, maximum: 9007199254740991}
-        output_ids: {type: array, description: Instance candidate input bound (default 1000)., uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
-        manual_pairs: {type: array, description: Instance candidate input bound (default 1000)., items: {$ref: '#/components/schemas/Pair'}}
+        output_ids: {type: array, description: Instance candidate input bound (default 50)., uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
+        manual_pairs: {type: array, description: Instance candidate input bound (default 50)., items: {$ref: '#/components/schemas/Pair'}}
     Candidate:
       type: object
       additionalProperties: false
@@ -496,16 +496,23 @@ components:
         content:
           type: object
           additionalProperties: false
+          allOf:
+            - not: {required: [cover_crop, cover_render]}
+            - not: {required: [portrait_cover_crop, portrait_cover_render]}
+            - not: {required: [space_cover_crop, space_cover_render]}
           properties:
             description: {type: string, maxLength: 2000, description: Baidu draft max 1000; Bilibili introduction max 2000.}
             topics: {type: string, maxLength: 200}
             declaration: {type: string, maxLength: 100}
             cover_file_id: {$ref: '#/components/schemas/Revision'}
             portrait_cover_file_id: {$ref: '#/components/schemas/Revision'}
+            cover_crop: {$ref: 'publication.openapi.yaml#/components/schemas/CoverCrop'}
             cover_render: {$ref: 'publication.openapi.yaml#/components/schemas/CoverRender'}
+            portrait_cover_crop: {$ref: 'publication.openapi.yaml#/components/schemas/CoverCrop'}
             portrait_cover_render: {$ref: 'publication.openapi.yaml#/components/schemas/CoverRender'}
             title: {type: string, maxLength: 80}
             space_cover_file_id: {$ref: '#/components/schemas/Revision'}
+            space_cover_crop: {$ref: 'publication.openapi.yaml#/components/schemas/CoverCrop'}
             space_cover_render: {$ref: 'publication.openapi.yaml#/components/schemas/CoverRender'}
             bilibili:
               type: object
@@ -605,7 +612,7 @@ components:
           properties:
             candidates:
               type: array
-              description: Candidate input bound set by instance, with a default of 1000.
+              description: Candidate input bound set by instance, with a default of 50.
               items: {$ref: '#/components/schemas/Candidate'}
       unevaluatedProperties: false
     CopyResult:
